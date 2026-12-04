@@ -186,12 +186,12 @@ Agent가 간단한 차트를 직접 그릴 수 있게 하는 핵심 영역. 모�
 }
 ```
 
-**렌더러 후보 (검토 필요)**
+**렌더러**
 
-| 플랫폼 | 후보 | 비고 |
+| 플랫폼 | 라이브러리 | 비고 |
 |---|---|---|
-| PC | Recharts 또는 Vega-Lite | Astryx 문서가 두 라이브러리에 데이터 색 토큰 적용법을 안내함. `VegaChart`는 A2UI 공식 `vegachart` 카탈로그 재사용 가능 |
-| 모바일 | React Native 네이티브 차트 라이브러리 (Skia 기반 등) | WebView 없이 그려야 채팅 스크롤이 부드러움. 라이브러리는 구현 단계에서 선정 |
+| PC | **Recharts** (기본 차트 13종) + **Vega-Lite** (`VegaChart`만, 필요할 때 불러옴) | 결정됨. Astryx 문서가 두 라이브러리에 데이터 색 토큰 적용법을 안내함. `VegaChart`는 A2UI 공식 `vegachart` 카탈로그 재사용 가능 |
+| 모바일 | React Native 네이티브 차트 라이브러리 (Skia 기반 등) | 미정. WebView 없이 그려야 채팅 스크롤이 부드러움. 구현 단계에서 선정 |
 
 ---
 
@@ -212,7 +212,7 @@ Agent가 간단한 차트를 직접 그릴 수 있게 하는 핵심 영역. 모�
 | `MiniCalendar` | `month`, `highlights?: date[]` | 월 달력, 일정 있는 날 표시 | ✅ |
 | `FreeSlotPicker` | `slots: {start, end}[]`, `bind` | 빈 시간 중 하나 고르기 → 일정 생성 | ✅ |
 | `ConflictNotice` | `eventIds: string[]` | 겹치는 일정 경고 | ✅ |
-| `ReminderEditor` | `targetType: todo\|event`, `targetId` | 알림 시간 바꾸기 (기본 2시간 전) | ✅ |
+| `ReminderEditor` | `targetType: todo\|event`, `targetId` | 알림 추가, 삭제, 간격 직접 입력 (기본 2시간 전, 최대 5개) | ✅ |
 | `FileCard` | `transferId` | 공유 파일. 기기별 수신 여부, 만료까지 남은 시간 | ✅ |
 | `MemoryCard` | `pagePath`, `excerpt` | "이걸 기억했어요" 표시 + 수정, 잊기 버튼 | ✅ |
 | `HandoffCard` | `fromEngine`, `toEngine`, `summary`, `nextSteps[]` | 엔진 전환 시 인수인계 내용 | ✅ |
