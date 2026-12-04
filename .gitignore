@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.superpowers/
+.DS_Store
+# Tauri / Rust
+target/
+# Expo / React Native
+.expo/
+apps/mobile/ios/
+apps/mobile/android/
+# Cloudflare / Supabase local
+.wrangler/
+supabase/.branches/
+supabase/.temp/
