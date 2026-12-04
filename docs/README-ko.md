@@ -42,6 +42,7 @@ You  ▸ (engine: Codex) 어제 Claude랑 하던 리팩터링 이어서 해줘
 | `🔔 알림`         | Todo 마감, 일정 시작 2시간 전 푸시 알림 (기본값)                  |
 | `📁 파일 릴레이`  | 모든 기기에 전달되면 릴레이와 저장소에서 삭제, 최대 3일 보관      |
 | `🧠 메모리`       | ai-memory로 장기 기억과 엔진 간 인수인계, Core PC에만 저장        |
+| `🎨 Generative UI`| Agent가 AG-UI + A2UI로 카드, 폼, 간단한 차트를 채팅 안에 그림     |
 | `🐶 Agent 프로필` | 기본 강아지 프로필 10종, 또는 원하는 이미지와 이름                |
 
 **Core PC**는 AI 엔진과 메모리 서버를 돌리는 단 한 대의 PC예요. 다른 기기는 같은 계정으로 로그인해서 Supabase를 거쳐 요청을 보내요. Core PC가 꺼져 있으면 AI 요청은 대기열에 쌓이고, Todo, 북마크, 일정은 그대로 동작해요.
@@ -55,6 +56,11 @@ You  ▸ (engine: Codex) 어제 Claude랑 하던 리팩터링 이어서 해줘
 | `Backend`       | Supabase                            |
 | `파일 릴레이`   | Cloudflare (Workers, R2)            |
 | `메모리`        | [ai-memory](https://github.com/akitaonrails/ai-memory) |
+| `Agent ↔ UI`    | [AG-UI](https://docs.ag-ui.com) 1.0 |
+| `Generative UI` | [A2UI](https://github.com/a2ui-project/a2ui) v0.9.1 |
+| `PC 디자인`     | [Astryx](https://astryx.atmeta.com/) |
+
+Agent가 그릴 수 있는 컴포넌트 목록은 [`UI-CATALOG.md`](UI-CATALOG.md)에 있어요.
 
 ---
 
@@ -69,7 +75,8 @@ You  ▸ (engine: Codex) 어제 Claude랑 하던 리팩터링 이어서 해줘
 ```
 tarry/
 ├── docs/
-│   └── README-ko.md   # 한국어 README
+│   ├── README-ko.md   # 한국어 README
+│   └── UI-CATALOG.md  # A2UI 컴포넌트 카탈로그
 ├── PRD.md             # 제품 요구사항 문서
 └── README.md
 ```
