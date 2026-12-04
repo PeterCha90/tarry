@@ -1,0 +1,829 @@
+{
+  "format": "wireflow",
+  "version": 4,
+  "diagram": {
+    "nodes": [
+      {
+        "id": "g-setup",
+        "type": "group",
+        "position": {
+          "x": -16,
+          "y": -36
+        },
+        "width": 1752,
+        "height": 362,
+        "data": {
+          "label": "8.1 최초 설정 (PC 앱)"
+        }
+      },
+      {
+        "id": "g-mobile",
+        "type": "group",
+        "position": {
+          "x": -16,
+          "y": 384
+        },
+        "width": 1636,
+        "height": 422,
+        "data": {
+          "label": "모바일 앱 · 메인 탭"
+        }
+      },
+      {
+        "id": "g-chat",
+        "type": "group",
+        "position": {
+          "x": -16,
+          "y": 824
+        },
+        "width": 1492,
+        "height": 561.6626000000001,
+        "data": {
+          "label": "8.2–8.4 채팅으로 일 시키기"
+        }
+      },
+      {
+        "id": "g-recover",
+        "type": "group",
+        "position": {
+          "x": -16,
+          "y": 1484
+        },
+        "width": 1372,
+        "height": 301.6626000000001,
+        "data": {
+          "label": "8.5 Core PC가 고장 났을 때"
+        }
+      },
+      {
+        "id": "pc-signup",
+        "type": "flow",
+        "position": {
+          "x": 16,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "sign-in-sign-up-1",
+          "label": "1. 회원가입 (이메일)",
+          "headerText": "1. 회원가입 (이메일)",
+          "showHeader": true
+        },
+        "parentId": "g-setup"
+      },
+      {
+        "id": "pc-core",
+        "type": "flow",
+        "position": {
+          "x": 316,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-wizard-step-1",
+          "label": "2. Core Device 등록",
+          "headerText": "2. Core Device 등록",
+          "showHeader": true
+        },
+        "parentId": "g-setup"
+      },
+      {
+        "id": "pc-engine",
+        "type": "flow",
+        "position": {
+          "x": 616,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-wizard-step-2",
+          "label": "3. AI 엔진 감지·선택",
+          "headerText": "3. AI 엔진 감지·선택",
+          "showHeader": true
+        },
+        "parentId": "g-setup"
+      },
+      {
+        "id": "pc-key",
+        "type": "flow",
+        "position": {
+          "x": 916,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-wizard-step-3",
+          "label": "4. 복구 키 저장",
+          "headerText": "4. 복구 키 저장",
+          "showHeader": true
+        },
+        "parentId": "g-setup"
+      },
+      {
+        "id": "pc-profile",
+        "type": "flow",
+        "position": {
+          "x": 1216,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "gallery-gallery-2",
+          "label": "5. 강아지 프로필 + 이름",
+          "headerText": "5. 강아지 프로필 + 이름",
+          "showHeader": true
+        },
+        "parentId": "g-setup"
+      },
+      {
+        "id": "pc-qr",
+        "type": "flow",
+        "position": {
+          "x": 1516,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "socials-connection",
+          "label": "6. 모바일 QR 연동",
+          "headerText": "6. 모바일 QR 연동",
+          "showHeader": true
+        },
+        "parentId": "g-setup"
+      },
+      {
+        "id": "n-setup",
+        "type": "note",
+        "position": {
+          "x": 316,
+          "y": 266
+        },
+        "width": 520,
+        "height": 80,
+        "data": {
+          "text": "Core Device는 계정당 1대, 필수.\n엔진: Claude Code / Codex / Ollama 자동 감지.\nai-memory 설치 후 엔진에 연결."
+        },
+        "parentId": "g-setup"
+      },
+      {
+        "id": "m-signin",
+        "type": "flow",
+        "position": {
+          "x": 16,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "mobile-sign-in",
+          "label": "로그인",
+          "headerText": "로그인",
+          "showHeader": true
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "m-chat",
+        "type": "flow",
+        "position": {
+          "x": 276,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "mobile-chat",
+          "label": "💬 채팅 (홈)",
+          "headerText": "💬 채팅 (홈)",
+          "showHeader": true
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "m-todo",
+        "type": "flow",
+        "position": {
+          "x": 536,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "mobile-list",
+          "label": "✍️ Todo",
+          "headerText": "✍️ Todo",
+          "showHeader": true
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "m-bm",
+        "type": "flow",
+        "position": {
+          "x": 716,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "mobile-home",
+          "label": "🔖 Bookmark",
+          "headerText": "🔖 Bookmark",
+          "showHeader": true
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "m-cal",
+        "type": "flow",
+        "position": {
+          "x": 896,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "misc-calender",
+          "label": "🗓️ Calendar",
+          "headerText": "🗓️ Calendar",
+          "showHeader": true
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "m-google",
+        "type": "flow",
+        "position": {
+          "x": 1196,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "sign-in-sign-in-2",
+          "label": "Google 연동 (첫 진입)",
+          "headerText": "Google 연동 (첫 진입)",
+          "showHeader": true
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "m-settings",
+        "type": "flow",
+        "position": {
+          "x": 1496,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "mobile-settings",
+          "label": "⚙️ 설정",
+          "headerText": "⚙️ 설정",
+          "showHeader": true
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "n-tabs",
+        "type": "note",
+        "position": {
+          "x": 536,
+          "y": 326
+        },
+        "width": 520,
+        "height": 80,
+        "data": {
+          "text": "Todo: 카테고리 탭 + '전체' 탭, 마감 2시간 전 알림.\nBookmark: Agent가 카테고리 자동 분류.\nCalendar: Google 양방향 동기화, 월/주/일."
+        },
+        "parentId": "g-mobile"
+      },
+      {
+        "id": "c-input",
+        "type": "flow",
+        "position": {
+          "x": 16,
+          "y": 96
+        },
+        "data": {
+          "graphicId": "mobile-chat",
+          "label": "채팅 입력",
+          "headerText": "채팅 입력",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "c-online",
+        "type": "flow",
+        "position": {
+          "x": 276,
+          "y": 96
+        },
+        "data": {
+          "graphicId": "flow-yes-no",
+          "label": "Core PC 온라인?",
+          "headerText": "Core PC 온라인?",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "c-stream",
+        "type": "flow",
+        "position": {
+          "x": 616,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "socials-chat",
+          "label": "스트리밍 응답 + A2UI 카드",
+          "headerText": "스트리밍 응답 + A2UI 카드",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "c-queue",
+        "type": "flow",
+        "position": {
+          "x": 656,
+          "y": 296
+        },
+        "data": {
+          "graphicId": "mobile-empty-state",
+          "label": "'PC가 오프라인이에요' 대기열",
+          "headerText": "'PC가 오프라인이에요' 대기열",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "c-link",
+        "type": "flow",
+        "position": {
+          "x": 956,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-three-way-choice",
+          "label": "의도 파악: 일정 / Todo / 링크",
+          "headerText": "의도 파악: 일정 / Todo / 링크",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "c-saved",
+        "type": "flow",
+        "position": {
+          "x": 1256,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-email-confirmed",
+          "label": "'개발 > React에 저장했어요'",
+          "headerText": "'개발 > React에 저장했어요'",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "c-engine",
+        "type": "flow",
+        "position": {
+          "x": 956,
+          "y": 316
+        },
+        "data": {
+          "graphicId": "misc-settings",
+          "label": "엔진 변경 (Claude → Codex)",
+          "headerText": "엔진 변경 (Claude → Codex)",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "c-handoff",
+        "type": "flow",
+        "position": {
+          "x": 1256,
+          "y": 316
+        },
+        "data": {
+          "graphicId": "misc-progress",
+          "label": "ai-memory handoff로 이어서 작업",
+          "headerText": "ai-memory handoff로 이어서 작업",
+          "showHeader": true
+        },
+        "parentId": "g-chat"
+      },
+      {
+        "id": "r-settings",
+        "type": "flow",
+        "position": {
+          "x": 16,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "mobile-settings",
+          "label": "설정 → 기기 관리",
+          "headerText": "설정 → 기기 관리",
+          "showHeader": true
+        },
+        "parentId": "g-recover"
+      },
+      {
+        "id": "r-reauth",
+        "type": "flow",
+        "position": {
+          "x": 236,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-email-code",
+          "label": "재인증 (비번 + 이메일 코드)",
+          "headerText": "재인증 (비번 + 이메일 코드)",
+          "showHeader": true
+        },
+        "parentId": "g-recover"
+      },
+      {
+        "id": "r-release",
+        "type": "flow",
+        "position": {
+          "x": 536,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-yes-no",
+          "label": "Core PC 강제 해제",
+          "headerText": "Core PC 강제 해제",
+          "showHeader": true
+        },
+        "parentId": "g-recover"
+      },
+      {
+        "id": "r-newpc",
+        "type": "flow",
+        "position": {
+          "x": 836,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-wizard-step-1",
+          "label": "새 PC 설치 → Core 등록",
+          "headerText": "새 PC 설치 → Core 등록",
+          "showHeader": true
+        },
+        "parentId": "g-recover"
+      },
+      {
+        "id": "r-restore",
+        "type": "flow",
+        "position": {
+          "x": 1136,
+          "y": 36
+        },
+        "data": {
+          "graphicId": "flow-email-confirmed",
+          "label": "복구 키로 기억 복원 (R2)",
+          "headerText": "복구 키로 기억 복원 (R2)",
+          "showHeader": true
+        },
+        "parentId": "g-recover"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "pc-signup",
+        "target": "pc-core",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e2",
+        "source": "pc-core",
+        "target": "pc-engine",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e3",
+        "source": "pc-engine",
+        "target": "pc-key",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e4",
+        "source": "pc-key",
+        "target": "pc-profile",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e5",
+        "source": "pc-profile",
+        "target": "pc-qr",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e6",
+        "source": "pc-qr",
+        "target": "m-signin",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "같은 계정 로그인 + QR 스캔",
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e7",
+        "source": "m-signin",
+        "target": "m-chat",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e8",
+        "source": "m-chat",
+        "target": "m-todo",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "탭",
+        "style": {
+          "stroke": "#868e96",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e9",
+        "source": "m-chat",
+        "target": "m-bm",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "탭",
+        "style": {
+          "stroke": "#868e96",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e10",
+        "source": "m-chat",
+        "target": "m-cal",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "탭",
+        "style": {
+          "stroke": "#868e96",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e11",
+        "source": "m-cal",
+        "target": "m-google",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "최초 1회",
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e12",
+        "source": "m-chat",
+        "target": "m-settings",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "탭",
+        "style": {
+          "stroke": "#868e96",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e13",
+        "source": "m-chat",
+        "target": "c-input",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e14",
+        "source": "c-input",
+        "target": "c-online",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e15",
+        "source": "c-online",
+        "target": "c-stream",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "예",
+        "style": {
+          "stroke": "#2f9e44",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e16",
+        "source": "c-online",
+        "target": "c-queue",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "아니오",
+        "style": {
+          "stroke": "#e03131",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e17",
+        "source": "c-queue",
+        "target": "c-stream",
+        "type": "default",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "PC 다시 켜지면 순서대로",
+        "style": {
+          "stroke": "#868e96",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e18",
+        "source": "c-stream",
+        "target": "c-link",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e19",
+        "source": "c-link",
+        "target": "c-saved",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "URL",
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e20",
+        "source": "c-stream",
+        "target": "c-engine",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "label": "사용량 한도",
+        "style": {
+          "stroke": "#e03131",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e21",
+        "source": "c-engine",
+        "target": "c-handoff",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e22",
+        "source": "m-settings",
+        "target": "r-settings",
+        "type": "default",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e23",
+        "source": "r-settings",
+        "target": "r-reauth",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e8590c",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e24",
+        "source": "r-reauth",
+        "target": "r-release",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#e03131",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e25",
+        "source": "r-release",
+        "target": "r-newpc",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      },
+      {
+        "id": "e26",
+        "source": "r-newpc",
+        "target": "r-restore",
+        "type": "smoothstep",
+        "markerEnd": {
+          "type": "arrowclosed"
+        },
+        "style": {
+          "stroke": "#4c6ef5",
+          "strokeWidth": 2
+        }
+      }
+    ]
+  }
+}
