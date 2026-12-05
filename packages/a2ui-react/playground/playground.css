@@ -1,0 +1,23 @@
+/* Playground chrome only. Component styling lives in src/styles.css. */
+:root { color-scheme: light dark; }
+body { margin: 0; font-family: 'Pretendard Variable', Pretendard, system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif; background: #FBF8F4; color: #2A2622; }
+@media (prefers-color-scheme: dark) { body { background: #171513; color: #F3EEE8; } }
+body:has([data-pg-theme='dark']) { background: #171513; color: #F3EEE8; }
+body:has([data-pg-theme='light']) { background: #FBF8F4; color: #2A2622; }
+.pg { max-width: 1200px; margin: 0 auto; padding: 24px 20px 120px; }
+.pg-head h1 { margin: 0 0 4px; font-size: 26px; }
+.pg-head p { margin: 0 0 12px; opacity: 0.7; }
+.pg-theme { display: inline-flex; gap: 4px; margin-bottom: 12px; }
+.pg-theme button { padding: 4px 12px; border-radius: 999px; border: 1px solid #CFC6B8; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.pg-theme button[aria-pressed='true'] { background: #E8833A; border-color: #E8833A; color: #fff; }
+.pg-nav { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.pg-nav a { color: #E8833A; text-decoration: none; font-size: 14px; }
+.pg-group { margin-top: 32px; }
+.pg-group h2 { font-size: 20px; border-bottom: 1px solid #CFC6B8; padding-bottom: 6px; }
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.pg-cell { min-width: 0; border: 1px dashed #CFC6B8; border-radius: 12px; padding: 12px; }
+.pg-cell h3 { margin: 0 0 10px; font: 600 12px/1 ui-monospace, Menlo, monospace; opacity: 0.6; }
+.pg-wide { grid-column: span 2; }
+@media (max-width: 720px) { .pg-wide { grid-column: auto; } }
+.pg-log { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 20px; background: #2A2622; color: #F3EEE8; font-size: 12px; max-height: 140px; overflow: auto; }
+.pg-log code { font-family: ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

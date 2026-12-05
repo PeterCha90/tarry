@@ -45,7 +45,7 @@ export default function VegaEmbed(props: {
     let finalize: (() => void) | undefined;
     let cancelled = false;
     setError(null);
-    embed(el, { ...spec, width: 'container', height } as never, {
+    embed(el, { ...spec, width: 'container', height, autosize: { type: 'fit', contains: 'padding' } } as never, {
       actions: false,
       mode: 'vega-lite',
       renderer: 'svg',

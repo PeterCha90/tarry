@@ -54,6 +54,9 @@
   background: var(--a2-surface-sunken); color: var(--a2-text-muted); font-size: var(--a2-fs-caption);
 }
 
+/* Icons placed inline in text (the reset makes svg block-level). */
+.a2-caption > svg, .a2-label > svg, .a2-text > svg { display: inline-block; vertical-align: -2px; }
+
 /* ---- layout ---- */
 .a2-col { display: flex; flex-direction: column; min-width: 0; }
 .a2-row { display: flex; flex-direction: row; min-width: 0; }

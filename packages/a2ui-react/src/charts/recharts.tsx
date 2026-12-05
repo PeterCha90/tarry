@@ -52,6 +52,7 @@ function useAxisStyle() {
       itemStyle: { color: colors.text },
     },
     legend: { fontSize: 12, color: colors.textMuted },
+    legendText: (v: unknown) => <span style={{ color: colors.textMuted }}>{String(v)}</span>,
   };
 }
 
@@ -107,7 +108,7 @@ export function LineChart({ c }: { c: ComponentOf<'LineChart'> }) {
           <XAxis dataKey={c.x} tick={a.tick} axisLine={a.axisLine} tickLine={a.tickLine} minTickGap={16} />
           <YAxis tick={a.tick} axisLine={false} tickLine={false} width={44} tickFormatter={fmt} />
           <Tooltip {...a.tooltip} formatter={fmt as never} />
-          {c.series.length > 1 && <Legend wrapperStyle={a.legend} />}
+          {c.series.length > 1 && <Legend wrapperStyle={a.legend} formatter={a.legendText as never} />}
           {c.series.map((s, i) => (
             <Line
               key={s.key}
@@ -143,7 +144,7 @@ export function AreaChart({ c }: { c: ComponentOf<'AreaChart'> }) {
           <XAxis dataKey={c.x} tick={a.tick} axisLine={a.axisLine} tickLine={a.tickLine} minTickGap={16} />
           <YAxis tick={a.tick} axisLine={false} tickLine={false} width={44} tickFormatter={fmt} />
           <Tooltip {...a.tooltip} formatter={fmt as never} />
-          {c.series.length > 1 && <Legend wrapperStyle={a.legend} />}
+          {c.series.length > 1 && <Legend wrapperStyle={a.legend} formatter={a.legendText as never} />}
           {c.series.map((s, i) => (
             <Area
               key={s.key}
@@ -198,7 +199,7 @@ export function BarChart({ c }: { c: ComponentOf<'BarChart'> }) {
             </>
           )}
           <Tooltip {...a.tooltip} formatter={fmt as never} cursor={{ fill: a.grid, fillOpacity: 0.4 }} />
-          {c.series.length > 1 && <Legend wrapperStyle={a.legend} />}
+          {c.series.length > 1 && <Legend wrapperStyle={a.legend} formatter={a.legendText as never} />}
           {c.series.map((s, i) => (
             <Bar
               key={s.key}
@@ -269,7 +270,7 @@ export function PieChart({ c }: { c: ComponentOf<'PieChart'> }) {
             ))}
           </Pie>
           <Tooltip {...a.tooltip} formatter={fmt as never} />
-          <Legend wrapperStyle={a.legend} />
+          <Legend wrapperStyle={a.legend} formatter={a.legendText as never} />
         </RPieChart>
       </Plot>
       {c.donut && c.centerText && <div className="a2-donut-center">{c.centerText}</div>}
@@ -306,7 +307,7 @@ export function ScatterChart({ c }: { c: ComponentOf<'ScatterChart'> }) {
           <YAxis type="number" dataKey={c.y} name={c.y} tick={a.tick} axisLine={false} tickLine={false} width={44} tickFormatter={fmt} />
           {c.size && <ZAxis type="number" dataKey={c.size} range={[40, 400]} name={c.size} />}
           <Tooltip {...a.tooltip} cursor={{ strokeDasharray: '3 3' }} />
-          {groups.length > 1 && <Legend wrapperStyle={a.legend} />}
+          {groups.length > 1 && <Legend wrapperStyle={a.legend} formatter={a.legendText as never} />}
           {groups.map(([name, data], i) => (
             <Scatter key={name} name={name || c.y} data={data} fill={colors[i]} fillOpacity={0.75} isAnimationActive={false} />
           ))}
@@ -336,7 +337,7 @@ export function ComboChart({ c }: { c: ComponentOf<'ComboChart'> }) {
           <XAxis dataKey={c.x} tick={a.tick} axisLine={a.axisLine} tickLine={a.tickLine} minTickGap={12} />
           <YAxis tick={a.tick} axisLine={false} tickLine={false} width={44} tickFormatter={fmt} />
           <Tooltip {...a.tooltip} formatter={fmt as never} />
-          <Legend wrapperStyle={a.legend} />
+          <Legend wrapperStyle={a.legend} formatter={a.legendText as never} />
           {c.bars.map((s, i) => (
             <Bar key={`b-${s.key}`} dataKey={s.key} name={s.label} fill={colors[i]} radius={[3, 3, 0, 0]} isAnimationActive={false} />
           ))}

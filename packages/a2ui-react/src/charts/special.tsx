@@ -1,5 +1,5 @@
 /** Charts that are not Recharts drawings: KPI tiles, ring, heatmap, timeline. */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ComponentOf } from '@tarry/a2ui';
 import { sequentialStep } from '@tarry/shared/tokens';
 import { useDyn, useEnv, useRows } from '../env.js';
@@ -82,11 +82,17 @@ export function CalendarHeatmap({ c }: { c: ComponentOf<'CalendarHeatmap'> }) {
   const { theme } = useEnv();
   const rows = useRows(c.data);
   const { cells, max, weeks } = useMemo(() => heatmapCells(rows, c.date, c.value, c.range), [rows, c.date, c.value, c.range]);
+  const scroller = useRef<HTMLDivElement>(null);
+  // Long ranges overflow sideways: show the most recent weeks first.
+  useEffect(() => {
+    const el = scroller.current?.closest<HTMLElement>('.a2-heat-body');
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [weeks]);
   if (rows.length === 0) return <ChartSummary title={c.title} summary={c.summary} note="표시할 데이터가 없어요" />;
   const days = ['일', '월', '화', '수', '목', '금', '토'];
   return (
     <ChartFrame title={c.title} summary={c.summary} bodyClass="a2-heat-body">
-      <div className="a2-heat" style={{ gridTemplateColumns: `auto repeat(${weeks}, minmax(10px, 1fr))` }} aria-hidden="true">
+      <div ref={scroller} className="a2-heat" style={{ gridTemplateColumns: `auto repeat(${weeks}, minmax(10px, 1fr))` }} aria-hidden="true">
         {days.map((d, r) => (
           <span key={d} className="a2-heat-day a2-caption a2-muted" style={{ gridRow: r + 1, gridColumn: 1 }}>
             {r % 2 === 1 ? d : ''}
