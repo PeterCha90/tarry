@@ -1,0 +1,29 @@
+{
+  // Tarry file relay + memory backup Worker. Local dev only: never deploy from this config as-is.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tarry-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+
+  "r2_buckets": [
+    { "binding": "RELAY_BUCKET", "bucket_name": "tarry-relay" },
+    { "binding": "BACKUP_BUCKET", "bucket_name": "tarry-memory-backups" }
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "TRANSFER_TRACKER", "class_name": "TransferTracker" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransferTracker"] }],
+
+  // Hourly TTL sweep (FILE-4): deletes relay objects older than 72 h.
+  "triggers": { "crons": ["0 * * * *"] },
+
+  // Secrets are NOT set here. Local: copy .dev.vars.example to .dev.vars.
+  // Deployed: `wrangler secret put RELAY_HMAC_SECRET|SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY`.
+  "vars": {
+    "MAX_FILE_BYTES": "104857600",
+    "MAX_BACKUP_BYTES": "104857600"
+  },
+
+  "observability": { "enabled": true }
+}
