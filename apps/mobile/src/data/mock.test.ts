@@ -156,9 +156,10 @@ describe('mock adapter: devices', () => {
 
   it('force release needs the password and the email code, then the Core is gone', async () => {
     const { ports } = make();
-    expect((await ports.devices.forceReleaseCore({ password: 'short', emailCode: '123456' })).ok).toBe(false);
-    expect((await ports.devices.forceReleaseCore({ password: 'longenough', emailCode: '000000' })).ok).toBe(false);
-    expect((await ports.devices.forceReleaseCore({ password: 'longenough', emailCode: '123456' })).ok).toBe(true);
+    expect((await ports.devices.requestForceReleaseCode('short')).ok).toBe(false);
+    expect((await ports.devices.requestForceReleaseCode('longenough')).ok).toBe(true);
+    expect((await ports.devices.forceReleaseCore({ emailCode: '000000' })).ok).toBe(false);
+    expect((await ports.devices.forceReleaseCore({ emailCode: '123456' })).ok).toBe(true);
     expect(ports.devices.state.getSnapshot().devices.some((d) => d.is_core)).toBe(false);
     const core = ports.core.state.getSnapshot();
     expect(core.hasCore).toBe(false);

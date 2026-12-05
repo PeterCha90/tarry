@@ -233,7 +233,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const calendarStore = createStore<CalendarState>({
     loading: false,
     google: opts.googleConnected
-      ? { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, connected_at: iso(t0), updated_at: iso(t0) }
+      ? { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, last_synced_at: null, sync_error: null, connected_at: iso(t0), updated_at: iso(t0) }
       : null,
     events: [],
   });
@@ -409,7 +409,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           id: uid(),
           name: device.name,
           platform: device.platform,
-          public_key: device.publicKey,
+          public_key: device.publicKey ?? 'mock-public-key',
           created_at: iso(now()),
         };
         devicesStore.update((s) => ({ ...s, devices: [...s.devices, row], thisDeviceId: row.id }));
@@ -428,13 +428,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         devicesStore.update((s) => ({ ...s, devices: s.devices.filter((d) => d.id !== deviceId) }));
         return okVoid();
       },
-      async requestForceReleaseCode() {
-        await wait();
-        return okVoid();
-      },
-      async forceReleaseCore({ password, emailCode }) {
+      async requestForceReleaseCode(password) {
         await wait();
         if (password.length < 8) return fail('비밀번호가 맞지 않아요');
+        return okVoid();
+      },
+      async forceReleaseCore({ emailCode }) {
+        await wait();
         if (emailCode !== MOCK_CODE) return fail('인증 코드가 맞지 않아요');
         devicesStore.update((s) => ({
           ...s,
@@ -457,6 +457,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       conversations: conversationsStore,
       messages: (id) => messagesOf(id),
       async createConversation() {
+        const c = { id: uid(), user_id: userId, title: '새 대화', created_at: iso(now()), updated_at: iso(now()) };
+        conversationsStore.update((l) => [c, ...l]);
+        return c;
+      },
+      async ensureConversation() {
+        const existing = conversationsStore.getSnapshot()[0];
+        if (existing) return existing;
         const c = { id: uid(), user_id: userId, title: '새 대화', created_at: iso(now()), updated_at: iso(now()) };
         conversationsStore.update((l) => [c, ...l]);
         return c;
@@ -627,7 +634,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         await wait(latency * 2);
         calendarStore.set({
           loading: false,
-          google: { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, connected_at: iso(now()), updated_at: iso(now()) },
+          google: { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, last_synced_at: null, sync_error: null, connected_at: iso(now()), updated_at: iso(now()) },
           events: demoEvents(),
         });
         return okVoid();

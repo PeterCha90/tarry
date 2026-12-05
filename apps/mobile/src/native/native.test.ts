@@ -1,40 +1,63 @@
-import { verifyJobSignature } from '@tarry/shared';
-import { DEVICE_KEY_STORAGE_KEY, __resetDeviceKeyCache, clearDeviceKey, getDevicePublicKey, getOrCreateDeviceKey, signJobWithDeviceKey } from './deviceKey';
+import { createSecureAuthStorage, createSecureKeyStore, DEVICE_KEY_STORAGE_KEY, clearDeviceKey } from './keyStore';
 import { normalizeCodeInput, parsePairingPayload } from './pairing';
 import { routeForNotificationData } from './notificationRouting';
 import { MAX_FILE_BYTES, checkFileSize, formatBytes } from './filePicker';
 import { registerForPush } from './push';
+import { createReactNativeCryptoProvider } from './rnCrypto';
+import { decryptBytes, encryptBytes } from '@tarry/relay/crypto';
 
 const store = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
 
-describe('device key (SecureStore + Ed25519)', () => {
-  beforeEach(() => {
-    store.clear();
-    __resetDeviceKeyCache();
+describe('device key store (SecureStore)', () => {
+  beforeEach(() => store.clear());
+
+  it('persists the record and survives a new instance', async () => {
+    const a = createSecureKeyStore();
+    expect(await a.getDeviceKey()).toBeNull();
+    await a.setDeviceKey({ deviceId: null, secretKey: 'sk', publicKey: 'pk' });
+    await a.setDeviceKey({ deviceId: 'dev-1', secretKey: 'sk', publicKey: 'pk' });
+    const b = createSecureKeyStore();
+    expect(await b.getDeviceKey()).toEqual({ deviceId: 'dev-1', secretKey: 'sk', publicKey: 'pk' });
   });
 
-  it('generates once, stores in SecureStore and reuses it', async () => {
-    const a = await getOrCreateDeviceKey();
-    expect(store.get(DEVICE_KEY_STORAGE_KEY)).toBe(a.secretKey);
-    __resetDeviceKeyCache();
-    const b = await getOrCreateDeviceKey();
-    expect(b).toEqual(a);
-  });
-
-  it('signs jobs that the runtime-side verifier accepts, and rejects tampering', async () => {
-    const job = { id: 'job-1', message_id: 'msg-1', kind: 'chat', payload: { prompt: '안녕', engine: 'codex' } };
-    const sig = await signJobWithDeviceKey(job);
-    const pub = await getDevicePublicKey();
-    expect(verifyJobSignature(job, sig, pub)).toBe(true);
-    // jsonb reorders keys: canonical hashing must make the order irrelevant.
-    expect(verifyJobSignature({ ...job, payload: { engine: 'codex', prompt: '안녕' } }, sig, pub)).toBe(true);
-    expect(verifyJobSignature({ ...job, payload: { prompt: '다른 내용', engine: 'codex' } }, sig, pub)).toBe(false);
-  });
-
-  it('clearDeviceKey removes the secret', async () => {
-    await getOrCreateDeviceKey();
+  it('ignores a corrupt keychain value and clears the secret', async () => {
+    store.set(DEVICE_KEY_STORAGE_KEY, '{nope');
+    expect(await createSecureKeyStore().getDeviceKey()).toBeNull();
+    store.set(DEVICE_KEY_STORAGE_KEY, JSON.stringify({ deviceId: 'x', secretKey: 's', publicKey: 'p' }));
     await clearDeviceKey();
     expect(store.has(DEVICE_KEY_STORAGE_KEY)).toBe(false);
+  });
+});
+
+describe('auth session storage (chunked SecureStore)', () => {
+  beforeEach(() => store.clear());
+
+  it('round-trips a value bigger than one chunk and removes every piece', async () => {
+    const s = createSecureAuthStorage();
+    const big = JSON.stringify({ access_token: 'a'.repeat(5000), user: { id: 'u' } });
+    await s.setItem('sb-tarry-auth-token', big);
+    expect([...store.keys()].length).toBeGreaterThan(2);
+    expect(await s.getItem('sb-tarry-auth-token')).toBe(big);
+    await s.setItem('sb-tarry-auth-token', 'short');
+    expect(await s.getItem('sb-tarry-auth-token')).toBe('short');
+    expect([...store.keys()].length).toBe(2);
+    await s.removeItem('sb-tarry-auth-token');
+    expect([...store.keys()].length).toBe(0);
+    expect(await s.getItem('sb-tarry-auth-token')).toBeNull();
+  });
+});
+
+describe('React Native AES-GCM provider for the relay', () => {
+  it('encrypts and decrypts across chunks and rejects tampering', async () => {
+    const provider = createReactNativeCryptoProvider();
+    const key = new Uint8Array(32).fill(7);
+    const plain = new Uint8Array(2500).map((_, i) => i % 251);
+    const sealed = await encryptBytes(key, plain, { provider, chunkSize: 1000 });
+    expect(sealed.length).toBe(16 + 2500 + 3 * 16);
+    expect(await decryptBytes(key, sealed, { provider })).toEqual(plain);
+    const tampered = sealed.slice();
+    tampered[40] = (tampered[40] ?? 0) ^ 1;
+    await expect(decryptBytes(key, tampered, { provider })).rejects.toThrow();
   });
 });
 
@@ -43,8 +66,8 @@ describe('pairing payload parsing', () => {
     ['123456', '123456'],
     [' 123456\n', '123456'],
     ['tarry://pair?code=654321', '654321'],
-    ['https://tarry.app/pair?x=1&code=222333', '222333'],
-    ['{"code":"010203"}', '010203'],
+    ['https://tarry.app/pair?code=222333', null],
+    ['{"code":"010203"}', null],
     ['12345', null],
     ['hello', null],
     ['tarry://pair?code=12', null],
@@ -77,8 +100,20 @@ describe('file limits (FILE-7)', () => {
 });
 
 describe('push registration', () => {
-  it('returns the native device token when permitted', async () => {
+  it('returns the Expo push token when an EAS project id is configured', async () => {
     const res = await registerForPush();
-    expect(res).toEqual({ status: 'granted', token: 'apns-token-123', tokenType: 'ios' });
+    expect(res).toEqual({ status: 'granted', token: 'ExponentPushToken[test]' });
+  });
+
+  it('skips registration without a project id (no native token is ever saved)', async () => {
+    const constants = jest.requireMock('expo-constants').default as { expoConfig: { extra: unknown } };
+    const saved = constants.expoConfig.extra;
+    constants.expoConfig.extra = {};
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const res = await registerForPush();
+    expect(res.status).toBe('unavailable');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('projectId'));
+    log.mockRestore();
+    constants.expoConfig.extra = saved;
   });
 });

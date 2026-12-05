@@ -122,7 +122,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
             ) : null}
           </View>
         ) : null}
-        {message.surfaceIds.length > 0 ? <SurfaceSlot surfaceIds={message.surfaceIds} /> : null}
+        {message.surfaceIds.length > 0 ? <SurfaceSlot surfaceIds={message.surfaceIds} store={message.surfaces ?? null} fallbackText={message.content} /> : null}
         <View style={styles.meta}>
           {mine && message.delivery === 'queued' ? (
             <View testID="queued-indicator" style={styles.metaItem}>

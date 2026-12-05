@@ -10,6 +10,8 @@ import { TarryDataProvider, useAuth } from '@/data/hooks';
 import { ThemeProvider, useTheme } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
 import { configureNotifications } from '@/native/push';
+import { ClientEffects } from '@/native/ClientEffects';
+import { DEV_ROUTE } from '@/data/env';
 import { useNotificationRouting } from '@/native/notificationRouting';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -25,10 +27,9 @@ function RootNavigator() {
     if (status !== 'loading') void SplashScreen.hideAsync().catch(() => undefined);
   }, [status]);
 
-  // Dev only (screenshots): EXPO_PUBLIC_DEV_ROUTE=/todo jumps there after sign-in.
+  // Dev only (screenshots): EXPO_PUBLIC_DEV_ROUTE=/todo jumps there after sign-in (ignored in release builds).
   useEffect(() => {
-    const route = process.env.EXPO_PUBLIC_DEV_ROUTE;
-    if (signedIn && route) setTimeout(() => router.push(route as never), 600);
+    if (signedIn && DEV_ROUTE) setTimeout(() => router.push(DEV_ROUTE as never), 600);
   }, [signedIn]);
 
   if (status === 'loading') return null;
@@ -36,6 +37,7 @@ function RootNavigator() {
   return (
     <>
       <StatusBar style={t.isDark ? 'light' : 'dark'} />
+      <ClientEffects />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.colors.bg }, animation: 'slide_from_right' }}>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />

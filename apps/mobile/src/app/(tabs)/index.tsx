@@ -9,6 +9,7 @@ import { AgentAvatar } from '@/ui/DogAvatar';
 import { Composer } from '@/features/chat/Composer';
 import { EngineSheet } from '@/features/chat/EngineSheet';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
+import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { engineLabel } from '@/lib/engines';
 import { useToast } from '@/ui/Toast';
 
@@ -37,6 +38,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const offline = !core.online;
 
   return (
+    <ConversationIdContext.Provider value={conversationId}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.sm }}>
         <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={40} />
@@ -112,5 +114,6 @@ function ChatView({ conversationId }: { conversationId: string }) {
       />
       <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} />
     </KeyboardAvoidingView>
+    </ConversationIdContext.Provider>
   );
 }
