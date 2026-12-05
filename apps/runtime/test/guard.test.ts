@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DeviceGuard, RevokedMarker, type RevokedReason } from '../src/device/guard.js';
 import { nullLogger } from '../src/log.js';
 import { Runtime } from '../src/runtime.js';
@@ -90,10 +90,10 @@ describe('DeviceGuard (PRD 4.2 force release)', () => {
       intervalMs: 20,
     });
     g.start();
-    await new Promise((r) => setTimeout(r, 90));
-    expect(db.rpcCalls.length).toBeGreaterThanOrEqual(2);
+    // Wait on observable signals instead of fixed sleeps: wall-clock timing is unreliable under parallel load.
+    await vi.waitFor(() => expect(db.rpcCalls.length).toBeGreaterThanOrEqual(2), { timeout: 5000, interval: 5 });
     db.tables.devices![0]!.revoked_at = '2026-12-05T00:00:00Z';
-    await new Promise((r) => setTimeout(r, 60));
+    await vi.waitFor(() => expect(revoked).toEqual(['revoked_at']), { timeout: 5000, interval: 5 });
     g.stop();
     expect(revoked).toEqual(['revoked_at']);
   });
@@ -121,8 +121,7 @@ describe('Runtime boot refuses a previously revoked device', () => {
     const exits: number[] = [];
     const rt = new Runtime({ config: { nope: true }, status, log: nullLogger, onExit: (c) => void exits.push(c) });
     expect(await rt.start()).toBe(false);
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(exits).toEqual([EXIT.CONFIG]), { timeout: 5000, interval: 5 });
     expect(status.lines.find((l) => l.type === 'error')).toMatchObject({ code: 'config', fatal: true });
-    expect(exits).toEqual([EXIT.CONFIG]);
   });
 });

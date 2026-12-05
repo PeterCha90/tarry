@@ -134,6 +134,33 @@ export type Database = {
         }
         Relationships: []
       }
+      agui_event_blobs: {
+        Row: {
+          created_at: string
+          event: Json
+          id: string
+          run_id: string
+          seq: number | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          event: Json
+          id?: string
+          run_id: string
+          seq?: number | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          event?: Json
+          id?: string
+          run_id?: string
+          seq?: number | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       bookmark_categories: {
         Row: {
           created_at: string
@@ -274,6 +301,39 @@ export type Database = {
         }
         Relationships: []
       }
+      core_release_challenges: {
+        Row: {
+          created_at: string
+          failed_attempts: number
+          locked_until: string | null
+          otp_sent_at: string | null
+          otp_verified_at: string | null
+          password_verified_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          failed_attempts?: number
+          locked_until?: string | null
+          otp_sent_at?: string | null
+          otp_verified_at?: string | null
+          password_verified_at?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          failed_attempts?: number
+          locked_until?: string | null
+          otp_sent_at?: string | null
+          otp_verified_at?: string | null
+          password_verified_at?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       devices: {
         Row: {
           created_at: string
@@ -287,6 +347,7 @@ export type Database = {
           public_key: string | null
           push_token: string | null
           revoked_at: string | null
+          session_id: string | null
           type: string
           updated_at: string
           user_id: string
@@ -303,6 +364,7 @@ export type Database = {
           public_key?: string | null
           push_token?: string | null
           revoked_at?: string | null
+          session_id?: string | null
           type: string
           updated_at?: string
           user_id: string
@@ -319,6 +381,7 @@ export type Database = {
           public_key?: string | null
           push_token?: string | null
           revoked_at?: string | null
+          session_id?: string | null
           type?: string
           updated_at?: string
           user_id?: string
@@ -383,9 +446,12 @@ export type Database = {
           calendar_id: string
           channel_expires_at: string | null
           channel_id: string | null
+          channel_resource_id: string | null
           connected_at: string
           google_email: string | null
+          last_synced_at: string | null
           refresh_token: string
+          sync_error: string | null
           sync_token: string | null
           updated_at: string
           user_id: string
@@ -394,9 +460,12 @@ export type Database = {
           calendar_id?: string
           channel_expires_at?: string | null
           channel_id?: string | null
+          channel_resource_id?: string | null
           connected_at?: string
           google_email?: string | null
+          last_synced_at?: string | null
           refresh_token: string
+          sync_error?: string | null
           sync_token?: string | null
           updated_at?: string
           user_id: string
@@ -405,9 +474,12 @@ export type Database = {
           calendar_id?: string
           channel_expires_at?: string | null
           channel_id?: string | null
+          channel_resource_id?: string | null
           connected_at?: string
           google_email?: string | null
+          last_synced_at?: string | null
           refresh_token?: string
+          sync_error?: string | null
           sync_token?: string | null
           updated_at?: string
           user_id?: string
@@ -535,6 +607,51 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      oauth_states: {
+        Row: {
+          code_verifier: string
+          created_at: string
+          expires_at: string
+          redirect_uri: string
+          state: string
+          user_id: string
+        }
+        Insert: {
+          code_verifier: string
+          created_at?: string
+          expires_at?: string
+          redirect_uri: string
+          state: string
+          user_id: string
+        }
+        Update: {
+          code_verifier?: string
+          created_at?: string
+          expires_at?: string
+          redirect_uri?: string
+          state?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      pairing_attempts: {
+        Row: {
+          created_at: string
+          id: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: never
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          user_id?: string
+        }
+        Relationships: []
       }
       pairing_codes: {
         Row: {
@@ -815,6 +932,8 @@ export type Database = {
           channel_expires_at: string | null
           connected_at: string | null
           google_email: string | null
+          last_synced_at: string | null
+          sync_error: string | null
           updated_at: string | null
           user_id: string | null
         }
@@ -823,6 +942,8 @@ export type Database = {
           channel_expires_at?: string | null
           connected_at?: string | null
           google_email?: string | null
+          last_synced_at?: string | null
+          sync_error?: string | null
           updated_at?: string | null
           user_id?: string | null
         }
@@ -831,6 +952,8 @@ export type Database = {
           channel_expires_at?: string | null
           connected_at?: string | null
           google_email?: string | null
+          last_synced_at?: string | null
+          sync_error?: string | null
           updated_at?: string | null
           user_id?: string | null
         }
@@ -838,6 +961,30 @@ export type Database = {
       }
     }
     Functions: {
+      apply_default_reminders: {
+        Args: {
+          p_id: string
+          p_target_at: string
+          p_type: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      bind_device_session: { Args: { p_device_id: string }; Returns: undefined }
+      claim_due_notifications: {
+        Args: { p_early?: string; p_late?: string; p_limit?: number }
+        Returns: {
+          fire_at: string
+          id: string
+          offset_min: number
+          reminder_id: string
+          target_at: string
+          target_id: string
+          target_type: string
+          title: string
+          user_id: string
+        }[]
+      }
       claim_pairing_code: {
         Args: {
           p_code: string
@@ -858,6 +1005,7 @@ export type Database = {
           public_key: string | null
           push_token: string | null
           revoked_at: string | null
+          session_id: string | null
           type: string
           updated_at: string
           user_id: string
@@ -869,6 +1017,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      cleanup_agui_event_blobs: { Args: never; Returns: number }
       create_pairing_code: {
         Args: { p_device_id?: string }
         Returns: {
@@ -897,8 +1046,20 @@ export type Database = {
         Returns: number
       }
       heartbeat: { Args: { p_device_id: string }; Returns: string }
+      invoke_edge_function: {
+        Args: { p_body?: Json; p_path: string }
+        Returns: number
+      }
       invoke_send_reminders: { Args: never; Returns: number }
       is_active_device: { Args: { p_device_id: string }; Returns: boolean }
+      refresh_reminder_notifications: {
+        Args: { p_reminder_id: string }
+        Returns: undefined
+      }
+      refresh_target_notifications: {
+        Args: { p_id: string; p_type: string }
+        Returns: undefined
+      }
       register_device: {
         Args: {
           p_device_name: string
@@ -918,6 +1079,7 @@ export type Database = {
           public_key: string | null
           push_token: string | null
           revoked_at: string | null
+          session_id: string | null
           type: string
           updated_at: string
           user_id: string
@@ -928,6 +1090,11 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      release_notification: { Args: { p_id: string }; Returns: undefined }
+      reminder_target_time: {
+        Args: { p_id: string; p_type: string }
+        Returns: string
       }
       revoke_device: {
         Args: { p_device_id: string }
@@ -943,6 +1110,7 @@ export type Database = {
           public_key: string | null
           push_token: string | null
           revoked_at: string | null
+          session_id: string | null
           type: string
           updated_at: string
           user_id: string
@@ -953,6 +1121,18 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      revoke_device_session: {
+        Args: { p_session_id: string; p_user_id: string }
+        Returns: boolean
+      }
+      subscription_state: {
+        Args: { p_user_id: string }
+        Returns: {
+          entitled: boolean
+          expires_at: string
+          status: string
+        }[]
       }
     }
     Enums: {

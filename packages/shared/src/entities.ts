@@ -32,7 +32,7 @@ export const JsonSchema: z.ZodType<Json> = z.lazy(() =>
 export const DeviceTypeSchema = z.enum(['pc', 'mobile']);
 export type DeviceType = z.infer<typeof DeviceTypeSchema>;
 
-export const DevicePlatformSchema = z.enum(['macos', 'windows', 'ios', 'android']);
+export const DevicePlatformSchema = z.enum(['macos', 'windows', 'linux', 'ios', 'android']);
 export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
 
 export const MemoryStatusSchema = z.enum(['unavailable', 'off', 'starting', 'ready', 'error']);
@@ -249,6 +249,9 @@ export const GoogleAccountSchema = z.object({
   sync_token: z.string().nullable(),
   channel_id: z.string().nullable(),
   channel_expires_at: TimestampSchema.nullable(),
+  channel_resource_id: z.string().nullable(),
+  last_synced_at: TimestampSchema.nullable(),
+  sync_error: z.string().nullable(),
   connected_at: TimestampSchema,
   updated_at: TimestampSchema,
 });
@@ -260,6 +263,8 @@ export const GoogleAccountPublicSchema = GoogleAccountSchema.pick({
   google_email: true,
   calendar_id: true,
   channel_expires_at: true,
+  last_synced_at: true,
+  sync_error: true,
   connected_at: true,
   updated_at: true,
 });

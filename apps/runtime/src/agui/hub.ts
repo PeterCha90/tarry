@@ -20,6 +20,9 @@ export type EventRef = { table: string; id: string };
 /** Persists an oversized event and returns where it lives. May return null when impossible. */
 export type RefProvider = () => Promise<EventRef | null>;
 
+/** Default home for oversized events: stores the whole envelope event (e.g. in `agui_event_blobs`). */
+export type BlobStore = (env: AguiEnvelope) => Promise<EventRef | null>;
+
 /** Biggest string kept when an oversized event cannot be stored by reference. */
 const SHRINK_STRING_BYTES = 60 * 1024;
 
@@ -37,8 +40,15 @@ export class EventHub {
     private readonly maxBytes = MAX_BROADCAST_BYTES,
   ) {}
 
+  private blobStore: BlobStore | null = null;
+
   setBroadcaster(b: Broadcaster | null): void {
     this.broadcaster = b;
+  }
+
+  /** Where events over the broadcast limit go when the publisher gave no ref provider of its own. */
+  setBlobStore(store: BlobStore | null): void {
+    this.blobStore = store;
   }
 
   onEnvelope(fn: (env: AguiEnvelope) => void): () => void {
@@ -68,7 +78,9 @@ export class EventHub {
     try {
       let payload: AguiBroadcastPayload = env;
       if (exceedsBroadcastLimit(env, this.maxBytes)) {
-        const r = ref ? await ref().catch((e) => (this.log.warn('storing large event failed', errMessage(e)), null)) : null;
+        const warn = (e: unknown) => (this.log.warn('storing large event failed', errMessage(e)), null);
+        let r = ref ? await ref().catch(warn) : null;
+        if (!r && this.blobStore) r = await this.blobStore(env).catch(warn);
         payload = r ? { runId: env.runId, seq: env.seq, ref: r } : shrinkEnvelope(env, this.maxBytes);
       }
       await b.send(payload);

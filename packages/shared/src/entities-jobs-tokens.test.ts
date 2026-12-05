@@ -93,3 +93,15 @@ describe('tokens', () => {
     expect(t.divergingLight).toHaveLength(7);
   });
 });
+
+describe('fix-ups', () => {
+  it('accepts linux devices', async () => {
+    const { DevicePlatformSchema } = await import('./entities.js');
+    expect(DevicePlatformSchema.parse('linux')).toBe('linux');
+  });
+  it('chat payload carries an optional workspace', () => {
+    const r = parseJobPayload('chat', { prompt: 'hi', workspace: 'tarry' });
+    expect(r).toMatchObject({ ok: true, payload: { workspace: 'tarry' } });
+    expect(parseJobPayload('chat', { prompt: 'hi', workspace: 5 }).ok).toBe(false);
+  });
+});
