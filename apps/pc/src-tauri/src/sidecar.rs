@@ -12,10 +12,14 @@ use tauri_plugin_shell::ShellExt;
 pub const EVENT_RUNTIME: &str = "tarry://runtime";
 pub const SIDECAR_NAME: &str = "tarry-runtime";
 
+/// `type` values of the runtime's stdout status lines (apps/runtime/src/status.ts). The legacy
+/// `status` type (`{"type":"status","state":...}`) is still understood.
+pub const STATUS_TYPES: [&str; 8] = ["status", "booting", "ready", "state", "session", "error", "revoked", "stopped"];
+
 /// One stdout line, classified.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Line {
-    /// `{"type":"status", ...}`
+    /// One of [`STATUS_TYPES`].
     Status(Value),
     /// Any other JSON object with a string `type` (e.g. `job`, `error`).
     Event(Value),
@@ -30,7 +34,7 @@ pub fn parse_line(line: &str) -> Option<Line> {
     }
     match serde_json::from_str::<Value>(t) {
         Ok(v @ Value::Object(_)) => match v.get("type").and_then(Value::as_str) {
-            Some("status") => Some(Line::Status(v)),
+            Some(t) if STATUS_TYPES.contains(&t) => Some(Line::Status(v)),
             Some(_) => Some(Line::Event(v)),
             None => Some(Line::Log(t.to_string())),
         },
@@ -61,6 +65,19 @@ pub enum RuntimeState {
 }
 
 pub fn state_from_status(status: &Value) -> RuntimeState {
+    match status.get("type").and_then(Value::as_str) {
+        Some("booting") => return RuntimeState::Starting,
+        Some("ready") | Some("state") => return RuntimeState::Ready,
+        Some("stopped") | Some("revoked") => return RuntimeState::Stopped,
+        Some("error") => {
+            return if status.get("fatal").and_then(Value::as_bool).unwrap_or(false) {
+                RuntimeState::Error
+            } else {
+                RuntimeState::Ready
+            }
+        }
+        _ => {}
+    }
     match status.get("state").and_then(Value::as_str) {
         Some("ready") | Some("busy") | Some("idle") => RuntimeState::Ready,
         Some("starting") => RuntimeState::Starting,
@@ -86,6 +103,10 @@ struct Inner {
     state: Option<RuntimeState>,
     generation: u64,
     last_status: Option<Value>,
+    /// The `ready` line (port, mcpPort, controlToken): the webview needs it after a reload.
+    ready: Option<Value>,
+    /// The `revoked` line: this device was released.
+    revoked: Option<Value>,
     last_config: Option<Value>,
 }
 
@@ -100,6 +121,8 @@ pub struct RuntimeSnapshot {
     pub state: RuntimeState,
     pub running: bool,
     pub last_status: Option<Value>,
+    pub ready: Option<Value>,
+    pub revoked: Option<Value>,
 }
 
 impl RuntimeManager {
@@ -109,6 +132,8 @@ impl RuntimeManager {
             state: g.state.unwrap_or(RuntimeState::Stopped),
             running: g.child.is_some(),
             last_status: g.last_status.clone(),
+            ready: g.ready.clone(),
+            revoked: g.revoked.clone(),
         }
     }
 
@@ -135,6 +160,8 @@ impl RuntimeManager {
             }
             g.generation += 1;
             g.state = Some(RuntimeState::Starting);
+            g.ready = None;
+            g.revoked = None;
             g.last_config = Some(config.clone());
             g.generation
         };
@@ -198,7 +225,7 @@ impl RuntimeManager {
                             g.child = None;
                             expected
                         };
-                        let state = if expected || p.code == Some(0) {
+                        let state = if expected || p.code == Some(0) || p.code == Some(3) {
                             RuntimeState::Stopped
                         } else {
                             RuntimeState::Error
@@ -221,7 +248,20 @@ impl RuntimeManager {
         let Some(parsed) = parse_line(raw) else { return };
         let ev = match parsed {
             Line::Status(v) => {
-                self.set_state(app, generation, state_from_status(&v), Some(v.clone()));
+                let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+                {
+                    let mut g = self.inner.lock().unwrap();
+                    if g.generation == generation {
+                        if ty == "ready" {
+                            g.ready = Some(v.clone());
+                        } else if ty == "revoked" {
+                            g.revoked = Some(v.clone());
+                        }
+                    }
+                }
+                // `session` lines carry tokens: forward them to the webview but never keep them.
+                let keep = if ty == "session" { None } else { Some(v.clone()) };
+                self.set_state(app, generation, state_from_status(&v), keep);
                 RuntimeEvent::Status { status: v }
             }
             Line::Event(v) => RuntimeEvent::Event { event: v },
@@ -290,6 +330,33 @@ mod tests {
             parse_line("  {\"type\":\"status\",\"state\":\"starting\"}\r\n"),
             Some(Line::Status(_))
         ));
+    }
+
+    #[test]
+    fn runtime_status_lines_are_status() {
+        for l in [
+            r#"{"type":"booting"}"#,
+            r#"{"type":"ready","port":1,"mcpPort":2,"controlToken":"t","pid":3,"version":"0"}"#,
+            r#"{"type":"state","state":{"coreOnline":true}}"#,
+            r#"{"type":"session","accessToken":"a","refreshToken":"r","expiresAt":null}"#,
+            r#"{"type":"error","code":"x","message":"m","fatal":false}"#,
+            r#"{"type":"revoked","reason":"revoked_at","deviceId":"d"}"#,
+            r#"{"type":"stopped"}"#,
+        ] {
+            assert!(matches!(parse_line(l), Some(Line::Status(_))), "{l}");
+        }
+    }
+
+    #[test]
+    fn maps_runtime_status_types_to_states() {
+        let st = |v: Value| state_from_status(&v);
+        assert_eq!(st(json!({"type":"booting"})), RuntimeState::Starting);
+        assert_eq!(st(json!({"type":"ready"})), RuntimeState::Ready);
+        assert_eq!(st(json!({"type":"state"})), RuntimeState::Ready);
+        assert_eq!(st(json!({"type":"revoked"})), RuntimeState::Stopped);
+        assert_eq!(st(json!({"type":"stopped"})), RuntimeState::Stopped);
+        assert_eq!(st(json!({"type":"error","fatal":true})), RuntimeState::Error);
+        assert_eq!(st(json!({"type":"error","fatal":false})), RuntimeState::Ready);
     }
 
     #[test]

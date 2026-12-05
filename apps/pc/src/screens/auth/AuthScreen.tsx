@@ -60,7 +60,15 @@ export function AuthScreen() {
     if (mode === 'signUp') {
       void run(async () => {
         const r = await auth.signUp(email.trim(), password);
-        if (r.needsEmailConfirmation) setNotice('메일로 보낸 확인 링크를 눌러 가입을 마쳐 주세요');
+        if (r.needsEmailConfirmation) {
+          // the confirmation mail carries a 6-digit code as well: finish sign-up right here
+          setMode('signIn');
+          setMethod('otp');
+          setOtpSent(true);
+          setCode('');
+          setCooldown(RESEND_SECONDS);
+          setNotice(`${email.trim()}로 보낸 메일의 6자리 코드를 입력해 가입을 마쳐 주세요`);
+        }
       });
     } else if (method === 'password') {
       void run(() => auth.signInWithPassword(email.trim(), password));

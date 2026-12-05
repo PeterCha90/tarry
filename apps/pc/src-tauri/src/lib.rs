@@ -67,6 +67,8 @@ pub fn run() {
             commands::device_public_key,
             commands::device_has_key,
             commands::device_sign,
+            commands::device_secret_key,
+            commands::device_import_key,
             commands::recovery_generate,
             commands::recovery_verify,
             commands::recovery_commit,
@@ -82,6 +84,8 @@ pub fn run() {
             commands::memory_stop,
             commands::memory_status,
             commands::platform_info,
+            commands::save_download,
+            commands::open_external,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tarry");

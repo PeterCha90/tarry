@@ -476,7 +476,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async signOut() {
         authStore.set({ status: 'signedOut' });
       },
-      async requestReauthCode() {
+      async requestReauthCode(_password) {
         await wait();
       },
       async reauthenticate(password, code) {

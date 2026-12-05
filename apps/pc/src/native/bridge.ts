@@ -4,7 +4,7 @@
  * - `createBrowserNative()` is a pure-JS stand-in so the app (and tests/screenshots) run in a
  *   plain browser. It never persists secrets.
  */
-import type { Engine, MemoryStatus } from '@tarry/shared';
+import { generateKeyPair, publicKeyFromSecret, type Engine, type MemoryStatus } from '@tarry/shared';
 
 export interface EngineInfo {
   id: Engine;
@@ -20,12 +20,16 @@ export interface RecoveryKeyView {
   challenge: [number, number];
 }
 
-export type RuntimeState = 'stopped' | 'starting' | 'ready' | 'error';
+export type RuntimeState = 'stopped' | 'starting' | 'ready' | 'error' | 'revoked';
 
 export interface RuntimeSnapshot {
   state: RuntimeState;
   running: boolean;
   lastStatus: Record<string, unknown> | null;
+  /** The runtime's `ready` line (port, mcpPort, controlToken), kept by Rust for reloads. */
+  ready?: Record<string, unknown> | null;
+  /** The runtime's `revoked` line: this device was released. */
+  revoked?: Record<string, unknown> | null;
 }
 
 export type RuntimeEvent =
@@ -56,6 +60,10 @@ export interface NativeApi {
   // device key
   devicePublicKey(): Promise<string>;
   deviceSign(message: string): Promise<string>;
+  /** Device secret (base64 seed) for `signJob` in the webview; null until a key exists. Memory only. */
+  deviceSecretKey(): Promise<string | null>;
+  /** Replace the device key (returns the public key). */
+  deviceImportKey(secretKey: string): Promise<string>;
 
   // recovery key
   recoveryGenerate(): Promise<RecoveryKeyView>;
@@ -82,6 +90,10 @@ export interface NativeApi {
 
   // OS integration
   notify(title: string, body: string): Promise<void>;
+  /** FILE-2: save an incoming file to ~/Downloads/Tarry; resolves with the saved path. */
+  saveDownload(fileName: string, bytes: Uint8Array): Promise<string>;
+  /** Open an https link in the system browser. */
+  openExternal(url: string): Promise<void>;
   autostartEnabled(): Promise<boolean>;
   setAutostart(enabled: boolean): Promise<void>;
   /** `tarry://...` callbacks (email confirmation / OAuth). */
@@ -115,6 +127,8 @@ export async function createTauriNative(): Promise<NativeApi> {
 
     devicePublicKey: () => invoke('device_public_key'),
     deviceSign: (message) => invoke('device_sign', { message }),
+    deviceSecretKey: () => invoke('device_secret_key'),
+    deviceImportKey: (secretKey) => invoke('device_import_key', { secretKey }),
 
     recoveryGenerate: () => invoke('recovery_generate'),
     recoveryVerify: (indices, words) => invoke('recovery_verify', { indices, words }),
@@ -141,6 +155,9 @@ export async function createTauriNative(): Promise<NativeApi> {
       if (!granted) granted = (await n.requestPermission()) === 'granted';
       if (granted) n.sendNotification({ title, body });
     },
+    saveDownload: (fileName, bytes) =>
+      invoke<string>('save_download', bytes, { headers: { 'x-file-name': encodeURIComponent(fileName) } }),
+    openExternal: (url) => invoke('open_external', { url }),
     autostartEnabled: async () => (await import('@tauri-apps/plugin-autostart')).isEnabled(),
     setAutostart: async (enabled) => {
       const a = await import('@tauri-apps/plugin-autostart');
@@ -205,6 +222,17 @@ export interface BrowserNativeOptions {
   /** Simulated installed engines. */
   engines?: EngineInfo[];
   autostart?: boolean;
+  /** Observers for the OS side effects (tests, e2e). */
+  onNotify?: (title: string, body: string) => void;
+  onDownload?: (fileName: string, bytes: Uint8Array) => void;
+  onOpenExternal?: (url: string) => void;
+}
+
+let browserKeyPair: { secretKey: string; publicKey: string } | null = null;
+/** The browser stand-in keeps a real Ed25519 pair in memory so signed jobs verify. */
+function browserKey(): { secretKey: string; publicKey: string } {
+  browserKeyPair ??= generateKeyPair();
+  return browserKeyPair;
 }
 
 export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi {
@@ -237,8 +265,13 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       keys.add(e);
     },
     deleteEngineKey: async (e) => void keys.delete(e),
-    devicePublicKey: async () => 'BROWSER-PREVIEW-PUBLIC-KEY',
+    devicePublicKey: async () => browserKey().publicKey,
     deviceSign: async () => 'BROWSER-PREVIEW-SIGNATURE',
+    deviceSecretKey: async () => browserKey().secretKey,
+    deviceImportKey: async (secretKey) => {
+      browserKeyPair = { secretKey, publicKey: publicKeyFromSecret(secretKey) };
+      return browserKeyPair.publicKey;
+    },
 
     recoveryGenerate: async () => {
       pending = crypto.getRandomValues(new Uint8Array(32));
@@ -303,6 +336,14 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
 
     notify: async (title, body) => {
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body });
+      opts.onNotify?.(title, body);
+    },
+    saveDownload: async (fileName, bytes) => {
+      opts.onDownload?.(fileName, bytes);
+      return `~/Downloads/Tarry/${fileName}`;
+    },
+    openExternal: async (url) => {
+      opts.onOpenExternal?.(url);
     },
     autostartEnabled: async () => autostart,
     setAutostart: async (v) => {
@@ -312,6 +353,19 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
   };
 }
 
+/**
+ * Test seam for browser-driven e2e runs (Playwright): `window.__TARRY_NATIVE__` replaces individual
+ * native calls (e.g. spawn the real runtime binary from the test process). Never present in the app.
+ */
+declare global {
+  interface Window {
+    __TARRY_NATIVE__?: Partial<NativeApi> & { browserOptions?: BrowserNativeOptions };
+  }
+}
+
 export async function createNative(): Promise<NativeApi> {
-  return isTauri() ? createTauriNative() : createBrowserNative();
+  if (isTauri()) return createTauriNative();
+  const hook = typeof window === 'undefined' ? undefined : window.__TARRY_NATIVE__;
+  const { browserOptions, ...overrides } = hook ?? {};
+  return { ...createBrowserNative(browserOptions), ...overrides };
 }

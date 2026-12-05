@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { isOnboardingInProgress, setOnboardingInProgress } from '../../app/onboardingFlag';
 import { Icon } from '../../components/Icon';
-import { Avatar, Card } from '../../components/ui';
+import { Avatar, Banner, Card } from '../../components/ui';
+import { useRuntimeView } from '../../data/live/LiveContext';
 import { useAuth, useCoreStatus, useProfile } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { EnginesStep } from './steps/EnginesStep';
@@ -36,6 +37,7 @@ export function Onboarding() {
   const { state } = useAuth();
   const { profile } = useProfile();
   const navigate = useNavigate();
+  const runtimeView = useRuntimeView();
   const [index, setIndex] = useState(() => (core.registered && isOnboardingInProgress() ? 2 : 0));
   const [finishing, setFinishing] = useState(false);
 
@@ -46,7 +48,7 @@ export function Onboarding() {
   async function finish() {
     setFinishing(true);
     try {
-      // Start the (placeholder, for now) runtime sidecar for the Core Device. Failure is not fatal.
+      // Start the runtime sidecar for the Core Device (the live client builds its config). Failure is not fatal.
       await native.runtimeStart({
         userId: state.status === 'signedIn' ? state.user.id : null,
         engine: core.engine,
@@ -62,6 +64,13 @@ export function Onboarding() {
 
   return (
     <div className="onboard">
+      {runtimeView?.phase === 'revoked' && (
+        <div className="onboard-notice">
+          <Banner tone="warning" icon="alert" title="이 PC는 Core에서 해제됐어요">
+            다른 기기에서 Core를 강제로 해제했어요. 이 PC를 다시 Core로 쓰려면 아래 단계를 진행해 주세요.
+          </Banner>
+        </div>
+      )}
       <aside className="onboard-rail">
         <div className="onboard-brand">
           <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={44} />

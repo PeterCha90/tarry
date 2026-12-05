@@ -7,8 +7,10 @@ import { mkdirSync } from 'node:fs';
 import { createServer } from 'vite';
 import { launch } from './browser.mjs';
 
+// the mock data adapter is only used with VITE_TARRY_MOCK=1
+process.env.VITE_TARRY_MOCK = '1';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const out = process.argv[2] ?? '/Users/peter/orca/projects/tarry/docs/notes';
+const out = process.argv[2] ?? join(root, '..', '..', 'docs', 'notes');
 mkdirSync(out, { recursive: true });
 
 const server = await createServer({ root, server: { port: 1431, strictPort: false, host: '127.0.0.1' }, logLevel: 'error' });

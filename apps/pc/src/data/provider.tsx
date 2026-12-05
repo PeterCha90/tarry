@@ -7,12 +7,17 @@ const NativeContext = createContext<NativeApi | null>(null);
 
 export interface TarryDataProviderProps {
   client: TarryClient;
+  /**
+   * Dispose the client when the provider unmounts (mock data, tests). The live client is created once
+   * for the whole app and must survive React StrictMode's mount / unmount / mount probe.
+   */
+  disposeOnUnmount?: boolean;
   children: ReactNode;
 }
 
 /** Supplies the data client to every hook. Phase 2 passes the `@tarry/client` instance. */
-export function TarryDataProvider({ client, children }: TarryDataProviderProps) {
-  useEffect(() => () => client.dispose(), [client]);
+export function TarryDataProvider({ client, disposeOnUnmount = true, children }: TarryDataProviderProps) {
+  useEffect(() => (disposeOnUnmount ? () => client.dispose() : undefined), [client, disposeOnUnmount]);
   return <ClientContext.Provider value={client}>{children}</ClientContext.Provider>;
 }
 

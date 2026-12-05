@@ -1,4 +1,6 @@
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { useEffect } from 'react';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { OPEN_SCREEN_EVENT } from '../data/live/events';
 import { Spinner } from '../components/ui';
 import { useAuth, useCoreStatus } from '../data/hooks';
 import { AuthScreen } from '../screens/auth/AuthScreen';
@@ -32,6 +34,7 @@ function RequireAuth() {
 /** PRD 4.2: registering this PC as the Core Device is mandatory before using the app. */
 function RequireCore() {
   const core = useCoreStatus();
+  if (core.loading) return <Loading />;
   if (!core.registered || isOnboardingInProgress()) return <Navigate to="/onboarding" replace />;
   return <Outlet />;
 }
@@ -44,7 +47,22 @@ function PublicOnly() {
   return <Outlet />;
 }
 
+/** A2UI `open.screen` -> router. */
+function useOpenScreen() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const known = new Set(['chat', 'todo', 'bookmark', 'calendar', 'memory', 'settings']);
+    const on = (e: Event) => {
+      const screen = (e as CustomEvent<{ screen?: string }>).detail?.screen;
+      if (screen && known.has(screen)) navigate(`/${screen}`);
+    };
+    window.addEventListener(OPEN_SCREEN_EVENT, on);
+    return () => window.removeEventListener(OPEN_SCREEN_EVENT, on);
+  }, [navigate]);
+}
+
 export function App() {
+  useOpenScreen();
   return (
     <Routes>
       <Route element={<PublicOnly />}>

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Engine } from '@tarry/shared';
 import { Badge, Banner, Button, Select, Spinner, StatusDot, Switch, errMessage, useToast } from '../../components/ui';
 import { useCoreStatus, useSettings, useAuth } from '../../data/hooks';
+import { useRuntimeView } from '../../data/live/LiveContext';
 import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import type { EngineInfo, MemorySnapshot, RuntimeSnapshot } from '../../native/bridge';
 
 const RUNTIME_LABEL: Record<RuntimeSnapshot['state'], { text: string; status: 'online' | 'offline' | 'busy' | 'error' }> = {
+  revoked: { text: '해제됨', status: 'error' },
   ready: { text: '실행 중', status: 'online' },
   starting: { text: '시작하는 중', status: 'busy' },
   stopped: { text: '멈춤', status: 'offline' },
@@ -77,13 +79,16 @@ export function CoreSection() {
     }
   }
 
-  const rt = runtime ? RUNTIME_LABEL[runtime.state] : null;
+  const view = useRuntimeView();
+  const rt = view?.phase === 'revoked' ? RUNTIME_LABEL.revoked : runtime ? RUNTIME_LABEL[runtime.state] : null;
   const memOn = memory?.status === 'ready' || memory?.status === 'starting';
   const userId = state.status === 'signedIn' ? state.user.id : null;
 
   return (
     <div className="stack">
       {error && <Banner tone="danger" icon="alert">{error}</Banner>}
+      {view?.phase === 'revoked' && <Banner tone="warning" icon="alert" title="이 PC는 Core에서 해제됐어요">다른 기기에서 Core를 강제로 해제해서 런타임이 멈췄어요. 이 PC를 다시 Core로 쓰려면 설정을 처음부터 진행해 주세요.</Banner>}
+      {view?.phase === 'error' && view.error && <Banner tone="danger" icon="alert" title="런타임에 문제가 생겼어요">{view.error}</Banner>}
 
       <div className="setting-row">
         <div className="grow">
