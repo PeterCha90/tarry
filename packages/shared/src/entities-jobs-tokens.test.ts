@@ -5,10 +5,11 @@ import * as t from './tokens/index.js';
 
 const id = '3f9a1c2e-5b7d-4e8f-9a0b-1c2d3e4f5a6b';
 const ts = '2026-12-05T09:00:00.123456+00:00';
+const T = { created_at: ts, updated_at: ts };
 
 describe('entities', () => {
   it('parses a todo row with PostgREST timestamps', () => {
-    const r = TodoSchema.parse({ id, user_id: id, category_id: null, title: 't', due_at: ts, done: false });
+    const r = TodoSchema.parse({ id, user_id: id, category_id: null, title: 't', due_at: ts, done: false, done_at: null, ...T });
     expect(r.title).toBe('t');
   });
   it('rejects bad uuid / timestamp', () => {
@@ -19,16 +20,16 @@ describe('entities', () => {
     expect(
       DeviceSchema.safeParse({
         id, user_id: id, type: 'pc', name: 'Mac', is_core: true, push_token: null, last_seen_at: ts,
-        memory_enabled: true, memory_status: 'ready', public_key: 'AAAA', revoked_at: null, platform: 'macos',
+        memory_enabled: true, memory_status: 'ready', public_key: 'AAAA', revoked_at: null, platform: 'macos', ...T,
       }).success,
     ).toBe(true);
     expect(
       MessageSchema.safeParse({
         id, user_id: id, conversation_id: id, role: 'agent', content: '', engine: null, device_id: null,
-        run_id: null, status: 'streaming', surface_ids: [], created_at: ts,
+        run_id: null, status: 'streaming', surface_ids: [], ...T,
       }).success,
     ).toBe(true);
-    expect(ReminderSchema.safeParse({ id, user_id: id, target_type: 'todo', target_id: id, offset_min: -1, is_default: true }).success).toBe(false);
+    expect(ReminderSchema.safeParse({ id, user_id: id, target_type: 'todo', target_id: id, offset_min: -1, is_default: true, created_at: ts }).success).toBe(false);
   });
   it('agent job requires a known kind', () => {
     expect(AgentJobSchema.shape.kind.safeParse('chat').success).toBe(true);
