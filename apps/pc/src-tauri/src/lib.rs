@@ -1,0 +1,88 @@
+mod ai_memory;
+mod commands;
+mod device_key;
+mod engines;
+mod error;
+mod keychain;
+mod recovery;
+mod sidecar;
+mod tray;
+
+use std::sync::{Arc, Mutex};
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut builder = tauri::Builder::default();
+
+    // Single instance must be registered first. With the `deep-link` feature it forwards
+    // `tarry://` URLs opened while the app is already running to the first instance.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main_window(app);
+        }));
+    }
+
+    builder
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
+        .manage(commands::Keychain(Arc::new(keychain::OsKeychain)))
+        .manage(recovery::RecoveryState::default())
+        .manage(sidecar::RuntimeManager::default())
+        .manage(ai_memory::MemoryManager::default())
+        .manage(tray::TrayState { core_item: Mutex::new(None) })
+        .setup(|app| {
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                // Dev builds are not installed, so register the scheme at runtime.
+                let _ = app.deep_link().register_all();
+            }
+            tray::build(app.handle())?;
+            if std::env::args().any(|a| a == "--minimized") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+            Ok(())
+        })
+        // The Core Device keeps running in the tray when the window is closed.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let _ = window.hide();
+                api.prevent_close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::secret_set,
+            commands::secret_exists,
+            commands::secret_delete,
+            commands::device_public_key,
+            commands::device_has_key,
+            commands::device_sign,
+            commands::recovery_generate,
+            commands::recovery_verify,
+            commands::recovery_commit,
+            commands::recovery_discard,
+            commands::recovery_restore,
+            commands::engines_detect,
+            commands::runtime_start,
+            commands::runtime_stop,
+            commands::runtime_restart,
+            commands::runtime_status,
+            commands::runtime_send,
+            commands::memory_start,
+            commands::memory_stop,
+            commands::memory_status,
+            commands::platform_info,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Tarry");
+}
