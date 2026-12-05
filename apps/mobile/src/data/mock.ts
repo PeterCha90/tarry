@@ -1,0 +1,761 @@
+/**
+ * In-memory adapter for every data port, so the whole app runs with no backend.
+ * Also used by the jest tests. Mock-only affordances (documented in the UI in dev builds):
+ *  - pairing code `123456`, email OTP / force-release code `123456`
+ *  - passwords need 8+ characters
+ *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
+ */
+import { planReminders, type Engine, type Todo, type CalendarEvent, type Device, type Bookmark } from '@tarry/shared';
+import type {
+  AuthState,
+  BookmarksState,
+  CalendarState,
+  ChatMessage,
+  CoreStatus,
+  DevicesState,
+  MemoryItem,
+  MemoryState,
+  ProfileState,
+  RemindersState,
+  Result,
+  TarryPorts,
+  TodosState,
+  PlanSummary,
+} from './ports';
+import { summarizePlan } from './ports';
+import { createStore, uid } from './store';
+
+export interface MockOptions {
+  now?: () => number;
+  /** Delay between streamed chunks; 0 completes replies synchronously. */
+  streamDelayMs?: number;
+  /** Simulated latency of jobs / network calls; 0 resolves immediately. */
+  latencyMs?: number;
+  coreOnline?: boolean;
+  signedIn?: boolean;
+  paired?: boolean;
+  googleConnected?: boolean;
+  /** Seed demo content. */
+  seed?: boolean;
+}
+
+export interface MockControls {
+  setCoreOnline(online: boolean): void;
+  isCoreOnline(): boolean;
+}
+
+const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
+const okVoid = (): Result => ({ ok: true, value: undefined });
+const fail = (error: string): Result<never> => ({ ok: false, error });
+
+const MIN = 60_000;
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+
+const MOCK_USER_ID = '00000000-0000-4000-8000-000000000001';
+const MOCK_CODE = '123456';
+
+export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; controls: MockControls } {
+  const now = opts.now ?? Date.now;
+  const streamDelay = opts.streamDelayMs ?? 30;
+  const latency = opts.latencyMs ?? 250;
+  const seed = opts.seed ?? true;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const wait = (ms = latency) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
+
+  const userId = MOCK_USER_ID;
+  let coreOnline = opts.coreOnline ?? true;
+
+  // ---- devices ---------------------------------------------------------------
+  const coreDevice: Device = {
+    id: uid(),
+    user_id: userId,
+    type: 'pc',
+    name: seed ? '집 맥북 프로' : 'Core PC',
+    is_core: true,
+    push_token: null,
+    last_seen_at: iso(now()),
+    memory_enabled: true,
+    memory_status: 'ready',
+    public_key: null,
+    revoked_at: null,
+    platform: 'macos',
+    created_at: iso(now() - 30 * DAY),
+    updated_at: iso(now()),
+  };
+  const extraPc: Device = {
+    ...coreDevice,
+    id: uid(),
+    name: '회사 노트북',
+    is_core: false,
+    platform: 'windows',
+    memory_enabled: false,
+    memory_status: 'off',
+    created_at: iso(now() - 9 * DAY),
+  };
+  const mobileSelf: Device = {
+    ...coreDevice,
+    id: uid(),
+    type: 'mobile',
+    name: '내 iPhone',
+    is_core: false,
+    platform: 'ios',
+    memory_enabled: false,
+    memory_status: 'off',
+    created_at: iso(now() - 2 * DAY),
+  };
+
+  const paired = opts.paired ?? true;
+  const devicesStore = createStore<DevicesState>({
+    loading: false,
+    devices: seed ? (paired ? [coreDevice, extraPc, mobileSelf] : [coreDevice, extraPc]) : paired ? [coreDevice, mobileSelf] : [coreDevice],
+    thisDeviceId: paired ? mobileSelf.id : null,
+  });
+
+  const coreStore = createStore<CoreStatus>({
+    online: coreOnline,
+    hasCore: true,
+    coreName: coreDevice.name,
+    engine: 'claude-code',
+    availableEngines: ['claude-code', 'codex', 'ollama'],
+    queueLength: 0,
+    memoryStatus: 'ready',
+    lastSeenAt: iso(now()),
+  });
+
+  // ---- auth ------------------------------------------------------------------
+  const authStore = createStore<AuthState>(
+    opts.signedIn ?? false
+      ? { status: 'signedIn', session: { userId, email: 'peter@example.com' } }
+      : { status: 'signedOut', session: null },
+  );
+  const signIn = (email: string) => authStore.set({ status: 'signedIn', session: { userId, email } });
+  const emailOk = (e: string) => /^\S+@\S+\.\S+$/.test(e.trim());
+
+  // ---- profile ---------------------------------------------------------------
+  const profileStore = createStore<ProfileState>({
+    loading: false,
+    profile: {
+      id: userId,
+      email: 'peter@example.com',
+      display_name: seed ? '피터' : null,
+      locale: 'ko',
+      created_at: iso(now() - 40 * DAY),
+      updated_at: iso(now()),
+    },
+    agent: { user_id: userId, name: '태리', image_url: null, preset_id: 'dog-01', updated_at: iso(now()) },
+  });
+
+  // ---- reminders -------------------------------------------------------------
+  const remindersStore = createStore<RemindersState>({ defaults: [120], byTarget: {} });
+  const offsetsFor = (explicit: number[] | undefined) => explicit ?? remindersStore.getSnapshot().defaults;
+  const planFor = (targetAt: string | null, offsets: number[], kind: 'due' | 'start'): PlanSummary | null => {
+    if (!targetAt || offsets.length === 0) return null;
+    return summarizePlan(planReminders({ targetAt, offsetsMin: offsets, now: now(), kind }));
+  };
+
+  // ---- todos -----------------------------------------------------------------
+  const t0 = now();
+  const catWork = { id: uid(), user_id: userId, name: '업무', sort_order: 0, created_at: iso(t0), updated_at: iso(t0) };
+  const catLife = { id: uid(), user_id: userId, name: '개인', sort_order: 1, created_at: iso(t0), updated_at: iso(t0) };
+  const catShop = { id: uid(), user_id: userId, name: '장보기', sort_order: 2, created_at: iso(t0), updated_at: iso(t0) };
+  const mkTodo = (title: string, categoryId: string | null, dueAt: string | null, done = false, ageMin = 0): Todo => ({
+    id: uid(),
+    user_id: userId,
+    category_id: categoryId,
+    title,
+    due_at: dueAt,
+    done,
+    done_at: done ? iso(t0 - HOUR) : null,
+    created_at: iso(t0 - ageMin * MIN),
+    updated_at: iso(t0 - ageMin * MIN),
+  });
+  const todosStore = createStore<TodosState>({
+    loading: false,
+    categories: seed ? [catWork, catLife, catShop] : [],
+    todos: seed
+      ? [
+          mkTodo('주간 보고서 쓰기', catWork.id, iso(t0 + 26 * HOUR), false, 300),
+          mkTodo('디자인 시안 리뷰 답장', catWork.id, iso(t0 + 3 * HOUR), false, 200),
+          mkTodo('치과 예약 전화하기', catLife.id, iso(t0 + 2 * DAY), false, 100),
+          mkTodo('우유, 계란, 식빵 사기', catShop.id, null, false, 50),
+          mkTodo('운동화 세탁', catLife.id, null, true, 400),
+        ]
+      : [],
+  });
+
+  // ---- bookmarks -------------------------------------------------------------
+  const bmDev = { id: uid(), user_id: userId, name: '개발', created_at: iso(t0), updated_at: iso(t0) };
+  const bmRead = { id: uid(), user_id: userId, name: '읽을거리', created_at: iso(t0), updated_at: iso(t0) };
+  const mkBm = (url: string, title: string | null, description: string | null, categoryId: string | null, isRead = false, ageMin = 0): Bookmark => ({
+    id: uid(),
+    user_id: userId,
+    category_id: categoryId,
+    url,
+    title,
+    description,
+    thumbnail: null,
+    is_read: isRead,
+    created_at: iso(t0 - ageMin * MIN),
+    updated_at: iso(t0 - ageMin * MIN),
+  });
+  const bookmarksStore = createStore<BookmarksState>({
+    loading: false,
+    categories: seed ? [bmDev, bmRead] : [],
+    bookmarks: seed
+      ? [
+          mkBm('https://react.dev/blog', 'React 블로그', '리액트 팀의 새 소식과 릴리스 노트', bmDev.id, false, 20),
+          mkBm('https://expo.dev/changelog', 'Expo Changelog', 'Expo SDK 업데이트 내역', bmDev.id, true, 700),
+          mkBm('https://www.gq.com/story/example', '주말에 읽기 좋은 긴 글', '느리게 사는 법에 대한 에세이', bmRead.id, false, 1500),
+          mkBm('https://example.com/unsorted', null, null, null, false, 5),
+        ]
+      : [],
+  });
+
+  // ---- calendar --------------------------------------------------------------
+  const startOfToday = new Date(t0);
+  startOfToday.setHours(0, 0, 0, 0);
+  const sod = startOfToday.getTime();
+  const mkEvent = (title: string, startMs: number, durMin: number, location: string | null = null, allDay = false): CalendarEvent => ({
+    id: uid(),
+    user_id: userId,
+    google_event_id: `g_${uid().slice(0, 8)}`,
+    title,
+    description: null,
+    location,
+    all_day: allDay,
+    start_at: iso(startMs),
+    end_at: iso(startMs + durMin * MIN),
+    synced_at: iso(t0),
+    created_at: iso(t0),
+    updated_at: iso(t0),
+  });
+  const calendarStore = createStore<CalendarState>({
+    loading: false,
+    google: opts.googleConnected
+      ? { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, connected_at: iso(t0), updated_at: iso(t0) }
+      : null,
+    events: [],
+  });
+  const demoEvents = (): CalendarEvent[] =>
+    seed
+      ? [
+          mkEvent('팀 스탠드업', sod + 10 * HOUR, 30, '구글 밋'),
+          mkEvent('점심 약속', sod + 12.5 * HOUR, 90, '성수동'),
+          mkEvent('치과', sod + DAY + 15 * HOUR, 60, '강남 치과'),
+          mkEvent('제품 회의', sod + 2 * DAY + 14 * HOUR, 60),
+          mkEvent('엄마 생신', sod + 4 * DAY, 24 * 60, null, true),
+        ]
+      : [];
+  if (opts.googleConnected) calendarStore.update((s) => ({ ...s, events: demoEvents() }));
+
+  // ---- memory ----------------------------------------------------------------
+  const memoryItems: MemoryItem[] = seed
+    ? [
+        { path: 'tarry/assistant/preferences', title: '선호하는 응답 스타일', snippet: '짧고 친근한 말투를 좋아함. 목록은 3개 이내로.', project: 'tarry/assistant', updatedAt: iso(t0 - 2 * DAY) },
+        { path: 'tarry/assistant/dentist', title: '치과 정보', snippet: '강남 치과, 정기검진은 6개월마다. 오후 3시 이후 선호.', project: 'tarry/assistant', updatedAt: iso(t0 - 6 * DAY) },
+        { path: 'tarry/tarry-app/decisions', title: 'Tarry 앱 결정사항', snippet: 'Expo + Supabase, Core PC에서만 에이전트 실행.', project: 'tarry/tarry-app', updatedAt: iso(t0 - 1 * DAY) },
+      ]
+    : [];
+  const memoryStore = createStore<MemoryState>({ status: 'idle', items: [], query: '', error: null });
+  const memoryUnavailable = () => ['unavailable', 'off', 'error'].includes(coreStore.getSnapshot().memoryStatus);
+
+  // ---- chat ------------------------------------------------------------------
+  const conv = { id: uid(), user_id: userId, title: '새 대화', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
+  const conversationsStore = createStore([conv]);
+  const messageStores = new Map<string, ReturnType<typeof createStore<ChatMessage[]>>>();
+  const messagesOf = (id: string) => {
+    let s = messageStores.get(id);
+    if (!s) {
+      s = createStore<ChatMessage[]>([]);
+      messageStores.set(id, s);
+    }
+    return s;
+  };
+  const mkMsg = (p: Partial<ChatMessage> & Pick<ChatMessage, 'role' | 'content'>): ChatMessage => ({
+    id: uid(),
+    status: 'complete',
+    createdAt: iso(now()),
+    engine: null,
+    toolCalls: [],
+    attachments: [],
+    surfaceIds: [],
+    delivery: 'sent',
+    ...p,
+  });
+  if (seed) {
+    messagesOf(conv.id).set([
+      mkMsg({ role: 'agent', content: '안녕하세요! 저는 태리예요. 할 일, 북마크, 일정을 편하게 맡겨 주세요.', engine: 'claude-code', createdAt: iso(t0 - HOUR) }),
+    ]);
+  }
+
+  const queuedJobs: { conversationId: string; messageId: string; text: string; engine: Engine | null }[] = [];
+  const syncQueueLength = () => coreStore.update((c) => ({ ...c, queueLength: queuedJobs.length }));
+
+  function addTodoFromChat(title: string): Todo {
+    const todo = mkTodo(title, null, null, false, 0);
+    todosStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
+    return todo;
+  }
+  function addBookmarkFromChat(url: string): Bookmark {
+    const host = url.replace(/^https?:\/\//, '').split('/')[0] ?? url;
+    const bm = mkBm(url, host, null, bookmarksStore.getSnapshot().categories[0]?.id ?? null, false, 0);
+    bookmarksStore.update((s) => ({ ...s, bookmarks: [bm, ...s.bookmarks] }));
+    return bm;
+  }
+
+  async function runJob(job: (typeof queuedJobs)[number]) {
+    const store = messagesOf(job.conversationId);
+    store.update((list) => list.map((m) => (m.id === job.messageId ? { ...m, delivery: 'sent' as const } : m)));
+    const url = job.text.match(/https?:\/\/\S+/)?.[0];
+    const todoMatch = !url && /(까지|할 일|해야)/.test(job.text);
+    const toolId = uid();
+    let reply: string;
+    let tool: { name: string; label: string } | null = null;
+    if (url) {
+      const bm = addBookmarkFromChat(url);
+      tool = { name: 'save_bookmark', label: `북마크 저장 · ${bm.title ?? url}` };
+      reply = '링크를 저장했어요. 나중에 Bookmark 탭에서 볼 수 있어요.';
+    } else if (todoMatch) {
+      const title = job.text.replace(/(까지|해야 해|해야해)/g, '').trim() || job.text;
+      addTodoFromChat(title);
+      tool = { name: 'create_todo', label: `할 일 만들기 · ${title}` };
+      reply = `"${title}" 할 일에 추가했어요.`;
+    } else {
+      reply = `알겠어요! "${job.text}" 에 대해 도와드릴게요. 지금은 목업 응답이라 실제 AI는 연결되지 않았어요.`;
+    }
+    const agentId = uid();
+    const engine = job.engine ?? coreStore.getSnapshot().engine;
+    store.update((list) => [
+      ...list,
+      mkMsg({
+        id: agentId,
+        role: 'agent',
+        content: '',
+        status: 'streaming',
+        engine,
+        toolCalls: tool ? [{ id: toolId, name: tool.name, label: tool.label, status: 'running' }] : [],
+      }),
+    ]);
+    const patch = (fn: (m: ChatMessage) => ChatMessage) => store.update((list) => list.map((m) => (m.id === agentId ? fn(m) : m)));
+    if (streamDelay <= 0) {
+      patch((m) => ({ ...m, content: reply, status: 'complete', toolCalls: m.toolCalls.map((t) => ({ ...t, status: 'done' as const })) }));
+      return;
+    }
+    await wait(streamDelay * 6);
+    patch((m) => ({ ...m, toolCalls: m.toolCalls.map((t) => ({ ...t, status: 'done' as const })) }));
+    const chars = [...reply];
+    for (let i = 0; i < chars.length; i += 3) {
+      await wait(streamDelay);
+      const part = chars.slice(0, i + 3).join('');
+      patch((m) => ({ ...m, content: part }));
+    }
+    patch((m) => ({ ...m, status: 'complete' }));
+  }
+
+  function drainQueue() {
+    if (!coreOnline) return;
+    const jobs = queuedJobs.splice(0, queuedJobs.length);
+    syncQueueLength();
+    // FIFO, sequential.
+    void jobs.reduce((p, j) => p.then(() => runJob(j)), Promise.resolve());
+  }
+
+  // ---- assemble ports --------------------------------------------------------
+  const ports: TarryPorts = {
+    auth: {
+      state: authStore,
+      async signInWithPassword(email, password) {
+        await wait();
+        if (!emailOk(email)) return fail('이메일 형식을 확인해 주세요');
+        if (password.length < 8) return fail('이메일 또는 비밀번호가 맞지 않아요');
+        signIn(email.trim());
+        return okVoid();
+      },
+      async signUp(email, password) {
+        await wait();
+        if (!emailOk(email)) return fail('이메일 형식을 확인해 주세요');
+        if (password.length < 8) return fail('비밀번호는 8자 이상이어야 해요');
+        return ok({ needsEmailConfirmation: true });
+      },
+      async requestEmailOtp(email) {
+        await wait();
+        return emailOk(email) ? okVoid() : fail('이메일 형식을 확인해 주세요');
+      },
+      async verifyEmailOtp(email, code) {
+        await wait();
+        if (code !== MOCK_CODE) return fail('코드가 맞지 않아요. 다시 확인해 주세요');
+        signIn(email.trim());
+        return okVoid();
+      },
+      async handleAuthCallbackUrl(url) {
+        await wait(0);
+        if (!url.includes('auth/callback')) return fail('알 수 없는 링크예요');
+        signIn('peter@example.com');
+        return okVoid();
+      },
+      async signOut() {
+        authStore.set({ status: 'signedOut', session: null });
+      },
+    },
+
+    devices: {
+      state: devicesStore,
+      async pairWithCode(code, device) {
+        await wait();
+        if (code !== MOCK_CODE) return fail('코드가 맞지 않거나 만료됐어요. PC에서 새 코드를 만들어 주세요');
+        const row: Device = {
+          ...mobileSelf,
+          id: uid(),
+          name: device.name,
+          platform: device.platform,
+          public_key: device.publicKey,
+          created_at: iso(now()),
+        };
+        devicesStore.update((s) => ({ ...s, devices: [...s.devices, row], thisDeviceId: row.id }));
+        return ok({ deviceId: row.id });
+      },
+      async updatePushToken(token) {
+        const id = devicesStore.getSnapshot().thisDeviceId;
+        if (!id) return;
+        devicesStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, push_token: token } : d)) }));
+      },
+      async revokeDevice(deviceId) {
+        await wait();
+        const target = devicesStore.getSnapshot().devices.find((d) => d.id === deviceId);
+        if (!target) return fail('기기를 찾을 수 없어요');
+        if (target.is_core) return fail('Core PC는 이전 또는 강제 해제로만 해제할 수 있어요');
+        devicesStore.update((s) => ({ ...s, devices: s.devices.filter((d) => d.id !== deviceId) }));
+        return okVoid();
+      },
+      async requestForceReleaseCode() {
+        await wait();
+        return okVoid();
+      },
+      async forceReleaseCore({ password, emailCode }) {
+        await wait();
+        if (password.length < 8) return fail('비밀번호가 맞지 않아요');
+        if (emailCode !== MOCK_CODE) return fail('인증 코드가 맞지 않아요');
+        devicesStore.update((s) => ({
+          ...s,
+          devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
+        }));
+        coreOnline = false;
+        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable' });
+        return okVoid();
+      },
+    },
+
+    core: {
+      state: coreStore,
+      async selectEngine(engine) {
+        coreStore.update((c) => (c.availableEngines.includes(engine) ? { ...c, engine } : c));
+      },
+    },
+
+    chat: {
+      conversations: conversationsStore,
+      messages: (id) => messagesOf(id),
+      async createConversation() {
+        const c = { id: uid(), user_id: userId, title: '새 대화', created_at: iso(now()), updated_at: iso(now()) };
+        conversationsStore.update((l) => [c, ...l]);
+        return c;
+      },
+      async send({ conversationId, text, engine, attachments }) {
+        const trimmed = text.trim();
+        if (!trimmed && !(attachments?.length)) return fail('보낼 내용이 없어요');
+        const queued = !coreOnline;
+        const message = mkMsg({
+          role: 'user',
+          content: trimmed,
+          delivery: queued ? 'queued' : 'sent',
+          attachments: (attachments ?? []).map((a) => ({
+            id: uid(),
+            name: a.name,
+            mimeType: a.mimeType,
+            size: a.size,
+            kind: a.kind,
+            uri: a.uri,
+            transfer: 'ready' as const,
+          })),
+        });
+        messagesOf(conversationId).update((l) => [...l, message]);
+        const job = { conversationId, messageId: message.id, text: trimmed, engine: engine ?? null };
+        if (queued) {
+          queuedJobs.push(job);
+          syncQueueLength();
+        } else {
+          void runJob(job);
+        }
+        return ok({ messageId: message.id });
+      },
+      async deleteConversation(id) {
+        conversationsStore.update((l) => l.filter((c) => c.id !== id));
+        messageStores.delete(id);
+        return okVoid();
+      },
+      async deleteMessagesBefore(id, before) {
+        const cut = Date.parse(before);
+        messagesOf(id).update((l) => l.filter((m) => Date.parse(m.createdAt) >= cut));
+        return okVoid();
+      },
+    },
+
+    todos: {
+      state: todosStore,
+      async createTodo(input) {
+        const title = input.title.trim();
+        if (!title) return fail('할 일을 입력해 주세요');
+        const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0);
+        todosStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
+        const offsets = input.dueAt ? offsetsFor(input.reminderOffsetsMin) : [];
+        if (input.reminderOffsetsMin) {
+          remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`todo:${todo.id}`]: input.reminderOffsetsMin! } }));
+        }
+        return ok({ todo, plan: planFor(input.dueAt, offsets, 'due') });
+      },
+      async updateTodo(id, patch) {
+        const prev = todosStore.getSnapshot().todos.find((t) => t.id === id);
+        if (!prev) return fail('할 일을 찾을 수 없어요');
+        const next: Todo = {
+          ...prev,
+          title: patch.title !== undefined ? patch.title.trim() || prev.title : prev.title,
+          category_id: patch.categoryId !== undefined ? patch.categoryId : prev.category_id,
+          due_at: patch.dueAt !== undefined ? patch.dueAt : prev.due_at,
+          updated_at: iso(now()),
+        };
+        todosStore.update((s) => ({ ...s, todos: s.todos.map((t) => (t.id === id ? next : t)) }));
+        if (patch.reminderOffsetsMin) {
+          remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`todo:${id}`]: patch.reminderOffsetsMin! } }));
+        }
+        const offsets = remindersStore.getSnapshot().byTarget[`todo:${id}`];
+        return ok({ todo: next, plan: planFor(next.due_at, offsetsFor(offsets), 'due') });
+      },
+      async setDone(id, done) {
+        todosStore.update((s) => ({
+          ...s,
+          todos: s.todos.map((t) => (t.id === id ? { ...t, done, done_at: done ? iso(now()) : null, updated_at: iso(now()) } : t)),
+        }));
+        return okVoid();
+      },
+      async deleteTodo(id) {
+        todosStore.update((s) => ({ ...s, todos: s.todos.filter((t) => t.id !== id) }));
+        return okVoid();
+      },
+      async restoreTodo(todo) {
+        todosStore.update((s) => (s.todos.some((t) => t.id === todo.id) ? s : { ...s, todos: [todo, ...s.todos] }));
+        return okVoid();
+      },
+      async createCategory(name) {
+        const n = name.trim();
+        if (!n) return fail('카테고리 이름을 입력해 주세요');
+        if (todosStore.getSnapshot().categories.some((c) => c.name === n)) return fail('이미 있는 카테고리예요');
+        const row = { id: uid(), user_id: userId, name: n, sort_order: todosStore.getSnapshot().categories.length, created_at: iso(now()), updated_at: iso(now()) };
+        todosStore.update((s) => ({ ...s, categories: [...s.categories, row] }));
+        return ok(row);
+      },
+      async renameCategory(id, name) {
+        const n = name.trim();
+        if (!n) return fail('카테고리 이름을 입력해 주세요');
+        todosStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
+        return okVoid();
+      },
+      async deleteCategory(id) {
+        todosStore.update((s) => ({
+          ...s,
+          categories: s.categories.filter((c) => c.id !== id),
+          todos: s.todos.map((t) => (t.category_id === id ? { ...t, category_id: null } : t)),
+        }));
+        return okVoid();
+      },
+    },
+
+    reminders: {
+      state: remindersStore,
+      async setDefaults(offsetsMin) {
+        if (offsetsMin.length > 5) return fail('알림은 최대 5개까지 설정할 수 있어요');
+        remindersStore.update((s) => ({ ...s, defaults: [...offsetsMin].sort((a, b) => b - a) }));
+        return okVoid();
+      },
+      async setForTarget(type, id, offsetsMin) {
+        if (offsetsMin.length > 5) return fail('알림은 최대 5개까지 설정할 수 있어요');
+        remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`${type}:${id}`]: offsetsMin } }));
+        return okVoid();
+      },
+    },
+
+    bookmarks: {
+      state: bookmarksStore,
+      async add(url) {
+        const u = url.trim();
+        if (!/^https?:\/\/\S+\.\S+/.test(u)) return fail('올바른 링크를 입력해 주세요');
+        await wait();
+        const bm = mkBm(u, u.replace(/^https?:\/\//, '').split('/')[0] ?? u, null, null, false, 0);
+        bookmarksStore.update((s) => ({ ...s, bookmarks: [bm, ...s.bookmarks] }));
+        return ok(bm);
+      },
+      async setRead(id, isRead) {
+        bookmarksStore.update((s) => ({ ...s, bookmarks: s.bookmarks.map((b) => (b.id === id ? { ...b, is_read: isRead } : b)) }));
+        return okVoid();
+      },
+      async setCategory(id, categoryId) {
+        bookmarksStore.update((s) => ({ ...s, bookmarks: s.bookmarks.map((b) => (b.id === id ? { ...b, category_id: categoryId } : b)) }));
+        return okVoid();
+      },
+      async remove(id) {
+        bookmarksStore.update((s) => ({ ...s, bookmarks: s.bookmarks.filter((b) => b.id !== id) }));
+        return okVoid();
+      },
+      async createCategory(name) {
+        const n = name.trim();
+        if (!n) return fail('카테고리 이름을 입력해 주세요');
+        const row = { id: uid(), user_id: userId, name: n, created_at: iso(now()), updated_at: iso(now()) };
+        bookmarksStore.update((s) => ({ ...s, categories: [...s.categories, row] }));
+        return ok(row);
+      },
+      async renameCategory(id, name) {
+        const n = name.trim();
+        if (!n) return fail('카테고리 이름을 입력해 주세요');
+        bookmarksStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
+        return okVoid();
+      },
+    },
+
+    calendar: {
+      state: calendarStore,
+      async connectGoogle() {
+        await wait(latency * 2);
+        calendarStore.set({
+          loading: false,
+          google: { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, connected_at: iso(now()), updated_at: iso(now()) },
+          events: demoEvents(),
+        });
+        return okVoid();
+      },
+      async createEvent(input) {
+        if (!input.title.trim()) return fail('제목을 입력해 주세요');
+        if (Date.parse(input.endAt) < Date.parse(input.startAt)) return fail('끝나는 시간이 시작보다 빠를 수 없어요');
+        const event: CalendarEvent = {
+          id: uid(),
+          user_id: userId,
+          google_event_id: null,
+          title: input.title.trim(),
+          description: input.description ?? null,
+          location: input.location ?? null,
+          all_day: input.allDay,
+          start_at: input.startAt,
+          end_at: input.endAt,
+          synced_at: null,
+          created_at: iso(now()),
+          updated_at: iso(now()),
+        };
+        calendarStore.update((s) => ({ ...s, events: [...s.events, event] }));
+        if (input.reminderOffsetsMin) {
+          remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`event:${event.id}`]: input.reminderOffsetsMin! } }));
+        }
+        return ok({ event, plan: planFor(event.start_at, offsetsFor(input.reminderOffsetsMin), 'start') });
+      },
+      async updateEvent(id, input) {
+        const prev = calendarStore.getSnapshot().events.find((e) => e.id === id);
+        if (!prev) return fail('일정을 찾을 수 없어요');
+        const next: CalendarEvent = {
+          ...prev,
+          title: input.title?.trim() || prev.title,
+          description: input.description !== undefined ? input.description : prev.description,
+          location: input.location !== undefined ? input.location : prev.location,
+          all_day: input.allDay ?? prev.all_day,
+          start_at: input.startAt ?? prev.start_at,
+          end_at: input.endAt ?? prev.end_at,
+          updated_at: iso(now()),
+        };
+        calendarStore.update((s) => ({ ...s, events: s.events.map((e) => (e.id === id ? next : e)) }));
+        if (input.reminderOffsetsMin) {
+          remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`event:${id}`]: input.reminderOffsetsMin! } }));
+        }
+        return ok({ event: next, plan: planFor(next.start_at, offsetsFor(remindersStore.getSnapshot().byTarget[`event:${id}`]), 'start') });
+      },
+      async deleteEvent(id) {
+        calendarStore.update((s) => ({ ...s, events: s.events.filter((e) => e.id !== id) }));
+        return okVoid();
+      },
+    },
+
+    memory: {
+      state: memoryStore,
+      async load(query = '') {
+        const q = query.trim();
+        if (!coreOnline) {
+          memoryStore.set({ status: 'offline', items: [], query: q, error: null });
+          return;
+        }
+        if (memoryUnavailable()) {
+          memoryStore.set({ status: 'unavailable', items: [], query: q, error: null });
+          return;
+        }
+        memoryStore.update((s) => ({ ...s, status: 'loading', query: q, error: null }));
+        await wait();
+        const items = q ? memoryItems.filter((m) => `${m.title} ${m.snippet}`.toLowerCase().includes(q.toLowerCase())) : [...memoryItems];
+        memoryStore.set({ status: 'ready', items, query: q, error: null });
+      },
+      async remove(path) {
+        if (!coreOnline) return fail('PC가 오프라인이라 지울 수 없어요');
+        await wait();
+        const idx = memoryItems.findIndex((m) => m.path === path);
+        if (idx >= 0) memoryItems.splice(idx, 1);
+        memoryStore.update((s) => ({ ...s, items: s.items.filter((m) => m.path !== path) }));
+        return okVoid();
+      },
+    },
+
+    profile: {
+      state: profileStore,
+      async updateAgent(input) {
+        if (input.name !== undefined && !input.name.trim()) return fail('이름을 입력해 주세요');
+        profileStore.update((s) => ({
+          ...s,
+          agent: {
+            ...s.agent,
+            name: input.name !== undefined ? input.name.trim() : s.agent.name,
+            preset_id: input.presetId ?? (input.imageUri ? null : s.agent.preset_id),
+            image_url: input.imageUri ?? (input.presetId ? null : s.agent.image_url),
+            updated_at: iso(now()),
+          },
+        }));
+        return okVoid();
+      },
+      async updateDisplayName(name) {
+        profileStore.update((s) => (s.profile ? { ...s, profile: { ...s.profile, display_name: name.trim() || null } } : s));
+        return okVoid();
+      },
+      async deleteAccount(password) {
+        await wait();
+        if (password.length < 8) return fail('비밀번호가 맞지 않아요');
+        authStore.set({ status: 'signedOut', session: null });
+        return okVoid();
+      },
+    },
+
+    subscription: {
+      state: createStore({
+        user_id: userId,
+        plan: 'pro',
+        status: 'trial' as const,
+        store: 'apple' as const,
+        expires_at: iso(t0 + 12 * DAY),
+        created_at: iso(t0 - 2 * DAY),
+        updated_at: iso(t0 - 2 * DAY),
+      }),
+    },
+  };
+
+  const controls: MockControls = {
+    isCoreOnline: () => coreOnline,
+    setCoreOnline(online) {
+      coreOnline = online;
+      coreStore.update((c) => (c.hasCore ? { ...c, online, lastSeenAt: online ? iso(now()) : c.lastSeenAt } : c));
+      if (online) drainQueue();
+    },
+  };
+  coreStore.update((c) => ({ ...c, online: coreOnline }));
+  return { ports, controls };
+}

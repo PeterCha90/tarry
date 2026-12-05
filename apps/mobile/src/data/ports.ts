@@ -1,0 +1,368 @@
+/**
+ * Data seam for the mobile app. Screens only talk to the hooks in `./hooks.ts`, which read
+ * these ports from `TarryDataProvider`. Phase 1 ships an in-memory adapter (`./mock.ts`);
+ * phase 2 swaps in an adapter backed by `@tarry/client` (Supabase + Realtime + AG-UI).
+ *
+ * Conventions
+ * - Every readable piece of state is a `Store<T>` (subscribe + immutable snapshot) so it can be
+ *   backed by React state, Realtime channels or a cache with `useSyncExternalStore`.
+ * - Entity types come from `@tarry/shared` (rows mirror the DB, snake_case).
+ * - Expected failures are returned as `Result` with Korean user-facing messages; unexpected
+ *   ones throw.
+ */
+import type {
+  AgentProfile,
+  Bookmark,
+  BookmarkCategory,
+  CalendarEvent,
+  Device,
+  DevicePlatform,
+  Engine,
+  GoogleAccountPublic,
+  MemoryStatus,
+  MessageRole,
+  MessageStatus,
+  PlannedReminder,
+  Profile,
+  ReminderPlan,
+  Subscription,
+  Todo,
+  TodoCategory,
+  Conversation,
+} from '@tarry/shared';
+
+export type Unsubscribe = () => void;
+
+export interface Store<T> {
+  getSnapshot(): T;
+  subscribe(listener: () => void): Unsubscribe;
+}
+
+export type Result<T = void> = { ok: true; value: T } | { ok: false; error: string };
+
+// ---- auth ------------------------------------------------------------------
+
+export interface AuthSession {
+  userId: string;
+  email: string;
+}
+
+export interface AuthState {
+  /** `loading` while the persisted session is being restored. */
+  status: 'loading' | 'signedOut' | 'signedIn';
+  session: AuthSession | null;
+}
+
+export interface AuthPort {
+  state: Store<AuthState>;
+  signInWithPassword(email: string, password: string): Promise<Result>;
+  signUp(email: string, password: string): Promise<Result<{ needsEmailConfirmation: boolean }>>;
+  /** Sends a 6 digit one-time code to the email (sign-in or sign-up confirmation). */
+  requestEmailOtp(email: string): Promise<Result>;
+  verifyEmailOtp(email: string, code: string): Promise<Result>;
+  /** Deep link `tarry://auth/callback?...` (magic link, OAuth return). */
+  handleAuthCallbackUrl(url: string): Promise<Result>;
+  signOut(): Promise<void>;
+}
+
+// ---- devices & pairing -----------------------------------------------------
+
+export interface RegisterDeviceInput {
+  name: string;
+  platform: DevicePlatform;
+  /** Ed25519 public key, base64 (`devices.public_key`). */
+  publicKey: string;
+}
+
+export interface DevicesState {
+  loading: boolean;
+  devices: Device[];
+  /** `devices.id` of this phone once paired, else null. */
+  thisDeviceId: string | null;
+}
+
+export interface DevicesPort {
+  state: Store<DevicesState>;
+  /** Pair this phone with the Core PC using the 6 digit code from its QR / screen (PRD 4.3). */
+  pairWithCode(code: string, device: RegisterDeviceInput): Promise<Result<{ deviceId: string }>>;
+  /** Saved to `devices.push_token` (APNs/FCM token). */
+  updatePushToken(token: string | null): Promise<void>;
+  revokeDevice(deviceId: string): Promise<Result>;
+  /** Sends a verification code to the account email (step 2 of force release). */
+  requestForceReleaseCode(): Promise<Result>;
+  /** PRD 4.2 / 8.5: re-auth with password + email code, then release the Core device. */
+  forceReleaseCore(input: { password: string; emailCode: string }): Promise<Result>;
+}
+
+// ---- core status -----------------------------------------------------------
+
+export interface CoreStatus {
+  /** Derived from `devices.last_seen_at` (> 90 s old => offline). */
+  online: boolean;
+  /** Core device row exists (a PC is registered as Core). */
+  hasCore: boolean;
+  coreName: string | null;
+  engine: Engine | null;
+  availableEngines: Engine[];
+  /** Number of queued jobs waiting for the Core. */
+  queueLength: number;
+  memoryStatus: MemoryStatus;
+  lastSeenAt: string | null;
+}
+
+export interface CorePort {
+  state: Store<CoreStatus>;
+  selectEngine(engine: Engine): Promise<void>;
+}
+
+// ---- chat ------------------------------------------------------------------
+
+export interface ToolCallSummary {
+  id: string;
+  name: string;
+  /** Korean one-liner, e.g. "할 일 만들기 · 보고서 쓰기". */
+  label: string;
+  status: 'running' | 'done' | 'error';
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mimeType: string | null;
+  size: number | null;
+  kind: 'image' | 'file';
+  /** Local uri for outgoing/received files. */
+  uri: string | null;
+  transfer: 'uploading' | 'ready' | 'expired' | 'failed';
+}
+
+export interface ChatMessage {
+  id: string;
+  role: MessageRole;
+  content: string;
+  status: MessageStatus;
+  createdAt: string;
+  engine: string | null;
+  toolCalls: ToolCallSummary[];
+  attachments: ChatAttachment[];
+  /** Surface ids of A2UI surfaces rendered under the message (phase 2: a2ui-native). */
+  surfaceIds: string[];
+  /** For user messages: `queued` means the Core PC has not picked the job up yet. */
+  delivery: 'sent' | 'queued' | 'failed';
+}
+
+export interface OutgoingAttachment {
+  name: string;
+  uri: string;
+  mimeType: string | null;
+  size: number | null;
+  kind: 'image' | 'file';
+}
+
+export interface SendMessageInput {
+  conversationId: string;
+  text: string;
+  engine?: Engine;
+  attachments?: OutgoingAttachment[];
+}
+
+export interface ChatPort {
+  conversations: Store<Conversation[]>;
+  /** Messages are ordered oldest -> newest. */
+  messages(conversationId: string): Store<ChatMessage[]>;
+  createConversation(): Promise<Conversation>;
+  /** Inserts the user message and the signed `agent_jobs` row. */
+  send(input: SendMessageInput): Promise<Result<{ messageId: string }>>;
+  deleteConversation(conversationId: string): Promise<Result>;
+  /** CHAT-8: delete a conversation's messages older than `before` (ISO). */
+  deleteMessagesBefore(conversationId: string, before: string): Promise<Result>;
+}
+
+// ---- todos & reminders -----------------------------------------------------
+
+export interface TodosState {
+  loading: boolean;
+  categories: TodoCategory[];
+  todos: Todo[];
+}
+
+export interface CreateTodoInput {
+  title: string;
+  categoryId: string | null;
+  dueAt: string | null;
+  /** Offsets in minutes. `undefined` = use the user's defaults, `[]` = no reminders. */
+  reminderOffsetsMin?: number[];
+}
+
+export interface UpdateTodoInput {
+  title?: string;
+  categoryId?: string | null;
+  dueAt?: string | null;
+  reminderOffsetsMin?: number[];
+}
+
+export interface PlanSummary {
+  /** Reminders that will fire. */
+  schedule: PlannedReminder[];
+  /** NOTI-9: dropped because their time is already past. */
+  skippedCount: number;
+  /** "1시간 뒤 마감이에요" etc. */
+  remainingText: string;
+  targetPassed: boolean;
+}
+
+export function summarizePlan(plan: ReminderPlan): PlanSummary {
+  return {
+    schedule: plan.schedule,
+    skippedCount: plan.skipped.length,
+    remainingText: plan.remainingText,
+    targetPassed: plan.targetPassed,
+  };
+}
+
+export interface TodosPort {
+  state: Store<TodosState>;
+  createTodo(input: CreateTodoInput): Promise<Result<{ todo: Todo; plan: PlanSummary | null }>>;
+  updateTodo(id: string, patch: UpdateTodoInput): Promise<Result<{ todo: Todo; plan: PlanSummary | null }>>;
+  setDone(id: string, done: boolean): Promise<Result>;
+  deleteTodo(id: string): Promise<Result>;
+  /** Used by "undo" after a swipe delete. */
+  restoreTodo(todo: Todo): Promise<Result>;
+  createCategory(name: string): Promise<Result<TodoCategory>>;
+  renameCategory(id: string, name: string): Promise<Result>;
+  deleteCategory(id: string): Promise<Result>;
+}
+
+export interface RemindersState {
+  /** User-wide defaults in minutes before (settings, NOTI-3). */
+  defaults: number[];
+  /** Saved reminder offsets by `${targetType}:${targetId}` (non default, explicit). */
+  byTarget: Record<string, number[]>;
+}
+
+export interface RemindersPort {
+  state: Store<RemindersState>;
+  setDefaults(offsetsMin: number[]): Promise<Result>;
+  setForTarget(targetType: 'todo' | 'event', targetId: string, offsetsMin: number[]): Promise<Result>;
+}
+
+// ---- bookmarks -------------------------------------------------------------
+
+export interface BookmarksState {
+  loading: boolean;
+  categories: BookmarkCategory[];
+  bookmarks: Bookmark[];
+}
+
+export interface BookmarksPort {
+  state: Store<BookmarksState>;
+  add(url: string): Promise<Result<Bookmark>>;
+  setRead(id: string, isRead: boolean): Promise<Result>;
+  setCategory(id: string, categoryId: string | null): Promise<Result>;
+  remove(id: string): Promise<Result>;
+  createCategory(name: string): Promise<Result<BookmarkCategory>>;
+  renameCategory(id: string, name: string): Promise<Result>;
+}
+
+// ---- calendar --------------------------------------------------------------
+
+export interface CalendarState {
+  loading: boolean;
+  /** null = Google not connected (CAL-1 gate). */
+  google: GoogleAccountPublic | null;
+  events: CalendarEvent[];
+}
+
+export interface EventInput {
+  title: string;
+  description?: string | null;
+  location?: string | null;
+  allDay: boolean;
+  startAt: string;
+  endAt: string;
+  reminderOffsetsMin?: number[];
+}
+
+export interface CalendarPort {
+  state: Store<CalendarState>;
+  /** Starts Google OAuth (opens the system browser; returns after the callback). */
+  connectGoogle(): Promise<Result>;
+  createEvent(input: EventInput): Promise<Result<{ event: CalendarEvent; plan: PlanSummary | null }>>;
+  updateEvent(id: string, input: Partial<EventInput>): Promise<Result<{ event: CalendarEvent; plan: PlanSummary | null }>>;
+  deleteEvent(id: string): Promise<Result>;
+}
+
+// ---- memory ----------------------------------------------------------------
+
+export interface MemoryItem {
+  /** ai-memory page path, the key for delete. */
+  path: string;
+  title: string;
+  snippet: string;
+  project: string;
+  updatedAt: string;
+}
+
+export interface MemoryState {
+  /**
+   * idle: nothing requested yet; loading: job in flight; ready: items valid;
+   * offline: Core PC is offline (jobs would only queue); unavailable: ai-memory is not installed
+   * or off on Core; error: job failed.
+   */
+  status: 'idle' | 'loading' | 'ready' | 'offline' | 'unavailable' | 'error';
+  items: MemoryItem[];
+  query: string;
+  error: string | null;
+}
+
+export interface MemoryPort {
+  state: Store<MemoryState>;
+  /** memory_list / memory_search jobs (empty query = list). */
+  load(query?: string): Promise<void>;
+  /** memory_delete job. */
+  remove(path: string): Promise<Result>;
+}
+
+// ---- profile, subscription -------------------------------------------------
+
+export interface ProfileState {
+  loading: boolean;
+  profile: Profile | null;
+  agent: AgentProfile;
+}
+
+export interface UpdateAgentInput {
+  name?: string;
+  /** `dog-01`..`dog-10`; clears a custom image. */
+  presetId?: string;
+  /** Local image uri to upload to the `avatars` bucket; clears the preset. */
+  imageUri?: string;
+}
+
+export interface ProfilePort {
+  state: Store<ProfileState>;
+  updateAgent(input: UpdateAgentInput): Promise<Result>;
+  updateDisplayName(name: string): Promise<Result>;
+  /** `delete-account` edge function; requires the password. */
+  deleteAccount(password: string): Promise<Result>;
+}
+
+export interface SubscriptionPort {
+  state: Store<Subscription | null>;
+}
+
+// ---- aggregate -------------------------------------------------------------
+
+export interface TarryPorts {
+  auth: AuthPort;
+  devices: DevicesPort;
+  core: CorePort;
+  chat: ChatPort;
+  todos: TodosPort;
+  reminders: RemindersPort;
+  bookmarks: BookmarksPort;
+  calendar: CalendarPort;
+  memory: MemoryPort;
+  profile: ProfilePort;
+  subscription: SubscriptionPort;
+}

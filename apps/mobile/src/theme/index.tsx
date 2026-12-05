@@ -1,0 +1,59 @@
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { useColorScheme } from 'react-native';
+import {
+  colorsFor,
+  gap,
+  motion,
+  radius,
+  spacing,
+  statusFor,
+  tonesFor,
+  typography,
+  type ThemeColors,
+  type ThemeName,
+  type Tone,
+  type ToneColors,
+} from '@tarry/shared/tokens';
+
+export interface Theme {
+  name: ThemeName;
+  isDark: boolean;
+  colors: ThemeColors;
+  tones: Record<Tone, ToneColors>;
+  status: ReturnType<typeof statusFor>;
+  spacing: typeof spacing;
+  gap: typeof gap;
+  radius: typeof radius;
+  motion: typeof motion;
+  type: typeof typography.scale;
+  weight: typeof typography.fontWeight;
+}
+
+export function buildTheme(name: ThemeName): Theme {
+  return {
+    name,
+    isDark: name === 'dark',
+    colors: colorsFor(name),
+    tones: tonesFor(name),
+    status: statusFor(name),
+    spacing,
+    gap,
+    radius,
+    motion,
+    type: typography.scale,
+    weight: typography.fontWeight,
+  };
+}
+
+const ThemeContext = createContext<Theme>(buildTheme('light'));
+
+export function ThemeProvider({ children, forced }: { children: ReactNode; forced?: ThemeName }) {
+  const scheme = useColorScheme();
+  const name: ThemeName = forced ?? (scheme === 'dark' ? 'dark' : 'light');
+  const theme = useMemo(() => buildTheme(name), [name]);
+  return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
+}
+
+export function useTheme(): Theme {
+  return useContext(ThemeContext);
+}
