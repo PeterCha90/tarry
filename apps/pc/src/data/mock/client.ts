@@ -1,0 +1,657 @@
+/**
+ * In-memory adapter that implements every port so the app runs end to end without a backend.
+ * Phase 2 replaces `createTarryClient()` with `@tarry/client`; nothing outside `src/data`
+ * should import from this folder.
+ */
+import {
+  DEFAULT_REMINDER_OFFSETS_MIN,
+  MAX_REMINDERS_PER_ITEM,
+  planReminders,
+  type AgentProfile,
+  type Bookmark,
+  type BookmarkCategory,
+  type CalendarEvent,
+  type Conversation,
+  type Device,
+  type Engine,
+  type Reminder,
+  type ReminderDefaults,
+  type Subscription,
+  type Todo,
+  type TodoCategory,
+} from '@tarry/shared';
+import type {
+  AuthState,
+  AuthUser,
+  BookmarksState,
+  CalendarState,
+  ChatMessage,
+  ChatState,
+  CoreStatus,
+  DevicesState,
+  MemoryItem,
+  ProfileState,
+  RemindersState,
+  SettingsState,
+  TarryClient,
+  TodosState,
+} from '../ports';
+import { createStore } from '../store';
+import {
+  MOCK_USER_ID,
+  THIS_DEVICE_ID,
+  seedBookmarkCategories,
+  seedBookmarks,
+  seedDevices,
+  seedEvents,
+  seedMemories,
+  seedTodoCategories,
+  seedTodos,
+  uid,
+} from './seed';
+
+export interface MockOptions {
+  /** Start signed in (default false). */
+  signedIn?: boolean;
+  /**
+   * `none`: no Core yet (onboarding), `online`/`offline`: this PC is Core,
+   * `elsewhere`: another PC is the Core (this one is an additional PC). Default `none`.
+   */
+  core?: 'none' | 'online' | 'offline' | 'elsewhere';
+  /** Seed demo data (default true). */
+  demo?: boolean;
+  /** Milliseconds between streamed chunks (default 28; 0 streams instantly). */
+  streamDelayMs?: number;
+  /** Artificial latency for async calls (default 0). */
+  latencyMs?: number;
+  now?: () => Date;
+  googleConnected?: boolean;
+  /** Code accepted for email OTP / re-auth (default 123456). */
+  otpCode?: string;
+  password?: string;
+}
+
+const iso = (d: Date) => d.toISOString();
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function createMockClient(opts: MockOptions = {}): TarryClient {
+  const now = opts.now ?? (() => new Date());
+  const latency = opts.latencyMs ?? 0;
+  const streamDelay = opts.streamDelayMs ?? 28;
+  const OTP = opts.otpCode ?? '123456';
+  const demo = opts.demo ?? true;
+  const wait = () => (latency > 0 ? sleep(latency) : Promise.resolve());
+  const ts = () => iso(now());
+
+  // ---- auth ---------------------------------------------------------------------------
+  const user: AuthUser = { id: MOCK_USER_ID, email: 'peter@example.com', displayName: '피터' };
+  const authStore = createStore<AuthState>(opts.signedIn ? { status: 'signedIn', user } : { status: 'signedOut' });
+  let passwordOk = opts.password;
+  const signIn = (email: string) =>
+    authStore.set({ status: 'signedIn', user: { ...user, email, displayName: email.split('@')[0] ?? null } });
+  const validEmail = (e: string) => /^\S+@\S+\.\S+$/.test(e);
+
+  // ---- core / devices -----------------------------------------------------------------
+  const coreMode = opts.core ?? 'none';
+  const deviceStore = createStore<DevicesState>({
+    devices: coreMode === 'none' || !demo ? [] : seedDevices(now(), coreMode !== 'elsewhere'),
+    thisDeviceId: coreMode === 'none' ? null : THIS_DEVICE_ID,
+    loading: false,
+  });
+  const coreStore = createStore<CoreStatus>({
+    registered: coreMode !== 'none',
+    isThisDeviceCore: coreMode !== 'none' && coreMode !== 'elsewhere',
+    coreOnline: coreMode === 'online' || coreMode === 'elsewhere',
+    engine: coreMode === 'none' ? null : 'claude-code',
+    availableEngines: coreMode === 'none' ? [] : ['claude-code', 'codex'],
+    queueLength: 0,
+    memoryStatus: coreMode === 'none' ? 'off' : 'ready',
+    coreDeviceName: coreMode === 'none' ? null : coreMode === 'elsewhere' ? '사무실 Windows PC' : 'MacBook Pro (이 PC)',
+    lastSeenAt: coreMode === 'none' ? null : ts(),
+  });
+  function syncCoreFromDevices() {
+    const core = deviceStore.getSnapshot().devices.find((d) => d.is_core && !d.revoked_at);
+    coreStore.update((c) => ({
+      ...c,
+      registered: !!core,
+      isThisDeviceCore: core?.id === deviceStore.getSnapshot().thisDeviceId,
+      coreDeviceName: core?.name ?? null,
+      coreOnline: core ? c.coreOnline : false,
+      lastSeenAt: core?.last_seen_at ?? null,
+    }));
+  }
+  function setCoreOnline(online: boolean) {
+    coreStore.update((c) => ({ ...c, coreOnline: online && c.registered, lastSeenAt: online ? ts() : c.lastSeenAt }));
+    if (online) void drainQueue();
+  }
+
+  // ---- profile ------------------------------------------------------------------------
+  const profileStore = createStore<ProfileState | null>({
+    agent: { user_id: MOCK_USER_ID, name: '태리', image_url: null, preset_id: 'dog-01', updated_at: ts() } satisfies AgentProfile,
+    email: user.email,
+    displayName: user.displayName,
+  });
+
+  // ---- todos / reminders --------------------------------------------------------------
+  const cats = demo ? seedTodoCategories(now()) : [];
+  const todoStore = createStore<TodosState>({
+    todos: demo ? seedTodos(now(), cats) : [],
+    categories: cats,
+    loading: false,
+  });
+  const reminderStore = createStore<RemindersState>({
+    reminders: [],
+    defaults: { user_id: MOCK_USER_ID, offsets_min: [...DEFAULT_REMINDER_OFFSETS_MIN], updated_at: ts() } satisfies ReminderDefaults,
+  });
+  function writeReminders(targetType: 'todo' | 'event', targetId: string, offsets: number[]) {
+    const clean = [...new Set(offsets.filter((o) => Number.isInteger(o) && o >= 0))].slice(0, MAX_REMINDERS_PER_ITEM);
+    const rows: Reminder[] = clean.map((o) => ({
+      id: uid(), user_id: MOCK_USER_ID, target_type: targetType, target_id: targetId, offset_min: o, is_default: false, created_at: ts(),
+    }));
+    reminderStore.update((s) => ({
+      ...s,
+      reminders: [...s.reminders.filter((r) => !(r.target_type === targetType && r.target_id === targetId)), ...rows],
+    }));
+  }
+  if (demo) {
+    const t = todoStore.getSnapshot().todos;
+    if (t[0]) writeReminders('todo', t[0].id, [1440, 120]);
+    if (t[2]) writeReminders('todo', t[2].id, [30]);
+  }
+
+  // ---- bookmarks ----------------------------------------------------------------------
+  const bmCats = demo ? seedBookmarkCategories(now()) : [];
+  const bookmarkStore = createStore<BookmarksState>({
+    bookmarks: demo ? seedBookmarks(now(), bmCats) : [],
+    categories: bmCats,
+    loading: false,
+  });
+
+  // ---- calendar -----------------------------------------------------------------------
+  const calendarStore = createStore<CalendarState>({
+    events: demo ? seedEvents(now()) : [],
+    googleConnected: opts.googleConnected ?? false,
+    googleEmail: opts.googleConnected ? 'peter@gmail.com' : null,
+    loading: false,
+  });
+
+  // ---- memory -------------------------------------------------------------------------
+  let memories: MemoryItem[] = demo ? seedMemories(now()) : [];
+  const requireCore = () => {
+    const c = coreStore.getSnapshot();
+    if (!c.coreOnline) throw new Error('PC가 오프라인이에요');
+    if (c.memoryStatus !== 'ready') throw new Error('기억 기능이 꺼져 있어요');
+  };
+
+  // ---- subscription / settings --------------------------------------------------------
+  const subscriptionStore = createStore<Subscription | null>({
+    user_id: MOCK_USER_ID,
+    plan: 'tarry-monthly',
+    status: 'trial',
+    store: 'web',
+    expires_at: iso(new Date(now().getTime() + 12 * 86_400_000)),
+    created_at: ts(),
+    updated_at: ts(),
+  });
+  const settingsStore = createStore<SettingsState>({
+    workspaceFolders: demo ? ['/Users/peter/projects/tarry'] : [],
+    autoStartOnLogin: false,
+  });
+
+  // ---- chat ---------------------------------------------------------------------------
+  const conversationStore = createStore<Conversation[]>([]);
+  const chatStores = new Map<string, ReturnType<typeof createStore<ChatState>>>();
+  const chatStore = (id: string) => {
+    let s = chatStores.get(id);
+    if (!s) {
+      s = createStore<ChatState>({ messages: [], streaming: false, queued: 0, loading: false });
+      chatStores.set(id, s);
+    }
+    return s;
+  };
+  const pendingReplies: { conversationId: string; text: string; engine: Engine | null }[] = [];
+  const cancelled = new Set<string>();
+
+  function addConversation(title: string | null): Conversation {
+    const c: Conversation = { id: uid(), user_id: MOCK_USER_ID, title, created_at: ts(), updated_at: ts() };
+    conversationStore.update((l) => [c, ...l]);
+    return c;
+  }
+  function baseMessage(conversationId: string, role: 'user' | 'agent', content: string, engine: Engine | null): ChatMessage {
+    return {
+      id: uid(), user_id: MOCK_USER_ID, conversation_id: conversationId, role, content, engine,
+      device_id: THIS_DEVICE_ID, run_id: role === 'agent' ? uid() : null,
+      status: role === 'agent' ? 'streaming' : 'complete', surface_ids: [],
+      created_at: ts(), updated_at: ts(), toolCalls: [], attachments: [],
+    };
+  }
+  if (demo) {
+    const c2 = addConversation('React 19 마이그레이션');
+    const c = addConversation('이번 주 계획 세우기');
+    const s = chatStore(c.id);
+    const m1 = baseMessage(c.id, 'user', '이번 주에 해야 할 일 정리해줘', 'claude-code');
+    const m2: ChatMessage = {
+      ...baseMessage(c.id, 'agent', '이번 주 할 일을 정리했어요. 마감이 가까운 순서대로 보여드릴게요.\n\n- 분기 보고서 초안 (오늘)\n- 팀 회의 자료 정리 (내일)\n- 영어 단어 30개 (모레)', 'claude-code'),
+      status: 'complete',
+      surface_ids: ['demo-todo-summary'],
+      toolCalls: [{ id: uid(), name: 'list_todos', summary: '할 일 6개를 조회했어요', status: 'done' }],
+    };
+    s.set({ messages: [m1, m2], streaming: false, queued: 0, loading: false });
+    chatStore(c2.id).set({ messages: [], streaming: false, queued: 0, loading: false });
+  }
+
+  function patchMessage(conversationId: string, id: string, fn: (m: ChatMessage) => ChatMessage) {
+    chatStore(conversationId).update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === id ? fn(m) : m)) }));
+  }
+
+  function planReply(text: string): { tools: { name: string; summary: string; run: () => void }[]; reply: string; surface?: string } {
+    const url = /https?:\/\/\S+/.exec(text)?.[0];
+    if (url) {
+      return {
+        tools: [{ name: 'save_bookmark', summary: `링크를 북마크에 저장했어요`, run: () => void bookmarkApi.create(url) }],
+        reply: '링크를 저장했어요. 내용을 보고 알맞은 카테고리에 넣어둘게요.',
+      };
+    }
+    if (/할 ?일|todo|까지/i.test(text)) {
+      const title = text.replace(/(할 ?일|추가해줘|해줘|todo)/gi, '').trim() || text;
+      return {
+        tools: [{ name: 'create_todo', summary: `할 일 '${title.slice(0, 20)}' 추가`, run: () => void todoApi.create({ title, categoryId: null, dueAt: null }) }],
+        reply: `'${title}' 할 일을 추가했어요.`,
+      };
+    }
+    if (/일정|회의|약속/.test(text)) {
+      const start = new Date(now().getTime() + 24 * 3_600_000);
+      start.setHours(15, 0, 0, 0);
+      return {
+        tools: [{
+          name: 'create_event',
+          summary: '내일 오후 3시 일정을 만들었어요',
+          run: () => void calendarApi.create({ title: text.slice(0, 24), allDay: false, startAt: iso(start), endAt: iso(new Date(start.getTime() + 3_600_000)) }),
+        }],
+        reply: '내일 오후 3시에 일정을 만들어 뒀어요. 시간을 바꾸고 싶으면 말씀해 주세요.',
+      };
+    }
+    if (/요약|정리/.test(text)) {
+      return { tools: [], reply: '요약해 봤어요. 아래 카드에서 한눈에 볼 수 있어요.', surface: 'demo-summary' };
+    }
+    return { tools: [], reply: `말씀하신 "${text.slice(0, 40)}"에 대해 생각해 봤어요. 필요한 게 있으면 할 일, 북마크, 일정으로 바로 만들어 드릴게요.` };
+  }
+
+  async function runReply(conversationId: string, text: string, engine: Engine | null) {
+    const st = chatStore(conversationId);
+    const plan = planReply(text);
+    const msg: ChatMessage = { ...baseMessage(conversationId, 'agent', '', engine ?? coreStore.getSnapshot().engine) };
+    st.update((s) => ({ ...s, messages: [...s.messages, msg], streaming: true }));
+    for (const t of plan.tools) {
+      const call = { id: uid(), name: t.name, summary: t.summary, status: 'running' as const };
+      patchMessage(conversationId, msg.id, (m) => ({ ...m, toolCalls: [...m.toolCalls, call] }));
+      if (streamDelay) await sleep(streamDelay * 8);
+      t.run();
+      patchMessage(conversationId, msg.id, (m) => ({ ...m, toolCalls: m.toolCalls.map((c) => (c.id === call.id ? { ...c, status: 'done' } : c)) }));
+    }
+    const chunks = plan.reply.match(/.{1,3}/gs) ?? [plan.reply];
+    for (const ch of chunks) {
+      if (cancelled.has(msg.id) || cancelled.has(conversationId)) break;
+      if (streamDelay) await sleep(streamDelay);
+      patchMessage(conversationId, msg.id, (m) => ({ ...m, content: m.content + ch }));
+    }
+    cancelled.delete(conversationId);
+    patchMessage(conversationId, msg.id, (m) => ({ ...m, status: 'complete', surface_ids: plan.surface ? [plan.surface] : [], updated_at: ts() }));
+    st.update((s) => ({ ...s, streaming: false }));
+  }
+
+  async function drainQueue() {
+    while (pendingReplies.length && coreStore.getSnapshot().coreOnline) {
+      const job = pendingReplies.shift();
+      if (!job) break;
+      coreStore.update((c) => ({ ...c, queueLength: pendingReplies.length }));
+      chatStore(job.conversationId).update((s) => ({ ...s, queued: Math.max(0, s.queued - 1) }));
+      await runReply(job.conversationId, job.text, job.engine);
+    }
+  }
+
+  // ---- ports --------------------------------------------------------------------------
+  const todoApi: TarryClient['todos'] = {
+    ...todoStore,
+    async create(draft) {
+      await wait();
+      const t = ts();
+      const todo: Todo = { id: uid(), user_id: MOCK_USER_ID, category_id: draft.categoryId, title: draft.title.trim(), due_at: draft.dueAt, done: false, done_at: null, created_at: t, updated_at: t };
+      todoStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
+      let skipped = 0;
+      let remainingText: string | null = null;
+      if (draft.dueAt) {
+        const offsets = draft.reminderOffsets ?? reminderStore.getSnapshot().defaults.offsets_min;
+        const plan = planReminders({ targetAt: draft.dueAt, offsetsMin: offsets, now: now(), kind: 'due' });
+        skipped = plan.skipped.length;
+        remainingText = plan.skipped.length > 0 ? plan.remainingText : null;
+        writeReminders('todo', todo.id, plan.schedule.map((p) => p.offset_min));
+      }
+      return { todo, skippedReminders: skipped, remainingText };
+    },
+    async update(id, patch) {
+      await wait();
+      todoStore.update((s) => ({ ...s, todos: s.todos.map((x) => (x.id === id ? { ...x, ...patch, updated_at: ts() } : x)) }));
+    },
+    async setDone(id, done) {
+      await wait();
+      todoStore.update((s) => ({ ...s, todos: s.todos.map((x) => (x.id === id ? { ...x, done, done_at: done ? ts() : null, updated_at: ts() } : x)) }));
+    },
+    async remove(id) {
+      await wait();
+      todoStore.update((s) => ({ ...s, todos: s.todos.filter((x) => x.id !== id) }));
+      reminderStore.update((s) => ({ ...s, reminders: s.reminders.filter((r) => r.target_id !== id) }));
+    },
+    async createCategory(name) {
+      await wait();
+      const c: TodoCategory = { id: uid(), user_id: MOCK_USER_ID, name: name.trim(), sort_order: todoStore.getSnapshot().categories.length, created_at: ts(), updated_at: ts() };
+      todoStore.update((s) => ({ ...s, categories: [...s.categories, c] }));
+      return c;
+    },
+    async renameCategory(id, name) {
+      todoStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: name.trim(), updated_at: ts() } : c)) }));
+    },
+    async removeCategory(id) {
+      todoStore.update((s) => ({
+        ...s,
+        categories: s.categories.filter((c) => c.id !== id),
+        todos: s.todos.map((t) => (t.category_id === id ? { ...t, category_id: null } : t)),
+      }));
+    },
+  };
+
+  const bookmarkApi: TarryClient['bookmarks'] = {
+    ...bookmarkStore,
+    async create(url) {
+      await wait();
+      let host = url;
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* keep raw */ }
+      const offline = !coreStore.getSnapshot().coreOnline;
+      const t = ts();
+      const b: Bookmark = {
+        id: uid(), user_id: MOCK_USER_ID, category_id: offline ? null : (bookmarkStore.getSnapshot().categories[2]?.id ?? null),
+        url, title: host, description: offline ? '오프라인이라 분류를 기다리고 있어요' : '링크 내용을 가져왔어요', thumbnail: null, is_read: false, created_at: t, updated_at: t,
+      };
+      bookmarkStore.update((s) => ({ ...s, bookmarks: [b, ...s.bookmarks] }));
+      return b;
+    },
+    async setRead(id, isRead) {
+      bookmarkStore.update((s) => ({ ...s, bookmarks: s.bookmarks.map((b) => (b.id === id ? { ...b, is_read: isRead } : b)) }));
+    },
+    async move(id, categoryId) {
+      bookmarkStore.update((s) => ({ ...s, bookmarks: s.bookmarks.map((b) => (b.id === id ? { ...b, category_id: categoryId } : b)) }));
+    },
+    async remove(id) {
+      bookmarkStore.update((s) => ({ ...s, bookmarks: s.bookmarks.filter((b) => b.id !== id) }));
+    },
+    async createCategory(name) {
+      const c: BookmarkCategory = { id: uid(), user_id: MOCK_USER_ID, name: name.trim(), created_at: ts(), updated_at: ts() };
+      bookmarkStore.update((s) => ({ ...s, categories: [...s.categories, c] }));
+      return c;
+    },
+    async renameCategory(id, name) {
+      bookmarkStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: name.trim() } : c)) }));
+    },
+    async mergeCategories(fromId, intoId) {
+      bookmarkStore.update((s) => ({
+        ...s,
+        categories: s.categories.filter((c) => c.id !== fromId),
+        bookmarks: s.bookmarks.map((b) => (b.category_id === fromId ? { ...b, category_id: intoId } : b)),
+      }));
+    },
+    async removeCategory(id) {
+      bookmarkStore.update((s) => ({
+        ...s,
+        categories: s.categories.filter((c) => c.id !== id),
+        bookmarks: s.bookmarks.map((b) => (b.category_id === id ? { ...b, category_id: null } : b)),
+      }));
+    },
+  };
+
+  const calendarApi: TarryClient['calendar'] = {
+    ...calendarStore,
+    async connectGoogle() {
+      await wait();
+      calendarStore.update((s) => ({ ...s, googleConnected: true, googleEmail: 'peter@gmail.com' }));
+    },
+    async create(d) {
+      await wait();
+      const t = ts();
+      const e: CalendarEvent = {
+        id: uid(), user_id: MOCK_USER_ID, google_event_id: null, title: d.title.trim(), description: d.description ?? null, location: d.location ?? null,
+        all_day: d.allDay, start_at: d.startAt, end_at: d.endAt, synced_at: null, created_at: t, updated_at: t,
+      };
+      calendarStore.update((s) => ({ ...s, events: [...s.events, e] }));
+      return e;
+    },
+    async update(id, p) {
+      calendarStore.update((s) => ({
+        ...s,
+        events: s.events.map((e) => e.id !== id ? e : {
+          ...e,
+          ...(p.title !== undefined ? { title: p.title } : {}),
+          ...(p.description !== undefined ? { description: p.description } : {}),
+          ...(p.location !== undefined ? { location: p.location } : {}),
+          ...(p.allDay !== undefined ? { all_day: p.allDay } : {}),
+          ...(p.startAt !== undefined ? { start_at: p.startAt } : {}),
+          ...(p.endAt !== undefined ? { end_at: p.endAt } : {}),
+          updated_at: ts(),
+        }),
+      }));
+    },
+    async remove(id) {
+      calendarStore.update((s) => ({ ...s, events: s.events.filter((e) => e.id !== id) }));
+    },
+  };
+
+  const client: TarryClient = {
+    mode: 'mock',
+    auth: {
+      ...authStore,
+      async signInWithPassword(email, password) {
+        await wait();
+        if (!validEmail(email)) throw new Error('이메일 형식이 올바르지 않아요');
+        if (passwordOk && password !== passwordOk) throw new Error('이메일 또는 비밀번호가 맞지 않아요');
+        if (password.length < 8) throw new Error('이메일 또는 비밀번호가 맞지 않아요');
+        passwordOk = password;
+        signIn(email);
+      },
+      async signUp(email, password) {
+        await wait();
+        if (!validEmail(email)) throw new Error('이메일 형식이 올바르지 않아요');
+        if (password.length < 8) throw new Error('비밀번호는 8자 이상이어야 해요');
+        passwordOk = password;
+        signIn(email);
+        return { needsEmailConfirmation: false };
+      },
+      async requestOtp(email) {
+        await wait();
+        if (!validEmail(email)) throw new Error('이메일 형식이 올바르지 않아요');
+      },
+      async verifyOtp(email, code) {
+        await wait();
+        if (code !== OTP) throw new Error('인증 코드가 맞지 않아요');
+        signIn(email);
+      },
+      async signOut() {
+        authStore.set({ status: 'signedOut' });
+      },
+      async requestReauthCode() {
+        await wait();
+      },
+      async reauthenticate(password, code) {
+        await wait();
+        if (code !== OTP || (passwordOk && password !== passwordOk) || password.length < 8) throw new Error('비밀번호 또는 인증 코드가 맞지 않아요');
+      },
+      async deleteAccount(_opts) {
+        await wait();
+        authStore.set({ status: 'signedOut' });
+      },
+    },
+    core: {
+      ...coreStore,
+      async registerThisDevice({ name }) {
+        await wait();
+        const t = ts();
+        const me: Device = {
+          id: THIS_DEVICE_ID, user_id: MOCK_USER_ID, type: 'pc', name, is_core: true, push_token: null, last_seen_at: t,
+          memory_enabled: true, memory_status: 'ready', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
+        };
+        deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [me, ...s.devices.filter((d) => d.id !== THIS_DEVICE_ID)] }));
+        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off' }));
+      },
+      async setEngines({ available, defaultEngine }) {
+        coreStore.update((c) => ({ ...c, availableEngines: available, engine: defaultEngine }));
+      },
+      async selectEngine(engine) {
+        coreStore.update((c) => ({ ...c, engine }));
+      },
+      async setMemoryEnabled(enabled) {
+        coreStore.update((c) => ({ ...c, memoryStatus: enabled ? 'ready' : 'off' }));
+      },
+      async createPairingCode() {
+        await wait();
+        const code = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
+        return { code, expiresAt: iso(new Date(now().getTime() + 5 * 60_000)), qrPayload: `tarry://pair?code=${code}` };
+      },
+    },
+    devices: {
+      ...deviceStore,
+      async revoke(id) {
+        await wait();
+        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, revoked_at: ts() } : d)).filter((d) => !d.revoked_at) }));
+      },
+      async forceReleaseCore(proof) {
+        await wait();
+        await client.auth.reauthenticate(proof.password, proof.code);
+        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: ts() } : d)).filter((d) => !d.revoked_at) }));
+        syncCoreFromDevices();
+      },
+      async releaseThisCore(_opts) {
+        await wait();
+        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === s.thisDeviceId ? { ...d, is_core: false } : d)) }));
+        syncCoreFromDevices();
+        coreStore.update((c) => ({ ...c, coreOnline: false }));
+      },
+    },
+    profile: {
+      ...profileStore,
+      async setAgentName(name) {
+        profileStore.update((p) => p && { ...p, agent: { ...p.agent, name: name.trim() || '태리', updated_at: ts() } });
+      },
+      async setPreset(presetId) {
+        profileStore.update((p) => p && { ...p, agent: { ...p.agent, preset_id: presetId, image_url: null, updated_at: ts() } });
+      },
+      async uploadImage(file) {
+        if (!file.type.startsWith('image/')) throw new Error('이미지 파일만 올릴 수 있어요');
+        if (file.size > 5 * 1024 * 1024) throw new Error('5MB 이하의 이미지를 올려 주세요');
+        const url = await new Promise<string>((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result));
+          r.onerror = () => reject(new Error('이미지를 읽지 못했어요'));
+          r.readAsDataURL(file);
+        });
+        profileStore.update((p) => p && { ...p, agent: { ...p.agent, image_url: url, preset_id: null, updated_at: ts() } });
+      },
+      async setDisplayName(name) {
+        profileStore.update((p) => p && { ...p, displayName: name.trim() || null });
+      },
+    },
+    chat: {
+      conversations: conversationStore,
+      messages: (id) => chatStore(id),
+      async createConversation(title) {
+        const c = addConversation(title ?? null);
+        chatStore(c.id);
+        return c;
+      },
+      async deleteConversation(id) {
+        conversationStore.update((l) => l.filter((c) => c.id !== id));
+        chatStores.delete(id);
+      },
+      async deleteBefore(before) {
+        let n = 0;
+        for (const [, st] of chatStores) {
+          const keep = st.getSnapshot().messages.filter((m) => Date.parse(m.created_at) >= before.getTime());
+          n += st.getSnapshot().messages.length - keep.length;
+          st.update((s) => ({ ...s, messages: keep }));
+        }
+        return n;
+      },
+      async send(conversationId, input) {
+        const text = input.text.trim();
+        if (!text && !(input.attachments?.length)) return;
+        const st = chatStore(conversationId);
+        const um = baseMessage(conversationId, 'user', text, input.engine);
+        um.attachments = (input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null }));
+        const first = st.getSnapshot().messages.length === 0;
+        st.update((s) => ({ ...s, messages: [...s.messages, um] }));
+        if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || '새 대화' } : c)));
+        if (!coreStore.getSnapshot().coreOnline) {
+          pendingReplies.push({ conversationId, text, engine: input.engine });
+          coreStore.update((c) => ({ ...c, queueLength: pendingReplies.length }));
+          st.update((s) => ({ ...s, queued: s.queued + 1 }));
+          return;
+        }
+        void runReply(conversationId, text, input.engine);
+      },
+      async cancel(conversationId) {
+        cancelled.add(conversationId);
+      },
+    },
+    todos: todoApi,
+    reminders: {
+      ...reminderStore,
+      async setForTarget(type, id, offsets) {
+        if (offsets.length > MAX_REMINDERS_PER_ITEM) throw new Error(`알림은 최대 ${MAX_REMINDERS_PER_ITEM}개까지 추가할 수 있어요`);
+        writeReminders(type, id, offsets);
+      },
+      async setDefaults(offsets) {
+        reminderStore.update((s) => ({ ...s, defaults: { ...s.defaults, offsets_min: offsets.slice(0, MAX_REMINDERS_PER_ITEM), updated_at: ts() } }));
+      },
+    },
+    bookmarks: bookmarkApi,
+    calendar: calendarApi,
+    memory: {
+      async list() {
+        await wait();
+        requireCore();
+        return [...memories].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      },
+      async search(q) {
+        await wait();
+        requireCore();
+        const needle = q.trim().toLowerCase();
+        return memories.filter((m) => !needle || `${m.title} ${m.content} ${m.project}`.toLowerCase().includes(needle));
+      },
+      async remove(id) {
+        await wait();
+        requireCore();
+        memories = memories.filter((m) => m.id !== id);
+      },
+    },
+    subscription: subscriptionStore,
+    settings: {
+      ...settingsStore,
+      async addWorkspaceFolder(path) {
+        const p = path.trim();
+        if (!p) return;
+        settingsStore.update((s) => (s.workspaceFolders.includes(p) ? s : { ...s, workspaceFolders: [...s.workspaceFolders, p] }));
+      },
+      async removeWorkspaceFolder(path) {
+        settingsStore.update((s) => ({ ...s, workspaceFolders: s.workspaceFolders.filter((f) => f !== path) }));
+      },
+      async setAutoStart(v) {
+        settingsStore.update((s) => ({ ...s, autoStartOnLogin: v }));
+      },
+    },
+    mockControls: {
+      setCoreOnline,
+      setGoogleConnected: (v) => calendarStore.update((s) => ({ ...s, googleConnected: v, googleEmail: v ? 'peter@gmail.com' : null })),
+    },
+    dispose() {
+    },
+  };
+
+  return client;
+}
