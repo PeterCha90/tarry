@@ -233,7 +233,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const calendarStore = createStore<CalendarState>({
     loading: false,
     google: opts.googleConnected
-      ? { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, connected_at: iso(t0), updated_at: iso(t0) }
+      ? { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, last_synced_at: null, sync_error: null, connected_at: iso(t0), updated_at: iso(t0) }
       : null,
     events: [],
   });
@@ -627,7 +627,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         await wait(latency * 2);
         calendarStore.set({
           loading: false,
-          google: { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, connected_at: iso(now()), updated_at: iso(now()) },
+          google: { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, last_synced_at: null, sync_error: null, connected_at: iso(now()), updated_at: iso(now()) },
           events: demoEvents(),
         });
         return okVoid();

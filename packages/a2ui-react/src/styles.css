@@ -291,7 +291,9 @@
 .a2-diff-del { background: var(--a2-tone-danger-bg); color: var(--a2-tone-danger-fg); }
 .a2-diff-hunk { background: var(--a2-tone-info-bg); color: var(--a2-tone-info-fg); }
 .a2-diff-meta { color: var(--a2-text-muted); }
-.a2-due-edit { display: inline-flex; }
+/* a datetime-local input has a wide intrinsic size: let it shrink inside a narrow card */
+.a2-due-edit { display: inline-flex; min-width: 0; max-width: 100%; }
+.a2-due-edit .a2-input { min-width: 0; max-width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
   .a2ui-root * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
