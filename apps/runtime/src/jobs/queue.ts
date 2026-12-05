@@ -65,7 +65,8 @@ export class JobQueue {
   async start(): Promise<void> {
     this.stopped = false;
     this.channel = this.d.sb
-      .channel(`runtime-jobs:${this.d.userId}`)
+      // private: the project does not allow public Realtime channels (policy: migration 0010)
+      .channel(`runtime-jobs:${this.d.userId}`, { config: { private: true } })
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'agent_jobs', filter: `user_id=eq.${this.d.userId}` },

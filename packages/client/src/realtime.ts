@@ -139,7 +139,8 @@ export function createRealtimeHub(
       })
       .subscribe(onChannelStatus());
 
-    let ch = supabase.channel(`db:${uid}`);
+    // private: the project does not allow public Realtime channels (policy: migration 0010)
+    let ch = supabase.channel(`db:${uid}`, { config: { private: true } });
     for (const table of tables) {
       const handler = (p: { eventType: DbChange['eventType']; new: unknown; old: unknown }) =>
         emit('onDbChange', {

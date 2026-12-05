@@ -1,5 +1,5 @@
 import { QRCodeSVG } from 'qrcode.react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Banner, Button, Spinner, errMessage } from '../../../components/ui';
 import { useCoreStatus } from '../../../data/hooks';
 import type { PairingCode } from '../../../data/ports';
@@ -19,16 +19,28 @@ export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
   const [remaining, setRemaining] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  const issue = useCallback(async () => {
+  // Each new code deletes the user's earlier unused one on the server. Requests therefore run one after
+  // another and only the last one is shown: otherwise two overlapping requests (a double effect run, a quick
+  // second click) can leave a code on screen that the server has already removed.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const latest = useRef(0);
+
+  const issue = useCallback(() => {
+    const id = ++latest.current;
     setError(null);
     setPairing(null);
-    try {
-      const p = await core.createPairingCode();
-      setPairing(p);
-      setRemaining(Date.parse(p.expiresAt) - now());
-    } catch (e) {
-      setError(errMessage(e, '연동 코드를 만들지 못했어요'));
-    }
+    queue.current = queue.current.then(async () => {
+      if (id !== latest.current) return;
+      try {
+        const p = await core.createPairingCode();
+        if (id !== latest.current) return;
+        setPairing(p);
+        setRemaining(Date.parse(p.expiresAt) - now());
+      } catch (e) {
+        if (id === latest.current) setError(errMessage(e, '연동 코드를 만들지 못했어요'));
+      }
+    });
+    return queue.current;
   }, [core.createPairingCode, now]);
 
   useEffect(() => {

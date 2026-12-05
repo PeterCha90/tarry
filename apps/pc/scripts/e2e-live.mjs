@@ -1,7 +1,12 @@
 #!/usr/bin/env node
-// End-to-end check of the PC app against the LOCAL Supabase stack (never a cloud project).
+// End-to-end check of the PC app against the LOCAL Supabase stack.
 //
 //   node scripts/e2e-live.mjs [outDir]
+//
+// A deployed project is refused unless E2E_REMOTE=1 is set together with E2E_SUPABASE_URL, E2E_ANON_KEY,
+// E2E_SERVICE_ROLE_KEY and E2E_RELAY_URL. In that mode the real relay and the real `relay-token` function are
+// used, the confirmation code comes from the admin API (the sent mail is not readable from here), and the
+// test account is deleted at the end.
 //
 // What runs for real: the Vite app (live data layer, @tarry/client, A2UI renderer), Supabase auth /
 // realtime / Postgres, the compiled runtime sidecar (src-tauri/binaries/tarry-runtime-<triple>) and an
@@ -27,17 +32,28 @@ mkdirSync(out, { recursive: true });
 
 const SUPA = process.env.E2E_SUPABASE_URL ?? 'http://127.0.0.1:54321';
 const MAIL = process.env.E2E_MAIL_URL ?? 'http://127.0.0.1:54324';
-if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(SUPA)) throw new Error('refusing to run e2e against a non-local Supabase');
+const REMOTE = process.env.E2E_REMOTE === '1';
+const isLocal = /^http:\/\/(127\.0\.0\.1|localhost):/.test(SUPA);
+if (!isLocal && !REMOTE) throw new Error('refusing to run e2e against a non-local Supabase (set E2E_REMOTE=1 to allow it)');
+if (REMOTE && isLocal) throw new Error('E2E_REMOTE=1 needs E2E_SUPABASE_URL');
+if (REMOTE) for (const k of ['E2E_ANON_KEY', 'E2E_SERVICE_ROLE_KEY', 'E2E_RELAY_URL']) if (!process.env[k]) throw new Error(`E2E_REMOTE=1 needs ${k}`);
 
 // ---- environment -----------------------------------------------------------------------------
 if (!existsSync(join(root, '.env.local'))) execSync('node scripts/dev-env.mjs', { cwd: root, stdio: 'inherit' });
-const statusEnv = Object.fromEntries(
+const statusEnv = REMOTE
+  ? { ANON_KEY: process.env.E2E_ANON_KEY, SERVICE_ROLE_KEY: process.env.E2E_SERVICE_ROLE_KEY }
+  : Object.fromEntries(
   execSync('supabase status -o env', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     .split('\n')
     .map((l) => /^([A-Z0-9_]+)="?(.*?)"?$/.exec(l.trim()))
     .filter(Boolean)
     .map((m) => [m[1], m[2]]),
 );
+if (REMOTE) {
+  // variables already in the environment win over .env.local in Vite
+  process.env.VITE_SUPABASE_URL = SUPA;
+  process.env.VITE_SUPABASE_ANON_KEY = statusEnv.ANON_KEY;
+}
 const SERVICE = statusEnv.SERVICE_ROLE_KEY;
 const triple = /host:\s*(\S+)/.exec(execSync('rustc -vV', { encoding: 'utf8' }))[1];
 const RUNTIME_BIN = process.env.E2E_RUNTIME_BIN ?? join(root, 'src-tauri', 'binaries', `tarry-runtime-${triple}`);
@@ -69,6 +85,21 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Over the internet a connection is sometimes dropped before any response: retry those (never an HTTP error).
+if (REMOTE) {
+  const plainFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await plainFetch(input, init);
+      } catch (e) {
+        if (attempt >= 3 || init?.signal?.aborted) throw new Error(`${init?.method ?? 'GET'} ${String(input).split('?')[0]} -> ${e?.cause?.code ?? e?.cause?.message ?? e.message}`);
+        await sleep(1000 * (attempt + 1));
+      }
+    }
+  };
+}
 
 // ---- the "Tauri side" in Node ------------------------------------------------------------------
 const keyPair = generateKeyPair();
@@ -148,7 +179,13 @@ const admin = async (path, init = {}) => {
   return text ? JSON.parse(text) : null;
 };
 
-async function confirmationFor(email) {
+async function confirmationFor(email, password) {
+  if (REMOTE) {
+    // the mail went out through the real SMTP provider: ask the admin API for a fresh code instead
+    const link = await admin('/auth/v1/admin/generate_link', { method: 'POST', body: JSON.stringify({ type: 'signup', email, password }) });
+    const otp = link.email_otp ?? link.properties?.email_otp ?? '';
+    return { subject: 'code from the admin API', text: `Enter the code: ${otp}`, html: '' };
+  }
   for (let i = 0; i < 40; i++) {
     const list = await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`).then((r) => r.json());
     const m = list.messages?.[0];
@@ -164,10 +201,11 @@ async function confirmationFor(email) {
 // ---- local file relay (wrangler dev, local R2 + Durable Object emulation) ------------------------
 const RELAY_PORT = Number(process.env.E2E_RELAY_PORT ?? 8799);
 const RELAY_SECRET = 'e2e-relay-secret-at-least-32-bytes-long-0123456789';
-const RELAY = `http://127.0.0.1:${RELAY_PORT}`;
+const RELAY = REMOTE ? process.env.E2E_RELAY_URL.replace(/\/$/, '') : `http://127.0.0.1:${RELAY_PORT}`;
 let relayProc = null;
 async function startRelay() {
   if (process.env.E2E_SKIP_RELAY === '1') return false;
+  if (REMOTE) return fetch(`${RELAY}/health`).then((r) => r.ok).catch(() => false);
   const persist = mkdtempSync(join(tmpdir(), 'tarry-relay-e2e-'));
   relayProc = spawn(
     'pnpm',
@@ -204,7 +242,7 @@ page.on('console', (m) => {
 
 let relayUserId = null;
 // the edge function `relay-token` is not served by the local stack: mint the same token locally
-await ctx.route('**/functions/v1/relay-token', async (route) => {
+if (!REMOTE) await ctx.route('**/functions/v1/relay-token', async (route) => {
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
   if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
   const body = JSON.parse(route.request().postData() ?? '{}');
@@ -282,8 +320,11 @@ const shot = async (name) => {
   console.log(`saved pc-e2e-${name}.png`);
 };
 
+let cleanupEmail = null;
 async function run() {
-  const email = `e2e-${Date.now()}@example.test`;
+  // a deployed project really sends the mail: use the provider's accept-everything test inbox
+  const email = REMOTE ? `delivered+e2e-${Date.now()}@resend.dev` : `e2e-${Date.now()}@example.test`;
+  cleanupEmail = email;
   const password = 'Passw0rd!e2e-test';
 
   // 1. sign up + confirm from the local inbox -------------------------------------------------
@@ -294,9 +335,9 @@ async function run() {
   await page.getByRole('button', { name: '가입하기' }).click();
   await page.getByLabel('인증 코드').waitFor({ timeout: 15000 });
   await shot('1-signup-code');
-  const mail = await confirmationFor(email);
+  const mail = await confirmationFor(email, password);
   const code = /enter the code:\s*(\d{6})/i.exec(mail.text)?.[1] ?? /\b(\d{6})\b/.exec(mail.text)?.[1];
-  check('sign-up confirmation mail with a 6-digit code arrives in the local inbox', !!code, mail.subject);
+  check(REMOTE ? 'a 6-digit confirmation code exists for the new account' : 'sign-up confirmation mail with a 6-digit code arrives in the local inbox', !!code, mail.subject);
   await page.getByLabel('인증 코드').fill(code);
   await page.getByRole('button', { name: '코드 확인' }).click();
   await page.getByText('이 PC를 Core Device로 등록').or(page.getByText('시작하기')).first().waitFor({ timeout: 20000 });
@@ -433,7 +474,14 @@ async function run() {
     const phone = await userRpc('claim_pairing_code', { p_code: pair.code, p_device_name: 'e2e 폰', p_device_type: 'mobile', p_platform: 'ios', p_public_key: phoneKey.publicKey });
     check('second device paired with the code the PC created', !!phone.id, phone.id);
     const pcDevice = (await admin(`/rest/v1/devices?select=id&user_id=eq.${user.id}&type=eq.pc&revoked_at=is.null`))[0];
-    const tokenFor = (deviceId) => signRelayToken({ user_id: user.id, device_id: deviceId, exp: Math.floor(Date.now() / 1000) + 600 }, RELAY_SECRET);
+    const tokenFor = async (deviceId) => {
+      if (!REMOTE) return signRelayToken({ user_id: user.id, device_id: deviceId, exp: Math.floor(Date.now() / 1000) + 600 }, RELAY_SECRET);
+      const res = await fetch(`${SUPA}/functions/v1/relay-token`, { method: 'POST', headers: { apikey: statusEnv.ANON_KEY, authorization: `Bearer ${login.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify({ device_id: deviceId }) });
+      const body = await res.json();
+      if (!res.ok || !body.token) throw new Error(`relay-token -> ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
+      return body.token;
+    };
+    if (REMOTE) check('deployed relay-token function issues a token for the paired device', !!(await tokenFor(phone.id)));
 
     // (a) PC -> phone: attach in the composer, the blob on the relay must be AES-GCM ciphertext
     const plain = Buffer.from('안녕, e2e 파일이에요 '.repeat(20));
@@ -535,6 +583,13 @@ try {
 } finally {
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
   host.stop();
+  if (REMOTE && cleanupEmail) {
+    const rows = await admin(`/rest/v1/profiles?select=id&email=eq.${encodeURIComponent(cleanupEmail)}`).catch(() => []);
+    for (const r of rows) {
+      const gone = await admin(`/auth/v1/admin/users/${r.id}`, { method: 'DELETE' }).then(() => true, () => false);
+      check('test account deleted from the deployed project', gone);
+    }
+  }
   relayProc?.kill('SIGTERM');
   await browser.close();
   await server.close();
