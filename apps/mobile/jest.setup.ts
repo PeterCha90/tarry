@@ -1,8 +1,39 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import 'react-native-gesture-handler/jestSetup';
 
-jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
-jest.mock('react-native-worklets', () => require('react-native-worklets/lib/module/mock'));
+// Reanimated is replaced by a light mock (layout animations are inert in tests).
+jest.mock('react-native-reanimated', () => {
+  const React = require('react');
+  const RN = require('react-native');
+  const strip = (C: React.ComponentType<Record<string, unknown>>) =>
+    React.forwardRef(function Animated({ entering, exiting, layout, ...rest }: Record<string, unknown>, ref: unknown) {
+      return React.createElement(C, { ...rest, ref });
+    });
+  const builder: unknown = new Proxy(function () {}, { get: (_t, p) => (p === '__esModule' ? false : builder), apply: () => builder });
+  const Animated = { View: strip(RN.View), Text: strip(RN.Text), ScrollView: strip(RN.ScrollView), FlatList: strip(RN.FlatList), Image: strip(RN.Image), createAnimatedComponent: strip };
+  const value = (v: unknown) => v;
+  return {
+    __esModule: true,
+    default: Animated,
+    ...Animated,
+    useSharedValue: (v: unknown) => ({ value: v }),
+    useAnimatedStyle: () => ({}),
+    withSpring: value,
+    withTiming: value,
+    withDelay: (_d: number, v: unknown) => v,
+    withRepeat: value,
+    withSequence: (...v: unknown[]) => v[0],
+    Easing: builder,
+    FadeIn: builder, FadeInDown: builder, FadeInUp: builder, FadeOut: builder, FadeOutDown: builder,
+    SlideInDown: builder, SlideOutDown: builder, LinearTransition: builder,
+  };
+});
+jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const Swipeable = React.forwardRef(({ children, testID }: { children: React.ReactNode; testID?: string }, _ref: unknown) => React.createElement(View, { testID }, children));
+  return { __esModule: true, default: Swipeable, SwipeDirection: { LEFT: 'left', RIGHT: 'right' } };
+});
 
 // ---- expo-router -----------------------------------------------------------------
 const mockParams: Record<string, string> = {};

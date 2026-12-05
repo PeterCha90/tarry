@@ -7,8 +7,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "types": ["jest", "node"],
-    "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    "paths": { "@/*": ["./src/*"] }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
   "exclude": ["node_modules", "dist", "ios", "android", "scripts"]

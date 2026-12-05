@@ -7,7 +7,6 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
-    "newArchEnabled": true,
     "ios": {
       "bundleIdentifier": "app.tarry.mobile",
       "supportsTablet": false,
@@ -19,7 +18,7 @@
       "package": "app.tarry.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FBF8F4"
+        "backgroundColor": "#E8833A"
       },
       "softwareKeyboardLayoutMode": "resize"
     },
