@@ -1,0 +1,134 @@
+import { mkdir } from 'node:fs/promises';
+import type { Engine } from '@tarry/shared';
+import type { RuntimeConfig } from '../config.js';
+import { errMessage, type Logger } from '../log.js';
+import { ClaudeAdapter } from './claude.js';
+import { CodexAdapter } from './codex.js';
+import { OllamaAdapter } from './ollama.js';
+import { composePrompt, historyBlock } from './prompt.js';
+import {
+  EngineError,
+  type AdapterInput,
+  type AdapterResult,
+  type AdapterSink,
+  type EngineAdapter,
+  type EngineInfo,
+} from './types.js';
+
+export class EngineManager {
+  private readonly adapters: Map<Engine, EngineAdapter>;
+  private infos = new Map<Engine, EngineInfo>();
+  private currentEngine: Engine | null = null;
+
+  constructor(
+    private readonly getConfig: () => RuntimeConfig,
+    private readonly log: Logger,
+    adapters?: EngineAdapter[],
+  ) {
+    const list = adapters ?? [new ClaudeAdapter(getConfig), new CodexAdapter(getConfig), new OllamaAdapter(getConfig)];
+    this.adapters = new Map(list.map((a) => [a.name, a]));
+  }
+
+  /** (Re-)detect installed engines. Keeps the current engine when it is still available. */
+  async detect(): Promise<EngineInfo[]> {
+    const infos = await Promise.all(
+      [...this.adapters.values()].map((a) =>
+        a.detect().catch((e): EngineInfo => {
+          this.log.warn('engine detection failed', { engine: a.name, error: errMessage(e) });
+          return { engine: a.name, installed: false, available: false, reason: 'not_installed' };
+        }),
+      ),
+    );
+    this.infos = new Map(infos.map((i) => [i.engine, i]));
+    if (!this.currentEngine || !this.isAvailable(this.currentEngine)) {
+      const pref = this.getConfig().engines.defaultEngine;
+      this.currentEngine = pref && this.isAvailable(pref) ? pref : (this.available()[0] ?? null);
+    }
+    return infos;
+  }
+
+  list(): EngineInfo[] {
+    return [...this.infos.values()];
+  }
+  available(): Engine[] {
+    return [...this.infos.values()].filter((i) => i.available).map((i) => i.engine);
+  }
+  isAvailable(e: Engine): boolean {
+    return this.infos.get(e)?.available === true;
+  }
+  get current(): Engine | null {
+    return this.currentEngine;
+  }
+  /** Returns false when the engine is not available. */
+  setCurrent(e: Engine): boolean {
+    if (!this.isAvailable(e)) return false;
+    this.currentEngine = e;
+    return true;
+  }
+  adapter(e: Engine): EngineAdapter {
+    const a = this.adapters.get(e);
+    if (!a) throw new EngineError(`알 수 없는 엔진: ${e}`, 'unavailable');
+    return a;
+  }
+
+  /**
+   * Run one turn. Session continuation: engines that resume (claude/codex) continue by id; when there is
+   * no session, or resuming fails, the recent history is replayed inside the prompt instead (Ollama always
+   * gets the history as chat messages).
+   */
+  async run(engine: Engine, input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
+    const a = this.adapter(engine);
+    const prepared = this.prepare(a, input);
+    try {
+      return await a.run(prepared, sink);
+    } catch (e) {
+      if (e instanceof EngineError && e.code === 'resume_failed') {
+        this.log.warn('session resume failed; replaying history', { engine });
+        return a.run(this.prepare(a, { ...input, sessionId: null }), sink);
+      }
+      throw e;
+    }
+  }
+
+  private prepare(a: EngineAdapter, input: AdapterInput): AdapterInput {
+    if (a.name === 'ollama') return { ...input, sessionId: null };
+    if (a.supportsResume && input.sessionId) return { ...input, history: undefined };
+    const h = input.history?.length ? historyBlock(input.history) : '';
+    return { ...input, history: undefined, prompt: composePrompt({ history: h, user: input.prompt }) };
+  }
+
+  /** Tool-less single completion (bookmark categorisation etc.). Returns the full answer text. */
+  async oneShot(engine: Engine, prompt: string, opts: { cwd: string; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
+    await mkdir(opts.cwd, { recursive: true });
+    let text = '';
+    const sink: AdapterSink = {
+      appendText: (d) => void (text += d),
+      toolStart() {},
+      toolArgs() {},
+      toolEnd() {},
+      toolResult() {},
+      toolCall() {},
+    };
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? 60_000);
+    const onAbort = () => ac.abort();
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const r = await this.adapter(engine).run(
+        {
+          prompt,
+          systemPrompt: '도구를 사용하지 말고 요청한 형식으로만 짧게 답하세요.',
+          cwd: opts.cwd,
+          mcp: null,
+          tools: null,
+          signal: ac.signal,
+        },
+        sink,
+      );
+      return text || r.finalText || '';
+    } finally {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    }
+  }
+}
