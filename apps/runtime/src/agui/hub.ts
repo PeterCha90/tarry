@@ -209,18 +209,19 @@ export class RunEmitter {
   }
 
   /** A2UI surface snapshot. `ref` stores it in the DB when it is too big to broadcast. */
-  surfaceSnapshot(content: { surfaceId: string; operations: unknown[]; dataModel: unknown }, ref?: RefProvider): void {
+  surfaceSnapshot(
+    content: { surfaceId: string; operations: unknown[]; dataModel: unknown },
+    ref?: (event: Record<string, unknown>) => Promise<EventRef | null>,
+  ): void {
     this.closeText();
-    this.emit(
-      {
-        type: EventType.ACTIVITY_SNAPSHOT,
-        messageId: this.ids.messageId,
-        activityType: A2UI_ACTIVITY_TYPE,
-        content,
-        replace: true,
-      },
-      ref,
-    );
+    const event = {
+      type: EventType.ACTIVITY_SNAPSHOT,
+      messageId: this.ids.messageId,
+      activityType: A2UI_ACTIVITY_TYPE,
+      content,
+      replace: true,
+    } as const;
+    this.emit(event, ref ? () => ref({ ...event, timestamp: Date.now() }) : undefined);
   }
 
   runFinished(result?: unknown): void {

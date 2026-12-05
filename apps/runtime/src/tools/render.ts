@@ -15,7 +15,7 @@ export interface SurfaceRecord {
 }
 
 export interface SurfaceEmitter {
-  surfaceSnapshot(content: { surfaceId: string; operations: unknown[]; dataModel: unknown }, ref?: RefProvider): void;
+  surfaceSnapshot(content: { surfaceId: string; operations: unknown[]; dataModel: unknown }, ref?: (event: Record<string, unknown>) => Promise<{ table: string; id: string } | null>): void;
 }
 
 /**
@@ -28,7 +28,9 @@ export class RenderSession {
   private disabled = false;
   private readonly ops = new Map<string, unknown[]>();
   /** Persist a surface (ui_surfaces row) and return its location; set by the job runner. */
-  persistRef: ((surfaceId: string) => Promise<{ table: string; id: string } | null>) | null = null;
+  persistRef: ((surfaceId: string, event: Record<string, unknown>) => Promise<{ table: string; id: string } | null>) | null = null;
+  /** Operations of every surface of this run, in order (the activity content is cumulative). */
+  private readonly allOps: unknown[] = [];
 
   constructor(private readonly emitter: SurfaceEmitter) {}
 
@@ -73,12 +75,15 @@ export class RenderSession {
           const list = this.ops.get(id) ?? [];
           list.push(m);
           this.ops.set(id, list);
+          this.allOps.push(m);
         }
       }
     }
-    for (const id of touched) {
-      const content = { surfaceId: id, operations: this.ops.get(id) ?? [], dataModel: this.store.dataModel(id) ?? {} };
-      this.emitter.surfaceSnapshot(content, this.persistRef ? () => this.persistRef!(id) : undefined);
+    // Wire contract: ACTIVITY_SNAPSHOT replaces the activity, so `operations` carries ALL surfaces of the run.
+    const last = [...touched].at(-1);
+    if (last !== undefined) {
+      const content = { surfaceId: last, operations: [...this.allOps], dataModel: this.store.dataModel(last) ?? {} };
+      this.emitter.surfaceSnapshot(content, this.persistRef ? (event) => this.persistRef!(last, event) : undefined);
     }
     return { text: `렌더링했어요: ${[...touched].join(', ')}` };
   }

@@ -115,6 +115,13 @@ export class Runtime {
       return false;
     }
 
+    // Migration 07: tell the server which auth session belongs to this device (needed for force release).
+    const bind = await (this.sb as unknown as { rpc(fn: string, a: unknown): Promise<{ error: { message: string } | null }> }).rpc(
+      'bind_device_session',
+      { p_device_id: this.deviceId },
+    );
+    if (bind.error) log.warn('bind_device_session failed', bind.error.message);
+
     this.guard = new DeviceGuard({
       sb: this.sb,
       userId: this.userId,
@@ -276,6 +283,7 @@ export class Runtime {
         if (cmd.config) (this.o as { config: unknown }).config = mergeConfig(this.o.config, patch);
         if (next.session.refreshToken !== prev.session.refreshToken) {
           await replaceSession(this.sb, next.session.accessToken, next.session.refreshToken);
+          await (this.sb as unknown as { rpc(fn: string, a: unknown): Promise<unknown> }).rpc('bind_device_session', { p_device_id: this.deviceId });
         }
         if (JSON.stringify(next.memory) !== JSON.stringify(prev.memory)) await this.memory.start();
         await this.engines.detect();

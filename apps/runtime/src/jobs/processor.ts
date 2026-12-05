@@ -251,7 +251,7 @@ export class JobProcessor {
 
     const emitter = new RunEmitter(this.d.hub, ids);
     const render = new RenderSession(emitter);
-    render.persistRef = (surfaceId) => this.persistSurface(messageId, render, surfaceId);
+    render.persistRef = (surfaceId, event) => this.persistSurface(messageId, render, surfaceId, event);
     emitter.runStarted();
 
     const toolCtx: ToolContext = {
@@ -381,7 +381,17 @@ export class JobProcessor {
     }
   }
 
-  private async persistSurface(messageId: string, render: RenderSession, surfaceId: string): Promise<{ table: string; id: string } | null> {
+  /**
+   * Upsert a surface row. With `event` (oversized ACTIVITY_SNAPSHOT sent by ref) the full AG-UI event is stored
+   * in the row's `event` column, which is where clients look it up (wire contract). Needs `ui_surfaces.event`
+   * (jsonb); when that column is missing the event cannot be stored and null is returned (the hub truncates).
+   */
+  private async persistSurface(
+    messageId: string,
+    render: RenderSession,
+    surfaceId: string,
+    event?: Record<string, unknown>,
+  ): Promise<{ table: string; id: string } | null> {
     const rec = render.records().find((r) => r.surfaceId === surfaceId);
     if (!rec) return null;
     const { data, error } = await this.d.sb
@@ -395,12 +405,19 @@ export class JobProcessor {
           a2ui_version: rec.version.replace(/^v/, ''),
           operations: rec.operations as Json,
           data_model: (rec.dataModel ?? {}) as Json,
-        },
+          ...(event ? { event: event as Json } : {}),
+        } as never,
         { onConflict: 'message_id,surface_id' },
       )
       .select('id')
       .single();
-    if (error) throw new Error(`ui_surfaces: ${error.message}`);
+    if (error) {
+      if (event) {
+        this.d.log.warn('ui_surfaces.event column unavailable; large event cannot be sent by ref', error.message);
+        return null;
+      }
+      throw new Error(`ui_surfaces: ${error.message}`);
+    }
     return { table: 'ui_surfaces', id: data.id };
   }
 

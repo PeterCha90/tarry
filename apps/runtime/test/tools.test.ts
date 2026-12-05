@@ -204,6 +204,15 @@ describe('render_ui retry loop (GUI-3)', () => {
     expect(render.records()).toHaveLength(0);
   });
 
+  it('activity content carries the operations of ALL surfaces of the run (snapshot replaces)', async () => {
+    const { ctx, rec } = makeToolContext();
+    await callTool(ctx, 'render_ui', { messages: surface('a', 'A') });
+    await callTool(ctx, 'render_ui', { messages: surface('b', 'B') });
+    const last = rec.envelopes.at(-1)!.event as any;
+    expect(last.content.operations).toHaveLength(4);
+    expect(last.content.operations.map((o: any) => (o.createSurface ?? o.updateComponents).surfaceId)).toEqual(['a', 'a', 'b', 'b']);
+  });
+
   it('accumulates operations per surface across calls (late joiners replay them)', async () => {
     const { ctx, render, rec } = makeToolContext();
     await callTool(ctx, 'render_ui', { messages: surface('s1', 'a') });
@@ -217,8 +226,8 @@ describe('render_ui retry loop (GUI-3)', () => {
   it('stores an oversized surface in ui_surfaces and broadcasts a ref', async () => {
     const { ctx, rec, render } = makeToolContext();
     const db = new FakeSupabase();
-    render.persistRef = async (surfaceId) => {
-      const { data } = await db.from('ui_surfaces').insert({ surface_id: surfaceId }).select('id').single();
+    render.persistRef = async (surfaceId, event) => {
+      const { data } = await db.from('ui_surfaces').insert({ surface_id: surfaceId, event }).select('id').single();
       return { table: 'ui_surfaces', id: data.id };
     };
     const huge = 'あ'.repeat(120_000); // 360 KB in UTF-8
@@ -227,6 +236,8 @@ describe('render_ui retry loop (GUI-3)', () => {
     const sent = rec.sent.at(-1) as any;
     expect(sent.ref).toEqual({ table: 'ui_surfaces', id: db.tables.ui_surfaces![0]!.id });
     expect(sent.event).toBeUndefined();
+    // the row holds the complete AG-UI event in column `event`
+    expect(db.tables.ui_surfaces![0]!.event).toMatchObject({ type: 'ACTIVITY_SNAPSHOT', activityType: 'a2ui-surface', content: { surfaceId: 'big' } });
     expect(JSON.stringify(sent).length).toBeLessThan(1000);
   });
 });
