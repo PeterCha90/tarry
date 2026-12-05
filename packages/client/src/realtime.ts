@@ -19,6 +19,8 @@ export const WATCHED_TABLES = [
   'calendar_events',
   'file_transfers',
 ] as const;
+/** Broadcast event sent by `force-release-core` on `user:{uid}`. */
+export const CORE_RELEASED_EVENT = 'core_released';
 export type WatchedTable = (typeof WATCHED_TABLES)[number];
 
 export type RealtimeStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
@@ -34,6 +36,8 @@ export interface RealtimeHubEvents {
   /** One AG-UI broadcast payload (`{ runId, seq, event | ref }`), unvalidated. */
   onAgui?: (payload: unknown) => void;
   onDbChange?: (change: DbChange) => void;
+  /** The Core PC was force-released from another device (edge function `force-release-core` broadcast). */
+  onCoreReleased?: (info: { deviceId: string | null; at: string | null }) => void;
   /** Fired on every (re)subscription; `reconnect` is true from the second time on: refetch everything missed. */
   onSubscribed?: (info: { reconnect: boolean }) => void;
   onStatus?: (status: RealtimeStatus) => void;
@@ -126,6 +130,13 @@ export function createRealtimeHub(
     broadcast = supabase
       .channel(userChannel(uid), { config: { private: true } })
       .on('broadcast', { event: AGUI_BROADCAST_EVENT }, (msg) => emit('onAgui', msg.payload))
+      .on('broadcast', { event: CORE_RELEASED_EVENT }, (msg) => {
+        const p = (msg.payload ?? {}) as { device_id?: unknown; at?: unknown };
+        emit('onCoreReleased', {
+          deviceId: typeof p.device_id === 'string' ? p.device_id : null,
+          at: typeof p.at === 'string' ? p.at : null,
+        });
+      })
       .subscribe(onChannelStatus());
 
     let ch = supabase.channel(`db:${uid}`);

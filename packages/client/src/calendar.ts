@@ -1,5 +1,6 @@
 import type { CalendarEvent, GoogleAccountPublic, TablesUpdate } from '@tarry/shared';
-import { TarryError, toTarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
+import { TarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
+import { invokeFn } from './functions.js';
 import type { ReminderOutcome, ReminderSpec, RemindersApi } from './reminders.js';
 import type { ClientContext } from './types.js';
 
@@ -34,10 +35,13 @@ export interface CalendarApi {
   /** CAL-1: has the user connected Google? (reads the token-free view `google_accounts_public`) */
   googleStatus(): Promise<GoogleStatus>;
   /**
-   * CAL-1: asks the `google-oauth` edge function for the consent URL (contract: POST `{ action: 'start', redirect_to }`
-   * -> `{ url }`). The caller opens it in the system browser / in-app browser.
+   * CAL-1: asks the edge function `google-oauth/start` for the consent URL (body `{ redirect_uri }` -> `{ url }`).
+   * `redirectTo` must be a `tarry://...` link (mobile) or a loopback `http://127.0.0.1:<port>/...` (PC app); the
+   * server redirects the browser there with `?status=success|error` after consent. Open the url in the system browser.
    */
   startGoogleOAuth(redirectTo: string): Promise<string>;
+  /** Removes the Google connection (edge function `google-oauth/disconnect`). */
+  disconnectGoogle(): Promise<void>;
 }
 
 const iso = (d: string | Date) => (d instanceof Date ? d.toISOString() : d);
@@ -121,15 +125,16 @@ export function createCalendarApi(ctx: ClientContext, reminders: RemindersApi): 
     },
 
     async startGoogleOAuth(redirectTo) {
-      const { data, error } = await supabase.functions.invoke('google-oauth', {
-        body: { action: 'start', redirect_to: redirectTo },
-      });
-      if (error) throw toTarryError(error);
-      const url = (data as { url?: unknown } | null)?.url;
+      const data = await invokeFn<{ url?: unknown }>(supabase, 'google-oauth/start', { redirect_uri: redirectTo });
+      const url = data?.url;
       if (typeof url !== 'string' || !url.startsWith('https://')) {
         throw new TarryError('unknown', 'google-oauth did not return a consent url');
       }
       return url;
+    },
+
+    async disconnectGoogle() {
+      await invokeFn(supabase, 'google-oauth/disconnect');
     },
   };
 }

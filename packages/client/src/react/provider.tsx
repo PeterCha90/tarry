@@ -50,7 +50,7 @@ export function TarryProvider({ client, queryClient, realtime = true, children }
 /** Starts realtime while signed in, invalidates caches on DB changes, resyncs after reconnects. */
 function RealtimeBridge({ client, enabled }: { client: TarryClient; enabled: boolean }) {
   const qc = useQueryClient();
-  const { status } = useSession();
+  const { status, userId } = useSession();
 
   useEffect(() => {
     if (!enabled) return;
@@ -58,6 +58,7 @@ function RealtimeBridge({ client, enabled }: { client: TarryClient; enabled: boo
       onDbChange: (change) => {
         for (const key of invalidationKeysFor(change.table)) void qc.invalidateQueries({ queryKey: key });
       },
+      onCoreReleased: () => void qc.invalidateQueries({ queryKey: qk.devices }),
       onSubscribed: ({ reconnect }) => {
         // events during the gap are lost: refetch everything
         if (reconnect) void qc.invalidateQueries({ queryKey: qk.root });
@@ -65,6 +66,11 @@ function RealtimeBridge({ client, enabled }: { client: TarryClient; enabled: boo
     });
     return off;
   }, [client, qc, enabled]);
+
+  useEffect(() => {
+    // tell the server which auth session this device uses (needed for force release); best effort
+    if (userId) void client.devices.bindSession().catch(() => undefined);
+  }, [client, userId]);
 
   useEffect(() => {
     if (!enabled) return;

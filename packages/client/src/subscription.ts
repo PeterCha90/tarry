@@ -2,27 +2,41 @@ import type { Subscription } from '@tarry/shared';
 import { unwrapMaybe } from './errors.js';
 import type { ClientContext } from './types.js';
 
+export type SubscriptionState = 'none' | 'active' | 'trial' | 'expired';
+
 export interface SubscriptionStatus {
   subscription: Subscription | null;
-  /** SUB-1: usable features (AI requests, file share, backup) are on. */
-  active: boolean;
-  /** Active trial (for the "체험 중" badge). */
+  /**
+   * `none`: no row yet (dev / pre-billing account) - treated as entitled, exactly like the server
+   * (`subscription_state()` gates `agent_jobs` inserts the same way).
+   */
+  status: SubscriptionState;
+  /** SUB-1/SUB-4: AI requests, file sharing and backup are allowed. Reading existing data always is. */
+  entitled: boolean;
   trial: boolean;
-  /** Expired by status or by `expires_at` (SUB-4: read-only mode). */
   expired: boolean;
   expiresAt: string | null;
+  features: { read: true; ai: boolean; file_share: boolean; backup: boolean };
 }
 
+/** Mirrors the server (`supabase/functions/_shared/subscription.ts`): a lapsed `expires_at` counts as expired. */
 export function deriveSubscriptionStatus(sub: Subscription | null, now: number = Date.now()): SubscriptionStatus {
-  if (!sub) return { subscription: null, active: false, trial: false, expired: false, expiresAt: null };
-  const past = sub.expires_at !== null && Date.parse(sub.expires_at) <= now;
-  const expired = sub.status === 'expired' || past;
+  if (!sub) return build(null, 'none', null);
+  const lapsed = sub.expires_at !== null && Date.parse(sub.expires_at) <= now;
+  const status: SubscriptionState = sub.status === 'expired' || lapsed ? 'expired' : sub.status;
+  return build(sub, status, sub.expires_at);
+}
+
+function build(sub: Subscription | null, status: SubscriptionState, expiresAt: string | null): SubscriptionStatus {
+  const entitled = status !== 'expired';
   return {
     subscription: sub,
-    active: !expired && (sub.status === 'active' || sub.status === 'trial'),
-    trial: !expired && sub.status === 'trial',
-    expired,
-    expiresAt: sub.expires_at,
+    status,
+    entitled,
+    trial: status === 'trial',
+    expired: status === 'expired',
+    expiresAt,
+    features: { read: true, ai: entitled, file_share: entitled, backup: entitled },
   };
 }
 

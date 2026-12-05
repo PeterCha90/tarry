@@ -72,21 +72,52 @@ describe('devices api', () => {
     expect(keyStore.record).toBe(before);
   });
 
-  it('claimPairingCode validates the code, then claims', async () => {
+  it('claimPairingCode validates the code, then claims through the pair-device function', async () => {
     const keyStore = memoryKeyStore(null);
-    const fake = fakeSupabase(() => ({ data: device({ id: 'm1', is_core: false, type: 'mobile' }) }));
+    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { device: device({ id: 'm1', is_core: false, type: 'mobile' }) } } : { data: null }));
     const api = createDevicesApi(makeCtx(fake, { keyStore }));
     await expect(api.claimPairingCode({ code: 'abc', name: 'iPhone', deviceType: 'mobile', platform: 'ios' })).rejects.toMatchObject({
       code: 'invalid_pairing_code',
     });
     expect(fake.calls).toHaveLength(0);
     await api.claimPairingCode({ code: pairingUri('123456'), name: 'iPhone', deviceType: 'mobile', platform: 'ios' });
-    expect(op(fake.calls[0] as Call, 'args')?.[0]).toMatchObject({ p_code: '123456', p_device_type: 'mobile', p_platform: 'ios' });
+    const inv = fake.calls[0] as Call;
+    expect(inv).toMatchObject({ kind: 'invoke', name: 'pair-device' });
+    expect((op(inv, 'opts')?.[0] as { body: Record<string, string> }).body).toMatchObject({
+      code: '123456',
+      device_type: 'mobile',
+      platform: 'ios',
+      device_name: 'iPhone',
+      public_key: keyStore.record?.publicKey,
+    });
     expect(keyStore.record?.deviceId).toBe('m1');
+    expect(fake.calls.some((c) => c.name === 'bind_device_session')).toBe(true);
+  });
+
+  it('falls back to the RPC only when the pair-device function is not reachable', async () => {
+    const fake = fakeSupabase((c) => {
+      if (c.kind === 'invoke') return { error: { name: 'FunctionsFetchError', message: 'Failed to send a request' } };
+      return { data: device({ id: 'm2', is_core: false, type: 'mobile' }) };
+    });
+    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null) }));
+    const d = await api.claimPairingCode({ code: '123456', name: 'x', deviceType: 'mobile', platform: 'ios' });
+    expect(d.id).toBe('m2');
+    expect(fake.calls.some((c) => c.kind === 'rpc' && c.name === 'claim_pairing_code')).toBe(true);
+  });
+
+  it('does NOT fall back when the function rejects the code (rate limit / wrong code)', async () => {
+    const body = JSON.stringify({ error: 'too_many_attempts', message: 'slow down', retry_after_seconds: 600 });
+    const fake = fakeSupabase((c) =>
+      c.kind === 'invoke' ? { error: { name: 'FunctionsHttpError', message: 'non-2xx', context: new Response(body, { status: 429 }) } } : { data: null },
+    );
+    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null) }));
+    const err = await api.claimPairingCode({ code: '123456', name: 'x', deviceType: 'mobile', platform: 'ios' }).catch((e) => e);
+    expect(err).toMatchObject({ code: 'too_many_attempts', details: { retry_after_seconds: 600 } });
+    expect(fake.calls.some((c) => c.kind === 'rpc')).toBe(false);
   });
 
   it('maps pairing errors to stable codes', async () => {
-    const fake = fakeSupabase(() => ({ error: { message: 'pairing_code_expired' } }));
+    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { error: { name: 'FunctionsFetchError', message: 'x' } } : { error: { message: 'pairing_code_expired' } }));
     const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null) }));
     await expect(api.claimPairingCode({ code: '123456', name: 'x', deviceType: 'mobile', platform: 'ios' })).rejects.toMatchObject({
       code: 'pairing_code_expired',
@@ -112,19 +143,26 @@ describe('devices api', () => {
     expect(op(fake.calls[3] as Call, 'args')).toEqual([{ p_device_id: 'dev-7' }]);
   });
 
-  it('forceReleaseCore needs a fresh re-auth proof, then calls the edge function', async () => {
-    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: {} } : { data: [device()] }));
+  it('forceReleaseCore releases the active core through the edge function', async () => {
+    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { released: true, device_id: 'd1' } } : { data: [device()] }));
     const ctx = makeCtx(fake);
     const api = createDevicesApi(ctx);
     const auth = createAuthApi(ctx);
-    await expect(api.forceReleaseCore(auth)).rejects.toMatchObject({ code: 'reauth_required' });
-    fake.auth.verifyOtp!.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } }, error: null });
-    await auth.completeReauth({ email: 'a@b.c', code: '123456' });
-    await api.forceReleaseCore(auth);
+    const res = await api.forceReleaseCore(auth);
+    expect(res).toEqual({ deviceId: 'd1' });
     const inv = fake.calls.find((c) => c.kind === 'invoke') as Call;
     expect(inv.name).toBe('force-release-core');
-    expect((op(inv, 'opts')?.[0] as { body: { device_id: string } }).body.device_id).toBe('d1');
-    expect(auth.getReauthProof()).toBeNull(); // single use
+    expect((op(inv, 'opts')?.[0] as { body: unknown }).body).toEqual({ action: 'release', core_device_id: 'd1' });
+  });
+
+  it('forceReleaseCore surfaces the server re-auth requirement and a missing core', async () => {
+    const body = JSON.stringify({ error: 'reauth_required', message: '다시 진행해주세요' });
+    const fake = fakeSupabase((c) =>
+      c.kind === 'invoke' ? { error: { name: 'FunctionsHttpError', message: 'x', context: new Response(body, { status: 403 }) } } : { data: [device()] },
+    );
+    await expect(createDevicesApi(makeCtx(fake)).forceReleaseCore()).rejects.toMatchObject({ code: 'reauth_required' });
+    const none = fakeSupabase(() => ({ data: [] }));
+    await expect(createDevicesApi(makeCtx(none)).forceReleaseCore()).rejects.toMatchObject({ code: 'no_core_device' });
   });
 });
 
@@ -159,37 +197,45 @@ describe('auth api', () => {
     expect((await auth.verifyEmailOtp('a@b.c', '123456')).user.id).toBe('u');
   });
 
-  it('re-auth: password check, emailed code, proof expires', async () => {
+  const fnBody = (action: string, ctx: Call | undefined) => (op(ctx as Call, 'opts')?.[0] as { body: Record<string, unknown> }).body;
+
+  it('re-auth runs the 2-step edge function flow and mirrors its state', async () => {
     let now = 1_000_000;
-    const fake = fakeSupabase();
-    fake.auth.signInWithPassword!.mockResolvedValue({ data: { session: { user: { id: 'u' } } }, error: null });
-    fake.auth.signInWithOtp!.mockResolvedValue({ error: null });
-    fake.auth.verifyOtp!.mockResolvedValue({ data: { session: { user: { id: 'u' } } }, error: null });
+    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { ok: true } } : undefined));
     const auth = createAuthApi(makeCtx(fake, { now: () => now }));
-    await auth.startReauth({ email: 'a@b.c', password: 'pw' });
-    expect(fake.auth.signInWithPassword).toHaveBeenCalled();
-    expect(fake.auth.signInWithOtp).toHaveBeenCalled();
-    expect(auth.getReauthProof()).toBeNull();
-    const proof = await auth.completeReauth({ email: 'a@b.c', code: '123456' });
-    expect(auth.getReauthProof()).toEqual(proof);
-    now += REAUTH_VALID_MS + 1;
+    await auth.startReauth({ password: 'pw' });
+    expect(fake.calls[0]).toMatchObject({ kind: 'invoke', name: 'force-release-core' });
+    expect(fnBody('', fake.calls[0])).toEqual({ action: 'verify_password', password: 'pw' });
+    expect(auth.getReauthProof()).toEqual({ passwordVerifiedAt: now, otpVerifiedAt: null });
+    now += 1000;
+    const proof = await auth.completeReauth({ code: ' 123456 ' });
+    expect(fnBody('', fake.calls[1])).toEqual({ action: 'verify_otp', otp: '123456' });
+    expect(proof).toEqual({ passwordVerifiedAt: 1_000_000, otpVerifiedAt: now });
+    expect(fake.auth.signInWithPassword).not.toHaveBeenCalled(); // never replaces the session
+    now = 1_000_000 + REAUTH_VALID_MS;
+    expect(auth.getReauthProof()).not.toBeNull();
+    now += 1;
     expect(auth.getReauthProof()).toBeNull();
   });
 
-  it('a wrong password stops the re-auth before any email is sent', async () => {
-    const fake = fakeSupabase();
-    fake.auth.signInWithPassword!.mockResolvedValue({ data: {}, error: { message: 'bad' } });
+  it('a wrong password or code maps to stable codes without recording state', async () => {
+    const err = (code: string, status: number) => ({
+      error: { name: 'FunctionsHttpError', message: 'x', context: new Response(JSON.stringify({ error: code, message: code }), { status }) },
+    });
+    const fake = fakeSupabase(() => err('invalid_password', 401));
     const auth = createAuthApi(makeCtx(fake));
-    await expect(auth.startReauth({ email: 'a@b.c', password: 'nope' })).rejects.toBeDefined();
-    expect(fake.auth.signInWithOtp).not.toHaveBeenCalled();
+    await expect(auth.startReauth({ password: 'nope' })).rejects.toMatchObject({ code: 'invalid_password' });
+    expect(auth.getReauthProof()).toBeNull();
+    const fake2 = fakeSupabase(() => err('invalid_otp', 401));
+    await expect(createAuthApi(makeCtx(fake2)).completeReauth({ code: '000000' })).rejects.toMatchObject({ code: 'invalid_otp' });
   });
 
   it('signOut clears the re-auth proof', async () => {
     const fake = fakeSupabase();
-    fake.auth.verifyOtp!.mockResolvedValue({ data: { session: { user: { id: 'u' } } }, error: null });
-    const auth = createAuthApi(makeCtx(fake));
-    await auth.completeReauth({ email: 'a', code: '1' });
-    await auth.signOut();
+    const auth = createAuthApi(makeCtx(fakeSupabase((c) => (c.kind === 'invoke' ? { data: {} } : undefined))));
+    await auth.completeReauth({ code: '123456' });
+    expect(auth.getReauthProof()).not.toBeNull();
+    await auth.signOut().catch(() => undefined);
     expect(auth.getReauthProof()).toBeNull();
     void vi;
   });

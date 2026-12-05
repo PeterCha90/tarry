@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FileTransfer, Subscription } from '@tarry/shared';
-import { TarryError, describeError, toTarryError } from '../../src/errors.js';
+import { TarryError, describeError, fromFunctionError, toTarryError } from '../../src/errors.js';
+import { createDevicesApi } from '../../src/devices.js';
+import { memoryKeyStore } from '../helpers/fake-supabase.js';
 import { createFetchRelayClient, createFilesApi, MAX_FILE_BYTES, receiptOf } from '../../src/files.js';
 import { createJobsApi } from '../../src/jobs.js';
 import { createMemoryApi, parseMemoryResult } from '../../src/memory.js';
@@ -23,6 +25,44 @@ describe('errors', () => {
   it('has Korean copy for known codes and a fallback', () => {
     expect(describeError(new TarryError('core_offline'))).toBe('PC가 오프라인이에요');
     expect(describeError(new Error('x'))).toContain('문제가 생겼어요');
+  });
+});
+
+describe('edge function errors', () => {
+  const httpError = (status: number, body: unknown) => ({
+    name: 'FunctionsHttpError',
+    message: 'Edge Function returned a non-2xx status code',
+    context: new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }),
+  });
+
+  it('keeps the function error code, message and extra fields', async () => {
+    const e = await fromFunctionError(httpError(429, { error: 'too_many_attempts', message: '잠시 후', retry_after_seconds: 600 }));
+    expect(e).toMatchObject({ code: 'too_many_attempts', message: '잠시 후', details: { retry_after_seconds: 600, status: 429, serverCode: 'too_many_attempts' } });
+  });
+  it('unknown server codes stay "unknown" but keep serverCode', async () => {
+    const e = await fromFunctionError(httpError(500, { error: 'internal_error', message: 'x' }));
+    expect(e).toMatchObject({ code: 'unknown', details: { serverCode: 'internal_error' } });
+  });
+  it('404 and network failures mean the function is not available', async () => {
+    expect((await fromFunctionError(httpError(404, 'not found'))).code).toBe('function_unavailable');
+    expect((await fromFunctionError({ name: 'FunctionsFetchError', message: 'x' })).code).toBe('function_unavailable');
+  });
+  it('subscription_expired from a job insert is recognised (SUB-4)', () => {
+    expect(toTarryError({ message: 'subscription_expired' }).code).toBe('subscription_expired');
+    expect(describeError(new TarryError('subscription_expired'))).toContain('구독이 만료');
+  });
+});
+
+describe('devices.bindSession', () => {
+  it('binds the stored device id (best effort) and is a no-op without a device', async () => {
+    const fake = fakeSupabase(() => ({ error: { message: 'function does not exist' } }));
+    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore({ deviceId: 'dev-3', secretKey: 'a', publicKey: 'b' }) }));
+    await expect(api.bindSession()).resolves.toBeUndefined(); // errors are swallowed
+    expect(fake.calls[0]).toMatchObject({ kind: 'rpc', name: 'bind_device_session' });
+    expect(op(fake.calls[0] as Call, 'args')).toEqual([{ p_device_id: 'dev-3' }]);
+    const none = fakeSupabase();
+    await createDevicesApi(makeCtx(none, { keyStore: memoryKeyStore(null) })).bindSession();
+    expect(none.calls).toHaveLength(0);
   });
 });
 
@@ -135,13 +175,15 @@ describe('subscription (SUB-1)', () => {
     ...over,
   });
   const now = Date.parse('2026-12-05T00:00:00Z');
-  it('derives active / trial / expired', () => {
-    expect(deriveSubscriptionStatus(null, now)).toMatchObject({ active: false, expired: false });
-    expect(deriveSubscriptionStatus(sub({}), now).active).toBe(true);
-    expect(deriveSubscriptionStatus(sub({ status: 'trial' }), now)).toMatchObject({ active: true, trial: true });
-    expect(deriveSubscriptionStatus(sub({ status: 'expired' }), now)).toMatchObject({ active: false, expired: true });
-    expect(deriveSubscriptionStatus(sub({ expires_at: '2026-12-04T00:00:00Z' }), now)).toMatchObject({ active: false, expired: true });
-    expect(deriveSubscriptionStatus(sub({ expires_at: '2026-12-06T00:00:00Z' }), now).active).toBe(true);
+  it('derives none / active / trial / expired like the server', () => {
+    expect(deriveSubscriptionStatus(null, now)).toMatchObject({ status: 'none', entitled: true, expired: false });
+    expect(deriveSubscriptionStatus(sub({}), now)).toMatchObject({ status: 'active', entitled: true });
+    expect(deriveSubscriptionStatus(sub({ status: 'trial' }), now)).toMatchObject({ entitled: true, trial: true });
+    expect(deriveSubscriptionStatus(sub({ status: 'expired' }), now)).toMatchObject({ entitled: false, expired: true });
+    const lapsed = deriveSubscriptionStatus(sub({ expires_at: '2026-12-04T00:00:00Z' }), now);
+    expect(lapsed).toMatchObject({ status: 'expired', entitled: false });
+    expect(lapsed.features).toEqual({ read: true, ai: false, file_share: false, backup: false }); // SUB-4: reading stays
+    expect(deriveSubscriptionStatus(sub({ expires_at: '2026-12-06T00:00:00Z' }), now).entitled).toBe(true);
   });
 });
 

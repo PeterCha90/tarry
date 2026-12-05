@@ -1,6 +1,7 @@
 import { generateKeyPair, isCoreOnline, type Device, type DevicePlatform, type DeviceType, type PairingCode } from '@tarry/shared';
 import type { AuthApi } from './auth.js';
 import { TarryError, toTarryError, unwrap } from './errors.js';
+import { invokeFn } from './functions.js';
 import type { ClientContext, DeviceKeyRecord } from './types.js';
 
 export type CoreState = 'none' | 'online' | 'offline';
@@ -50,7 +51,11 @@ export interface DevicesApi {
   registerCore(input: RegisterCoreInput): Promise<Device>;
   /** Core PC: creates a 5-minute, single-use 6-digit pairing code (RPC `create_pairing_code`). */
   createPairingCode(): Promise<PairingCode & { uri: string }>;
-  /** Other device: claims a pairing code (RPC `claim_pairing_code`); generates + stores the Ed25519 key. */
+  /**
+   * Other device: claims a pairing code; generates + stores the Ed25519 key. Goes through the rate-limited edge
+   * function `pair-device` (5 failed claims / 10 min) and falls back to the RPC `claim_pairing_code` only when the
+   * function is not deployed / reachable.
+   */
   claimPairingCode(input: ClaimPairingInput): Promise<Device>;
   list(opts?: { includeRevoked?: boolean }): Promise<Device[]>;
   getCore(): Promise<CoreStatus>;
@@ -58,8 +63,13 @@ export interface DevicesApi {
   getThisDevice(): Promise<Device | null>;
   /** Un-link a device (RPC `revoke_device`). */
   revoke(deviceId: string): Promise<Device>;
-  /** Force release of a dead Core PC (edge function `force-release-core`); needs a fresh re-auth proof. */
-  forceReleaseCore(auth: AuthApi): Promise<void>;
+  /**
+   * Force release of a dead Core PC (edge function `force-release-core` action `release`). Run
+   * `auth.startReauth` + `auth.completeReauth` first; the server rejects with `reauth_required` otherwise.
+   */
+  forceReleaseCore(auth?: AuthApi): Promise<{ deviceId: string }>;
+  /** Tells the server which auth session belongs to this device (RPC `bind_device_session`, best effort). */
+  bindSession(): Promise<void>;
   /** Marks THIS device as alive (RPC `heartbeat`). */
   heartbeat(): Promise<string>;
   /** Updates the allowed mutable columns of one device. */
@@ -81,12 +91,21 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
     try {
       const device = await register(kp.publicKey);
       await keyStore.setDeviceKey({ ...pending, deviceId: device.id });
+      await bindSession();
       return device;
     } catch (e) {
       if (previous) await keyStore.setDeviceKey(previous);
       throw e;
     }
   }
+
+  const bindSession = async (): Promise<void> => {
+    const key = await keyStore.getDeviceKey();
+    if (!key?.deviceId) return;
+    // rpc is not in the generated types of older schemas; failures must never block sign-in
+    const rpc = supabase.rpc as unknown as (fn: string, args: object) => PromiseLike<{ error: unknown }>;
+    await Promise.resolve(rpc.call(supabase, 'bind_device_session', { p_device_id: key.deviceId })).catch(() => undefined);
+  };
 
   const list: DevicesApi['list'] = async (opts) => {
     let q = supabase.from('devices').select('*').order('created_at', { ascending: true });
@@ -117,17 +136,31 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
     claimPairingCode(input) {
       const code = parsePairingInput(input.code);
       if (!code) return Promise.reject(new TarryError('invalid_pairing_code', 'pairing code must be 6 digits'));
-      return withNewKey(async (publicKey) =>
-        unwrap(
-          await supabase.rpc('claim_pairing_code', {
-            p_code: code,
-            p_device_name: input.name,
-            p_device_type: input.deviceType,
-            p_platform: input.platform,
-            p_public_key: publicKey,
-          }),
-        ) as unknown as Device,
-      );
+      return withNewKey(async (publicKey) => {
+        let device: Device;
+        try {
+          const res = await invokeFn<{ device: Device }>(supabase, 'pair-device', {
+            code,
+            device_name: input.name,
+            device_type: input.deviceType,
+            platform: input.platform,
+            public_key: publicKey,
+          });
+          device = res.device;
+        } catch (e) {
+          if (!(e instanceof TarryError) || e.code !== 'function_unavailable') throw e;
+          device = unwrap(
+            await supabase.rpc('claim_pairing_code', {
+              p_code: code,
+              p_device_name: input.name,
+              p_device_type: input.deviceType,
+              p_platform: input.platform,
+              p_public_key: publicKey,
+            }),
+          ) as unknown as Device;
+        }
+        return device;
+      });
     },
 
     list,
@@ -147,16 +180,17 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
     },
 
     async forceReleaseCore(auth) {
-      const proof = auth.getReauthProof();
-      if (!proof) throw new TarryError('reauth_required');
       const status = await getCore();
       if (!status.core) throw new TarryError('no_core_device');
-      const { error } = await supabase.functions.invoke('force-release-core', {
-        body: { device_id: status.core.id, reauth_at: new Date(proof.completedAt).toISOString() },
+      const res = await invokeFn<{ released: boolean; device_id: string }>(supabase, 'force-release-core', {
+        action: 'release',
+        core_device_id: status.core.id,
       });
-      if (error) throw toTarryError(error);
-      auth.clearReauthProof();
+      auth?.clearReauthProof();
+      return { deviceId: res.device_id ?? status.core.id };
     },
+
+    bindSession,
 
     async heartbeat() {
       const key = await keyStore.getDeviceKey();

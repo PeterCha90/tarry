@@ -312,6 +312,7 @@ describe('TarryDataProvider', () => {
   it('todo.create returns the NOTI-9 confirmation text', async () => {
     const { provider } = make((c) => {
       if (c.name === 'reminder_defaults') return { data: { offsets_min: [120] } };
+      if (c.name === 'reminders') return { data: [] };
       if (op(c, 'insert')) return { data: { id: 'new', due_at: new Date(NOW + 3_600_000).toISOString(), ...(op(c, 'insert')![0] as object) } };
       return undefined;
     });

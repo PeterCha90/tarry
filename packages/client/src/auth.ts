@@ -1,9 +1,10 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 import { TarryError, toTarryError } from './errors.js';
+import { invokeFn } from './functions.js';
 import type { ClientContext, Unsubscribe } from './types.js';
 
-/** How long a completed re-auth stays valid for `forceReleaseCore` (PRD 4.2). */
-export const REAUTH_VALID_MS = 5 * 60_000;
+/** Server window (edge function `force-release-core`): password + email code must both be < 10 min old at release. */
+export const REAUTH_VALID_MS = 10 * 60_000;
 
 export interface SignUpResult {
   user: User | null;
@@ -12,9 +13,12 @@ export interface SignUpResult {
   needsEmailConfirmation: boolean;
 }
 
+/** Local mirror of the server-side re-auth challenge (for the wizard UI; the server is authoritative). */
 export interface ReauthProof {
-  userId: string;
-  completedAt: number;
+  /** Password check passed (ms epoch) and the emailed code was sent. */
+  passwordVerifiedAt: number | null;
+  /** Emailed code check passed (ms epoch). Both set and fresh => `devices.forceReleaseCore()` can succeed. */
+  otpVerifiedAt: number | null;
 }
 
 export interface AuthApi {
@@ -27,11 +31,14 @@ export interface AuthApi {
   signOut(): Promise<void>;
   getSession(): Promise<Session | null>;
   onAuthStateChange(cb: (event: AuthChangeEvent, session: Session | null) => void): Unsubscribe;
-  /** Step 1 of re-auth: checks the password, then mails a code. */
-  startReauth(input: { email: string; password: string }): Promise<void>;
-  /** Step 2 of re-auth: checks the code. Returns the proof `forceReleaseCore` needs. */
-  completeReauth(input: { email: string; code: string }): Promise<ReauthProof>;
-  /** Latest valid proof, or null when none/expired. */
+  /**
+   * Force-release step 1 (edge function `force-release-core` action `verify_password`): checks the password and
+   * mails a 6-digit code. Errors: `invalid_password`, `too_many_attempts` (details.retry_after_seconds).
+   */
+  startReauth(input: { password: string }): Promise<void>;
+  /** Step 2 (`verify_otp`): checks the emailed code. Errors: `invalid_otp`, `password_required`, `too_many_attempts`. */
+  completeReauth(input: { code: string }): Promise<ReauthProof>;
+  /** Fresh local re-auth state, or null when nothing was verified / the window passed. */
   getReauthProof(): ReauthProof | null;
   clearReauthProof(): void;
 }
@@ -99,24 +106,19 @@ export function createAuthApi(ctx: ClientContext): AuthApi {
       return () => data.subscription.unsubscribe();
     },
 
-    async startReauth({ email, password }) {
-      // Password check first (also refreshes the session), then the emailed code.
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw toTarryError(error);
-      const otp = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-      if (otp.error) throw toTarryError(otp.error);
+    async startReauth({ password }) {
+      await invokeFn(supabase, 'force-release-core', { action: 'verify_password', password });
+      proof = { passwordVerifiedAt: ctx.now(), otpVerifiedAt: null };
     },
 
-    async completeReauth({ email, code }) {
-      const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
-      if (error) throw toTarryError(error);
-      const session = requireSession(data.session);
-      proof = { userId: session.user.id, completedAt: ctx.now() };
+    async completeReauth({ code }) {
+      await invokeFn(supabase, 'force-release-core', { action: 'verify_otp', otp: code.trim() });
+      proof = { passwordVerifiedAt: proof?.passwordVerifiedAt ?? ctx.now(), otpVerifiedAt: ctx.now() };
       return proof;
     },
 
     getReauthProof() {
-      if (proof && ctx.now() - proof.completedAt > REAUTH_VALID_MS) proof = null;
+      if (proof?.passwordVerifiedAt && ctx.now() - proof.passwordVerifiedAt > REAUTH_VALID_MS) proof = null;
       return proof;
     },
 

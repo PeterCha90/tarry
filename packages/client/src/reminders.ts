@@ -36,8 +36,13 @@ export interface ReminderTarget {
 }
 
 export interface ReminderOutcome {
-  /** Rows that were inserted (future reminders only). */
+  /**
+   * Rows this call inserted. The server also applies the user's default reminders when a todo / event is created
+   * (`apply_default_reminders` trigger), so for 'default' this is often empty: use `all` for what exists now.
+   */
   created: Reminder[];
+  /** Every reminder of the target after the call (server-created + client-created). */
+  all: Reminder[];
   plan: ReminderPlan;
   /** NOTI-9 creation confirmation, e.g. "1시간 뒤 마감이에요 · 이미 지난 알림 1개는 건너뛰었어요". Null when nothing to say. */
   confirmation: string | null;
@@ -100,6 +105,10 @@ export function createRemindersApi(ctx: ClientContext): RemindersApi {
     return { user_id: userId, offsets_min: [...DEFAULT_REMINDER_OFFSETS_MIN], updated_at: new Date(ctx.now()).toISOString() };
   };
 
+  /**
+   * Inserts the planned reminders that do not exist yet. Past reminders are never created (NOTI-9). Tolerates the
+   * server having created the defaults already (unique per target + offset).
+   */
   async function insertPlanned(
     target: ReminderTarget,
     offsets: readonly number[],
@@ -111,32 +120,49 @@ export function createRemindersApi(ctx: ClientContext): RemindersApi {
       now: ctx.now(),
       kind: kindOf(target.type),
     });
+    const existing = await list(target.type, target.id);
+    const have = new Set(existing.map((r) => r.offset_min));
+    const missing = plan.schedule.filter((s) => !have.has(s.offset_min));
     let created: Reminder[] = [];
-    if (plan.schedule.length > 0) {
+    if (missing.length > 0) {
       const userId = await ctx.userId();
       const res = await supabase
         .from('reminders')
-        .insert(
-          plan.schedule.map((s) => ({
+        .upsert(
+          missing.map((s) => ({
             user_id: userId,
             target_type: target.type,
             target_id: target.id,
             offset_min: s.offset_min,
             is_default: isDefault,
           })),
+          { onConflict: 'target_type,target_id,offset_min', ignoreDuplicates: true },
         )
         .select('*');
       created = unwrap(res) as unknown as Reminder[];
     }
-    return { created, plan, confirmation: confirmationText(plan) };
+    return { created, all: [...existing, ...created], plan, confirmation: confirmationText(plan) };
   }
 
   const add: RemindersApi['add'] = async (target, offsetMin) => {
     const existing = await list(target.type, target.id);
-    if (existing.some((r) => r.offset_min === offsetMin)) {
-      throw new TarryError('validation', '같은 알림이 이미 있어요');
+    const same = existing.find((r) => r.offset_min === offsetMin);
+    if (same && !same.is_default) throw new TarryError('validation', '같은 알림이 이미 있어요');
+    // a user-added reminder takes over a default one with the same offset (server does the same on insert)
+    if (same) {
+      unwrapVoid(await supabase.from('reminders').update({ is_default: false }).eq('id', same.id));
+      const plan = planReminders({ targetAt: target.targetAt, offsetsMin: [offsetMin], now: ctx.now(), kind: kindOf(target.type) });
+      return {
+        created: [],
+        all: existing.map((r) => (r.id === same.id ? { ...r, is_default: false } : r)),
+        plan,
+        confirmation: confirmationText(plan),
+      };
     }
-    if (!canAddReminder(existing.length)) throw new TarryError('reminder_limit_exceeded');
+    // full of user-set reminders => no room; defaults are evicted by the server to make room
+    if (!canAddReminder(existing.length) && !existing.some((r) => r.is_default)) {
+      throw new TarryError('reminder_limit_exceeded');
+    }
     return insertPlanned(target, [offsetMin], false);
   };
 
@@ -145,12 +171,17 @@ export function createRemindersApi(ctx: ClientContext): RemindersApi {
     getDefaults,
 
     async createFor(target, spec) {
-      if (spec === 'none') {
+      if (spec === 'default') return insertPlanned(target, (await getDefaults()).offsets_min, true);
+      // explicit choice: the server already attached the defaults when the item was created, drop those first
+      const keep = spec === 'none' ? [] : normalizeOffsets(spec);
+      let del = supabase.from('reminders').delete().eq('target_type', target.type).eq('target_id', target.id).eq('is_default', true);
+      if (keep.length > 0) del = del.not('offset_min', 'in', `(${keep.join(',')})`);
+      unwrapVoid(await del);
+      if (keep.length === 0) {
         const plan = planReminders({ targetAt: target.targetAt, offsetsMin: [], now: ctx.now(), kind: kindOf(target.type) });
-        return { created: [], plan, confirmation: confirmationText(plan) };
+        return { created: [], all: await list(target.type, target.id), plan, confirmation: confirmationText(plan) };
       }
-      const offsets = spec === 'default' ? (await getDefaults()).offsets_min : normalizeOffsets(spec);
-      return insertPlanned(target, offsets, spec === 'default');
+      return insertPlanned(target, keep, false);
     },
 
     add,

@@ -53,7 +53,7 @@ describe('todos api', () => {
   const echo = (call: Call) => {
     const row = (op(call, 'insert')?.[0] ?? op(call, 'update')?.[0]) as Record<string, unknown> | undefined;
     if (call.name === 'reminder_defaults') return { data: { user_id: 'user-1', offsets_min: [120] } };
-    if (call.name === 'reminders') return { data: ((row as unknown) as unknown[]) ?? [] };
+    if (call.name === 'reminders') return { data: (op(call, 'upsert')?.[0] as unknown[] | undefined) ?? [] };
     return row ? { data: { id: 'todo-1', ...row } } : undefined;
   };
 
@@ -65,8 +65,9 @@ describe('todos api', () => {
     expect(res.todo.title).toBe('보고서');
     expect(res.reminders?.plan.schedule.map((s) => s.offset_min)).toEqual([120]);
     expect(res.reminders?.confirmation).toBeNull();
-    const ins = fake.calls.find((c) => c.name === 'reminders');
-    expect(op(ins as Call, 'insert')?.[0]).toEqual([{ user_id: 'user-1', target_type: 'todo', target_id: res.todo.id, offset_min: 120, is_default: true }]);
+    const ins = fake.calls.find((c) => c.name === 'reminders' && op(c, 'upsert'));
+    expect(op(ins as Call, 'upsert')?.[1]).toEqual({ onConflict: 'target_type,target_id,offset_min', ignoreDuplicates: true });
+    expect(op(ins as Call, 'upsert')?.[0]).toEqual([{ user_id: 'user-1', target_type: 'todo', target_id: res.todo.id, offset_min: 120, is_default: true }]);
   });
 
   it('NOTI-9: a due date within 2 h skips the default reminder and returns the remaining time', async () => {
@@ -76,7 +77,21 @@ describe('todos api', () => {
     const res = await api.create({ title: '급함', dueAt: inMs(3_600_000) });
     expect(res.reminders?.created).toEqual([]);
     expect(res.reminders?.confirmation).toBe('1시간 뒤 마감이에요 · 이미 지난 알림 1개는 건너뛰었어요');
-    expect(fake.calls.some((c) => c.name === 'reminders')).toBe(false);
+    expect(fake.calls.some((c) => c.name === 'reminders' && op(c, 'upsert'))).toBe(false);
+  });
+
+  it('does not duplicate default reminders the server already attached', async () => {
+    const fake = fakeSupabase((call) => {
+      if (call.name === 'reminders') return { data: [{ id: 'r1', offset_min: 120, is_default: true }] };
+      if (call.name === 'reminder_defaults') return { data: { offsets_min: [120] } };
+      const row = op(call, 'insert')?.[0] as Record<string, unknown> | undefined;
+      return row ? { data: row } : undefined;
+    });
+    const ctx = makeCtx(fake, { now: () => NOW });
+    const res = await createTodosApi(ctx, createRemindersApi(ctx)).create({ title: 'x', dueAt: inMs(5 * 3_600_000) });
+    expect(res.reminders?.created).toEqual([]);
+    expect(res.reminders?.all).toHaveLength(1);
+    expect(fake.calls.some((c) => c.name === 'reminders' && op(c, 'upsert'))).toBe(false);
   });
 
   it('NOTI-9: other reminders still go out when only some are past', async () => {
@@ -86,6 +101,10 @@ describe('todos api', () => {
     const res = await api.create({ title: 'x', dueAt: inMs(3_600_000 * 3), reminders: [1440, 120, 10] });
     expect(res.reminders?.plan.skipped.map((s) => s.offset_min)).toEqual([1440]);
     expect(res.reminders?.created.length).toBe(2);
+    // the defaults the server attached that are not part of the explicit choice are removed first
+    const del = fake.calls.find((c) => c.name === 'reminders' && op(c, 'delete')) as Call;
+    expect(del.ops.filter((o) => o.m === 'eq').map((o) => o.a)).toContainEqual(['is_default', true]);
+    expect(op(del, 'not')).toEqual(['offset_min', 'in', '(1440,120,10)']);
   });
 
   it('no due date => no reminders; "none" spec => nothing inserted', async () => {
@@ -95,7 +114,8 @@ describe('todos api', () => {
     expect((await api.create({ title: 'a' })).reminders).toBeNull();
     const none = await api.create({ title: 'b', dueAt: inMs(10 * 3_600_000), reminders: 'none' });
     expect(none.reminders?.created).toEqual([]);
-    expect(fake.calls.some((c) => c.name === 'reminders')).toBe(false);
+    expect(fake.calls.some((c) => c.name === 'reminders' && op(c, 'upsert'))).toBe(false);
+    expect(fake.calls.some((c) => c.name === 'reminders' && op(c, 'delete') && !op(c, 'not'))).toBe(true); // server defaults removed
   });
 
   it('rejects blank titles; setDone writes done_at', async () => {
@@ -143,10 +163,11 @@ describe('reminders api', () => {
   const target = { type: 'todo' as const, id: 't1', targetAt: inMs(10 * 24 * 3_600_000) };
 
   it('add: max 5 per item, no duplicates, inserts one row', async () => {
-    const existing = (n: number) => Array.from({ length: n }, (_, i) => ({ offset_min: (i + 1) * 7 }));
-    let rows = existing(5);
+    const existing = (n: number, isDefault = false) =>
+      Array.from({ length: n }, (_, i) => ({ id: `r${i}`, offset_min: (i + 1) * 7, is_default: isDefault }));
+    let rows: unknown[] = existing(5);
     const fake = fakeSupabase((c) => {
-      if (op(c, 'insert')) return { data: op(c, 'insert')![0] };
+      if (op(c, 'upsert')) return { data: op(c, 'upsert')![0] };
       return { data: rows };
     });
     const ctx = makeCtx(fake, { now: () => NOW });
@@ -156,6 +177,22 @@ describe('reminders api', () => {
     await expect(api.add(target, 7)).rejects.toMatchObject({ code: 'validation' });
     const out = await api.add(target, 60);
     expect(out.created).toHaveLength(1);
+    expect(out.all).toHaveLength(3);
+  });
+
+  it('add: a full list with default reminders makes room (server evicts a default); same-offset default is taken over', async () => {
+    const rows = [
+      { id: 'a', offset_min: 120, is_default: true },
+      ...[10, 30, 60, 1440].map((o, i) => ({ id: `u${i}`, offset_min: o, is_default: false })),
+    ];
+    const fake = fakeSupabase((c) => (op(c, 'upsert') ? { data: op(c, 'upsert')![0] } : { data: rows }));
+    const api = createRemindersApi(makeCtx(fake, { now: () => NOW }));
+    expect((await api.add(target, 5)).created).toHaveLength(1); // allowed, DB trigger drops the default
+    const merged = await api.add(target, 120);
+    expect(merged.created).toEqual([]);
+    expect(merged.all.find((r) => r.id === 'a')?.is_default).toBe(false);
+    const upd = fake.calls.find((c) => c.name === 'reminders' && op(c, 'update')) as Call;
+    expect(op(upd, 'update')?.[0]).toEqual({ is_default: false });
   });
 
   it('add: a reminder time in the past is not created (NOTI-9)', async () => {
@@ -167,7 +204,7 @@ describe('reminders api', () => {
   });
 
   it('addCustom converts units and rejects bad input (NOTI-8)', async () => {
-    const fake = fakeSupabase((c) => (op(c, 'insert') ? { data: op(c, 'insert')![0] } : { data: [] }));
+    const fake = fakeSupabase((c) => (op(c, 'upsert') ? { data: op(c, 'upsert')![0] } : { data: [] }));
     const ctx = makeCtx(fake, { now: () => NOW });
     const api = createRemindersApi(ctx);
     const out = await api.addCustom(target, 3, 'day');
@@ -250,7 +287,8 @@ describe('calendar api', () => {
   it('list uses overlap semantics; create validates the range and adds default reminders', async () => {
     const fake = fakeSupabase((c) => {
       if (c.name === 'reminder_defaults') return { data: { user_id: 'user-1', offsets_min: [120] } };
-      if (op(c, 'insert')) return c.name === 'reminders' ? { data: op(c, 'insert')![0] } : { data: { id: 'e1', ...(op(c, 'insert')![0] as object) } };
+      if (op(c, 'upsert')) return { data: op(c, 'upsert')![0] };
+      if (op(c, 'insert')) return { data: { id: 'e1', ...(op(c, 'insert')![0] as object) } };
       return { data: [] };
     });
     const ctx = makeCtx(fake, { now: () => NOW });
@@ -284,7 +322,9 @@ describe('calendar api', () => {
     expect((await api.googleStatus()).connected).toBe(true);
     reply = { url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' };
     expect(await api.startGoogleOAuth('tarry://oauth')).toMatch(/^https:\/\/accounts\.google\.com/);
-    expect(op(fake.calls[fake.calls.length - 1] as Call, 'opts')?.[0]).toEqual({ body: { action: 'start', redirect_to: 'tarry://oauth' } });
+    const startCall = fake.calls[fake.calls.length - 1] as Call;
+    expect(startCall.name).toBe('google-oauth/start');
+    expect(op(startCall, 'opts')?.[0]).toEqual({ body: { redirect_uri: 'tarry://oauth' } });
     reply = { url: 'http://evil.test' };
     await expect(api.startGoogleOAuth('tarry://oauth')).rejects.toBeDefined();
   });
