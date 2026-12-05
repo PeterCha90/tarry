@@ -6,7 +6,10 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000b2', 'b@example.com');
 
 -- signup trigger bootstrap
-select is((select count(*)::int from public.profiles), 2, 'profiles created on signup');
+-- count only the two test users: a shared local database also holds dev / e2e accounts
+select is((select count(*)::int from public.profiles
+           where id in ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b2')),
+          2, 'profiles created on signup');
 select is((select offsets_min from public.reminder_defaults where user_id = '00000000-0000-0000-0000-0000000000a1'),
           array[120], 'default reminder_defaults is [120]');
 select is((select name || '/' || preset_id from public.agent_profiles where user_id = '00000000-0000-0000-0000-0000000000a1'),

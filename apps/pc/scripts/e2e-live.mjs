@@ -443,7 +443,7 @@ async function run() {
     let transfer = null;
     for (let i = 0; i < 80 && !transfer; i++) {
       await sleep(500);
-      transfer = (await admin('/rest/v1/file_transfers?select=*&file_name=eq.e2e-note.txt'))[0];
+      transfer = (await admin(`/rest/v1/file_transfers?select=*&file_name=eq.e2e-note.txt&user_id=eq.${user.id}&order=created_at.desc&limit=1`))[0]; // this run's user: the local DB keeps earlier runs
     }
     check('attachment uploaded to the relay and mirrored to file_transfers', !!transfer, transfer?.id);
     if (transfer) {

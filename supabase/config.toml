@@ -238,6 +238,16 @@ otp_expiry = 3600
 # subject = "You have been invited"
 # content_path = "./supabase/templates/invite.html"
 
+# The apps finish sign-up and email sign-in with the 6 digit code, so these mails must carry `{{ .Token }}`.
+# (The built-in templates of newer auth versions only contain a link.)
+[auth.email.template.confirmation]
+subject = "Tarry 가입 확인 코드"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.magic_link]
+subject = "Tarry 로그인 코드"
+content_path = "./supabase/templates/magic_link.html"
+
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]
 # enabled = true

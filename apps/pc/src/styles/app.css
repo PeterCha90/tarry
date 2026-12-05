@@ -147,6 +147,8 @@
 .chip-x:hover { color: var(--tone-danger-solid); }
 /* .msg-col shrink-wraps to the bubble text: give A2UI surfaces their own width instead of the bubble's */
 .chat-surface { width: 520px; max-width: 100%; }
+/* ...and keep the text bubble at its own width when a surface widens the column */
+.msg-agent .bubble { align-self: flex-start; }
 .surface-placeholder { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; border: 1px dashed var(--c-border-strong); background: var(--c-surface-sunken); color: var(--c-primary); }
 .surface-placeholder strong { color: var(--c-text); }
 .chat-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
