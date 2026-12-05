@@ -55,7 +55,7 @@ export function useChat(conversationId: string) {
 export function useConversations() {
   const { chat } = usePorts();
   const conversations = useStore(chat.conversations);
-  return { conversations, createConversation: chat.createConversation };
+  return { conversations, createConversation: chat.createConversation, ensureConversation: chat.ensureConversation };
 }
 
 export function useCoreStatus() {

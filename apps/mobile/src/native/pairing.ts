@@ -1,26 +1,14 @@
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
+import { parsePairingInput } from '@tarry/client';
 import type { DevicePlatform } from '@tarry/shared';
 
 /**
- * Extracts the 6 digit pairing code from what a QR code (or pasted text) contains.
- * Accepted: `123456`, `tarry://pair?code=123456`, `https://.../pair?code=123456`,
- * or JSON `{"code":"123456"}`.
+ * Extracts the 6 digit pairing code from a scanned QR payload or typed text. The PC app renders exactly
+ * `tarry://pair?code=XXXXXX`; a bare 6 digit code is accepted for manual entry. Anything else is not ours.
  */
 export function parsePairingPayload(raw: string): string | null {
-  const text = raw.trim();
-  if (/^\d{6}$/.test(text)) return text;
-  try {
-    const j: unknown = JSON.parse(text);
-    if (j && typeof j === 'object' && 'code' in j) {
-      const c = String((j as { code: unknown }).code);
-      if (/^\d{6}$/.test(c)) return c;
-    }
-  } catch {
-    // not JSON
-  }
-  const m = text.match(/[?&]code=(\d{6})(?:&|$)/);
-  return m?.[1] ?? null;
+  return parsePairingInput(raw);
 }
 
 export function normalizeCodeInput(input: string): string {

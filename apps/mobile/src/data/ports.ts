@@ -10,6 +10,7 @@
  * - Expected failures are returned as `Result` with Korean user-facing messages; unexpected
  *   ones throw.
  */
+import type { SurfaceStore } from '@tarry/a2ui';
 import type {
   AgentProfile,
   Bookmark,
@@ -70,8 +71,8 @@ export interface AuthPort {
 export interface RegisterDeviceInput {
   name: string;
   platform: DevicePlatform;
-  /** Ed25519 public key, base64 (`devices.public_key`). */
-  publicKey: string;
+  /** Ed25519 public key, base64. Optional: the real adapter generates the key pair itself while pairing. */
+  publicKey?: string;
 }
 
 export interface DevicesState {
@@ -88,10 +89,10 @@ export interface DevicesPort {
   /** Saved to `devices.push_token` (APNs/FCM token). */
   updatePushToken(token: string | null): Promise<void>;
   revokeDevice(deviceId: string): Promise<Result>;
-  /** Sends a verification code to the account email (step 2 of force release). */
-  requestForceReleaseCode(): Promise<Result>;
-  /** PRD 4.2 / 8.5: re-auth with password + email code, then release the Core device. */
-  forceReleaseCore(input: { password: string; emailCode: string }): Promise<Result>;
+  /** Force release step 1: checks the password and emails a verification code to the account. */
+  requestForceReleaseCode(password: string): Promise<Result>;
+  /** PRD 4.2 / 8.5: step 2, verifies the emailed code (re-auth) and releases the Core device. */
+  forceReleaseCore(input: { emailCode: string }): Promise<Result>;
 }
 
 // ---- core status -----------------------------------------------------------
@@ -145,8 +146,10 @@ export interface ChatMessage {
   engine: string | null;
   toolCalls: ToolCallSummary[];
   attachments: ChatAttachment[];
-  /** Surface ids of A2UI surfaces rendered under the message (phase 2: a2ui-native). */
+  /** Surface ids of A2UI surfaces rendered under the message. */
   surfaceIds: string[];
+  /** Store holding those surfaces (live or persisted); null when the message has none. */
+  surfaces?: SurfaceStore | null;
   /** For user messages: `queued` means the Core PC has not picked the job up yet. */
   delivery: 'sent' | 'queued' | 'failed';
 }
@@ -171,6 +174,8 @@ export interface ChatPort {
   /** Messages are ordered oldest -> newest. */
   messages(conversationId: string): Store<ChatMessage[]>;
   createConversation(): Promise<Conversation>;
+  /** The most recent conversation, or a new one when the account has none (waits for the list to load). */
+  ensureConversation(): Promise<Conversation>;
   /** Inserts the user message and the signed `agent_jobs` row. */
   send(input: SendMessageInput): Promise<Result<{ messageId: string }>>;
   deleteConversation(conversationId: string): Promise<Result>;

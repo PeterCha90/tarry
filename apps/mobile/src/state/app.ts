@@ -30,10 +30,11 @@ export function resetAppState(): void {
 /** Current chat conversation; creates one when the account has none. */
 export function useActiveConversationId(): string | null {
   const { activeConversationId } = useAppState();
-  const { conversations, createConversation } = useConversations();
+  const { conversations, ensureConversation } = useConversations();
   const current = conversations.find((c) => c.id === activeConversationId) ?? conversations[0] ?? null;
   useEffect(() => {
-    if (!current) void createConversation();
-  }, [current, createConversation]);
+    // waits for the conversation list to load, so an existing account never gets a stray empty conversation
+    if (!current) void ensureConversation();
+  }, [current, ensureConversation]);
   return current?.id ?? null;
 }

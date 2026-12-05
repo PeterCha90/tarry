@@ -6,6 +6,7 @@ import { AuthShell } from '@/features/auth/AuthShell';
 import { AppText, Button, TextField } from '@/ui/primitives';
 import { CodeInput } from '@/ui/CodeInput';
 import { haptic } from '@/native/haptics';
+import { USE_MOCK as MOCK } from '@/data/env';
 
 const RESEND_SECONDS = 30;
 
@@ -79,7 +80,7 @@ export default function Otp() {
               {error}
             </AppText>
           ) : null}
-          {__DEV__ ? (
+          {__DEV__ && MOCK ? (
             <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
               목업 어댑터: 코드는 123456
             </AppText>

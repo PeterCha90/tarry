@@ -6,6 +6,7 @@ import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Icon, IconButton, Screen, ScreenHeader, TextField } from '@/ui/primitives';
 import { CodeInput } from '@/ui/CodeInput';
 import { haptic } from '@/native/haptics';
+import { USE_MOCK as MOCK } from '@/data/env';
 
 type Step = 'password' | 'code' | 'done';
 
@@ -34,7 +35,7 @@ export default function ForceRelease() {
   const sendCode = async () => {
     setBusy(true);
     setError(null);
-    const res = await requestForceReleaseCode();
+    const res = await requestForceReleaseCode(password);
     setBusy(false);
     if (!res.ok) return setError(res.error);
     setStep('code');
@@ -45,7 +46,7 @@ export default function ForceRelease() {
     if (busy || value.length !== 6) return;
     setBusy(true);
     setError(null);
-    const res = await forceReleaseCore({ password, emailCode: value });
+    const res = await forceReleaseCore({ emailCode: value });
     setBusy(false);
     if (!res.ok) {
       haptic.error();
@@ -88,7 +89,7 @@ export default function ForceRelease() {
                   {error}
                 </AppText>
               ) : null}
-              {__DEV__ ? (
+              {__DEV__ && MOCK ? (
                 <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
                   목업 어댑터: 코드는 123456
                 </AppText>

@@ -32,7 +32,9 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 160,
           "backgroundColor": "#FBF8F4",
-          "dark": { "backgroundColor": "#171513" }
+          "dark": {
+            "backgroundColor": "#171513"
+          }
         }
       ],
       [
@@ -55,7 +57,8 @@
           "color": "#E8833A"
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-sharing"
     ],
     "extra": {}
   }

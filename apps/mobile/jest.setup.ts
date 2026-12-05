@@ -67,6 +67,7 @@ jest.mock('expo-router', () => {
 const mockSecureStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY',
   getItemAsync: jest.fn(async (k: string) => mockSecureStore.get(k) ?? null),
   setItemAsync: jest.fn(async (k: string, v: string) => void mockSecureStore.set(k, v)),
   deleteItemAsync: jest.fn(async (k: string) => void mockSecureStore.delete(k)),
@@ -81,6 +82,7 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
 }));
 
+jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0', extra: { eas: { projectId: 'test-project' } } } } }));
 jest.mock('expo-device', () => ({ isDevice: true, deviceName: 'Test iPhone', modelName: 'iPhone' }));
 
 jest.mock('expo-notifications', () => ({
@@ -88,7 +90,7 @@ jest.mock('expo-notifications', () => ({
   setNotificationChannelAsync: jest.fn(async () => null),
   getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
-  getDevicePushTokenAsync: jest.fn(async () => ({ type: 'ios', data: 'apns-token-123' })),
+  getExpoPushTokenAsync: jest.fn(async () => ({ type: 'expo', data: 'ExponentPushToken[test]' })),
   getLastNotificationResponse: jest.fn(() => null),
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   AndroidImportance: { HIGH: 4 },
@@ -132,3 +134,6 @@ jest.mock('react-native-safe-area-context', () => {
     useSafeAreaInsets: () => inset,
   };
 });
+
+jest.mock('expo-file-system', () => ({ File: class {}, Directory: class {}, Paths: { document: '' } }));
+jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }));

@@ -1,17 +1,17 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useDevices } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Chip, Icon, Screen } from '@/ui/primitives';
 import { CodeInput } from '@/ui/CodeInput';
 import { useToast } from '@/ui/Toast';
-import { getDevicePublicKey } from '@/native/deviceKey';
 import { currentDeviceName, currentPlatform, parsePairingPayload } from '@/native/pairing';
-import { registerForPush } from '@/native/push';
 import { haptic } from '@/native/haptics';
 import { skipPairing } from '@/state/app';
+
+import { USE_MOCK as MOCK } from '@/data/env';
 
 type Mode = 'scan' | 'code';
 
@@ -19,7 +19,8 @@ type Mode = 'scan' | 'code';
 export default function PairScreen() {
   const t = useTheme();
   const toast = useToast();
-  const { pairWithCode, updatePushToken, paired } = useDevices();
+  const { pairWithCode, paired } = useDevices();
+  const params = useLocalSearchParams<{ code?: string }>();
   const [mode, setMode] = useState<Mode>('scan');
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -28,13 +29,12 @@ export default function PairScreen() {
   const scanLock = useRef(false);
 
   const finish = useCallback(async () => {
-    const push = await registerForPush();
-    if (push.status === 'granted') await updatePushToken(push.token);
+    // the push token is registered by `usePushRegistration` as soon as this device shows up as paired
     haptic.success();
     toast.show({ message: 'PC와 연결됐어요', tone: 'success' });
     if (router.canGoBack()) router.back();
     else router.replace('/');
-  }, [toast, updatePushToken]);
+  }, [toast]);
 
   const submit = useCallback(
     async (value: string) => {
@@ -42,8 +42,7 @@ export default function PairScreen() {
       setBusy(true);
       setError(null);
       try {
-        const publicKey = await getDevicePublicKey();
-        const res = await pairWithCode(value, { name: currentDeviceName(), platform: currentPlatform(), publicKey });
+        const res = await pairWithCode(value, { name: currentDeviceName(), platform: currentPlatform() });
         if (!res.ok) {
           haptic.error();
           setError(res.error);
@@ -58,6 +57,18 @@ export default function PairScreen() {
     },
     [busy, finish, pairWithCode],
   );
+
+  // Deep link `tarry://pair?code=XXXXXX` (QR scanned with the system camera).
+  const deepLinkHandled = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandled.current || !params.code) return;
+    const parsed = parsePairingPayload(String(params.code));
+    if (!parsed) return;
+    deepLinkHandled.current = true;
+    setMode('code');
+    setCode(parsed);
+    void submit(parsed);
+  }, [params.code, submit]);
 
   const onScanned = useCallback(
     ({ data }: { data: string }) => {
@@ -149,7 +160,7 @@ export default function PairScreen() {
                 testID="pair-code-input"
               />
               <Button label="연결하기" onPress={() => void submit(code)} loading={busy} disabled={code.length !== 6} testID="pair-submit" />
-              {__DEV__ ? (
+              {__DEV__ && MOCK ? (
                 <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
                   목업 어댑터: 코드는 123456
                 </AppText>
