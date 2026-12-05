@@ -169,7 +169,7 @@ function TimeGrid({ days, events, onSlot, onEvent }: { days: Date[]; events: Cal
                 <button
                   key={p.event.id}
                   type="button"
-                  className="tevent"
+                  className={`tevent${p.height < 44 ? ' tevent-short' : ''}`}
                   style={{ top: (p.top / 60) * HOUR_PX, height: (p.height / 60) * HOUR_PX - 2, left: `${(p.col / p.cols) * 100}%`, width: `calc(${100 / p.cols}% - 3px)` }}
                   onClick={() => onEvent(p.event)}
                 >

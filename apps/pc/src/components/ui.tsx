@@ -133,11 +133,11 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   );
 }
 
-export function SearchInput({ value, onChange, placeholder = '검색', label = '검색' }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string }) {
+export function SearchInput({ value, onChange, placeholder = '검색', label = '검색', disabled }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; disabled?: boolean }) {
   return (
     <div className="search">
       <Icon name="search" size={16} />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} />
+      <input type="search" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} />
     </div>
   );
 }

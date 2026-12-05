@@ -23,7 +23,7 @@ export function MemoryScreen() {
     <div className="page">
       <PageHeader title="기억" subtitle="태리가 기억하는 취향과 작업 맥락이에요. 내 PC에만 저장돼요" />
       <div className="toolbar">
-        <div className="grow"><SearchInput value={mem.query} onChange={mem.setQuery} placeholder="기억 검색" label="기억 검색" /></div>
+        <div className="grow"><SearchInput value={mem.query} onChange={mem.setQuery} placeholder="기억 검색" label="기억 검색" disabled={!mem.readable} /></div>
       </div>
 
       <div className="page-scroll">

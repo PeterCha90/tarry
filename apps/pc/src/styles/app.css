@@ -249,6 +249,7 @@
 .tgrid-slot { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--c-border); background: transparent; padding: 0; }
 .tgrid-slot:hover { background: color-mix(in srgb, var(--c-primary) 6%, transparent); }
 .tevent { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 3px 7px; border-radius: 8px; border: 0; border-left: 3px solid var(--c-primary); background: var(--c-primary-subtle); color: var(--c-text); text-align: left; overflow: hidden; font-size: 12px; z-index: 1; box-shadow: var(--shadow-sm); }
+.tevent-short { flex-direction: row; align-items: center; gap: 6px; padding-top: 0; padding-bottom: 0; }
 .tevent:hover { filter: brightness(0.97); z-index: 2; }
 .tevent .small { color: var(--c-text-muted); font-size: 11px; line-height: 14px; }
 .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--tone-danger-solid); z-index: 3; pointer-events: none; }
