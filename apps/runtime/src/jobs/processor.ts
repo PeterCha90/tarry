@@ -223,8 +223,7 @@ export class JobProcessor {
     const stateDir = resolveStateDir(config);
     let ws;
     try {
-      const rawWs = (job.payload as { workspace?: unknown } | null)?.workspace;
-      ws = await resolveWorkspace(typeof rawWs === 'string' ? rawWs : undefined, config.workspaces, join(stateDir, 'assistant'));
+      ws = await resolveWorkspace(p.workspace, config.workspaces, join(stateDir, 'assistant'));
     } catch (e) {
       throw new JobFailure(e instanceof WorkspaceError ? e.message : errMessage(e), 'workspace_denied');
     }
