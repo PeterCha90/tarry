@@ -175,3 +175,26 @@ describe('untrusted-memory prompt blocks', () => {
     expect(projectSlug('!!!')).toBe('workspace');
   });
 });
+
+describe('registration default (devices.memory_enabled)', () => {
+  it('detects a never-configured device row', async () => {
+    const { isFreshMemoryRow } = await import('../src/memory/default.js');
+    expect(isFreshMemoryRow({ memory_enabled: false, memory_status: 'unavailable' })).toBe(true);
+    expect(isFreshMemoryRow({ memory_enabled: false })).toBe(true);
+    expect(isFreshMemoryRow({ memory_enabled: false, memory_status: 'off' })).toBe(false); // user opted out
+    expect(isFreshMemoryRow({ memory_enabled: true, memory_status: 'ready' })).toBe(false);
+  });
+
+  it('sets memory_enabled + memory_status only when ai-memory is ready', async () => {
+    const { enableMemoryByDefault } = await import('../src/memory/default.js');
+    const { FakeSupabase } = await import('./helpers/fake-supabase.js');
+    const { nullLogger } = await import('../src/log.js');
+    const { DEVICE, USER } = await import('./helpers/tool-context.js');
+    const db = new FakeSupabase();
+    db.seed('devices', [{ id: DEVICE, user_id: USER, memory_enabled: false, memory_status: 'unavailable' }]);
+    expect(await enableMemoryByDefault(db.asSb(), DEVICE, 'unavailable', nullLogger)).toBe(false);
+    expect(db.tables.devices![0]).toMatchObject({ memory_enabled: false });
+    expect(await enableMemoryByDefault(db.asSb(), DEVICE, 'ready', nullLogger)).toBe(true);
+    expect(db.tables.devices![0]).toMatchObject({ memory_enabled: true, memory_status: 'ready' });
+  });
+});

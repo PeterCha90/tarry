@@ -1,0 +1,91 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '@/theme';
+import { AppText, IconButton } from './primitives';
+
+const EXIT_MS = 220;
+
+export interface SheetProps {
+  visible: boolean;
+  onClose: () => void;
+  title?: string;
+  children?: ReactNode;
+  /** Pin a footer (primary action) under the scrolling content. */
+  footer?: ReactNode;
+  /** Fraction of screen height for the max sheet height. */
+  maxHeight?: number;
+  testID?: string;
+}
+
+/** Bottom sheet: dimmed backdrop, spring slide, keyboard aware, tap outside to dismiss. */
+export function Sheet({ visible, onClose, title, children, footer, testID }: SheetProps) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const [mounted, setMounted] = useState(visible);
+  const [shown, setShown] = useState(visible);
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      setShown(true);
+      return;
+    }
+    setShown(false);
+    const id = setTimeout(() => setMounted(false), EXIT_MS);
+    return () => clearTimeout(id);
+  }, [visible]);
+
+  return (
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {shown ? (
+          <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(EXIT_MS)} style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.overlay }]}>
+            <Pressable style={styles.fill} onPress={onClose} accessibilityLabel="닫기" accessibilityRole="button" />
+          </Animated.View>
+        ) : null}
+        <View style={styles.bottom} pointerEvents="box-none">
+          {shown ? (
+            <Animated.View
+              testID={testID}
+              entering={SlideInDown.springify().damping(24).stiffness(260)}
+              exiting={SlideOutDown.duration(EXIT_MS)}
+              style={[
+                styles.sheet,
+                {
+                  backgroundColor: t.colors.surfaceRaised,
+                  borderTopLeftRadius: t.radius.xl,
+                  borderTopRightRadius: t.radius.xl,
+                  paddingBottom: Math.max(insets.bottom, 12),
+                },
+              ]}
+            >
+              <View style={[styles.grabber, { backgroundColor: t.colors.borderStrong }]} />
+              {title ? (
+                <View style={styles.titleRow}>
+                  <AppText variant="h3" style={{ flex: 1 }} accessibilityRole="header">
+                    {title}
+                  </AppText>
+                  <IconButton name="close" label="닫기" onPress={onClose} tone="filled" size={18} />
+                </View>
+              ) : null}
+              <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.md }}>
+                {children}
+              </ScrollView>
+              {footer ? <View style={{ paddingHorizontal: t.spacing.lg, paddingTop: t.spacing.sm }}>{footer}</View> : null}
+            </Animated.View>
+          ) : null}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  bottom: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
+  sheet: { maxHeight: '88%' },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 8, marginBottom: 4 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 8 },
+});

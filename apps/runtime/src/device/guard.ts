@@ -12,6 +12,7 @@ export interface DeviceRow {
   revoked_at: string | null;
   public_key: string | null;
   memory_enabled: boolean;
+  memory_status?: string | null;
   type: string;
 }
 
@@ -81,7 +82,7 @@ export class DeviceGuard {
   async check(): Promise<DeviceCheck> {
     const { data, error } = await this.d.sb
       .from('devices')
-      .select('id,user_id,is_core,revoked_at,public_key,memory_enabled,type')
+      .select('id,user_id,is_core,revoked_at,public_key,memory_enabled,memory_status,type')
       .eq('id', this.d.deviceId)
       .maybeSingle();
     if (error) return { ok: 'unknown', error: error.message };

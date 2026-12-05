@@ -10,14 +10,18 @@ export function sha256Hex(input: string | Uint8Array): string {
 
 export interface SignableJob {
   id: string;
-  message_id: string;
+  /** Null for jobs not tied to a message (e.g. memory ops); signed as ''. */
+  message_id: string | null;
   kind: string;
   payload: unknown;
 }
 
-/** Canonical string signed by the client: `job.id|message_id|kind|sha256(payload)`. */
+/**
+ * Canonical string signed by the client: `job.id|message_id|kind|sha256(payload)`.
+ * A null `message_id` is encoded as the empty string.
+ */
 export function jobSignatureString(job: SignableJob): string {
-  return `${job.id}|${job.message_id}|${job.kind}|${sha256Hex(canonicalJson(job.payload))}`;
+  return `${job.id}|${job.message_id ?? ''}|${job.kind}|${sha256Hex(canonicalJson(job.payload))}`;
 }
 
 export interface KeyPair {

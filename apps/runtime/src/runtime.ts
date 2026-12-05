@@ -14,6 +14,8 @@ import { fetchOgMetadata, type OgMetadata } from './net/og.js';
 import { SessionStore } from './sessions.js';
 import { SharedStateManager } from './state.js';
 import { EXIT, type StatusEmitter } from './status.js';
+import { enableMemoryByDefault, isFreshMemoryRow } from './memory/default.js';
+import { createBlobStore } from './agui/blobs.js';
 import { AuthError, connectSupabase, RealtimeBroadcaster, replaceSession, type Sb } from './supabase.js';
 import { ConfirmBroker } from './tools/render.js';
 
@@ -187,6 +189,7 @@ export class Runtime {
       this.broadcaster = new RealtimeBroadcaster(this.sb, this.userId, log);
       await this.broadcaster.start();
       this.hub.setBroadcaster(this.broadcaster);
+      this.hub.setBlobStore(createBlobStore(this.sb, this.userId));
 
       await this.mcp.listen(c.http.mcpPort);
       this.http = new LocalHttpServer({
@@ -207,7 +210,17 @@ export class Runtime {
       const port = await this.http.listen(c.http.port);
 
       // Memory may take a while to come up; do not hold the whole boot for it.
-      const memoryStart = this.memory.configure(first.row.memory_enabled).catch((e) => log.warn('memory start failed', errMessage(e)));
+      // Registration default: a never-configured Core device gets memory on when ai-memory is available.
+      const freshMemory = isFreshMemoryRow(first.row);
+      const memoryStart = this.memory
+        .configure(freshMemory ? true : first.row.memory_enabled)
+        .then(async () => {
+          if (!freshMemory) return;
+          if (!(await enableMemoryByDefault(this.sb, this.deviceId, this.memory.current, log))) {
+            await this.memory.configure(false); // not available: keep service state in line with the row
+          }
+        })
+        .catch((e) => log.warn('memory start failed', errMessage(e)));
       await Promise.race([memoryStart, new Promise((r) => setTimeout(r, 3000))]);
 
       this.state.update({ coreOnline: true });

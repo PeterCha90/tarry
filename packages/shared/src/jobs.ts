@@ -17,6 +17,8 @@ export const ChatJobPayloadSchema = z
     engine: EngineSchema.optional(),
     attachment_transfer_ids: z.array(z.string()).optional(),
     action: A2uiActionPayloadSchema.optional(),
+    /** Optional workspace name/path the chat job should run in. */
+    workspace: z.string().optional(),
   })
   .refine((p) => p.prompt !== undefined || p.action !== undefined, {
     message: 'chat payload needs `prompt` or `action`',

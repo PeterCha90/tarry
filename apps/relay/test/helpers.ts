@@ -45,7 +45,7 @@ export async function call(path: string, opts: CallOptions = {}): Promise<Respon
   return exports.default.fetch(new Request(BASE + path, init));
 }
 
-export const bytes = (n: number, seed = 7): Uint8Array => {
+export const bytes = (n: number, seed = 7): Uint8Array<ArrayBuffer> => {
   const out = new Uint8Array(n);
   for (let i = 0; i < n; i++) out[i] = (i * 31 + seed) & 0xff;
   return out;

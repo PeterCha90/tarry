@@ -1,0 +1,77 @@
+import '@/native/polyfills';
+import { useEffect } from 'react';
+import { Stack, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StyleSheet } from 'react-native';
+import { TarryDataProvider, useAuth } from '@/data/hooks';
+import { ThemeProvider, useTheme } from '@/theme';
+import { ToastProvider } from '@/ui/Toast';
+import { configureNotifications } from '@/native/push';
+import { useNotificationRouting } from '@/native/notificationRouting';
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+configureNotifications();
+
+function RootNavigator() {
+  const t = useTheme();
+  const { status } = useAuth();
+  const signedIn = status === 'signedIn';
+  useNotificationRouting(signedIn);
+
+  useEffect(() => {
+    if (status !== 'loading') void SplashScreen.hideAsync().catch(() => undefined);
+  }, [status]);
+
+  // Dev only (screenshots): EXPO_PUBLIC_DEV_ROUTE=/todo jumps there after sign-in.
+  useEffect(() => {
+    const route = process.env.EXPO_PUBLIC_DEV_ROUTE;
+    if (signedIn && route) setTimeout(() => router.push(route as never), 600);
+  }, [signedIn]);
+
+  if (status === 'loading') return null;
+
+  return (
+    <>
+      <StatusBar style={t.isDark ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.colors.bg }, animation: 'slide_from_right' }}>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+          <Stack.Screen name="pair" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="todo-edit" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="event-edit" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="memory" />
+          <Stack.Screen name="devices" />
+          <Stack.Screen name="profile" />
+          <Stack.Screen name="reminder-settings" />
+          <Stack.Screen name="force-release" />
+          <Stack.Screen name="conversations" />
+        </Stack.Protected>
+        <Stack.Screen name="auth/callback" />
+      </Stack>
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <TarryDataProvider>
+            <ToastProvider>
+              <RootNavigator />
+            </ToastProvider>
+          </TarryDataProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({ root: { flex: 1 } });

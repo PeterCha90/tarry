@@ -107,6 +107,32 @@ describe('EventHub', () => {
     expect(parseAguiPayload(sent[0])).toMatchObject({ ok: true });
   });
 
+  it('stores oversized events without their own ref provider in the blob store and sends the ref', async () => {
+    const sent: AguiBroadcastPayload[] = [];
+    const stored: AguiEnvelope[] = [];
+    const hub = new EventHub({ send: async (p) => void sent.push(p) }, nullLogger);
+    hub.setBlobStore(async (env) => (stored.push(env), { table: 'agui_event_blobs', id: 'blob-1' }));
+    const em = new RunEmitter(hub, { runId: 'r', threadId: 't', messageId: 'm' });
+    em.toolStart('t', 'read');
+    em.toolResult('t', 'x'.repeat(300 * 1024));
+    await hub.flush();
+    const last = sent.at(-1) as AguiBroadcastPayload;
+    expect(last).toMatchObject({ runId: 'r', ref: { table: 'agui_event_blobs', id: 'blob-1' } });
+    expect(stored).toHaveLength(1);
+    expect(parseAguiPayload(last)).toMatchObject({ ok: true });
+  });
+
+  it('falls back to truncation when the blob store fails', async () => {
+    const sent: AguiBroadcastPayload[] = [];
+    const hub = new EventHub({ send: async (p) => void sent.push(p) }, nullLogger);
+    hub.setBlobStore(async () => Promise.reject(new Error('db down')));
+    const em = new RunEmitter(hub, { runId: 'r', threadId: 't', messageId: 'm' });
+    em.toolStart('t', 'read');
+    em.toolResult('t', 'x'.repeat(300 * 1024));
+    await hub.flush();
+    expect(((sent.at(-1) as AguiEnvelope).event as any).content).toContain('[잘림]');
+  });
+
   it('truncates (instead of dropping) oversized events that have no DB home', async () => {
     const sent: AguiBroadcastPayload[] = [];
     const hub = new EventHub({ send: async (p) => void sent.push(p) }, nullLogger);

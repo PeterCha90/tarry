@@ -46,6 +46,11 @@ describe('job signatures', () => {
     expect([id, mid, kind]).toEqual(['j1', 'm1', 'chat']);
     expect(hash).toBe(sha256Hex('{"engine":"ollama","prompt":"안녕"}'));
   });
+  it('null message_id is encoded as empty string', () => {
+    const s = jobSignatureString({ ...job, message_id: null });
+    expect(s.split('|')[1]).toBe('');
+    expect(s).toBe(jobSignatureString({ ...job, message_id: '' }));
+  });
   it('payload key order does not matter (jsonb)', () => {
     const reordered = { ...job, payload: { engine: 'ollama', prompt: '안녕' } };
     expect(jobSignatureString(reordered)).toBe(jobSignatureString(job));

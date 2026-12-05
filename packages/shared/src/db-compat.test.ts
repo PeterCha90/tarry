@@ -13,7 +13,8 @@ const ok = <T extends true>(_?: T) => undefined;
 describe('database.types compatibility (compile-time)', () => {
   it('entity schemas match supabase row types', () => {
     ok<Same<Tables<'profiles'>, E.Profile>>();
-    ok<Same<Tables<'devices'>, E.Device>>();
+    // session_id is server-internal (migration 07 bind_device_session); clients never read it.
+    ok<Same<Omit<Tables<'devices'>, 'session_id'>, E.Device>>();
     ok<Same<Tables<'agent_profiles'>, E.AgentProfile>>();
     ok<Same<Tables<'conversations'>, E.Conversation>>();
     ok<Same<Tables<'messages'>, E.Message>>();
