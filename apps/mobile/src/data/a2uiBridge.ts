@@ -47,6 +47,19 @@ export function createA2uiHost({ client, queryClient: qc, core, openUrl, openScr
     return qc.getQueryData<T>(key);
   }
 
+  // Sign-out empties the cache (`removeQueries`). An observer stays tied to its removed query, so it is dropped
+  // here and the next read of that key starts a new one; otherwise the card would stay on "loading" for good.
+  const offCache = qc.getQueryCache().subscribe((event) => {
+    if (event.type !== 'removed') return;
+    const off = offs.get(event.query.queryHash);
+    if (!off) return;
+    offs.delete(event.query.queryHash);
+    off();
+    notify();
+  });
+  // EngineStatus cards read the Core state, which is not a query
+  const offCore = core.subscribe(notify);
+
   const range = (r: { from: string; to: string }) => watch<CalendarEvent[]>(qk.events(r.from, r.to), () => client.calendar.list(r));
 
   const dataProvider: NativeDataProvider = {
@@ -139,6 +152,8 @@ export function createA2uiHost({ client, queryClient: qc, core, openUrl, openScr
       }
     },
     dispose() {
+      offCache();
+      offCore();
       offs.forEach((off) => off());
       offs.clear();
       listeners.clear();

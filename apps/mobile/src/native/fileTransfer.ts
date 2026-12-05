@@ -17,6 +17,12 @@ export const FILE_KEY_FIELD = 'file_key';
 
 /** What the file key needs from Supabase auth. */
 export interface FileKeyAuth {
+  /** Id of the signed-in user, from the local session (no network). Throws when nobody is signed in. */
+  userId(): Promise<string>;
+  /**
+   * Fresh metadata of the signed-in user. It must throw when the user cannot be read (offline, server error):
+   * "this account has no key yet" and "could not ask" are different answers, and only the first may create a key.
+   */
   getUserMetadata(): Promise<Record<string, unknown> | null>;
   setUserMetadata(data: Record<string, unknown>): Promise<void>;
 }
@@ -30,22 +36,40 @@ export type FileKeyProvider = () => Promise<Uint8Array>;
  * The first device that needs the key creates it; whatever is stored after that write is the key.
  */
 export function createAccountFileKey(auth: FileKeyAuth): FileKeyProvider {
-  let cached: Uint8Array | null = null;
+  // The key belongs to an account, not to the app process: it is remembered per user id, so the next account
+  // that signs in on this phone never gets the previous one's key.
+  let cached: { userId: string; key: Uint8Array } | null = null;
+  let pending: { userId: string; key: Promise<Uint8Array> } | null = null;
   const read = async (): Promise<string | null> => {
     const meta = await auth.getUserMetadata();
     const v = meta?.[FILE_KEY_FIELD];
     return typeof v === 'string' && v ? v : null;
   };
-  return async () => {
-    if (cached) return cached;
+  const load = async (): Promise<Uint8Array> => {
     let text = await read();
     if (!text) {
       await auth.setUserMetadata({ [FILE_KEY_FIELD]: keyToBase64Url(generateKey({ provider })) });
       text = await read();
     }
     if (!text) throw new Error('파일 암호화 키를 만들지 못했어요');
-    cached = keyFromBase64Url(text);
-    return cached;
+    return keyFromBase64Url(text);
+  };
+  return async () => {
+    const userId = await auth.userId();
+    if (cached?.userId === userId) return cached.key;
+    // callers that arrive together share one lookup, so a first-time key is created once
+    if (pending?.userId !== userId) {
+      const mine = { userId, key: load() };
+      pending = mine;
+      const clear = () => {
+        if (pending === mine) pending = null;
+      };
+      mine.key.then((key) => {
+        cached = { userId, key };
+        clear();
+      }, clear);
+    }
+    return pending.key;
   };
 }
 
@@ -85,8 +109,10 @@ export function createRelayFiles(options: RelayFilesOptions): { relay: ClientRel
   return { relay, raw };
 }
 
+const isEncrypted = (data: Uint8Array): boolean => data.length > 4 && MAGIC.every((b, i) => data[i] === b);
+
 async function decryptIfEncrypted(data: Uint8Array, getFileKey: FileKeyProvider): Promise<Uint8Array> {
-  if (data.length > 4 && MAGIC.every((b, i) => data[i] === b)) return decryptBytes(await getFileKey(), data, { provider });
+  if (isEncrypted(data)) return decryptBytes(await getFileKey(), data, { provider });
   return data; // a sender without client-side encryption (FILE-6 is a recommendation)
 }
 
@@ -113,11 +139,15 @@ export async function readLocalFile(uri: string): Promise<Uint8Array> {
  */
 export async function receiveTransfer(raw: RelayClient, transfer: FileTransfer, getFileKey: FileKeyProvider): Promise<ReceivedFile> {
   const { data, fileName } = await raw.downloadFile(transfer.id);
-  let plain: Uint8Array;
-  try {
-    plain = await decryptIfEncrypted(data, getFileKey);
-  } catch {
-    throw new Error('undecryptable');
+  let plain = data; // a sender without client-side encryption (FILE-6 is a recommendation)
+  if (isEncrypted(data)) {
+    // not being able to fetch the key (offline) is a failure to retry, not a file that cannot be opened
+    const key = await getFileKey();
+    try {
+      plain = await decryptBytes(key, data, { provider });
+    } catch {
+      throw new Error('undecryptable');
+    }
   }
   const name = safeFileName(fileName ?? transfer.file_name, `file-${transfer.id.slice(0, 8)}`);
   const dir = new Directory(Paths.document, RECEIVED_DIR_NAME);

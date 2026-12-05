@@ -6,15 +6,23 @@ jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Path
 jest.mock('expo-sharing', () => ({ isAvailableAsync: async () => false, shareAsync: async () => undefined }));
 
 function fakeAuth(initial: Record<string, unknown> | null = {}) {
-  let meta = initial;
+  // one metadata record per account; `state.user` is who is signed in
+  const state = { user: 'user-a', failReads: false };
+  const metas: Record<string, Record<string, unknown> | null> = { 'user-a': initial };
   const writes: Record<string, unknown>[] = [];
   return {
     writes,
+    state,
     auth: {
-      getUserMetadata: async () => meta,
+      userId: async () => state.user,
+      getUserMetadata: async () => {
+        if (state.failReads) throw new Error('network');
+        await Promise.resolve();
+        return metas[state.user] ?? null;
+      },
       setUserMetadata: async (data: Record<string, unknown>) => {
         writes.push(data);
-        meta = { ...(meta ?? {}), ...data };
+        metas[state.user] = { ...(metas[state.user] ?? {}), ...data };
       },
     },
   };
@@ -36,6 +44,36 @@ describe('account file key', () => {
     expect(await getKey()).toBe(first);
     expect(writes).toHaveLength(1);
     expect(typeof writes[0]?.[FILE_KEY_FIELD]).toBe('string');
+  });
+
+  it('creates the key once when several callers ask at the same time', async () => {
+    const { auth, writes } = fakeAuth({});
+    const getKey = createAccountFileKey(auth);
+    const [a, b] = await Promise.all([getKey(), getKey()]);
+    expect(a).toBe(b);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('does not hand the previous account its key after another account signs in', async () => {
+    const { auth, state } = fakeAuth({});
+    const getKey = createAccountFileKey(auth);
+    const keyA = await getKey();
+    state.user = 'user-b';
+    const keyB = await getKey();
+    expect(Array.from(keyB)).not.toEqual(Array.from(keyA));
+    state.user = 'user-a';
+    expect(Array.from(await getKey())).toEqual(Array.from(keyA));
+  });
+
+  it('never replaces the key when the account could not be read', async () => {
+    const key = generateKey();
+    const { auth, writes, state } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });
+    const getKey = createAccountFileKey(auth);
+    state.failReads = true;
+    await expect(getKey()).rejects.toThrow('network');
+    expect(writes).toHaveLength(0);
+    state.failReads = false;
+    expect(Array.from(await getKey())).toEqual(Array.from(key));
   });
 
   it('opens a file the PC encrypted (WebCrypto) and the PC opens what the phone encrypted', async () => {

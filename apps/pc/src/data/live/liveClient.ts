@@ -191,9 +191,18 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return sdkRef;
   };
   const fileKey = createFileKeyProvider({
+    async userId() {
+      const { data } = await sdkOrThrow().supabase.auth.getSession();
+      const id = data.session?.user.id;
+      if (!id) throw new Error('not signed in');
+      return id;
+    },
     async getUserMetadata() {
-      const { data } = await sdkOrThrow().supabase.auth.getUser();
-      return (data.user?.user_metadata as Record<string, unknown> | undefined) ?? null;
+      // getUser() reports network and server errors in `error` instead of throwing
+      const { data, error } = await sdkOrThrow().supabase.auth.getUser();
+      if (error) throw error;
+      if (!data.user) throw new Error('not signed in');
+      return (data.user.user_metadata as Record<string, unknown> | undefined) ?? null;
     },
     async setUserMetadata(meta) {
       const { error } = await sdkOrThrow().supabase.auth.updateUser({ data: meta });

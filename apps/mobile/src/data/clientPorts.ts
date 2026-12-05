@@ -116,8 +116,11 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   // ---- auth ------------------------------------------------------------------------------------------------
 
   const authStore = createStore<AuthState>({ status: 'loading', session: null });
+  // state kept outside the query cache that belongs to one account: cleared whenever the account changes
+  const accountResets: (() => void)[] = [];
   const applySession = (s: { user: { id: string; email?: string | undefined } } | null) => {
     const prev = authStore.getSnapshot();
+    if ((prev.session?.userId ?? null) !== (s?.user.id ?? null)) accountResets.forEach((reset) => reset());
     if (!s) {
       if (prev.status !== 'signedOut') authStore.set({ status: 'signedOut', session: null });
       return;
@@ -340,6 +343,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const planOf = (outcome: { plan: Parameters<typeof summarizePlan>[0] } | null): PlanSummary | null => (outcome ? summarizePlan(outcome.plan) : null);
   const invalidateReminders = () => qc.invalidateQueries({ queryKey: qk.reminders });
 
+  /** Reminder offsets of todos deleted in this session, for "undo" (`restoreTodo`). */
+  const deletedTodoReminders = new Map<string, number[]>();
+  accountResets.push(() => deletedTodoReminders.clear());
+
   const requireTodo = async (id: string): Promise<Todo> => {
     const t = await client.todos.get(id);
     if (!t) throw new TarryError('validation', '할 일을 찾을 수 없어요');
@@ -381,6 +388,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
 
   const memoryStore = createStore<MemoryState>({ status: 'idle', items: [], query: '', error: null });
   let memoryRequest = 0;
+  accountResets.push(() => {
+    memoryRequest += 1; // an answer still on its way belongs to the previous account
+    memoryStore.set({ status: 'idle', items: [], query: '', error: null });
+  });
   const toItem = (p: { pagePath: string; title?: string | undefined; excerpt?: string | undefined; updatedAt?: string | undefined; project?: string | undefined }): MemoryItem => ({
     path: p.pagePath,
     title: p.title ?? p.pagePath.split('/').pop() ?? p.pagePath,
@@ -619,14 +630,21 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       setDone: (id, done) => attempt(async () => void (await setTodoDoneOptimistic(qc, client, id, done))),
       deleteTodo: (id) =>
         attempt(async () => {
+          // the server drops a todo's reminders with it: remember them for "undo"
+          const offsets = await client.reminders.list('todo', id).then((rs) => rs.map((r) => r.offset_min), () => null);
           await client.todos.delete(id);
+          if (offsets) deletedTodoReminders.set(id, offsets);
           await qc.invalidateQueries({ queryKey: qk.todos });
         }),
       restoreTodo: (todo) =>
         attempt(async () => {
           const res = await supabase.from('todos').insert(todo as never);
           if (res.error) throw new TarryError('unknown', res.error.message, res.error);
-          await qc.invalidateQueries({ queryKey: qk.todos });
+          // the insert applied the default reminders: put back what the todo had (possibly none)
+          const offsets = deletedTodoReminders.get(todo.id);
+          deletedTodoReminders.delete(todo.id);
+          if (offsets) await applyExplicitReminders('todo', todo.id, todo.due_at, offsets);
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.todos }), invalidateReminders()]);
         }),
       createCategory: (name) =>
         attempt(async () => {

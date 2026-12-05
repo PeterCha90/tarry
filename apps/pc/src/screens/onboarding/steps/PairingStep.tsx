@@ -12,6 +12,7 @@ export function formatCountdown(ms: number): string {
 
 /** QR + 6-digit code with a countdown (pairing_codes expire after 5 min). */
 const defaultNow = () => Date.now();
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
   const core = useCoreStatus();
@@ -32,7 +33,11 @@ export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
     queue.current = queue.current.then(async () => {
       if (id !== latest.current) return;
       try {
-        const p = await core.createPairingCode();
+        // a request that never answers must not hold up every later one
+        const p = await Promise.race([
+          core.createPairingCode(),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('연동 코드를 만드는 데 너무 오래 걸려요. 다시 시도해 주세요')), REQUEST_TIMEOUT_MS)),
+        ]);
         if (id !== latest.current) return;
         setPairing(p);
         setRemaining(Date.parse(p.expiresAt) - now());

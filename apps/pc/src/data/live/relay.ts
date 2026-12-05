@@ -14,14 +14,21 @@ export const FILE_KEY_FIELD = 'file_key';
 
 /** What the key store needs from Supabase auth. */
 export interface FileKeyAuth {
+  /** Id of the signed-in user, from the local session (no network). Throws when nobody is signed in. */
+  userId(): Promise<string>;
+  /**
+   * Fresh metadata of the signed-in user. It must throw when the user cannot be read (offline, server error):
+   * "this account has no key yet" and "could not ask" are different answers, and only the first may create a key.
+   */
   getUserMetadata(): Promise<Record<string, unknown> | null>;
   setUserMetadata(data: Record<string, unknown>): Promise<void>;
 }
 
 export function createFileKeyProvider(auth: FileKeyAuth): () => Promise<Uint8Array> {
-  let cached: Uint8Array | null = null;
-  return async () => {
-    if (cached) return cached;
+  // remembered per user id: the next account that signs in on this PC never gets the previous one's key
+  let cached: { userId: string; key: Uint8Array } | null = null;
+  let pending: { userId: string; key: Promise<Uint8Array> } | null = null;
+  const load = async (): Promise<Uint8Array> => {
     let meta = await auth.getUserMetadata();
     let text = typeof meta?.[FILE_KEY_FIELD] === 'string' ? (meta[FILE_KEY_FIELD] as string) : null;
     if (!text) {
@@ -31,8 +38,24 @@ export function createFileKeyProvider(auth: FileKeyAuth): () => Promise<Uint8Arr
       text = typeof meta?.[FILE_KEY_FIELD] === 'string' ? (meta[FILE_KEY_FIELD] as string) : null;
     }
     if (!text) throw new Error('파일 암호화 키를 만들지 못했어요');
-    cached = keyFromBase64Url(text);
-    return cached;
+    return keyFromBase64Url(text);
+  };
+  return async () => {
+    const userId = await auth.userId();
+    if (cached?.userId === userId) return cached.key;
+    // callers that arrive together share one lookup, so a first-time key is created once
+    if (pending?.userId !== userId) {
+      const mine = { userId, key: load() };
+      pending = mine;
+      const clear = () => {
+        if (pending === mine) pending = null;
+      };
+      mine.key.then((key) => {
+        cached = { userId, key };
+        clear();
+      }, clear);
+    }
+    return pending.key;
   };
 }
 

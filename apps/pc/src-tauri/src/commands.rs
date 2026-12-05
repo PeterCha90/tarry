@@ -5,7 +5,7 @@ use crate::ai_memory::{MemoryManager, MemorySnapshot};
 use crate::device_key;
 use crate::engines::{self, EngineInfo};
 use crate::error::{Result, TarryError};
-use crate::keychain::{self, SecretStore, ENGINES, SLOT_AI_MEMORY_TOKEN};
+use crate::keychain::{self, SecretStore, SLOT_AI_MEMORY_TOKEN};
 use crate::recovery::{RecoveryKeyView, RecoveryState};
 use crate::sidecar::{RuntimeManager, RuntimeSnapshot};
 use serde_json::{json, Map, Value};

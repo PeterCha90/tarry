@@ -49,11 +49,10 @@ const statusEnv = REMOTE
     .filter(Boolean)
     .map((m) => [m[1], m[2]]),
 );
-if (REMOTE) {
-  // variables already in the environment win over .env.local in Vite
-  process.env.VITE_SUPABASE_URL = SUPA;
-  process.env.VITE_SUPABASE_ANON_KEY = statusEnv.ANON_KEY;
-}
+// The app must talk to the Supabase this script was pointed at (and checked above), whatever apps/pc/.env.local
+// or the shell says: variables already in the environment win over .env files in Vite.
+process.env.VITE_SUPABASE_URL = SUPA;
+process.env.VITE_SUPABASE_ANON_KEY = statusEnv.ANON_KEY;
 const SERVICE = statusEnv.SERVICE_ROLE_KEY;
 const triple = /host:\s*(\S+)/.exec(execSync('rustc -vV', { encoding: 'utf8' }))[1];
 const RUNTIME_BIN = process.env.E2E_RUNTIME_BIN ?? join(root, 'src-tauri', 'binaries', `tarry-runtime-${triple}`);
@@ -75,7 +74,7 @@ async function workingOllamaModel() {
 }
 const OLLAMA_MODEL = ollamaUp ? await workingOllamaModel() : undefined;
 const ENGINE = OLLAMA_MODEL ? 'ollama' : process.env.ANTHROPIC_API_KEY ? 'claude-code' : null;
-if (!ENGINE) console.warn('no engine available (Ollama down and no ANTHROPIC_API_KEY): the chat step will be skipped');
+if (!ENGINE) console.warn('no engine available (Ollama down and no ANTHROPIC_API_KEY): the chat step cannot run');
 if (OLLAMA_MODEL) process.env.VITE_TARRY_OLLAMA_MODEL = OLLAMA_MODEL;
 process.env.VITE_TARRY_MOCK = '';
 
@@ -94,7 +93,11 @@ if (REMOTE) {
       try {
         return await plainFetch(input, init);
       } catch (e) {
-        if (attempt >= 3 || init?.signal?.aborted) throw new Error(`${init?.method ?? 'GET'} ${String(input).split('?')[0]} -> ${e?.cause?.code ?? e?.cause?.message ?? e.message}`);
+        // a request that never reached the server can be repeated; anything else only when it is a read
+        const code = e?.cause?.code ?? '';
+        const neverSent = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'].includes(code);
+        const isRead = (init?.method ?? 'GET') === 'GET';
+        if (attempt >= 3 || init?.signal?.aborted || !(neverSent || isRead)) throw new Error(`${init?.method ?? 'GET'} ${String(input).split('?')[0]} -> ${code || (e?.cause?.message ?? e.message)}`);
         await sleep(1000 * (attempt + 1));
       }
     }
@@ -225,7 +228,7 @@ async function startRelay() {
 }
 const relayUp = await startRelay();
 if (relayUp) process.env.VITE_RELAY_URL = RELAY;
-else console.warn('file relay unavailable: the file checks are skipped');
+else console.warn('file relay unavailable: the file checks cannot run');
 
 // ---- app ---------------------------------------------------------------------------------------
 const server = await createServer({ root, server: { port: 1420, strictPort: false, host: '127.0.0.1' }, logLevel: 'error' });
@@ -376,6 +379,22 @@ async function run() {
   check('pairing code exists in pairing_codes (create_pairing_code RPC)', row.length === 1);
   await shot('3-pairing');
 
+  // a second device (the phone) claims the code shown on this screen, the way the mobile app does
+  const user = (await admin(`/rest/v1/profiles?select=id&email=eq.${encodeURIComponent(email)}`))[0];
+  const login = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: statusEnv.ANON_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  }).then((r) => r.json());
+  const asUser = { apikey: statusEnv.ANON_KEY, authorization: `Bearer ${login.access_token}`, 'content-type': 'application/json' };
+  const phoneKey = generateKeyPair();
+  const claim = { device_name: 'e2e 폰', device_type: 'mobile', platform: 'ios', public_key: phoneKey.publicKey };
+  // the `pair-device` function is not served by the local stack: there the RPC behind it is called directly
+  const phone = REMOTE
+    ? await fetch(`${SUPA}/functions/v1/pair-device`, { method: 'POST', headers: asUser, body: JSON.stringify({ code: pairText, ...claim }) }).then((r) => r.json()).then((b) => b.device ?? b)
+    : await fetch(`${SUPA}/rest/v1/rpc/claim_pairing_code`, { method: 'POST', headers: asUser, body: JSON.stringify({ p_code: pairText, p_device_name: claim.device_name, p_device_type: claim.device_type, p_platform: claim.platform, p_public_key: claim.public_key }) }).then((r) => r.json());
+  check(`second device paired with the code on screen${REMOTE ? ' (deployed pair-device function)' : ''}`, !!phone?.id, phone?.id ?? JSON.stringify(phone).slice(0, 160));
+
   // 4. runtime sidecar ------------------------------------------------------------------------------
   await page.getByRole('button', { name: '설정 마치기' }).click();
   await page.waitForURL(/\/chat/, { timeout: 20000 });
@@ -386,6 +405,7 @@ async function run() {
   await shot('4-core-online');
 
   // 5. chat with a real engine ----------------------------------------------------------------------
+  if (!ENGINE) check('an engine is available for the chat step', false, 'Ollama is down and ANTHROPIC_API_KEY is not set');
   if (ENGINE) {
     if (ENGINE === 'ollama') {
       // the picker lists what the runtime detected
@@ -404,12 +424,11 @@ async function run() {
     const reply = (await page.locator('.msg-agent .bubble-agent').first().textContent().catch(() => '')) ?? '';
     check(`chat reply streamed from ${ENGINE}${OLLAMA_MODEL ? ` (${OLLAMA_MODEL})` : ''}`, done && reply.trim().length > 0, reply.trim().slice(0, 60));
     await shot('6-chat-reply');
-    const jobs = await admin('/rest/v1/agent_jobs?select=status,kind,signature,engine&order=created_at.desc&limit=1');
+    const jobs = await admin(`/rest/v1/agent_jobs?select=status,kind,signature,engine&user_id=eq.${user.id}&order=created_at.desc&limit=1`);
     check('agent job was signed, claimed and finished by the runtime', jobs[0]?.status === 'done' && !!jobs[0]?.signature, JSON.stringify(jobs[0]));
   }
 
   // 6. A2UI surface + ConfirmAction (inserted as the runtime would persist them) ----------------------
-  const user = (await admin(`/rest/v1/profiles?select=id&email=eq.${encodeURIComponent(email)}`))[0];
   const conv = (await admin(`/rest/v1/conversations?select=id&user_id=eq.${user.id}&order=created_at.asc&limit=1`))[0];
   const todo = (await admin('/rest/v1/todos', { method: 'POST', body: JSON.stringify({ user_id: user.id, title: 'e2e 보고서 쓰기' }) }))[0];
   const msg = (
@@ -452,27 +471,16 @@ async function run() {
   let action = null;
   for (let i = 0; i < 20 && !action; i++) {
     await sleep(500);
-    const jobs = await admin('/rest/v1/agent_jobs?select=id,kind,payload,status&kind=eq.chat&order=created_at.desc&limit=5');
+    const jobs = await admin(`/rest/v1/agent_jobs?select=id,kind,payload,status,signature&kind=eq.chat&user_id=eq.${user.id}&order=created_at.desc&limit=5`);
     action = jobs.find((j) => j.payload?.action?.event?.name === 'confirm.approve' || j.payload?.action === 'confirm.approve' || JSON.stringify(j.payload).includes('confirm.approve'));
   }
-  check('ConfirmAction approve became a signed agent job', !!action, action ? JSON.stringify(action.payload).slice(0, 120) : '');
+  check('ConfirmAction approve became a signed agent job', !!action?.signature, action ? JSON.stringify(action.payload).slice(0, 120) : '');
   await shot('8-a2ui-approved');
 
   // 6b. files through the relay -------------------------------------------------------------------------
+  if (!relayUp && process.env.E2E_SKIP_RELAY !== '1') check('file relay is reachable', false, RELAY);
   if (relayUp) {
     relayUserId = user.id;
-    const login = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: { apikey: statusEnv.ANON_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    }).then((r) => r.json());
-    const userRpc = (fn, args) =>
-      fetch(`${SUPA}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: statusEnv.ANON_KEY, authorization: `Bearer ${login.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify(args) }).then((r) => r.json());
-    // a second device (the phone) that will receive PC uploads and send files to the PC
-    const pair = await userRpc('create_pairing_code', {});
-    const phoneKey = generateKeyPair();
-    const phone = await userRpc('claim_pairing_code', { p_code: pair.code, p_device_name: 'e2e 폰', p_device_type: 'mobile', p_platform: 'ios', p_public_key: phoneKey.publicKey });
-    check('second device paired with the code the PC created', !!phone.id, phone.id);
     const pcDevice = (await admin(`/rest/v1/devices?select=id&user_id=eq.${user.id}&type=eq.pc&revoked_at=is.null`))[0];
     const tokenFor = async (deviceId) => {
       if (!REMOTE) return signRelayToken({ user_id: user.id, device_id: deviceId, exp: Math.floor(Date.now() / 1000) + 600 }, RELAY_SECRET);
@@ -537,8 +545,9 @@ async function run() {
     headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}`, 'content-type': 'application/json' },
     body: JSON.stringify({ messages: [{ topic: `user:${user.id}`, event: 'notification', private: true, payload: { notification_id: crypto.randomUUID(), target_type: 'todo', target_id: todo.id, title: 'e2e 보고서 쓰기', body: '1시간 뒤 마감이에요', fire_at: new Date().toISOString(), offset_min: 60 } }] }),
   });
-  for (let i = 0; i < 30 && notifications.length === n0; i++) await sleep(300);
-  check('realtime `notification` broadcast -> OS notification', bc.ok && notifications.length > n0, JSON.stringify(notifications.at(-1) ?? null));
+  const mine = () => notifications.slice(n0).find((n) => n.title.includes('e2e 보고서 쓰기'));
+  for (let i = 0; i < 30 && !mine(); i++) await sleep(300);
+  check('realtime `notification` broadcast -> OS notification', bc.ok && !!mine(), JSON.stringify(mine() ?? null));
 
   // catch-up: a reminder that fired 2 h ago while this PC was offline, shown once after a restart
   const due = new Date(Date.now() + 3 * 3_600_000).toISOString();
@@ -584,10 +593,14 @@ try {
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
   host.stop();
   if (REMOTE && cleanupEmail) {
-    const rows = await admin(`/rest/v1/profiles?select=id&email=eq.${encodeURIComponent(cleanupEmail)}`).catch(() => []);
-    for (const r of rows) {
-      const gone = await admin(`/auth/v1/admin/users/${r.id}`, { method: 'DELETE' }).then(() => true, () => false);
-      check('test account deleted from the deployed project', gone);
+    // never leave an account with a known password on a deployed project without saying so
+    try {
+      const rows = await admin(`/rest/v1/profiles?select=id&email=eq.${encodeURIComponent(cleanupEmail)}`);
+      for (const r of rows) await admin(`/auth/v1/admin/users/${r.id}`, { method: 'DELETE' });
+      const left = await admin(`/rest/v1/profiles?select=id&email=eq.${encodeURIComponent(cleanupEmail)}`);
+      check('test account deleted from the deployed project', left.length === 0, `${rows.length} found, ${left.length} left`);
+    } catch (e) {
+      check('test account deleted from the deployed project', false, `${cleanupEmail}: ${e instanceof Error ? e.message : e}`);
     }
   }
   relayProc?.kill('SIGTERM');

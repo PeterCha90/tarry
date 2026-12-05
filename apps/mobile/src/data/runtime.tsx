@@ -40,9 +40,19 @@ export function getClientRuntime(): Built {
   const ref: { client: TarryClient | null } = { client: null };
 
   // relay token (edge function `relay-token`, 10 min), cached until shortly before it expires
-  let cached: { token: string; exp: number } | null = null;
+  // (kept per user id: a token names its account, the next account on this phone must never send with it)
+  let cached: { userId: string; token: string; exp: number } | null = null;
+  const sessionUserId = async (): Promise<string> => {
+    const client = ref.client;
+    if (!client) throw new Error('client not ready');
+    const { data } = await client.supabase.auth.getSession();
+    const id = data.session?.user.id;
+    if (!id) throw new Error('not signed in');
+    return id;
+  };
   const getToken = async ({ refresh }: { refresh: boolean }): Promise<string> => {
-    if (!refresh && cached && cached.exp - 30_000 > Date.now()) return cached.token;
+    const userId = await sessionUserId();
+    if (!refresh && cached && cached.userId === userId && cached.exp - 30_000 > Date.now()) return cached.token;
     const client = ref.client;
     if (!client) throw new Error('client not ready');
     const key = await keyStore.getDeviceKey();
@@ -50,16 +60,20 @@ export function getClientRuntime(): Built {
     if (error) throw error;
     const d = data as { token?: string; expires_at?: string } | null;
     if (!d?.token) throw new Error('relay-token returned no token');
-    cached = { token: d.token, exp: d.expires_at ? Date.parse(d.expires_at) : Date.now() + 5 * 60_000 };
+    cached = { userId, token: d.token, exp: d.expires_at ? Date.parse(d.expires_at) : Date.now() + 5 * 60_000 };
     return d.token;
   };
 
   const fileKey = createAccountFileKey({
+    userId: sessionUserId,
     async getUserMetadata() {
       const client = ref.client;
       if (!client) throw new Error('client not ready');
-      const { data } = await client.supabase.auth.getUser();
-      return (data.user?.user_metadata as Record<string, unknown> | undefined) ?? null;
+      // getUser() reports network and server errors in `error` instead of throwing
+      const { data, error } = await client.supabase.auth.getUser();
+      if (error) throw error;
+      if (!data.user) throw new Error('not signed in');
+      return (data.user.user_metadata as Record<string, unknown> | undefined) ?? null;
     },
     async setUserMetadata(meta) {
       const client = ref.client;
