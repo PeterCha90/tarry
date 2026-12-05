@@ -431,3 +431,14 @@ project_id = "kxmhchbhtvjwisppcmnp"
 [remotes.production.auth.email]
 # local dev resends freely; the deployed project keeps one mail per minute per address
 max_frequency = "1m0s"
+
+# Mail goes out through Resend from the verified tarry.here domain (local dev keeps the built-in inbox).
+# The key is a sending-only Resend API key: export RESEND_API_KEY before `supabase config push`.
+[remotes.production.auth.email.smtp]
+enabled = true
+host = "smtp.resend.com"
+port = 465
+user = "resend"
+pass = "env(RESEND_API_KEY)"
+admin_email = "noreply@tarry.here"
+sender_name = "Tarry"
