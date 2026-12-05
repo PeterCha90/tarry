@@ -11,6 +11,8 @@ export interface ClientRuntime {
   queryClient: QueryClient;
   /** Direct relay client (incoming transfers need the file name header); null without `EXPO_PUBLIC_RELAY_URL`. */
   relay: RelayClient | null;
+  /** Account file key for decrypting incoming transfers; null without a relay. */
+  fileKey: (() => Promise<Uint8Array>) | null;
   host: A2uiHost;
 }
 

@@ -10,7 +10,7 @@ import { createClientPorts } from './clientPorts';
 import { DataContext, type ClientRuntime, type DataContextValue } from './context';
 import { RELAY_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from './env';
 import { AppText, Screen } from '@/ui/primitives';
-import { createRelayFiles } from '@/native/fileTransfer';
+import { createAccountFileKey, createRelayFiles } from '@/native/fileTransfer';
 import { createSecureAuthStorage, createSecureKeyStore } from '@/native/keyStore';
 
 interface Built {
@@ -54,7 +54,21 @@ export function getClientRuntime(): Built {
     return d.token;
   };
 
-  const files = RELAY_URL ? createRelayFiles({ baseUrl: RELAY_URL, getToken }) : null;
+  const fileKey = createAccountFileKey({
+    async getUserMetadata() {
+      const client = ref.client;
+      if (!client) throw new Error('client not ready');
+      const { data } = await client.supabase.auth.getUser();
+      return (data.user?.user_metadata as Record<string, unknown> | undefined) ?? null;
+    },
+    async setUserMetadata(meta) {
+      const client = ref.client;
+      if (!client) throw new Error('client not ready');
+      const { error } = await client.supabase.auth.updateUser({ data: meta });
+      if (error) throw error;
+    },
+  });
+  const files = RELAY_URL ? createRelayFiles({ baseUrl: RELAY_URL, getToken, getFileKey: fileKey }) : null;
   const client = createTarryClient({
     supabaseUrl: SUPABASE_URL,
     anonKey: SUPABASE_ANON_KEY,
@@ -76,7 +90,7 @@ export function getClientRuntime(): Built {
       if (path) router.navigate({ pathname: path as never, params: (params ?? {}) as never });
     },
   });
-  const runtime: ClientRuntime = { client, queryClient, relay: (files?.raw as RelayClient | undefined) ?? null, host };
+  const runtime: ClientRuntime = { client, queryClient, relay: (files?.raw as RelayClient | undefined) ?? null, fileKey: files ? fileKey : null, host };
   built = { runtime, value: { ports, mock: null, runtime } };
   return built;
 }

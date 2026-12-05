@@ -57,8 +57,8 @@ function Effects() {
 
   // incoming transfers
   useEffect(() => {
-    if (!runtime?.relay || !thisDeviceId) return;
-    const { client, queryClient, relay } = runtime;
+    if (!runtime?.relay || !runtime.fileKey || !thisDeviceId) return;
+    const { client, queryClient, relay, fileKey } = runtime;
     const store = queryStore<FileTransfer[]>(queryClient, { queryKey: [...qk.files, 'list'], queryFn: () => client.files.listTransfers() });
     let busy = false;
     const process = async () => {
@@ -76,7 +76,7 @@ function Effects() {
         for (const t of pending) {
           handled.current.add(t.id);
           try {
-            const file = await receiveTransfer(relay, t);
+            const file = await receiveTransfer(relay, t, fileKey);
             toast.show({ message: `파일을 받았어요 · ${file.name}`, tone: 'success', actionLabel: '열기', onAction: () => void shareReceivedFile(file.uri), durationMs: 8000 });
           } catch (e) {
             const undecryptable = e instanceof Error && e.message === 'undecryptable';
