@@ -16,7 +16,7 @@ const TABS: { name: string; title: string; icon: IconName; iconFocused: IconName
   { name: 'settings', title: '설정', icon: 'settings-outline', iconFocused: 'settings' },
 ];
 
-export const unstable_settings = { initialRouteName: 'index' };
+export const unstable_settings = { anchor: 'index' };
 
 export default function TabsLayout() {
   const t = useTheme();

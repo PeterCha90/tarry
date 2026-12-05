@@ -20,7 +20,12 @@ export interface TarryDataProviderProps {
 export function TarryDataProvider({ children, ports, mockOptions }: TarryDataProviderProps) {
   const value = useMemo<DataContextValue>(() => {
     if (ports) return { ports, mock: null };
-    const m = createMockPorts(mockOptions);
+    // Dev conveniences (screenshots, demos): EXPO_PUBLIC_MOCK_SIGNED_IN=1, EXPO_PUBLIC_MOCK_GOOGLE=1.
+    const envOptions: MockOptions = {
+      signedIn: process.env.EXPO_PUBLIC_MOCK_SIGNED_IN === '1',
+      googleConnected: process.env.EXPO_PUBLIC_MOCK_GOOGLE === '1',
+    };
+    const m = createMockPorts({ ...envOptions, ...mockOptions });
     return { ports: m.ports, mock: m.controls };
   }, [ports, mockOptions]);
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

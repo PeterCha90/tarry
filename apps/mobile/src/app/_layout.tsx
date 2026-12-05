@@ -1,6 +1,6 @@
 import '@/native/polyfills';
 import { useEffect } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -24,6 +24,12 @@ function RootNavigator() {
   useEffect(() => {
     if (status !== 'loading') void SplashScreen.hideAsync().catch(() => undefined);
   }, [status]);
+
+  // Dev only (screenshots): EXPO_PUBLIC_DEV_ROUTE=/todo jumps there after sign-in.
+  useEffect(() => {
+    const route = process.env.EXPO_PUBLIC_DEV_ROUTE;
+    if (signedIn && route) setTimeout(() => router.push(route as never), 600);
+  }, [signedIn]);
 
   if (status === 'loading') return null;
 

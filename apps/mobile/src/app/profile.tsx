@@ -15,7 +15,8 @@ function PresetTile({ id, name, selected, onPress }: { id: string; name: string;
   const t = useTheme();
   const style = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(selected ? 1.06 : 1, { duration: 240, dampingRatio: 0.6 }) }] }));
   return (
-    <PressableScale testID={`preset-${id}`} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={name} onPress={onPress} style={{ width: '20%', alignItems: 'center', paddingVertical: 6 }}>
+    <View style={{ width: '20%' }}>
+    <PressableScale testID={`preset-${id}`} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={name} onPress={onPress} style={{ alignItems: 'center', paddingVertical: 6 }}>
       <Animated.View style={[{ padding: 3, borderRadius: 999, borderWidth: 2.5, borderColor: selected ? t.colors.primary : 'transparent' }, style]}>
         <DogAvatar presetId={id} size={52} />
       </Animated.View>
@@ -23,6 +24,7 @@ function PresetTile({ id, name, selected, onPress }: { id: string; name: string;
         {name}
       </AppText>
     </PressableScale>
+    </View>
   );
 }
 
