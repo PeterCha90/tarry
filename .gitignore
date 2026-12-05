@@ -18,3 +18,5 @@ apps/mobile/android/
 .wrangler/
 supabase/.branches/
 supabase/.temp/
+
+.claude/worktrees/

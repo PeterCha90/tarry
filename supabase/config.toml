@@ -401,3 +401,15 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # declarative_schema_path = "./database"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+# Called by Google (OAuth callback, calendar push) or by pg_cron with the
+# service-role bearer, so the gateway must not demand a user JWT. Each
+# function verifies its caller itself.
+[functions.google-oauth]
+verify_jwt = false
+
+[functions.calendar-sync]
+verify_jwt = false
+
+[functions.send-reminders]
+verify_jwt = false
