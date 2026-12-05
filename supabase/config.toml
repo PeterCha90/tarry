@@ -423,3 +423,11 @@ verify_jwt = false
 
 [functions.send-reminders]
 verify_jwt = false
+
+# Overrides for the deployed project (applied by `supabase config push`).
+[remotes.production]
+project_id = "kxmhchbhtvjwisppcmnp"
+
+[remotes.production.auth.email]
+# local dev resends freely; the deployed project keeps one mail per minute per address
+max_frequency = "1m0s"
