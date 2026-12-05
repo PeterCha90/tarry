@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { createMockClient } from './client';
+import type { ChatState } from '../ports';
+
+const FIXED = new Date('2026-12-05T09:00:00.000Z');
+const mk = (o = {}) => createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', now: () => FIXED, ...o });
+const waitFor = async (cond: () => boolean, ms = 500) => {
+  const t0 = Date.now();
+  while (!cond()) {
+    if (Date.now() - t0 > ms) throw new Error('timeout');
+    await new Promise((r) => setTimeout(r, 2));
+  }
+};
+
+describe('mock auth', () => {
+  it('rejects bad credentials and accepts valid ones', async () => {
+    const c = mk({ signedIn: false });
+    await expect(c.auth.signInWithPassword('nope', 'password1')).rejects.toThrow('이메일 형식');
+    await expect(c.auth.signInWithPassword('a@b.co', 'short')).rejects.toThrow();
+    await c.auth.signInWithPassword('a@b.co', 'password1');
+    expect(c.auth.getSnapshot()).toMatchObject({ status: 'signedIn', user: { email: 'a@b.co' } });
+  });
+
+  it('verifies the OTP code', async () => {
+    const c = mk({ signedIn: false });
+    await c.auth.requestOtp('a@b.co');
+    await expect(c.auth.verifyOtp('a@b.co', '000000')).rejects.toThrow('인증 코드');
+    await c.auth.verifyOtp('a@b.co', '123456');
+    expect(c.auth.getSnapshot().status).toBe('signedIn');
+  });
+});
+
+describe('todos + reminders (NOTI-9)', () => {
+  it('skips reminders that are already past and reports the remaining time', async () => {
+    const c = mk();
+    const due = new Date(FIXED.getTime() + 60 * 60_000).toISOString(); // due in 1h
+    const r = await c.todos.create({ title: '곧 마감', categoryId: null, dueAt: due, reminderOffsets: [1440, 120, 10] });
+    expect(r.skippedReminders).toBe(2);
+    expect(r.remainingText).toBe('1시간 뒤 마감이에요');
+    const saved = c.reminders.getSnapshot().reminders.filter((x) => x.target_id === r.todo.id);
+    expect(saved.map((x) => x.offset_min)).toEqual([10]);
+  });
+
+  it('uses the default 2h reminder when none are given', async () => {
+    const c = mk();
+    const due = new Date(FIXED.getTime() + 5 * 3_600_000).toISOString();
+    const r = await c.todos.create({ title: '여유', categoryId: null, dueAt: due });
+    expect(r.skippedReminders).toBe(0);
+    expect(c.reminders.getSnapshot().reminders.some((x) => x.target_id === r.todo.id && x.offset_min === 120)).toBe(true);
+  });
+
+  it('caps reminders at 5', async () => {
+    const c = mk();
+    const t = c.todos.getSnapshot().todos[0]!;
+    await expect(c.reminders.setForTarget('todo', t.id, [1, 2, 3, 4, 5, 6])).rejects.toThrow('최대 5개');
+  });
+
+  it('removing a category keeps its todos uncategorized', async () => {
+    const c = mk();
+    const cat = c.todos.getSnapshot().categories[0]!;
+    await c.todos.removeCategory(cat.id);
+    expect(c.todos.getSnapshot().todos.every((t) => t.category_id !== cat.id)).toBe(true);
+  });
+});
+
+describe('chat', () => {
+  it('streams an agent reply and records tool calls', async () => {
+    const c = mk();
+    const conv = await c.chat.createConversation();
+    const store = c.chat.messages(conv.id);
+    await c.chat.send(conv.id, { text: '금요일까지 보고서 쓰기 할 일 추가해줘', engine: 'claude-code' });
+    await waitFor(() => store.getSnapshot().messages.length === 2 && !store.getSnapshot().streaming);
+    const agent = store.getSnapshot().messages[1]!;
+    expect(agent.role).toBe('agent');
+    expect(agent.status).toBe('complete');
+    expect(agent.toolCalls[0]).toMatchObject({ name: 'create_todo', status: 'done' });
+    expect(c.todos.getSnapshot().todos.some((t) => t.title.includes('보고서'))).toBe(true);
+  });
+
+  it('queues requests while the Core is offline and drains them when it returns', async () => {
+    const c = mk({ core: 'offline' });
+    const conv = await c.chat.createConversation();
+    const store = c.chat.messages(conv.id);
+    await c.chat.send(conv.id, { text: '안녕', engine: null });
+    await c.chat.send(conv.id, { text: '두 번째', engine: null });
+    expect(store.getSnapshot().queued).toBe(2);
+    expect(c.core.getSnapshot().queueLength).toBe(2);
+    expect(store.getSnapshot().messages.filter((m) => m.role === 'agent')).toHaveLength(0);
+
+    c.mockControls?.setCoreOnline(true);
+    await waitFor(() => store.getSnapshot().messages.filter((m) => m.role === 'agent' && m.status === 'complete').length === 2);
+    expect((store.getSnapshot() as ChatState).queued).toBe(0);
+    expect(c.core.getSnapshot().queueLength).toBe(0);
+  });
+
+  it('deletes messages older than a cutoff (CHAT-8)', async () => {
+    const c = mk();
+    const n = await c.chat.deleteBefore(new Date(FIXED.getTime() + 86_400_000));
+    expect(n).toBeGreaterThan(0);
+  });
+});
+
+describe('devices', () => {
+  it('force release needs a valid re-auth and unregisters the Core', async () => {
+    const c = mk({ password: 'password1' });
+    await expect(c.devices.forceReleaseCore({ password: 'wrongpass1', code: '123456' })).rejects.toThrow();
+    expect(c.core.getSnapshot().registered).toBe(true);
+    await c.devices.forceReleaseCore({ password: 'password1', code: '123456' });
+    expect(c.core.getSnapshot().registered).toBe(false);
+    expect(c.devices.getSnapshot().devices.some((d) => d.is_core)).toBe(false);
+  });
+
+  it('revoking a device removes it from the list', async () => {
+    const c = mk();
+    const other = c.devices.getSnapshot().devices.find((d) => d.type === 'mobile')!;
+    await c.devices.revoke(other.id);
+    expect(c.devices.getSnapshot().devices.find((d) => d.id === other.id)).toBeUndefined();
+  });
+});
+
+describe('memory', () => {
+  it('is unreadable while the Core is offline', async () => {
+    const c = mk({ core: 'offline' });
+    await expect(c.memory.list()).rejects.toThrow('오프라인');
+  });
+
+  it('lists, searches and deletes when online', async () => {
+    const c = mk();
+    const all = await c.memory.list();
+    expect(all.length).toBeGreaterThan(2);
+    expect((await c.memory.search('아침')).map((m) => m.title)).toEqual(['아침 회의는 싫어해요']);
+    await c.memory.remove(all[0]!.id);
+    expect((await c.memory.list()).length).toBe(all.length - 1);
+  });
+});
+
+describe('bookmarks', () => {
+  it('saves uncategorized while the Core is offline (BM-7) and merges categories', async () => {
+    const c = mk({ core: 'offline' });
+    const b = await c.bookmarks.create('https://example.org/a');
+    expect(b.category_id).toBeNull();
+    const [a, z] = c.bookmarks.getSnapshot().categories;
+    await c.bookmarks.mergeCategories(a!.id, z!.id);
+    const s = c.bookmarks.getSnapshot();
+    expect(s.categories.find((x) => x.id === a!.id)).toBeUndefined();
+    expect(s.bookmarks.some((x) => x.category_id === a!.id)).toBe(false);
+  });
+});

@@ -1,0 +1,317 @@
+/**
+ * Native seam. Everything the UI needs from the Tauri side goes through `NativeApi`.
+ * - `createTauriNative()` talks to Rust (`invoke`) and Tauri plugins.
+ * - `createBrowserNative()` is a pure-JS stand-in so the app (and tests/screenshots) run in a
+ *   plain browser. It never persists secrets.
+ */
+import type { Engine, MemoryStatus } from '@tarry/shared';
+
+export interface EngineInfo {
+  id: Engine;
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+  reachable: boolean | null;
+}
+
+export interface RecoveryKeyView {
+  groups: string[];
+  /** 0-based, ascending: the two groups the user must re-type. */
+  challenge: [number, number];
+}
+
+export type RuntimeState = 'stopped' | 'starting' | 'ready' | 'error';
+
+export interface RuntimeSnapshot {
+  state: RuntimeState;
+  running: boolean;
+  lastStatus: Record<string, unknown> | null;
+}
+
+export type RuntimeEvent =
+  | { kind: 'status'; status: Record<string, unknown> }
+  | { kind: 'event'; event: Record<string, unknown> }
+  | { kind: 'log'; stream: string; line: string }
+  | { kind: 'exit'; code: number | null; expected: boolean };
+
+export interface MemorySnapshot {
+  status: 'unavailable' | 'off' | 'starting' | 'ready' | 'error';
+  port: number | null;
+  mcpUrl: string | null;
+  binary: string | null;
+  message: string | null;
+}
+
+export type NativeUnsubscribe = () => void;
+
+export interface NativeApi {
+  readonly kind: 'tauri' | 'browser';
+  platform(): Promise<'macos' | 'windows'>;
+
+  // keychain (values are never read back into JS)
+  engineKeyExists(engine: Engine): Promise<boolean>;
+  setEngineKey(engine: Engine, value: string): Promise<void>;
+  deleteEngineKey(engine: Engine): Promise<void>;
+
+  // device key
+  devicePublicKey(): Promise<string>;
+  deviceSign(message: string): Promise<string>;
+
+  // recovery key
+  recoveryGenerate(): Promise<RecoveryKeyView>;
+  recoveryVerify(indices: number[], words: string[]): Promise<boolean>;
+  recoveryCommit(): Promise<void>;
+  recoveryDiscard(): Promise<void>;
+  recoveryRestore(typed: string): Promise<void>;
+
+  // engines
+  detectEngines(): Promise<EngineInfo[]>;
+
+  // runtime sidecar
+  runtimeStart(config: Record<string, unknown>): Promise<void>;
+  runtimeStop(): Promise<void>;
+  runtimeRestart(config?: Record<string, unknown>): Promise<void>;
+  runtimeStatus(): Promise<RuntimeSnapshot>;
+  onRuntimeEvent(cb: (e: RuntimeEvent) => void): Promise<NativeUnsubscribe>;
+
+  // ai-memory
+  memoryStart(): Promise<MemorySnapshot>;
+  memoryStop(): Promise<MemorySnapshot>;
+  memoryStatus(): Promise<MemorySnapshot>;
+  onMemoryEvent(cb: (s: MemorySnapshot) => void): Promise<NativeUnsubscribe>;
+
+  // OS integration
+  notify(title: string, body: string): Promise<void>;
+  autostartEnabled(): Promise<boolean>;
+  setAutostart(enabled: boolean): Promise<void>;
+  /** `tarry://...` callbacks (email confirmation / OAuth). */
+  onDeepLink(cb: (url: string) => void): Promise<NativeUnsubscribe>;
+}
+
+/** Map ai-memory snapshot to the shared MemoryStatus enum. */
+export function toMemoryStatus(s: MemorySnapshot['status']): MemoryStatus {
+  return s;
+}
+
+export function isTauri(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+// ---- Tauri implementation ---------------------------------------------------------------
+
+export async function createTauriNative(): Promise<NativeApi> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const { listen } = await import('@tauri-apps/api/event');
+
+  const slot = (e: Engine) => `engine-key:${e}`;
+
+  return {
+    kind: 'tauri',
+    platform: async () => (await invoke<{ platform: 'macos' | 'windows' }>('platform_info')).platform,
+
+    engineKeyExists: (e) => invoke('secret_exists', { slot: slot(e) }),
+    setEngineKey: (e, value) => invoke('secret_set', { slot: slot(e), value }),
+    deleteEngineKey: (e) => invoke('secret_delete', { slot: slot(e) }),
+
+    devicePublicKey: () => invoke('device_public_key'),
+    deviceSign: (message) => invoke('device_sign', { message }),
+
+    recoveryGenerate: () => invoke('recovery_generate'),
+    recoveryVerify: (indices, words) => invoke('recovery_verify', { indices, words }),
+    recoveryCommit: () => invoke('recovery_commit'),
+    recoveryDiscard: () => invoke('recovery_discard'),
+    recoveryRestore: (typed) => invoke('recovery_restore', { typed }),
+
+    detectEngines: () => invoke('engines_detect'),
+
+    runtimeStart: (config) => invoke('runtime_start', { config }),
+    runtimeStop: () => invoke('runtime_stop'),
+    runtimeRestart: (config) => invoke('runtime_restart', { config: config ?? null }),
+    runtimeStatus: () => invoke('runtime_status'),
+    onRuntimeEvent: (cb) => listen<RuntimeEvent>('tarry://runtime', (e) => cb(e.payload)),
+
+    memoryStart: () => invoke('memory_start'),
+    memoryStop: () => invoke('memory_stop'),
+    memoryStatus: () => invoke('memory_status'),
+    onMemoryEvent: (cb) => listen<MemorySnapshot>('tarry://memory', (e) => cb(e.payload)),
+
+    notify: async (title, body) => {
+      const n = await import('@tauri-apps/plugin-notification');
+      let granted = await n.isPermissionGranted();
+      if (!granted) granted = (await n.requestPermission()) === 'granted';
+      if (granted) n.sendNotification({ title, body });
+    },
+    autostartEnabled: async () => (await import('@tauri-apps/plugin-autostart')).isEnabled(),
+    setAutostart: async (enabled) => {
+      const a = await import('@tauri-apps/plugin-autostart');
+      if (enabled) await a.enable();
+      else await a.disable();
+    },
+    onDeepLink: async (cb) => {
+      const d = await import('@tauri-apps/plugin-deep-link');
+      const initial = await d.getCurrent();
+      initial?.forEach(cb);
+      return d.onOpenUrl((urls) => urls.forEach(cb));
+    },
+  };
+}
+
+// ---- Browser stand-in -------------------------------------------------------------------
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+/** RFC 4648 base32 without padding. */
+export function base32Encode(bytes: Uint8Array): string {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const b of bytes) {
+    value = (value << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+/** Same grouping as the Rust side: 32 bytes -> 52 chars -> 13 groups of 4. */
+export function recoveryGroups(bytes: Uint8Array): string[] {
+  return base32Encode(bytes).match(/.{1,4}/g) ?? [];
+}
+
+function pickTwoDistinct(max: number): [number, number] {
+  const buf = new Uint32Array(8);
+  crypto.getRandomValues(buf);
+  const limit = Math.floor(0x1_0000_0000 / max) * max;
+  const picked: number[] = [];
+  for (const n of buf) {
+    if (n >= limit) continue;
+    const idx = n % max;
+    if (!picked.includes(idx)) picked.push(idx);
+    if (picked.length === 2) break;
+  }
+  while (picked.length < 2) {
+    const idx = Math.floor(Math.random() * max);
+    if (!picked.includes(idx)) picked.push(idx);
+  }
+  picked.sort((a, b) => a - b);
+  return [picked[0] ?? 0, picked[1] ?? 1];
+}
+
+export interface BrowserNativeOptions {
+  /** Simulated installed engines. */
+  engines?: EngineInfo[];
+  autostart?: boolean;
+}
+
+export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi {
+  const keys = new Set<Engine>();
+  let pending: Uint8Array | null = null;
+  let pendingGroups: string[] = [];
+  let autostart = opts.autostart ?? false;
+  let runtime: RuntimeSnapshot = { state: 'stopped', running: false, lastStatus: null };
+  let memory: MemorySnapshot = { status: 'off', port: null, mcpUrl: null, binary: null, message: null };
+  const runtimeListeners = new Set<(e: RuntimeEvent) => void>();
+  const memoryListeners = new Set<(s: MemorySnapshot) => void>();
+  const emitRuntime = (e: RuntimeEvent) => runtimeListeners.forEach((l) => l(e));
+  const setMemory = (m: MemorySnapshot) => {
+    memory = m;
+    memoryListeners.forEach((l) => l(m));
+  };
+
+  const engines: EngineInfo[] = opts.engines ?? [
+    { id: 'claude-code', installed: true, path: '/usr/local/bin/claude', version: '2.1.0 (Claude Code)', reachable: null },
+    { id: 'codex', installed: true, path: '/opt/homebrew/bin/codex', version: 'codex-cli 0.9.0', reachable: null },
+    { id: 'ollama', installed: false, path: null, version: null, reachable: false },
+  ];
+
+  return {
+    kind: 'browser',
+    platform: async () => 'macos',
+    engineKeyExists: async (e) => keys.has(e),
+    setEngineKey: async (e, v) => {
+      if (!v.trim()) throw new Error('빈 키는 저장할 수 없어요');
+      keys.add(e);
+    },
+    deleteEngineKey: async (e) => void keys.delete(e),
+    devicePublicKey: async () => 'BROWSER-PREVIEW-PUBLIC-KEY',
+    deviceSign: async () => 'BROWSER-PREVIEW-SIGNATURE',
+
+    recoveryGenerate: async () => {
+      pending = crypto.getRandomValues(new Uint8Array(32));
+      pendingGroups = recoveryGroups(pending);
+      return { groups: pendingGroups, challenge: pickTwoDistinct(pendingGroups.length) };
+    },
+    recoveryVerify: async (indices, words) => {
+      if (!pending) throw new Error('확인할 복구 키가 없어요');
+      if (indices.length !== words.length || indices.length === 0) throw new Error('indices and words must match');
+      return indices.every((i, n) => pendingGroups[i]?.toLowerCase() === (words[n] ?? '').trim().toLowerCase());
+    },
+    recoveryCommit: async () => {
+      if (!pending) throw new Error('확인할 복구 키가 없어요');
+      pending = null;
+      pendingGroups = [];
+    },
+    recoveryDiscard: async () => {
+      pending = null;
+      pendingGroups = [];
+    },
+    recoveryRestore: async (typed) => {
+      const cleaned = typed.replace(/[\s-]/g, '');
+      if (cleaned.length !== 52) throw new Error('복구 키 길이가 올바르지 않아요');
+    },
+
+    detectEngines: async () => engines,
+
+    runtimeStart: async () => {
+      runtime = { state: 'starting', running: true, lastStatus: null };
+      emitRuntime({ kind: 'status', status: { type: 'status', state: 'starting' } });
+      const status = { type: 'status', state: 'ready', placeholder: true, queueLength: 0 };
+      runtime = { state: 'ready', running: true, lastStatus: status };
+      emitRuntime({ kind: 'status', status });
+    },
+    runtimeStop: async () => {
+      runtime = { state: 'stopped', running: false, lastStatus: null };
+      emitRuntime({ kind: 'exit', code: 0, expected: true });
+    },
+    runtimeRestart: async () => {
+      runtime = { state: 'ready', running: true, lastStatus: { type: 'status', state: 'ready' } };
+      emitRuntime({ kind: 'status', status: { type: 'status', state: 'ready' } });
+    },
+    runtimeStatus: async () => runtime,
+    onRuntimeEvent: async (cb) => {
+      runtimeListeners.add(cb);
+      return () => void runtimeListeners.delete(cb);
+    },
+
+    memoryStart: async () => {
+      setMemory({ status: 'unavailable', port: null, mcpUrl: null, binary: null, message: '브라우저 미리보기에서는 ai-memory를 쓸 수 없어요' });
+      return memory;
+    },
+    memoryStop: async () => {
+      setMemory({ ...memory, status: 'off', message: null });
+      return memory;
+    },
+    memoryStatus: async () => memory,
+    onMemoryEvent: async (cb) => {
+      memoryListeners.add(cb);
+      return () => void memoryListeners.delete(cb);
+    },
+
+    notify: async (title, body) => {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body });
+    },
+    autostartEnabled: async () => autostart,
+    setAutostart: async (v) => {
+      autostart = v;
+    },
+    onDeepLink: async () => () => {},
+  };
+}
+
+export async function createNative(): Promise<NativeApi> {
+  return isTauri() ? createTauriNative() : createBrowserNative();
+}

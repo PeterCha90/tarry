@@ -1,0 +1,114 @@
+import type { CalendarEvent, Todo } from '@tarry/shared';
+import { describe, expect, it } from 'vitest';
+import { filterBookmarks, hostOf } from './bookmark/BookmarkScreen';
+import { eventsOnDay, layoutDay, monthMatrix, rangeLabel, weekDays } from './calendar/calendarLogic';
+import { ALL_TAB, countByCategory, dueTone, selectTodos } from './todo/todoLogic';
+
+const todo = (id: string, o: Partial<Todo> = {}): Todo => ({
+  id, user_id: 'u', category_id: null, title: id, due_at: null, done: false, done_at: null,
+  created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z', ...o,
+});
+
+describe('todo selection', () => {
+  const list = [
+    todo('a', { category_id: 'c1', due_at: '2026-12-10T00:00:00.000Z' }),
+    todo('b', { category_id: 'c1', due_at: '2026-12-08T00:00:00.000Z', created_at: '2026-12-02T00:00:00.000Z' }),
+    todo('c', { category_id: 'c2' }),
+    todo('d', { category_id: 'c1', done: true, due_at: '2026-12-01T00:00:00.000Z' }),
+    todo('e'),
+  ];
+
+  it('"전체" tab shows everything; category tab filters', () => {
+    expect(selectTodos(list, { categoryId: ALL_TAB, sort: 'due', hideDone: false })).toHaveLength(5);
+    expect(selectTodos(list, { categoryId: 'c1', sort: 'due', hideDone: false }).map((t) => t.id)).toEqual(['b', 'a', 'd']);
+    expect(selectTodos(list, { categoryId: 'none', sort: 'due', hideDone: false }).map((t) => t.id)).toEqual(['e']);
+  });
+
+  it('sorts by due date (no date last, done sinks) or by creation', () => {
+    expect(selectTodos(list, { categoryId: ALL_TAB, sort: 'due', hideDone: false }).map((t) => t.id)).toEqual(['b', 'a', 'c', 'e', 'd']);
+    expect(selectTodos(list, { categoryId: ALL_TAB, sort: 'created', hideDone: false }).map((t) => t.id)[0]).toBe('b');
+  });
+
+  it('hide-done removes completed items and counts follow', () => {
+    expect(selectTodos(list, { categoryId: ALL_TAB, sort: 'due', hideDone: true }).some((t) => t.done)).toBe(false);
+    expect(countByCategory(list, true).get(ALL_TAB)).toBe(4);
+    expect(countByCategory(list, false).get('c1')).toBe(3);
+  });
+
+  it('due tone: overdue = danger, within 24h = warning', () => {
+    const now = new Date('2026-12-05T00:00:00.000Z');
+    expect(dueTone(todo('x', { due_at: '2026-12-04T00:00:00.000Z' }), now)).toBe('danger');
+    expect(dueTone(todo('x', { due_at: '2026-12-05T10:00:00.000Z' }), now)).toBe('warning');
+    expect(dueTone(todo('x', { due_at: '2026-12-09T10:00:00.000Z' }), now)).toBe('neutral');
+    expect(dueTone(todo('x', { due_at: '2026-12-04T00:00:00.000Z', done: true }), now)).toBe('neutral');
+  });
+});
+
+describe('bookmark filtering', () => {
+  const b = (id: string, o = {}) => ({ id, user_id: 'u', category_id: 'c', url: `https://${id}.dev/x`, title: id, description: null, thumbnail: null, is_read: false, created_at: '', updated_at: '', ...o });
+  const list = [b('react', { description: '프론트엔드' }), b('tauri', { is_read: true, category_id: null }), b('figma')];
+  it('filters by tab, read state and query', () => {
+    expect(filterBookmarks(list, { tab: 'none', query: '', read: 'all' }).map((x) => x.id)).toEqual(['tauri']);
+    expect(filterBookmarks(list, { tab: 'all', query: '', read: 'unread' }).map((x) => x.id)).toEqual(['react', 'figma']);
+    expect(filterBookmarks(list, { tab: 'all', query: '프론트', read: 'all' }).map((x) => x.id)).toEqual(['react']);
+    expect(filterBookmarks(list, { tab: 'c', query: 'FIG', read: 'all' }).map((x) => x.id)).toEqual(['figma']);
+  });
+  it('hostOf strips www and survives bad urls', () => {
+    expect(hostOf('https://www.react.dev/blog')).toBe('react.dev');
+    expect(hostOf('not a url')).toBe('not a url');
+  });
+});
+
+describe('calendar logic', () => {
+  const ev = (id: string, s: string, e: string, all = false): CalendarEvent => ({
+    id, user_id: 'u', google_event_id: null, title: id, description: null, location: null, all_day: all,
+    start_at: new Date(s).toISOString(), end_at: new Date(e).toISOString(), synced_at: null, created_at: '', updated_at: '',
+  });
+
+  it('month matrix is 6x7 starting on a Sunday and contains the 1st', () => {
+    const m = monthMatrix(new Date(2026, 11, 15));
+    expect(m).toHaveLength(6);
+    expect(m.every((r) => r.length === 7)).toBe(true);
+    expect(m[0]![0]!.getDay()).toBe(0);
+    expect(m.flat().some((d) => d.getMonth() === 11 && d.getDate() === 1)).toBe(true);
+  });
+
+  it('week days start on Sunday', () => {
+    const w = weekDays(new Date(2026, 11, 9));
+    expect(w[0]!.getDate()).toBe(6);
+    expect(w[6]!.getDate()).toBe(12);
+  });
+
+  it('events on a day include multi-day and all-day events', () => {
+    const list = [
+      ev('a', '2026-12-05T10:00', '2026-12-05T11:00'),
+      ev('multi', '2026-12-04T22:00', '2026-12-06T02:00'),
+      ev('all', '2026-12-05T00:00', '2026-12-06T00:00', true),
+      ev('other', '2026-12-07T10:00', '2026-12-07T11:00'),
+    ];
+    expect(eventsOnDay(list, new Date(2026, 11, 5)).map((e) => e.id)).toEqual(['all', 'multi', 'a']);
+    expect(eventsOnDay(list, new Date(2026, 11, 7)).map((e) => e.id)).toEqual(['other']);
+  });
+
+  it('overlapping events share columns, separate ones do not', () => {
+    const list = [
+      ev('a', '2026-12-05T10:00', '2026-12-05T12:00'),
+      ev('b', '2026-12-05T11:00', '2026-12-05T13:00'),
+      ev('c', '2026-12-05T15:00', '2026-12-05T16:00'),
+    ];
+    const p = layoutDay(list, new Date(2026, 11, 5));
+    const by = Object.fromEntries(p.map((x) => [x.event.id, x]));
+    expect(by.a!.cols).toBe(2);
+    expect(by.b!.cols).toBe(2);
+    expect(by.a!.col).not.toBe(by.b!.col);
+    expect(by.c!.cols).toBe(1);
+    expect(by.a!.top).toBe(600);
+    expect(by.a!.height).toBe(120);
+  });
+
+  it('range label', () => {
+    expect(rangeLabel('month', new Date(2026, 11, 5))).toBe('2026년 12월');
+    expect(rangeLabel('week', new Date(2026, 11, 9))).toBe('2026년 12월 6일 – 12일');
+    expect(rangeLabel('week', new Date(2026, 11, 30))).toContain('–');
+  });
+});

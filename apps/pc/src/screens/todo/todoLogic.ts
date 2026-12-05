@@ -1,0 +1,49 @@
+import type { Todo } from '@tarry/shared';
+
+export type TodoSort = 'due' | 'created';
+export const ALL_TAB = 'all';
+
+export interface TodoView {
+  categoryId: string; // ALL_TAB or a category id or 'none'
+  sort: TodoSort;
+  hideDone: boolean;
+}
+
+/** TODO-3, TODO-7: tab filter, optional "hide done", due-date or creation order. */
+export function selectTodos(todos: Todo[], view: TodoView): Todo[] {
+  let list = todos;
+  if (view.categoryId === 'none') list = list.filter((t) => t.category_id === null);
+  else if (view.categoryId !== ALL_TAB) list = list.filter((t) => t.category_id === view.categoryId);
+  if (view.hideDone) list = list.filter((t) => !t.done);
+  const cmp =
+    view.sort === 'due'
+      ? (a: Todo, b: Todo) => {
+          const ad = a.due_at ? Date.parse(a.due_at) : Number.POSITIVE_INFINITY;
+          const bd = b.due_at ? Date.parse(b.due_at) : Number.POSITIVE_INFINITY;
+          return ad - bd || Date.parse(b.created_at) - Date.parse(a.created_at);
+        }
+      : (a: Todo, b: Todo) => Date.parse(b.created_at) - Date.parse(a.created_at);
+  // Open items first, done items sink to the bottom.
+  return [...list].sort((a, b) => Number(a.done) - Number(b.done) || cmp(a, b));
+}
+
+export type DueTone = 'danger' | 'warning' | 'neutral';
+
+export function dueTone(todo: Todo, now: Date): DueTone {
+  if (!todo.due_at || todo.done) return 'neutral';
+  const ms = Date.parse(todo.due_at) - now.getTime();
+  if (ms < 0) return 'danger';
+  if (ms < 24 * 3_600_000) return 'warning';
+  return 'neutral';
+}
+
+export function countByCategory(todos: Todo[], hideDone: boolean): Map<string, number> {
+  const m = new Map<string, number>();
+  const bump = (k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  for (const t of todos) {
+    if (hideDone && t.done) continue;
+    bump(ALL_TAB);
+    bump(t.category_id ?? 'none');
+  }
+  return m;
+}
