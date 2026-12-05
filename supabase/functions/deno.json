@@ -1,0 +1,10 @@
+{
+  "nodeModulesDir": "none",
+  "compilerOptions": { "strict": true },
+  "lint": { "rules": { "exclude": ["no-explicit-any", "no-import-prefix"] } },
+  "fmt": { "lineWidth": 120, "singleQuote": true },
+  "tasks": {
+    "test": "deno test --no-lock --allow-env --allow-read .",
+    "check": "deno check --no-lock */index.ts"
+  }
+}
