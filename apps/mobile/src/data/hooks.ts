@@ -1,0 +1,114 @@
+/**
+ * Hook surface of the data layer. Names match the `@tarry/client` brief so phase 2 can swap
+ * the adapter without touching screens.
+ */
+import { useMemo, useSyncExternalStore } from 'react';
+import { usePorts } from './provider';
+import type { Store } from './ports';
+
+export { TarryDataProvider, useMockControls } from './provider';
+
+export function useStore<T>(store: Store<T>): T {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
+
+export function useAuth() {
+  const { auth } = usePorts();
+  const state = useStore(auth.state);
+  return { ...state, signInWithPassword: auth.signInWithPassword, signUp: auth.signUp, requestEmailOtp: auth.requestEmailOtp, verifyEmailOtp: auth.verifyEmailOtp, handleAuthCallbackUrl: auth.handleAuthCallbackUrl, signOut: auth.signOut };
+}
+
+export function useTodos() {
+  const { todos } = usePorts();
+  const state = useStore(todos.state);
+  return {
+    ...state,
+    createTodo: todos.createTodo,
+    updateTodo: todos.updateTodo,
+    setDone: todos.setDone,
+    deleteTodo: todos.deleteTodo,
+    restoreTodo: todos.restoreTodo,
+    createCategory: todos.createCategory,
+    renameCategory: todos.renameCategory,
+    deleteCategory: todos.deleteCategory,
+  };
+}
+
+export function useChat(conversationId: string) {
+  const { chat, core } = usePorts();
+  const store = useMemo(() => chat.messages(conversationId), [chat, conversationId]);
+  const messages = useStore(store);
+  const status = useStore(core.state);
+  const streaming = messages.some((m) => m.status === 'streaming');
+  return {
+    messages,
+    streaming,
+    online: status.online,
+    queueLength: status.queueLength,
+    send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[] }) =>
+      chat.send({ conversationId, text, ...extra }),
+    deleteConversation: () => chat.deleteConversation(conversationId),
+    deleteMessagesBefore: (before: string) => chat.deleteMessagesBefore(conversationId, before),
+  };
+}
+
+export function useConversations() {
+  const { chat } = usePorts();
+  const conversations = useStore(chat.conversations);
+  return { conversations, createConversation: chat.createConversation };
+}
+
+export function useCoreStatus() {
+  const { core } = usePorts();
+  const status = useStore(core.state);
+  return { ...status, selectEngine: core.selectEngine };
+}
+
+export function useDevices() {
+  const { devices } = usePorts();
+  const state = useStore(devices.state);
+  return {
+    ...state,
+    paired: state.thisDeviceId !== null,
+    pairWithCode: devices.pairWithCode,
+    updatePushToken: devices.updatePushToken,
+    revokeDevice: devices.revokeDevice,
+    requestForceReleaseCode: devices.requestForceReleaseCode,
+    forceReleaseCore: devices.forceReleaseCore,
+  };
+}
+
+export function useBookmarks() {
+  const { bookmarks } = usePorts();
+  const state = useStore(bookmarks.state);
+  return { ...state, add: bookmarks.add, setRead: bookmarks.setRead, setCategory: bookmarks.setCategory, remove: bookmarks.remove, createCategory: bookmarks.createCategory, renameCategory: bookmarks.renameCategory };
+}
+
+export function useCalendar() {
+  const { calendar } = usePorts();
+  const state = useStore(calendar.state);
+  return { ...state, connected: state.google !== null, connectGoogle: calendar.connectGoogle, createEvent: calendar.createEvent, updateEvent: calendar.updateEvent, deleteEvent: calendar.deleteEvent };
+}
+
+export function useMemory() {
+  const { memory } = usePorts();
+  const state = useStore(memory.state);
+  return { ...state, load: memory.load, remove: memory.remove };
+}
+
+export function useProfile() {
+  const { profile } = usePorts();
+  const state = useStore(profile.state);
+  return { ...state, updateAgent: profile.updateAgent, updateDisplayName: profile.updateDisplayName, deleteAccount: profile.deleteAccount };
+}
+
+export function useReminders() {
+  const { reminders } = usePorts();
+  const state = useStore(reminders.state);
+  return { ...state, setDefaults: reminders.setDefaults, setForTarget: reminders.setForTarget };
+}
+
+export function useSubscription() {
+  const { subscription } = usePorts();
+  return useStore(subscription.state);
+}
