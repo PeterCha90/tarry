@@ -1,0 +1,178 @@
+import type { Todo, TodoCategory } from '@tarry/shared';
+import { TarryError, unwrap, unwrapVoid } from './errors.js';
+import type { ReminderOutcome, ReminderSpec, RemindersApi } from './reminders.js';
+import type { ClientContext } from './types.js';
+
+export const ALL_CATEGORY = 'all' as const;
+export type TodoCategoryFilter = typeof ALL_CATEGORY | 'uncategorized' | string;
+export type TodoSort = 'due' | 'created';
+
+export interface TodoQuery {
+  /** `'all'` = the virtual "전체" tab (TODO-3). */
+  category?: TodoCategoryFilter;
+  /** TODO-7: hide completed. */
+  hideDone?: boolean;
+  sort?: TodoSort;
+}
+
+/**
+ * TODO-3 / TODO-7 filter + sort. Pure so every platform (and the optimistic cache) shares it.
+ * `due`: soonest due first, no due date last, ties by newest; `created`: newest first.
+ */
+export function selectTodos(todos: readonly Todo[], q: TodoQuery = {}): Todo[] {
+  const category = q.category ?? ALL_CATEGORY;
+  let out = todos.filter((t) => {
+    if (q.hideDone && t.done) return false;
+    if (category === ALL_CATEGORY) return true;
+    if (category === 'uncategorized') return t.category_id === null;
+    return t.category_id === category;
+  });
+  const byCreatedDesc = (a: Todo, b: Todo) => Date.parse(b.created_at) - Date.parse(a.created_at);
+  if ((q.sort ?? 'created') === 'due') {
+    out = out.sort((a, b) => {
+      if (a.due_at === null && b.due_at === null) return byCreatedDesc(a, b);
+      if (a.due_at === null) return 1;
+      if (b.due_at === null) return -1;
+      return Date.parse(a.due_at) - Date.parse(b.due_at) || byCreatedDesc(a, b);
+    });
+  } else {
+    out = out.sort(byCreatedDesc);
+  }
+  return out;
+}
+
+export interface CreateTodoInput {
+  title: string;
+  categoryId?: string | null;
+  dueAt?: string | null;
+  /** Default `'default'`: the user's default offsets (only applies when a due date is given). */
+  reminders?: ReminderSpec;
+}
+
+export interface CreateTodoResult {
+  todo: Todo;
+  /** Reminder rows created + NOTI-9 confirmation (null when the todo has no due date). */
+  reminders: ReminderOutcome | null;
+}
+
+export interface TodosApi {
+  listCategories(): Promise<TodoCategory[]>;
+  createCategory(name: string): Promise<TodoCategory>;
+  updateCategory(id: string, patch: { name?: string; sort_order?: number }): Promise<TodoCategory>;
+  /** Todos of the category stay and become uncategorized (FK on delete set null). */
+  deleteCategory(id: string): Promise<void>;
+  /** All todos of the user; filter/sort with `selectTodos`. */
+  list(): Promise<Todo[]>;
+  get(id: string): Promise<Todo | null>;
+  create(input: CreateTodoInput): Promise<CreateTodoResult>;
+  update(id: string, patch: { title?: string; category_id?: string | null; due_at?: string | null }): Promise<Todo>;
+  /** TODO-1: complete / un-complete (sets `done_at`). */
+  setDone(id: string, done: boolean): Promise<Todo>;
+  delete(id: string): Promise<void>;
+}
+
+export function validateCategoryName(name: string): string {
+  const n = name.trim();
+  if (n.length < 1 || n.length > 40) throw new TarryError('validation', '카테고리 이름은 1~40자예요');
+  if (n === '전체') throw new TarryError('validation', '"전체"는 기본 탭 이름이라 쓸 수 없어요');
+  return n;
+}
+
+export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): TodosApi {
+  const { supabase } = ctx;
+
+  return {
+    async listCategories() {
+      const res = await supabase
+        .from('todo_categories')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true });
+      return unwrap(res) as unknown as TodoCategory[];
+    },
+
+    async createCategory(name) {
+      const clean = validateCategoryName(name);
+      const userId = await ctx.userId();
+      const last = await supabase
+        .from('todo_categories')
+        .select('sort_order')
+        .order('sort_order', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const sort = last.data ? (last.data as { sort_order: number }).sort_order + 1 : 0;
+      const res = await supabase
+        .from('todo_categories')
+        .insert({ id: ctx.newId(), user_id: userId, name: clean, sort_order: sort })
+        .select('*')
+        .single();
+      return unwrap(res) as unknown as TodoCategory;
+    },
+
+    async updateCategory(id, patch) {
+      const body = { ...patch, ...(patch.name !== undefined ? { name: validateCategoryName(patch.name) } : {}) };
+      const res = await supabase.from('todo_categories').update(body).eq('id', id).select('*').single();
+      return unwrap(res) as unknown as TodoCategory;
+    },
+
+    async deleteCategory(id) {
+      unwrapVoid(await supabase.from('todo_categories').delete().eq('id', id));
+    },
+
+    async list() {
+      const res = await supabase.from('todos').select('*').order('created_at', { ascending: false });
+      return unwrap(res) as unknown as Todo[];
+    },
+
+    async get(id) {
+      const res = await supabase.from('todos').select('*').eq('id', id).maybeSingle();
+      if (res.error) throw new TarryError('unknown', res.error.message, res.error);
+      return (res.data as unknown as Todo | null) ?? null;
+    },
+
+    async create(input) {
+      const title = input.title.trim();
+      if (!title) throw new TarryError('validation', '할 일 제목을 입력해 주세요');
+      const userId = await ctx.userId();
+      const res = await supabase
+        .from('todos')
+        .insert({
+          id: ctx.newId(),
+          user_id: userId,
+          title,
+          category_id: input.categoryId ?? null,
+          due_at: input.dueAt ?? null,
+        })
+        .select('*')
+        .single();
+      const todo = unwrap(res) as unknown as Todo;
+      if (!todo.due_at) return { todo, reminders: null };
+      const outcome = await reminders.createFor(
+        { type: 'todo', id: todo.id, targetAt: todo.due_at },
+        input.reminders ?? 'default',
+      );
+      return { todo, reminders: outcome };
+    },
+
+    async update(id, patch) {
+      const body = { ...patch, ...(patch.title !== undefined ? { title: patch.title.trim() } : {}) };
+      if (body.title !== undefined && !body.title) throw new TarryError('validation', '할 일 제목을 입력해 주세요');
+      const res = await supabase.from('todos').update(body).eq('id', id).select('*').single();
+      return unwrap(res) as unknown as Todo;
+    },
+
+    async setDone(id, done) {
+      const res = await supabase
+        .from('todos')
+        .update({ done, done_at: done ? new Date(ctx.now()).toISOString() : null })
+        .eq('id', id)
+        .select('*')
+        .single();
+      return unwrap(res) as unknown as Todo;
+    },
+
+    async delete(id) {
+      unwrapVoid(await supabase.from('todos').delete().eq('id', id));
+    },
+  };
+}

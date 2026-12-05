@@ -54,6 +54,17 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
   Runtime also updates `devices.last_seen_at` every 30 s; clients treat Core as
   offline when `last_seen_at` is older than 90 s.
 
+### Wire details (fixed during implementation)
+
+- `RUN_STARTED.threadId` = conversation id.
+- A2UI surfaces: `ACTIVITY_SNAPSHOT` with `activityType: "a2ui-surface"` and
+  `content = { operations: A2uiMessage[] }`; `ACTIVITY_DELTA` patches that content.
+- `{ref}` envelopes point at a row whose `event` column holds the AG-UI event.
+- Jobs without a message (memory_*, agent actions, handoff) store `message_id = null`
+  and are signed with `message_id: ''`.
+- Relay token: `base64url(JSON {user_id, device_id, exp}) "." base64url(HMAC-SHA256)`,
+  10 min, minted by `relay-token`, verified by the Worker.
+
 ## Job flow (remote AI request)
 
 1. Client inserts `messages` (role=user) and `agent_jobs` (status=queued, signature =
