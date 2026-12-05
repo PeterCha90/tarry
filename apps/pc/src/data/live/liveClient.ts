@@ -1,0 +1,844 @@
+/**
+ * The PC's data ports on top of `@tarry/client` (Supabase + Realtime + signed agent jobs).
+ * Screens keep using the Store-based ports/hooks in `src/data`; this file is the live adapter.
+ * Server state lives in the TanStack query cache shared with `@tarry/client/react`
+ * (`TarryProvider`, A2UI data provider), so a realtime change refreshes both.
+ */
+import { QueryClient } from '@tanstack/react-query';
+import {
+  createTarryClient as createSdk,
+  deriveCoreStatus,
+  type TarryClient as Sdk,
+} from '@tarry/client';
+import { createTarryQueryClient, qk, runBelongsTo } from '@tarry/client/react';
+import {
+  INITIAL_SHARED_STATE,
+  type AgentProfile,
+  type Conversation,
+  type Device,
+  type Engine,
+  type Message,
+  type Reminder,
+  type ReminderDefaults,
+  type SharedState,
+  type Subscription,
+} from '@tarry/shared';
+import { buildChatItems, deriveQueueState, type ChatItem } from '@tarry/client';
+import type { NativeApi } from '../../native/bridge';
+import type {
+  AuthState,
+  AuthUser,
+  BookmarksState,
+  CalendarState,
+  ChatMessage,
+  ChatState,
+  CoreStatus,
+  DevicesState,
+  MemoryItem,
+  ProfileState,
+  RemindersState,
+  SettingsState,
+  Store,
+  TarryClient,
+  TodosState,
+  ToolCallSummary,
+} from '../ports';
+import {
+  createAuthStorage,
+  createDeviceIdStore,
+  createNativeKeyStore,
+  createSettingsStore,
+  persistDeviceId,
+  safeStorage,
+  type KeyValueStorage,
+  type SettingsStore,
+} from './platform';
+import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
+import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
+import { createServices, type Services } from './services';
+import { clockStore, createStore, derived, queryStore } from './stores';
+
+export interface LiveEnv {
+  supabaseUrl: string;
+  anonKey: string;
+  relayUrl: string;
+  ollamaModel?: string;
+}
+
+export function readLiveEnv(env: Record<string, string | undefined>): LiveEnv | null {
+  const supabaseUrl = env.VITE_SUPABASE_URL;
+  const anonKey = env.VITE_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !anonKey) return null;
+  return {
+    supabaseUrl,
+    anonKey,
+    relayUrl: env.VITE_RELAY_URL ?? '',
+    ...(env.VITE_TARRY_OLLAMA_MODEL ? { ollamaModel: env.VITE_TARRY_OLLAMA_MODEL } : {}),
+  };
+}
+
+export interface LiveHandle {
+  /** The ports the screens use. */
+  client: TarryClient;
+  /** The underlying SDK (A2UI data provider, realtime). */
+  sdk: Sdk;
+  queryClient: QueryClient;
+  runtime: RuntimeController;
+  /** `native` with the runtime calls routed through the controller (config, SSE, token sync). */
+  native: NativeApi;
+  settings: SettingsStore;
+  dispose(): void;
+}
+
+export interface CreateLiveClientOptions {
+  env: LiveEnv;
+  native: NativeApi;
+  storage?: KeyValueStorage;
+  fetch?: typeof fetch;
+  /** Skip the background services / runtime auto start (tests). */
+  autoStart?: boolean;
+  queryClient?: QueryClient;
+  /** Tests: provide the SDK. */
+  sdk?: Sdk;
+}
+
+// ---- small helpers ----------------------------------------------------------------------
+
+const NO_CONVERSATIONS: Conversation[] = [];
+const NO_DEVICES: Device[] = [];
+const NO_ENGINES: Engine[] = [];
+
+const TOOL_LABEL: Record<string, string> = {
+  render_ui: '화면 만들기',
+  create_todo: '할 일 추가',
+  list_todos: '할 일 확인',
+  complete_todo: '할 일 완료',
+  create_event: '일정 추가',
+  list_events: '일정 확인',
+  save_bookmark: '북마크 저장',
+  list_bookmarks: '북마크 확인',
+  confirm_action: '승인 요청',
+  memory_search: '기억 찾기',
+  memory_list: '기억 불러오기',
+};
+
+export function toolSummary(name: string, detail?: string): string {
+  const bare = name.replace(/^mcp__[a-z0-9-]+__/i, '');
+  const label = TOOL_LABEL[bare] ?? bare;
+  return detail && !TOOL_LABEL[bare] ? `${label}: ${detail}` : label;
+}
+
+function toAuthUser(u: { id: string; email?: string | null; user_metadata?: Record<string, unknown> }): AuthUser {
+  const name = u.user_metadata?.display_name;
+  return { id: u.id, email: u.email ?? '', displayName: typeof name === 'string' && name ? name : null };
+}
+
+/** `ChatItem`s (persisted + streaming) -> the PC's ChatMessage rows. */
+export function toChatMessages(items: readonly ChatItem[], messages: readonly Message[], conversationId: string, userId: string, now: () => string): ChatMessage[] {
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  return items.map((it) => {
+    const base = it.messageId ? byId.get(it.messageId) : undefined;
+    const tools: ToolCallSummary[] = it.toolCalls.map((c) => ({
+      id: c.id,
+      name: c.name,
+      summary: toolSummary(c.name, c.detail),
+      status: c.status,
+    }));
+    const ts = it.createdAt ?? base?.created_at ?? now();
+    return {
+      id: it.messageId ?? it.key,
+      user_id: base?.user_id ?? userId,
+      conversation_id: base?.conversation_id ?? conversationId,
+      role: it.role,
+      content: it.text,
+      engine: base?.engine ?? null,
+      device_id: base?.device_id ?? null,
+      run_id: it.runId,
+      status: it.status,
+      surface_ids: it.surfaceIds,
+      created_at: ts,
+      updated_at: base?.updated_at ?? ts,
+      toolCalls: tools,
+      attachments: [],
+      surfaces: it.surfaces,
+      error: it.error,
+      delivery: it.delivery,
+    };
+  });
+}
+
+/** Memory status: what the running runtime reports, otherwise what the Core device row says. */
+function memoryStatusOf(core: Device | null, shared: SharedState, coreRunning: boolean): CoreStatus['memoryStatus'] {
+  if (!core) return 'off';
+  if (coreRunning && shared !== INITIAL_SHARED_STATE) return shared.memoryStatus;
+  return core.memory_enabled ? ((core.memory_status as CoreStatus['memoryStatus'] | null) ?? 'off') : 'off';
+}
+
+// ---- the client -------------------------------------------------------------------------
+
+export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
+  const { env } = opts;
+  const storage = opts.storage ?? safeStorage();
+  const settings = createSettingsStore(storage);
+  const deviceId = createDeviceIdStore(storage);
+  const qc = opts.queryClient ?? createTarryQueryClient();
+  const nativeRaw = opts.native;
+
+  // relay + SDK are created together: the relay needs the SDK's supabase for tokens
+  let sdkRef: Sdk | null = null;
+  const sdkOrThrow = (): Sdk => {
+    if (!sdkRef) throw new Error('client not ready');
+    return sdkRef;
+  };
+  const fileKey = createFileKeyProvider({
+    async getUserMetadata() {
+      const { data } = await sdkOrThrow().supabase.auth.getUser();
+      return (data.user?.user_metadata as Record<string, unknown> | undefined) ?? null;
+    },
+    async setUserMetadata(meta) {
+      const { error } = await sdkOrThrow().supabase.auth.updateUser({ data: meta });
+      if (error) throw error;
+    },
+  });
+  const relay: EncryptedRelay | null = env.relayUrl
+    ? createEncryptedRelay({
+        baseUrl: env.relayUrl,
+        getFileKey: fileKey,
+        ...(opts.fetch ? { fetch: opts.fetch } : {}),
+        async getToken() {
+          const sdk = sdkOrThrow();
+          const id = deviceId.getSnapshot();
+          const { data, error } = await sdk.supabase.functions.invoke('relay-token', { body: id ? { device_id: id } : {} });
+          if (error) throw error;
+          const token = (data as { token?: unknown } | null)?.token;
+          if (typeof token !== 'string') throw new Error('relay-token returned no token');
+          return token;
+        },
+      })
+    : null;
+
+  const sdk: Sdk =
+    opts.sdk ??
+    createSdk({
+      supabaseUrl: env.supabaseUrl,
+      anonKey: env.anonKey,
+      storage: createAuthStorage(storage),
+      keyStore: createNativeKeyStore(nativeRaw, storage, deviceId),
+      relayUrl: env.relayUrl,
+      ...(relay ? { relay } : {}),
+      ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    });
+  sdkRef = sdk;
+
+  const clock = clockStore(10_000);
+  const nowIso = () => new Date().toISOString();
+
+  // ---- auth ---------------------------------------------------------------------------
+  const USER_KEY = 'tarry.pc.userId';
+  const authStore = createStore<AuthState>({ status: 'loading' });
+  const applySession = (session: { user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } } | null) => {
+    if (!session) {
+      authStore.set({ status: 'signedOut' });
+      return;
+    }
+    const user = toAuthUser(session.user);
+    const prev = authStore.getSnapshot();
+    if (prev.status === 'signedIn' && prev.user.id === user.id && prev.user.email === user.email && prev.user.displayName === user.displayName) return;
+    // a different account on this PC: the stored device id belongs to the previous one
+    const lastUser = storage.getItem(USER_KEY);
+    if (lastUser && lastUser !== user.id) persistDeviceId(storage, deviceId, null);
+    storage.setItem(USER_KEY, user.id);
+    // anything cached before sign-in (an empty device list ...) is stale now
+    if (prev.status !== 'signedIn' || prev.user.id !== user.id) void qc.invalidateQueries({ queryKey: qk.root });
+    authStore.set({ status: 'signedIn', user });
+  };
+  void sdk.auth.getSession().then(applySession, () => applySession(null));
+  const offAuth = sdk.auth.onAuthStateChange((_e, session) => applySession(session));
+
+  // ---- runtime ------------------------------------------------------------------------
+  const runtime = createRuntimeController({
+    native: nativeRaw,
+    sdk,
+    supabaseUrl: env.supabaseUrl,
+    anonKey: env.anonKey,
+    settings,
+    getDeviceId: () => deviceId.getSnapshot(),
+    ...(env.ollamaModel ? { ollamaModel: env.ollamaModel } : {}),
+    onRevoked: () => {
+      persistDeviceId(storage, deviceId, null);
+      void qc.invalidateQueries({ queryKey: qk.devices });
+    },
+  });
+
+  // ---- devices / core -----------------------------------------------------------------
+  const devicesQ = queryStore(qc, [...qk.deviceList, false], () => sdk.devices.list({ includeRevoked: false }));
+  const devicesStore: Store<DevicesState> = derived([devicesQ, deviceId], (q, id) => ({
+    devices: q.data ?? NO_DEVICES,
+    thisDeviceId: id,
+    loading: q.loading,
+  }));
+
+  const liveStore = sdk.live as unknown as Store<ReturnType<Sdk['live']['getSnapshot']>>;
+
+  const coreStore: Store<CoreStatus> = derived([devicesStore, liveStore, runtime, settings, clock], (d, live, rt, s, _tick) => {
+    const status = deriveCoreStatus(d.devices, Date.now());
+    const core = status.core;
+    const isThis = !!core && core.id === d.thisDeviceId;
+    const shared = live.shared;
+    const sharedEngines = shared.availableEngines.length > 0 ? shared.availableEngines : null;
+    const available = sharedEngines ?? (isThis || !core ? s.detectedEngines : NO_ENGINES);
+    const preferred = s.defaultEngine && available.includes(s.defaultEngine) ? s.defaultEngine : null;
+    const engine = preferred ?? (shared.engine && available.includes(shared.engine) ? shared.engine : (available[0] ?? null));
+    const localReady = isThis && rt.phase === 'ready';
+    return {
+      registered: !!core,
+      isThisDeviceCore: isThis,
+      coreOnline: status.online || localReady,
+      engine,
+      availableEngines: available,
+      queueLength: shared.queueLength,
+      memoryStatus: memoryStatusOf(core, live.shared, status.online || localReady),
+      loading: d.loading,
+      coreDeviceName: core?.name ?? null,
+      lastSeenAt: core?.last_seen_at ?? null,
+    };
+  });
+
+  const requireDeviceId = (): string => {
+    const id = deviceId.getSnapshot();
+    if (!id) throw new Error('이 PC가 아직 등록되지 않았어요');
+    return id;
+  };
+
+  const invalidate = (...keys: (readonly unknown[])[]) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k }))).then(() => undefined);
+
+  // ---- chat ---------------------------------------------------------------------------
+  const conversationsQ = queryStore(qc, qk.conversations, () => sdk.chat.listConversations());
+  const conversations: Store<Conversation[]> = derived([conversationsQ], (q) => q.data ?? NO_CONVERSATIONS);
+
+  const chatStores = new Map<string, Store<ChatState>>();
+  function messagesStore(conversationId: string): Store<ChatState> {
+    const hit = chatStores.get(conversationId);
+    if (hit) return hit;
+    const pageQ = queryStore(qc, [...qk.chat, 'pc', conversationId], async () => {
+      const page = await sdk.chat.listMessages(conversationId, { limit: 100 });
+      const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
+      const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
+      return { messages: page.messages, surfaces };
+    });
+    const jobsQ = queryStore(qc, qk.jobsFor(conversationId), () => sdk.jobs.listRecent(conversationId));
+    const store = derived([pageQ, jobsQ, liveStore, coreStore, authStore], (page, jobs, live, core, auth): ChatState => {
+      const runs: Record<string, (typeof live.runs)[string]> = {};
+      const order: string[] = [];
+      for (const id of live.order) {
+        const run = live.runs[id];
+        if (run && runBelongsTo(run, conversationId)) {
+          runs[id] = run;
+          order.push(id);
+        }
+      }
+      const jobList = jobs.data ?? [];
+      const items = buildChatItems({
+        messages: page.data?.messages ?? [],
+        surfaceRows: page.data?.surfaces ?? [],
+        runs,
+        runOrder: order,
+        jobs: jobList,
+      });
+      const userId = auth.status === 'signedIn' ? auth.user.id : '';
+      const messages = toChatMessages(items, page.data?.messages ?? [], conversationId, userId, nowIso);
+      const queue = deriveQueueState(jobList, core.coreOnline);
+      return {
+        messages,
+        streaming: messages.some((m) => m.status === 'streaming') || queue.running > 0,
+        queued: queue.queued,
+        loading: page.loading,
+      };
+    });
+    chatStores.set(conversationId, store);
+    return store;
+  }
+
+  const attachmentIds = async (files: readonly File[] | undefined): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const f of files ?? []) {
+      const { transferId } = await sdk.files.send({ data: f, fileName: f.name, ...(f.type ? { mimeType: f.type } : {}) });
+      ids.push(transferId);
+    }
+    return ids;
+  };
+
+  const chat: TarryClient['chat'] = {
+    conversations,
+    messages: messagesStore,
+    async createConversation(title) {
+      const c = await sdk.chat.createConversation(title ?? null);
+      await invalidate(qk.conversations);
+      return c;
+    },
+    async deleteConversation(id) {
+      await sdk.chat.deleteConversation(id);
+      chatStores.delete(id);
+      await invalidate(qk.chat);
+    },
+    async deleteBefore(before) {
+      const n = await sdk.chat.deleteMessagesBetween({ from: new Date(0), to: before });
+      await invalidate(qk.chat);
+      return n;
+    },
+    async send(conversationId, input) {
+      const transferIds = await attachmentIds(input.attachments);
+      await sdk.chat.sendMessage({
+        conversationId,
+        text: input.text,
+        ...(input.engine ? { engine: input.engine } : {}),
+        ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+      });
+      await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
+    },
+    async cancel() {
+      // The runtime has no cancel control yet (only switch_engine / reload_config / shutdown).
+    },
+  };
+
+  // ---- todos / reminders --------------------------------------------------------------
+  const todosQ = queryStore(qc, qk.todoList, () => sdk.todos.list());
+  const todoCatsQ = queryStore(qc, qk.todoCategories, () => sdk.todos.listCategories());
+  const todos: TarryClient['todos'] = {
+    ...derived([todosQ, todoCatsQ], (t, c): TodosState => ({ todos: t.data ?? [], categories: c.data ?? [], loading: t.loading || c.loading })),
+    async create(draft) {
+      const res = await sdk.todos.create({
+        title: draft.title,
+        categoryId: draft.categoryId,
+        dueAt: draft.dueAt,
+        reminders: draft.reminderOffsets ?? 'default',
+      });
+      await invalidate(qk.todos, qk.reminders);
+      const plan = res.reminders?.plan;
+      return { todo: res.todo, skippedReminders: plan?.skipped.length ?? 0, remainingText: res.reminders?.confirmation ?? plan?.remainingText ?? null };
+    },
+    async update(id, patch) {
+      await sdk.todos.update(id, patch);
+      await invalidate(qk.todos);
+    },
+    async setDone(id, done) {
+      await sdk.todos.setDone(id, done);
+      await invalidate(qk.todos);
+    },
+    async remove(id) {
+      await sdk.todos.delete(id);
+      await invalidate(qk.todos, qk.reminders);
+    },
+    async createCategory(name) {
+      const c = await sdk.todos.createCategory(name);
+      await invalidate(qk.todos);
+      return c;
+    },
+    async renameCategory(id, name) {
+      await sdk.todos.updateCategory(id, { name });
+      await invalidate(qk.todos);
+    },
+    async removeCategory(id) {
+      await sdk.todos.deleteCategory(id);
+      await invalidate(qk.todos);
+    },
+  };
+
+  const allRemindersQ = queryStore(qc, [...qk.reminders, 'all'], async (): Promise<Reminder[]> => {
+    const { data, error } = await sdk.supabase.from('reminders').select('*').order('created_at', { ascending: true });
+    if (error) throw error;
+    return (data ?? []) as unknown as Reminder[];
+  });
+  const defaultsQ = queryStore(qc, qk.reminderDefaults, () => sdk.reminders.getDefaults());
+  const FALLBACK_DEFAULTS: ReminderDefaults = { user_id: '', offsets_min: [120], updated_at: new Date(0).toISOString() };
+  const reminders: TarryClient['reminders'] = {
+    ...derived([allRemindersQ, defaultsQ], (r, d): RemindersState => ({ reminders: r.data ?? [], defaults: d.data ?? FALLBACK_DEFAULTS })),
+    async setForTarget(type, id, offsets) {
+      let targetAt: string | null = null;
+      if (type === 'todo') targetAt = (await sdk.todos.get(id))?.due_at ?? null;
+      else targetAt = (await sdk.calendar.get(id))?.start_at ?? null;
+      await sdk.reminders.clear(type, id);
+      if (targetAt && offsets.length > 0) await sdk.reminders.createFor({ type, id, targetAt }, offsets);
+      await invalidate(qk.reminders);
+    },
+    async setDefaults(offsets) {
+      await sdk.reminders.setDefaults(offsets);
+      await invalidate(qk.reminderDefaults);
+    },
+  };
+
+  // ---- bookmarks ----------------------------------------------------------------------
+  const bookmarksQ = queryStore(qc, qk.bookmarkList, () => sdk.bookmarks.list());
+  const bookmarkCatsQ = queryStore(qc, qk.bookmarkCategories, () => sdk.bookmarks.listCategories());
+  const bookmarks: TarryClient['bookmarks'] = {
+    ...derived([bookmarksQ, bookmarkCatsQ], (b, c): BookmarksState => ({ bookmarks: b.data ?? [], categories: c.data ?? [], loading: b.loading || c.loading })),
+    async create(url) {
+      const b = await sdk.bookmarks.create({ url });
+      await invalidate(qk.bookmarks);
+      return b;
+    },
+    async setRead(id, isRead) {
+      await sdk.bookmarks.setRead(id, isRead);
+      await invalidate(qk.bookmarks);
+    },
+    async move(id, categoryId) {
+      await sdk.bookmarks.move(id, categoryId);
+      await invalidate(qk.bookmarks);
+    },
+    async remove(id) {
+      await sdk.bookmarks.delete(id);
+      await invalidate(qk.bookmarks);
+    },
+    async createCategory(name) {
+      const c = await sdk.bookmarks.createCategory(name);
+      await invalidate(qk.bookmarks);
+      return c;
+    },
+    async renameCategory(id, name) {
+      await sdk.bookmarks.renameCategory(id, name);
+      await invalidate(qk.bookmarks);
+    },
+    async mergeCategories(fromId, intoId) {
+      await sdk.bookmarks.mergeCategories(fromId, intoId);
+      await invalidate(qk.bookmarks);
+    },
+    async removeCategory(id) {
+      await sdk.bookmarks.deleteCategory(id);
+      await invalidate(qk.bookmarks);
+    },
+  };
+
+  // ---- calendar -----------------------------------------------------------------------
+  const calendarRange = () => {
+    const from = new Date();
+    from.setMonth(from.getMonth() - 3, 1);
+    from.setHours(0, 0, 0, 0);
+    const to = new Date();
+    to.setMonth(to.getMonth() + 13, 1);
+    to.setHours(0, 0, 0, 0);
+    return { from: from.toISOString(), to: to.toISOString() };
+  };
+  const eventsQ = queryStore(qc, [...qk.calendar, 'pc-window'], () => sdk.calendar.list(calendarRange()));
+  const googleQ = queryStore(qc, qk.google, () => sdk.calendar.googleStatus());
+  const calendar: TarryClient['calendar'] = {
+    ...derived([eventsQ, googleQ], (e, g): CalendarState => ({
+      events: e.data ?? [],
+      googleConnected: g.data?.connected ?? false,
+      googleEmail: g.data?.account?.google_email ?? null,
+      loading: e.loading,
+    })),
+    async connectGoogle() {
+      // tarry:// is registered by the deep-link plugin; the edge function redirects there after consent.
+      const url = await sdk.calendar.startGoogleOAuth('tarry://google-oauth');
+      await nativeRaw.openExternal(url);
+      // the consent happens in the browser: poll until the connection shows up (or give up after 3 minutes)
+      const until = Date.now() + 180_000;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 3_000));
+        await qc.invalidateQueries({ queryKey: qk.google });
+        const s = await sdk.calendar.googleStatus().catch(() => null);
+        if (s?.connected) {
+          await invalidate(qk.calendar);
+          return;
+        }
+      }
+      throw new Error('Google 연결이 끝나지 않았어요. 다시 시도해 주세요');
+    },
+    async create(draft) {
+      const res = await sdk.calendar.create({
+        title: draft.title,
+        startAt: draft.startAt,
+        endAt: draft.endAt,
+        allDay: draft.allDay,
+        description: draft.description ?? null,
+        location: draft.location ?? null,
+      });
+      await invalidate(qk.calendar, qk.reminders);
+      return res.event;
+    },
+    async update(id, patch) {
+      await sdk.calendar.update(id, patch);
+      await invalidate(qk.calendar);
+    },
+    async remove(id) {
+      await sdk.calendar.delete(id);
+      await invalidate(qk.calendar, qk.reminders);
+    },
+  };
+
+  // ---- profile / subscription ---------------------------------------------------------
+  const profileQ = queryStore(qc, qk.profile, () => sdk.profile.get());
+  const profile: TarryClient['profile'] = {
+    ...derived([profileQ, authStore], (p, a): ProfileState | null => {
+      const agent: AgentProfile | undefined = p.data;
+      if (!agent) return null;
+      return { agent, email: a.status === 'signedIn' ? a.user.email : null, displayName: a.status === 'signedIn' ? a.user.displayName : null };
+    }),
+    async setAgentName(name) {
+      await sdk.profile.setName(name.trim() || '태리');
+      await invalidate(qk.profile);
+    },
+    async setPreset(presetId) {
+      await sdk.profile.setPreset(presetId as Parameters<Sdk['profile']['setPreset']>[0]);
+      await invalidate(qk.profile);
+    },
+    async uploadImage(file) {
+      const type = file.type as 'image/png' | 'image/jpeg' | 'image/webp';
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new Error('png, jpg, webp 이미지만 올릴 수 있어요');
+      if (file.size > 5 * 1024 * 1024) throw new Error('5MB 이하의 이미지를 올려 주세요');
+      await sdk.profile.uploadAvatar({ data: file, contentType: type });
+      await invalidate(qk.profile);
+    },
+    async setDisplayName(name) {
+      const { error } = await sdk.supabase.auth.updateUser({ data: { display_name: name.trim() } });
+      if (error) throw error;
+    },
+  };
+
+  const subscriptionQ = queryStore(qc, qk.subscription, () => sdk.subscription.getStatus());
+  const subscription: TarryClient['subscription'] = derived([subscriptionQ, authStore], (q, a): Subscription | null => {
+    if (!q.data) return null;
+    if (q.data.subscription) return q.data.subscription;
+    // no row yet (dev / pre-billing): entitled, like the server
+    const uid = a.status === 'signedIn' ? a.user.id : '';
+    const t = new Date(0).toISOString();
+    return { user_id: uid, plan: 'monthly', status: 'active', store: null, expires_at: null, created_at: t, updated_at: t } as Subscription;
+  });
+
+  // ---- memory -------------------------------------------------------------------------
+  const memory: TarryClient['memory'] = {
+    async list() {
+      const res = await sdk.memory.list({ limit: 100 });
+      return res.pages.map(pageToItem);
+    },
+    async search(query) {
+      return (await sdk.memory.search(query, { limit: 50 })).map(pageToItem);
+    },
+    async remove(id) {
+      await sdk.memory.delete(id);
+    },
+  };
+
+  // ---- settings -----------------------------------------------------------------------
+  const settingsPort: TarryClient['settings'] = {
+    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin })),
+    async addWorkspaceFolder(path) {
+      const p = path.trim().replace(/[\\/]+$/, '') || path.trim();
+      if (!p) return;
+      const cur = settings.getSnapshot().workspaceFolders;
+      if (cur.includes(p)) return;
+      settings.patch({ workspaceFolders: [...cur, p] });
+      await runtime.reloadConfig().catch(() => undefined);
+    },
+    async removeWorkspaceFolder(path) {
+      settings.patch({ workspaceFolders: settings.getSnapshot().workspaceFolders.filter((f) => f !== path) });
+      await runtime.reloadConfig().catch(() => undefined);
+    },
+    async setAutoStart(enabled) {
+      settings.patch({ autoStartOnLogin: enabled });
+    },
+  };
+
+  // ---- auth / core / devices ports ----------------------------------------------------
+  const auth: TarryClient['auth'] = {
+    ...authStore,
+    async signInWithPassword(email, password) {
+      await sdk.auth.signInWithPassword(email, password);
+    },
+    async signUp(email, password) {
+      const r = await sdk.auth.signUp(email, password);
+      return { needsEmailConfirmation: r.needsEmailConfirmation };
+    },
+    async requestOtp(email) {
+      await sdk.auth.sendEmailOtp(email, { createUser: false });
+    },
+    async verifyOtp(email, code) {
+      try {
+        await sdk.auth.verifyEmailOtp(email, code, 'email');
+      } catch (e) {
+        // the code from a sign-up confirmation mail is of type `signup`
+        await sdk.auth.verifyEmailOtp(email, code, 'signup').catch(() => {
+          throw e;
+        });
+      }
+    },
+    async signOut() {
+      await runtime.stop().catch(() => undefined);
+      services.stop().catch(() => undefined);
+      await sdk.auth.signOut();
+    },
+    async requestReauthCode(password) {
+      await sdk.auth.startReauth({ password });
+    },
+    async reauthenticate(_password, code) {
+      await sdk.auth.completeReauth({ code });
+    },
+    async deleteAccount() {
+      const { error } = await sdk.supabase.functions.invoke('delete-account', { body: { confirm: true } });
+      if (error) throw error;
+      await runtime.stop().catch(() => undefined);
+      persistDeviceId(storage, deviceId, null);
+      await sdk.supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    },
+  };
+
+  const core: TarryClient['core'] = {
+    ...coreStore,
+    async registerThisDevice({ name }) {
+      // the Ed25519 key pair is generated by Rust; only the public half leaves the keychain
+      const publicKey = await nativeRaw.devicePublicKey();
+      const platform = await nativeRaw.platform();
+      const { data, error } = await sdk.supabase.rpc('register_device', {
+        p_device_name: name,
+        p_platform: platform,
+        p_public_key: publicKey,
+        p_device_type: 'pc',
+      });
+      if (error) throw new Error(error.message);
+      const device = data as unknown as Device;
+      persistDeviceId(storage, deviceId, device.id);
+      await sdk.devices.bindSession().catch(() => undefined);
+      await invalidate(qk.devices);
+    },
+    async setEngines({ available, defaultEngine }) {
+      settings.patch({ detectedEngines: available, defaultEngine });
+      await runtime.control({ action: 'redetect_engines' }).catch(() => undefined);
+    },
+    async selectEngine(engine) {
+      settings.patch({ defaultEngine: engine });
+      await runtime.switchEngine(engine).catch(() => undefined);
+    },
+    async setMemoryEnabled(enabled) {
+      const id = deviceId.getSnapshot();
+      if (!id) return;
+      await sdk.devices.update(id, { memory_enabled: enabled });
+      await invalidate(qk.devices);
+    },
+    async createPairingCode() {
+      const row = await sdk.devices.createPairingCode();
+      return { code: row.code, expiresAt: row.expires_at, qrPayload: row.uri };
+    },
+  };
+
+  const devices: TarryClient['devices'] = {
+    ...devicesStore,
+    async revoke(id) {
+      await sdk.devices.revoke(id);
+      await invalidate(qk.devices);
+    },
+    async forceReleaseCore() {
+      await sdk.devices.forceReleaseCore(sdk.auth);
+      await invalidate(qk.devices);
+    },
+    async releaseThisCore() {
+      const id = requireDeviceId();
+      await runtime.stop().catch(() => undefined);
+      await sdk.devices.revoke(id);
+      persistDeviceId(storage, deviceId, null);
+      await invalidate(qk.devices);
+    },
+  };
+
+  // ---- background services ------------------------------------------------------------
+  const services: Services = createServices({
+    sdk,
+    native: nativeRaw,
+    settings,
+    supabaseUrl: env.supabaseUrl,
+    anonKey: env.anonKey,
+    getDeviceId: () => deviceId.getSnapshot(),
+    relay,
+  });
+
+  let userStoppedRuntime = false;
+  const runtimeControllerWithIntent: RuntimeController = {
+    ...runtime,
+    async start() {
+      userStoppedRuntime = false;
+      return runtime.start();
+    },
+    async stop() {
+      userStoppedRuntime = true;
+      return runtime.stop();
+    },
+    async restart() {
+      userStoppedRuntime = false;
+      return runtime.restart();
+    },
+  };
+
+  const autoStart = opts.autoStart ?? true;
+  let offBoot: (() => void) | null = null;
+  if (autoStart) {
+    void runtime.attach();
+    const react = () => {
+      const a = authStore.getSnapshot();
+      if (a.status === 'signedIn' && deviceId.getSnapshot()) void services.start(a.user.id);
+      if (a.status === 'signedOut') void services.stop();
+      const c = coreStore.getSnapshot();
+      const rt = runtime.getSnapshot();
+      const onboarding = (() => {
+        try {
+          return storage.getItem('tarry.onboarding.inProgress') === '1';
+        } catch {
+          return false;
+        }
+      })();
+      if (a.status === 'signedIn' && c.registered && c.isThisDeviceCore && !onboarding && !userStoppedRuntime && rt.phase === 'stopped') {
+        void runtime.start().catch(() => undefined);
+      }
+    };
+    const offs = [authStore.subscribe(react), deviceId.subscribe(react), devicesStore.subscribe(react), runtime.subscribe(react)];
+    offBoot = () => offs.forEach((o) => o());
+    react();
+  }
+
+  const client: TarryClient = {
+    mode: 'live',
+    auth,
+    core,
+    devices,
+    profile,
+    chat,
+    todos,
+    reminders,
+    bookmarks,
+    calendar,
+    memory,
+    subscription,
+    settings: settingsPort,
+    dispose() {
+      offBoot?.();
+      offAuth();
+      clock.stop();
+      void services.stop();
+      runtime.dispose();
+      void sdk.dispose();
+    },
+  };
+
+  // the UI's native seam: runtime calls go through the controller (config, SSE, token sync)
+  const native: NativeApi = {
+    ...nativeRaw,
+    runtimeStart: () => runtimeControllerWithIntent.start(),
+    runtimeStop: () => runtimeControllerWithIntent.stop(),
+    runtimeRestart: () => runtimeControllerWithIntent.restart(),
+    runtimeStatus: async () => runtime.snapshot(),
+    onRuntimeEvent: async (cb) => runtime.subscribe(() => cb({ kind: 'status', status: { type: 'state' } })),
+  };
+
+  return { client, sdk, queryClient: qc, runtime: runtimeControllerWithIntent, native, settings, dispose: client.dispose };
+}
+
+function pageToItem(p: { pagePath: string; title?: string; excerpt?: string; updatedAt?: string; project?: string }): MemoryItem {
+  return {
+    id: p.pagePath,
+    title: p.title ?? p.pagePath,
+    content: p.excerpt ?? '',
+    project: p.project ?? '',
+    trust: 'model_generated',
+    updatedAt: p.updatedAt ?? new Date(0).toISOString(),
+  };
+}
+
+export type { RuntimeView };

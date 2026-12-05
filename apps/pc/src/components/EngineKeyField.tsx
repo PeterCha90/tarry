@@ -24,6 +24,15 @@ export function EngineKeyField({ engine, compact = false }: { engine: Engine; co
     };
   }, [native, engine]);
 
+  /** The runtime reads the keys from the keychain at start: restart it so a change takes effect. */
+  async function applyToRuntime() {
+    try {
+      if ((await native.runtimeStatus()).running) await native.runtimeRestart();
+    } catch {
+      /* the Core section in Settings shows runtime problems */
+    }
+  }
+
   async function save() {
     setBusy(true);
     setError(null);
@@ -32,6 +41,7 @@ export function EngineKeyField({ engine, compact = false }: { engine: Engine; co
       setValue('');
       setSaved(true);
       toast.show('API 키를 안전하게 저장했어요');
+      await applyToRuntime();
     } catch (e) {
       setError(errMessage(e));
     } finally {
@@ -45,6 +55,7 @@ export function EngineKeyField({ engine, compact = false }: { engine: Engine; co
       await native.deleteEngineKey(engine);
       setSaved(false);
       toast.show('API 키를 삭제했어요');
+      await applyToRuntime();
     } catch (e) {
       setError(errMessage(e));
     } finally {

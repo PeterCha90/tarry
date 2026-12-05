@@ -65,9 +65,10 @@ const Bubble = memo(function Bubble({ m, agentName, presetId, imageUrl }: { m: C
           </ul>
         )}
         {m.surface_ids.map((sid) => (
-          <A2uiSurfaceSlot key={sid} surfaceId={sid} messageId={m.id} />
+          <A2uiSurfaceSlot key={sid} surfaceId={sid} messageId={m.id} store={m.surfaces ?? null} conversationId={m.conversation_id} />
         ))}
-        {m.status === 'error' && <p className="field-error">응답을 가져오지 못했어요. 다시 시도해 주세요.</p>}
+        {m.status === 'error' && <p className="field-error">{m.error || '응답을 가져오지 못했어요. 다시 시도해 주세요.'}</p>}
+        {isUser && m.delivery === 'failed' && <p className="field-error">전달하지 못했어요{m.error ? `: ${m.error}` : ''}</p>}
         <span className="msg-time muted">{formatTime(new Date(m.created_at))}</span>
       </div>
     </div>

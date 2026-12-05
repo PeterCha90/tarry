@@ -55,6 +55,19 @@ pub fn device_has_key(kc: State<Keychain>) -> Result<bool> {
     device_key::has_device_key(kc.0.as_ref())
 }
 
+/// The device secret (base64 seed). The webview signs agent jobs with `@tarry/shared` `signJob`, so it
+/// needs the seed; it is only ever held in memory. `None` when no key exists yet.
+#[tauri::command]
+pub fn device_secret_key(kc: State<Keychain>) -> Result<Option<String>> {
+    device_key::export_secret(kc.0.as_ref())
+}
+
+/// Replace the device key (used when a client library generated the key pair itself).
+#[tauri::command]
+pub fn device_import_key(kc: State<Keychain>, secret_key: String) -> Result<String> {
+    device_key::import_secret(kc.0.as_ref(), &secret_key)
+}
+
 /// Sign the canonical job string with the device key (base64 signature).
 #[tauri::command]
 pub fn device_sign(kc: State<Keychain>, message: String) -> Result<String> {
@@ -103,8 +116,12 @@ pub async fn engines_detect() -> Result<Vec<EngineInfo>> {
 
 /// Merge secrets into the config the sidecar receives on stdin. Pure for testability.
 ///
-/// `base` is whatever the frontend knows (supabase url, user token, device id, workspace
-/// allowlist ...). Rust adds `devicePublicKey`, `engineKeys` (present ones only) and `aiMemory`.
+/// `base` is the runtime's own config shape (`apps/runtime/src/config.ts`: `supabase`, `session`,
+/// `device`, `engines`, `memory`, `workspaces`, `http`, ...). Rust owns the secret-bearing keys and
+/// overwrites whatever the frontend put there:
+///   - `engines.anthropicApiKey` / `engines.openaiApiKey` from the keychain (`engine-key:*`),
+///   - `memory.baseUrl` / `memory.token` when the ai-memory sidecar is ready (otherwise removed).
+/// `devicePublicKey` is added for diagnostics (the runtime ignores unknown keys).
 pub fn build_runtime_config(
     base: Value,
     store: &dyn SecretStore,
@@ -116,18 +133,34 @@ pub fn build_runtime_config(
         _ => return Err(TarryError::Invalid("config must be a JSON object".into())),
     };
     obj.insert("devicePublicKey".into(), json!(device_key::ensure_device_key(store)?));
-    let mut keys = Map::new();
-    for e in ENGINES {
-        if let Some(k) = store.get(&keychain::engine_slot(e)?)? {
-            keys.insert(e.to_string(), json!(k));
-        }
+
+    let mut engines = match obj.remove("engines") {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    engines.remove("anthropicApiKey");
+    engines.remove("openaiApiKey");
+    if let Some(k) = store.get(&keychain::engine_slot("claude-code")?)? {
+        engines.insert("anthropicApiKey".into(), json!(k));
     }
-    obj.insert("engineKeys".into(), Value::Object(keys));
+    if let Some(k) = store.get(&keychain::engine_slot("codex")?)? {
+        engines.insert("openaiApiKey".into(), json!(k));
+    }
+    obj.insert("engines".into(), Value::Object(engines));
+
+    let mut mem = match obj.remove("memory") {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    mem.remove("baseUrl");
+    mem.remove("token");
     if let (Some(url), Some(token)) = (&memory.mcp_url, store.get(SLOT_AI_MEMORY_TOKEN)?) {
-        obj.insert("aiMemory".into(), json!({ "url": url, "token": token }));
-    } else {
-        obj.insert("aiMemory".into(), Value::Null);
+        // The runtime appends `/mcp` itself.
+        let base_url = url.trim_end_matches('/').trim_end_matches("/mcp").to_string();
+        mem.insert("baseUrl".into(), json!(base_url));
+        mem.insert("token".into(), json!(token));
     }
+    obj.insert("memory".into(), Value::Object(mem));
     Ok(Value::Object(obj))
 }
 
@@ -191,6 +224,93 @@ pub fn memory_status(mem: State<MemoryManager>) -> MemorySnapshot {
     mem.snapshot()
 }
 
+// ---- files / OS -------------------------------------------------------------------------
+
+/// Strip directories and leading dots from a name coming over the network.
+pub fn safe_file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = last.chars().filter(|c| !c.is_control()).collect();
+    let cleaned = cleaned.trim().trim_start_matches('.').trim();
+    if cleaned.is_empty() {
+        "file".to_string()
+    } else {
+        cleaned.chars().take(200).collect()
+    }
+}
+
+/// `name`, or `stem (1).ext`, `stem (2).ext` ... when it already exists.
+pub fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = std::path::Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    for i in 1..10_000 {
+        let c = dir.join(format!("{stem} ({i}){ext}"));
+        if !c.exists() {
+            return c;
+        }
+    }
+    dir.join(format!("{stem} ({}){ext}", std::process::id()))
+}
+
+/// FILE-2: store an incoming file in `~/Downloads/Tarry`. Raw request body = file bytes,
+/// header `x-file-name` = URI-encoded name. Returns the saved path.
+#[tauri::command]
+pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
+    use tauri::Manager;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(TarryError::Invalid("expected a raw body".into()));
+    };
+    let raw_name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("file");
+    let decoded = percent_decode(raw_name);
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| TarryError::Other(e.to_string()))?
+        .join("Tarry");
+    std::fs::create_dir_all(&dir).map_err(|e| TarryError::Other(e.to_string()))?;
+    let path = unique_path(&dir, &safe_file_name(&decoded));
+    std::fs::write(&path, bytes).map_err(|e| TarryError::Other(e.to_string()))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 3 <= b.len() && s.is_char_boundary(i + 1) && s.is_char_boundary(i + 3) {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Open an https URL in the system browser (A2UI `open.url`, Google OAuth).
+#[tauri::command]
+pub fn open_external(app: AppHandle, url: String) -> Result<()> {
+    use tauri_plugin_shell::ShellExt;
+    let ok = url.starts_with("https://") || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
+    if !ok {
+        return Err(TarryError::Invalid("only https links can be opened".into()));
+    }
+    #[allow(deprecated)]
+    app.shell().open(url, None).map_err(|e| TarryError::Other(e.to_string()))
+}
+
 // ---- misc -------------------------------------------------------------------------------
 
 #[tauri::command]
@@ -220,24 +340,25 @@ mod tests {
     }
 
     #[test]
-    fn runtime_config_injects_public_key_and_present_engine_keys_only() {
+    fn runtime_config_injects_public_key_and_engine_keys_into_engines() {
         let s = MemoryStore::default();
         s.set("engine-key:claude-code", "sk-ant-x").unwrap();
-        let cfg = build_runtime_config(json!({"deviceId":"d1"}), &s, &snap(None)).unwrap();
-        assert_eq!(cfg["deviceId"], "d1");
+        let cfg = build_runtime_config(json!({"device":{"id":"d1"},"engines":{"ollamaModel":"m"}}), &s, &snap(None)).unwrap();
+        assert_eq!(cfg["device"]["id"], "d1");
         assert!(cfg["devicePublicKey"].as_str().unwrap().len() > 20);
-        assert_eq!(cfg["engineKeys"]["claude-code"], "sk-ant-x");
-        assert!(cfg["engineKeys"].get("codex").is_none());
-        assert!(cfg["aiMemory"].is_null());
+        assert_eq!(cfg["engines"]["anthropicApiKey"], "sk-ant-x");
+        assert_eq!(cfg["engines"]["ollamaModel"], "m");
+        assert!(cfg["engines"].get("openaiApiKey").is_none());
+        assert!(cfg["memory"].get("baseUrl").is_none());
     }
 
     #[test]
-    fn runtime_config_includes_ai_memory_only_when_ready() {
+    fn runtime_config_points_memory_at_ready_ai_memory_without_mcp_suffix() {
         let s = MemoryStore::default();
         s.set(SLOT_AI_MEMORY_TOKEN, "tok").unwrap();
         let cfg = build_runtime_config(Value::Null, &s, &snap(Some("http://127.0.0.1:9/mcp"))).unwrap();
-        assert_eq!(cfg["aiMemory"]["url"], "http://127.0.0.1:9/mcp");
-        assert_eq!(cfg["aiMemory"]["token"], "tok");
+        assert_eq!(cfg["memory"]["baseUrl"], "http://127.0.0.1:9");
+        assert_eq!(cfg["memory"]["token"], "tok");
     }
 
     #[test]
@@ -250,12 +371,33 @@ mod tests {
     fn frontend_supplied_secrets_cannot_override_injected_ones() {
         let s = MemoryStore::default();
         let cfg = build_runtime_config(
-            json!({"engineKeys":{"codex":"evil"},"aiMemory":{"token":"evil"}}),
+            json!({"engines":{"openaiApiKey":"evil"},"memory":{"token":"evil","baseUrl":"http://evil","enabled":true}}),
             &s,
             &snap(None),
         )
         .unwrap();
-        assert!(cfg["engineKeys"].get("codex").is_none());
-        assert!(cfg["aiMemory"].is_null());
+        assert!(cfg["engines"].get("openaiApiKey").is_none());
+        assert!(cfg["memory"].get("token").is_none());
+        assert!(cfg["memory"].get("baseUrl").is_none());
+        assert_eq!(cfg["memory"]["enabled"], true);
+    }
+
+    #[test]
+    fn download_names_are_sanitised() {
+        assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
+        assert_eq!(safe_file_name("a/b\\c.txt"), "c.txt");
+        assert_eq!(safe_file_name(".hidden"), "hidden");
+        assert_eq!(safe_file_name("   "), "file");
+        assert_eq!(safe_file_name("보고서.pdf"), "보고서.pdf");
+    }
+
+    #[test]
+    fn download_names_do_not_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = unique_path(dir.path(), "r.txt");
+        std::fs::write(&a, b"1").unwrap();
+        let b = unique_path(dir.path(), "r.txt");
+        assert_ne!(a, b);
+        assert!(b.file_name().unwrap().to_string_lossy().starts_with("r (1)"));
     }
 }

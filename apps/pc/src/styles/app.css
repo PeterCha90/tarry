@@ -291,3 +291,6 @@
   .auth { grid-template-columns: 1fr; }
   .auth-hero { display: none; }
 }
+
+.onboard-notice { position: fixed; top: 16px; left: 300px; right: 24px; z-index: 5; }
+.chat-surface { margin-top: 8px; max-width: 100%; }

@@ -1,12 +1,16 @@
+import type { SurfaceStore } from '@tarry/a2ui';
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import { Icon } from './Icon';
 
 export interface SurfaceRendererProps {
   surfaceId: string;
   messageId: string;
+  /** The message's A2UI surfaces (live or persisted). Absent on mock data. */
+  store?: SurfaceStore | null;
+  conversationId?: string | null;
 }
 
-/** Shown until phase 2 provides the real `@tarry/a2ui-react` renderer. */
+/** Shown on mock data; the live app provides `@tarry/a2ui-react` through `SurfaceRendererProvider`. */
 function PlaceholderSurface({ surfaceId }: SurfaceRendererProps) {
   return (
     <div className="surface-placeholder" data-testid="a2ui-surface-slot">
@@ -21,7 +25,7 @@ function PlaceholderSurface({ surfaceId }: SurfaceRendererProps) {
 
 const Ctx = createContext<ComponentType<SurfaceRendererProps>>(PlaceholderSurface);
 
-/** Phase 2: `<SurfaceRendererProvider renderer={A2uiSurface}>` wraps the app. */
+/** `<SurfaceRendererProvider renderer={LiveSurface}>` wraps the live app. */
 export function SurfaceRendererProvider({ renderer, children }: { renderer: ComponentType<SurfaceRendererProps>; children: ReactNode }) {
   return <Ctx.Provider value={renderer}>{children}</Ctx.Provider>;
 }

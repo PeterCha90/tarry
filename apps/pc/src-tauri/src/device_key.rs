@@ -37,6 +37,23 @@ pub fn has_device_key(store: &dyn SecretStore) -> Result<bool> {
     Ok(store.get(SLOT_DEVICE_KEY)?.is_some())
 }
 
+/// The stored seed (base64) or `None`.
+pub fn export_secret(store: &dyn SecretStore) -> Result<Option<String>> {
+    store.get(SLOT_DEVICE_KEY)
+}
+
+/// Store a 32-byte seed (base64) and return the matching public key.
+pub fn import_secret(store: &dyn SecretStore, seed_b64: &str) -> Result<String> {
+    let bytes = B64
+        .decode(seed_b64.trim())
+        .map_err(|e| TarryError::Crypto(format!("secret key is not base64: {e}")))?;
+    let seed: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| TarryError::Crypto("secret key must be 32 bytes".into()))?;
+    store.set(SLOT_DEVICE_KEY, &B64.encode(seed))?;
+    Ok(B64.encode(SigningKey::from_bytes(&seed).verifying_key().to_bytes()))
+}
+
 /// Signs `message` (UTF-8, typically the canonical job string from `@tarry/shared`
 /// `signJob`) and returns the base64 signature.
 pub fn sign(store: &dyn SecretStore, message: &str) -> Result<String> {
@@ -59,6 +76,17 @@ mod tests {
         assert_eq!(a, b);
         assert!(has_device_key(&s).unwrap());
         assert_eq!(B64.decode(&a).unwrap().len(), 32);
+    }
+
+    #[test]
+    fn export_and_import_round_trip() {
+        let s = MemoryStore::default();
+        assert_eq!(export_secret(&s).unwrap(), None);
+        let pk = ensure_device_key(&s).unwrap();
+        let secret = export_secret(&s).unwrap().unwrap();
+        let s2 = MemoryStore::default();
+        assert_eq!(import_secret(&s2, &secret).unwrap(), pk);
+        assert!(import_secret(&s2, "AAAA").is_err());
     }
 
     #[test]

@@ -119,7 +119,7 @@ function ForceReleaseDialog({ open, coreName, onClose }: { open: boolean; coreNa
   async function sendCode() {
     setBusy(true);
     setError(null);
-    try { await devices.requestReauthCode(); setSent(true); }
+    try { await devices.requestReauthCode(password); setSent(true); }
     catch (e) { setError(errMessage(e)); }
     finally { setBusy(false); }
   }
@@ -162,7 +162,7 @@ function ForceReleaseDialog({ open, coreName, onClose }: { open: boolean; coreNa
             <Input id="reauth-code" inputMode="numeric" maxLength={6} placeholder="6자리" disabled={!sent} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
           </Field>
         </div>
-        <Button loading={busy && !sent} onClick={() => void sendCode()}>{sent ? '다시 보내기' : '코드 받기'}</Button>
+        <Button loading={busy && !sent} disabled={!password} onClick={() => void sendCode()}>{sent ? '다시 보내기' : '코드 받기'}</Button>
       </div>
     </Modal>
   );

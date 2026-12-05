@@ -10,6 +10,7 @@
  * Every port exposes an external store (`subscribe` + `getSnapshot`) read through
  * `useSyncExternalStore`, plus async mutations. Row types are the `@tarry/shared` entities.
  */
+import type { SurfaceStore } from '@tarry/a2ui';
 import type {
   AgentProfile,
   Bookmark,
@@ -54,8 +55,8 @@ export interface AuthPort extends Store<AuthState> {
   requestOtp(email: string): Promise<void>;
   verifyOtp(email: string, code: string): Promise<void>;
   signOut(): Promise<void>;
-  /** Re-auth for force release (PRD 4.2): password + emailed code. */
-  requestReauthCode(): Promise<void>;
+  /** Re-auth for force release (PRD 4.2): verifies the password and mails a code. */
+  requestReauthCode(password: string): Promise<void>;
   reauthenticate(password: string, code: string): Promise<void>;
   /** PRD 7.1: removes all data, files and memory backups. */
   deleteAccount(opts?: { deleteLocalMemory: boolean }): Promise<void>;
@@ -64,6 +65,8 @@ export interface AuthPort extends Store<AuthState> {
 // ---- core / devices ---------------------------------------------------------------------
 
 export interface CoreStatus {
+  /** The device list has not loaded yet (`registered` is not known). */
+  loading?: boolean;
   /** An active (non-revoked) Core Device exists for this account. */
   registered: boolean;
   /** This PC is the Core Device. */
@@ -151,6 +154,12 @@ export interface AttachmentRef {
 export interface ChatMessage extends Message {
   toolCalls: ToolCallSummary[];
   attachments: AttachmentRef[];
+  /** A2UI surfaces of this message (live or persisted); the renderer reads `surface_ids` from it. */
+  surfaces?: SurfaceStore | null;
+  /** User messages: the job that answers it failed (text from the runtime). */
+  error?: string | null;
+  /** User messages: state of the answering job (queued = waiting for the Core). */
+  delivery?: 'queued' | 'running' | 'done' | 'failed' | null;
 }
 
 export interface ChatState {
