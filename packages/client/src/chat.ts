@@ -1,0 +1,179 @@
+import type { A2uiActionPayload, AgentJob, Conversation, Engine, Message, UiSurface } from '@tarry/shared';
+import { TarryError, toTarryError, unwrap, unwrapVoid } from './errors.js';
+import type { JobsApi } from './jobs.js';
+import type { ClientContext } from './types.js';
+
+export const MESSAGE_PAGE_SIZE = 30;
+
+export interface MessagePage {
+  /** Oldest first (render order). */
+  messages: Message[];
+  /** Pass as `before` to load older messages; null when there is nothing older. */
+  nextCursor: string | null;
+}
+
+export interface SendMessageInput {
+  conversationId: string | null;
+  text: string;
+  engine?: Engine;
+  /** `file_transfers` ids from `files.send` (CHAT-6). */
+  attachmentTransferIds?: string[];
+}
+
+export interface SendMessageResult {
+  message: Message;
+  job: AgentJob;
+}
+
+export interface SendAgentActionInput {
+  conversationId: string | null;
+  action: A2uiActionPayload;
+  engine?: Engine;
+}
+
+export interface ChatApi {
+  listConversations(): Promise<Conversation[]>;
+  createConversation(title?: string | null): Promise<Conversation>;
+  renameConversation(id: string, title: string): Promise<Conversation>;
+  /** CHAT-8: delete one conversation (messages, surfaces and jobs cascade) on all devices. */
+  deleteConversation(id: string): Promise<void>;
+  /** CHAT-8: delete messages in a time range (optionally within one conversation). Returns the deleted count. */
+  deleteMessagesBetween(range: { from: Date | string; to: Date | string; conversationId?: string | null }): Promise<number>;
+  /** Newest page first; page back with `before = previous.nextCursor`. `conversationId: null` = messages without one. */
+  listMessages(
+    conversationId: string | null,
+    opts?: { before?: string | null; limit?: number },
+  ): Promise<MessagePage>;
+  /** Persisted A2UI surfaces of messages (GUI-12 late join). */
+  listSurfaces(messageIds: readonly string[]): Promise<UiSurface[]>;
+  /** Inserts the user message and a signed `agent_jobs` row (kind=chat). Rolls the message back if the job fails. */
+  sendMessage(input: SendMessageInput): Promise<SendMessageResult>;
+  /** A2UI agent action (button press) -> `agent_jobs` row kind=chat with `{ action, surfaceId, context }`. */
+  sendAgentAction(input: SendAgentActionInput): Promise<AgentJob>;
+  /** Ask the runtime to hand the conversation over to another engine (kind=handoff). */
+  requestEngineSwitch(input: { conversationId: string | null; from: Engine; to: Engine; summary?: string }): Promise<AgentJob>;
+}
+
+const toIso = (d: Date | string) => (d instanceof Date ? d.toISOString() : d);
+
+export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
+  const { supabase, keyStore } = ctx;
+
+  return {
+    async listConversations() {
+      const res = await supabase.from('conversations').select('*').order('updated_at', { ascending: false });
+      return unwrap(res) as unknown as Conversation[];
+    },
+
+    async createConversation(title = null) {
+      const userId = await ctx.userId();
+      const res = await supabase
+        .from('conversations')
+        .insert({ id: ctx.newId(), user_id: userId, title })
+        .select('*')
+        .single();
+      return unwrap(res) as unknown as Conversation;
+    },
+
+    async renameConversation(id, title) {
+      const res = await supabase.from('conversations').update({ title }).eq('id', id).select('*').single();
+      return unwrap(res) as unknown as Conversation;
+    },
+
+    async deleteConversation(id) {
+      unwrapVoid(await supabase.rpc('delete_conversation', { p_conversation_id: id }));
+    },
+
+    async deleteMessagesBetween({ from, to, conversationId }) {
+      const res = await supabase.rpc('delete_messages_between', {
+        p_from: toIso(from),
+        p_to: toIso(to),
+        ...(conversationId ? { p_conversation_id: conversationId } : {}),
+      });
+      return unwrap(res) as number;
+    },
+
+    async listMessages(conversationId, opts = {}) {
+      const limit = opts.limit ?? MESSAGE_PAGE_SIZE;
+      let q = supabase.from('messages').select('*');
+      q = conversationId === null ? q.is('conversation_id', null) : q.eq('conversation_id', conversationId);
+      if (opts.before) q = q.lt('created_at', opts.before);
+      // newest first so the page boundary is stable; fetch one extra row to know whether older rows exist
+      const rows = unwrap(await q.order('created_at', { ascending: false }).limit(limit + 1)) as unknown as Message[];
+      const hasMore = rows.length > limit;
+      const page = (hasMore ? rows.slice(0, limit) : rows).reverse();
+      return { messages: page, nextCursor: hasMore ? (page[0]?.created_at ?? null) : null };
+    },
+
+    async listSurfaces(messageIds) {
+      if (messageIds.length === 0) return [];
+      const res = await supabase
+        .from('ui_surfaces')
+        .select('*')
+        .in('message_id', [...messageIds])
+        .order('created_at', { ascending: true });
+      return unwrap(res) as unknown as UiSurface[];
+    },
+
+    async sendMessage(input) {
+      const text = input.text.trim();
+      if (!text && !input.attachmentTransferIds?.length) throw new TarryError('validation', 'empty message');
+      const key = await keyStore.getDeviceKey();
+      if (!key?.deviceId) throw new TarryError('device_not_registered');
+      const userId = await ctx.userId();
+      const messageId = ctx.newId();
+      const msgRes = await supabase
+        .from('messages')
+        .insert({
+          id: messageId,
+          user_id: userId,
+          conversation_id: input.conversationId,
+          role: 'user',
+          content: text,
+          engine: input.engine ?? null,
+          device_id: key.deviceId,
+          status: 'complete',
+        })
+        .select('*')
+        .single();
+      const message = unwrap(msgRes) as unknown as Message;
+      try {
+        const job = await jobs.submit({
+          kind: 'chat',
+          payload: {
+            prompt: text,
+            ...(input.engine ? { engine: input.engine } : {}),
+            ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
+          },
+          conversationId: input.conversationId,
+          messageId,
+          engine: input.engine ?? null,
+        });
+        return { message, job };
+      } catch (e) {
+        // do not leave an orphan message that no job will ever answer
+        await supabase.from('messages').delete().eq('id', messageId);
+        throw e instanceof TarryError ? e : toTarryError(e);
+      }
+    },
+
+    sendAgentAction(input) {
+      return jobs.submit({
+        kind: 'chat',
+        payload: { action: input.action, ...(input.engine ? { engine: input.engine } : {}) },
+        conversationId: input.conversationId,
+        engine: input.engine ?? null,
+      });
+    },
+
+    requestEngineSwitch({ conversationId, from, to, summary }) {
+      if (from === to) return Promise.reject(new TarryError('validation', 'engines are identical'));
+      return jobs.submit({
+        kind: 'handoff',
+        payload: { from_engine: from, to_engine: to, ...(summary ? { summary } : {}) },
+        conversationId,
+        engine: to,
+      });
+    },
+  };
+}

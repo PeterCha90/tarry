@@ -1,0 +1,174 @@
+import { createClient } from '@supabase/supabase-js';
+import type { Database } from '@tarry/shared';
+import { createAuthApi, type AuthApi } from './auth.js';
+import { createBookmarksApi, type BookmarksApi } from './bookmarks.js';
+import { createCalendarApi, type CalendarApi } from './calendar.js';
+import { createChatApi, type ChatApi } from './chat.js';
+import { createDevicesApi, type DevicesApi } from './devices.js';
+import { TarryError, toTarryError } from './errors.js';
+import { createFetchRelayClient, createFilesApi, type FilesApi } from './files.js';
+import { createJobsApi, type JobsApi } from './jobs.js';
+import { LiveChatStore, createRowRefResolver } from './live/live-store.js';
+import { createMemoryApi, type MemoryApi } from './memory.js';
+import { createProfileApi, type ProfileApi } from './profile.js';
+import { createRealtimeHub, type RealtimeHub } from './realtime.js';
+import { createRemindersApi, type RemindersApi } from './reminders.js';
+import { createSubscriptionApi, type SubscriptionApi } from './subscription.js';
+import { createTodosApi, type TodosApi } from './todos.js';
+import type { AuthStorage, ClientContext, KeyStore, RelayClient, TarryDb } from './types.js';
+import { uuidv4 } from './util.js';
+
+export interface CreateTarryClientOptions {
+  supabaseUrl: string;
+  anonKey: string;
+  /** Persists the auth session (localStorage wrapper / Expo SecureStore / Tauri store). */
+  storage: AuthStorage;
+  /** Device key custody (Tauri keychain / Expo SecureStore). */
+  keyStore: KeyStore;
+  /** Base URL of the Cloudflare file relay. */
+  relayUrl: string;
+  /** Inject the real relay client; defaults to a minimal fetch implementation against `relayUrl`. */
+  relay?: RelayClient;
+  fetch?: typeof fetch;
+  /** Storage key of the auth session. */
+  storageKey?: string;
+  /** Web only: parse OAuth/magic-link tokens from the URL. Default false (apps handle deep links themselves). */
+  detectSessionInUrl?: boolean;
+  /** Test hooks. */
+  now?: () => number;
+  newId?: () => string;
+  supabase?: TarryDb;
+}
+
+export interface TarryClient {
+  readonly supabase: TarryDb;
+  readonly keyStore: KeyStore;
+  readonly ctx: ClientContext;
+  readonly auth: AuthApi;
+  readonly devices: DevicesApi;
+  readonly jobs: JobsApi;
+  readonly chat: ChatApi;
+  readonly todos: TodosApi;
+  readonly bookmarks: BookmarksApi;
+  readonly calendar: CalendarApi;
+  readonly reminders: RemindersApi;
+  readonly profile: ProfileApi;
+  readonly memory: MemoryApi;
+  readonly subscription: SubscriptionApi;
+  readonly files: FilesApi;
+  /** Private broadcast + Postgres Changes channels of the signed-in user. */
+  readonly realtime: RealtimeHub;
+  /** Streaming state fed by `realtime` (AG-UI envelopes -> text, tool calls, a2ui surfaces). */
+  readonly live: LiveChatStore;
+  /** Stops realtime and releases listeners. */
+  dispose(): Promise<void>;
+}
+
+export function createTarryClient(options: CreateTarryClientOptions): TarryClient {
+  const supabase: TarryDb =
+    options.supabase ??
+    createClient<Database>(options.supabaseUrl, options.anonKey, {
+      auth: {
+        storage: options.storage,
+        storageKey: options.storageKey,
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: options.detectSessionInUrl ?? false,
+      },
+      global: options.fetch ? { fetch: options.fetch } : undefined,
+    });
+
+  const userId = async (): Promise<string> => {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw toTarryError(error);
+    const id = data.session?.user.id;
+    if (!id) throw new TarryError('not_authenticated');
+    return id;
+  };
+
+  // relay token cache (edge function `relay-token`, short-lived HMAC token)
+  let relayToken: { token: string; exp: number } | null = null;
+  const getRelayToken = async (): Promise<string> => {
+    const now = (options.now ?? Date.now)();
+    if (relayToken && relayToken.exp - 30_000 > now) return relayToken.token;
+    const key = await options.keyStore.getDeviceKey();
+    const { data, error } = await supabase.functions.invoke('relay-token', {
+      body: key?.deviceId ? { device_id: key.deviceId } : {},
+    });
+    if (error) throw toTarryError(error);
+    const d = data as { token?: unknown; expires_at?: unknown } | null;
+    if (typeof d?.token !== 'string') throw new TarryError('relay_unavailable', 'relay-token returned no token');
+    const exp = typeof d.expires_at === 'string' ? Date.parse(d.expires_at) : now + 5 * 60_000;
+    relayToken = { token: d.token, exp };
+    return d.token;
+  };
+
+  const relay =
+    options.relay ??
+    (options.relayUrl
+      ? createFetchRelayClient({ relayUrl: options.relayUrl, getToken: getRelayToken, fetch: options.fetch })
+      : null);
+
+  const ctx: ClientContext = {
+    supabase,
+    keyStore: options.keyStore,
+    relay,
+    relayUrl: options.relayUrl,
+    userId,
+    newId: options.newId ?? uuidv4,
+    now: options.now ?? Date.now,
+  };
+
+  const auth = createAuthApi(ctx);
+  const devices = createDevicesApi(ctx);
+  const jobs = createJobsApi(ctx);
+  const reminders = createRemindersApi(ctx);
+  const chat = createChatApi(ctx, jobs);
+  const todos = createTodosApi(ctx, reminders);
+  const bookmarks = createBookmarksApi(ctx);
+  const calendar = createCalendarApi(ctx, reminders);
+  const profile = createProfileApi(ctx);
+  const memory = createMemoryApi(ctx, jobs);
+  const subscription = createSubscriptionApi(ctx);
+  const files = createFilesApi(ctx);
+
+  const live = new LiveChatStore({
+    resolveRef: createRowRefResolver(async (table, id) => {
+      // table comes from a server broadcast: only ever read, and PostgREST + RLS bound what is returned
+      if (!/^[a-z][a-z0-9_]{0,62}$/.test(table)) return null;
+      const { data } = await (supabase as unknown as { from(t: string): { select(c: string): { eq(c: string, v: string): { maybeSingle(): Promise<{ data: Record<string, unknown> | null }> } } } })
+        .from(table)
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      return data;
+    }),
+  });
+  const realtime = createRealtimeHub(supabase, userId);
+  const removeLiveListener = realtime.addListener({ onAgui: (p) => live.ingest(p) });
+
+  return {
+    supabase,
+    keyStore: options.keyStore,
+    ctx,
+    auth,
+    devices,
+    jobs,
+    chat,
+    todos,
+    bookmarks,
+    calendar,
+    reminders,
+    profile,
+    memory,
+    subscription,
+    files,
+    realtime,
+    live,
+    async dispose() {
+      removeLiveListener();
+      await realtime.stop();
+      live.dispose();
+    },
+  };
+}
