@@ -1,11 +1,10 @@
 import { defineConfig } from 'vitest/config';
 
-// Unit tests (mocked supabase) run in node; `*.test.tsx` hook tests run in jsdom.
-// Integration tests (test/integration/*) hit the local Supabase stack and skip themselves when it is unreachable.
+// Unit tests (mocked supabase) run in node. React tests opt into jsdom with `// @vitest-environment jsdom`.
+// test/integration/* talks to the local Supabase stack and skips itself when it is unreachable.
 export default defineConfig({
   test: {
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'test/**/*.test.ts'],
-    environmentMatchGlobs: [['src/react/**/*.test.tsx', 'jsdom']],
+    include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
     testTimeout: 20_000,
     hookTimeout: 30_000,
     fileParallelism: false,
