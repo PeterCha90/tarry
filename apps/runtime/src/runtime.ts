@@ -1,0 +1,320 @@
+import { randomBytes } from 'node:crypto';
+import { publicKeyFromSecret } from '@tarry/shared';
+import { EventHub, StateEmitter } from './agui/hub.js';
+import { ConfigError, mergeConfig, parseConfig, resolveStateDir, type RuntimeConfig } from './config.js';
+import { DeviceGuard, RevokedMarker, type DeviceRow } from './device/guard.js';
+import { EngineManager } from './engines/manager.js';
+import { ControlCommandSchema, LocalHttpServer, type ControlCommand } from './http/server.js';
+import { JobProcessor } from './jobs/processor.js';
+import { JobQueue } from './jobs/queue.js';
+import { errMessage, type Logger } from './log.js';
+import { McpGateway } from './mcp/server.js';
+import { MemoryService } from './memory/service.js';
+import { fetchOgMetadata, type OgMetadata } from './net/og.js';
+import { SessionStore } from './sessions.js';
+import { SharedStateManager } from './state.js';
+import { EXIT, type StatusEmitter } from './status.js';
+import { AuthError, connectSupabase, RealtimeBroadcaster, replaceSession, type Sb } from './supabase.js';
+import { ConfirmBroker } from './tools/render.js';
+
+export const RUNTIME_VERSION = '0.1.0';
+
+export interface RuntimeOptions {
+  config: unknown;
+  status: StatusEmitter;
+  log: Logger;
+  /** Called with a process exit code when the runtime has stopped itself (revocation, fatal error, shutdown command). */
+  onExit: (code: number) => void;
+  /** Re-read the config source for `reload_config` without a body (the `--config` file). */
+  reloadSource?: () => Promise<unknown>;
+  /** Test seams. */
+  fetchOg?: (url: string) => Promise<OgMetadata & { ok: boolean }>;
+  engines?: EngineManager;
+}
+
+/** Wires everything together. One instance per process. */
+export class Runtime {
+  private config!: RuntimeConfig;
+  private sb!: Sb;
+  private userId = '';
+  private deviceId = '';
+  private hub!: EventHub;
+  private stateEmitter!: StateEmitter;
+  private state!: SharedStateManager;
+  private engines!: EngineManager;
+  private memory!: MemoryService;
+  private mcp!: McpGateway;
+  private http!: LocalHttpServer;
+  private broadcaster: RealtimeBroadcaster | null = null;
+  private queue: JobQueue | null = null;
+  private guard: DeviceGuard | null = null;
+  private processor!: JobProcessor;
+  private stopped = false;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private readonly abort = new AbortController();
+  private readonly controlToken: string;
+  private readonly startedAt = Date.now();
+
+  constructor(private readonly o: RuntimeOptions) {
+    this.controlToken = randomBytes(24).toString('base64url');
+  }
+
+  get log(): Logger {
+    return this.o.log;
+  }
+
+  private fatal(code: string, message: string, exit: number): void {
+    this.o.status.emit({ type: 'error', code, message, fatal: true });
+    this.o.log.error(`fatal ${code}`, message);
+    void this.stop().finally(() => this.o.onExit(exit));
+  }
+
+  /** Boot. Resolves when `ready` was emitted; failures emit a fatal status line and call `onExit`. */
+  async start(): Promise<boolean> {
+    const { status, log } = this.o;
+    status.emit({ type: 'booting' });
+    try {
+      this.config = parseConfig(this.o.config);
+    } catch (e) {
+      this.fatal('config', e instanceof ConfigError ? e.message : errMessage(e), EXIT.CONFIG);
+      return false;
+    }
+    const c = this.config;
+    this.deviceId = c.device.id;
+    const stateDir = resolveStateDir(c);
+    const marker = new RevokedMarker(stateDir);
+
+    // PRD 4.2: a revoked device never serves again, even if someone restarts it with the same id.
+    if (await marker.has(this.deviceId)) {
+      status.emit({ type: 'revoked', reason: 'previously_revoked', deviceId: this.deviceId });
+      this.o.onExit(EXIT.REVOKED);
+      return false;
+    }
+
+    const getConfig = () => this.config;
+    this.hub = new EventHub(null, log);
+    this.stateEmitter = new StateEmitter(this.hub);
+    this.state = new SharedStateManager(this.stateEmitter, status);
+
+    try {
+      const conn = await connectSupabase(
+        c,
+        (s) => status.emit({ type: 'session', accessToken: s.accessToken, refreshToken: s.refreshToken, expiresAt: s.expiresAt }),
+        log,
+      );
+      this.sb = conn.sb;
+      this.userId = conn.session.userId;
+      status.emit({
+        type: 'session',
+        accessToken: conn.session.accessToken,
+        refreshToken: conn.session.refreshToken,
+        expiresAt: conn.session.expiresAt,
+      });
+    } catch (e) {
+      this.fatal(e instanceof AuthError ? 'auth' : 'supabase', errMessage(e), EXIT.FATAL);
+      return false;
+    }
+
+    // Migration 07: tell the server which auth session belongs to this device (needed for force release).
+    const bind = await (this.sb as unknown as { rpc(fn: string, a: unknown): Promise<{ error: { message: string } | null }> }).rpc(
+      'bind_device_session',
+      { p_device_id: this.deviceId },
+    );
+    if (bind.error) log.warn('bind_device_session failed', bind.error.message);
+
+    this.guard = new DeviceGuard({
+      sb: this.sb,
+      userId: this.userId,
+      deviceId: this.deviceId,
+      marker,
+      status,
+      log,
+      onRevoked: async () => {
+        await this.stop();
+        this.o.onExit(EXIT.REVOKED);
+      },
+      onRow: (row) => void this.onDeviceRow(row),
+      intervalMs: c.heartbeatMs,
+    });
+    const first = await this.guard.check();
+    if (first.ok === false) {
+      await this.guard.revoke(first.reason);
+      return false;
+    }
+    if (first.ok === 'unknown') {
+      this.fatal('device_check', `cannot read this device's row: ${first.error}`, EXIT.FATAL);
+      return false;
+    }
+    if (c.device.privateKey && first.row.public_key && publicKeyFromSecret(c.device.privateKey) !== first.row.public_key) {
+      this.fatal('device_key_mismatch', 'device private key does not match devices.public_key', EXIT.CONFIG);
+      return false;
+    }
+
+    this.engines = this.o.engines ?? new EngineManager(getConfig, log);
+    this.memory = new MemoryService({
+      getConfig,
+      log,
+      onStatus: (s) => {
+        this.state.update({ memoryStatus: s });
+        void this.reportMemoryStatus(s);
+      },
+    });
+    this.mcp = new McpGateway(log, RUNTIME_VERSION);
+    const confirm = new ConfirmBroker();
+    const sessions = SessionStore.at(stateDir);
+    await sessions.load();
+
+    this.processor = new JobProcessor({
+      sb: this.sb,
+      userId: this.userId,
+      deviceId: this.deviceId,
+      getConfig,
+      log,
+      hub: this.hub,
+      engines: this.engines,
+      mcp: this.mcp,
+      memory: this.memory,
+      sessions,
+      confirm,
+      fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)),
+    });
+
+    try {
+      await this.processor.recoverInterrupted();
+      await this.engines.detect();
+      this.syncEngineState();
+
+      this.broadcaster = new RealtimeBroadcaster(this.sb, this.userId, log);
+      await this.broadcaster.start();
+      this.hub.setBroadcaster(this.broadcaster);
+
+      await this.mcp.listen(c.http.mcpPort);
+      this.http = new LocalHttpServer({
+        token: c.http.controlToken ?? this.controlToken,
+        hub: this.hub,
+        state: this.stateEmitter,
+        log,
+        allowedOrigins: c.http.allowedOrigins,
+        health: () => ({
+          version: RUNTIME_VERSION,
+          uptimeMs: Date.now() - this.startedAt,
+          engine: this.engines.current,
+          memory: this.memory.current,
+          queueLength: this.queue?.length ?? 0,
+        }),
+        control: (cmd) => this.control(cmd),
+      });
+      const port = await this.http.listen(c.http.port);
+
+      // Memory may take a while to come up; do not hold the whole boot for it.
+      const memoryStart = this.memory.configure(first.row.memory_enabled).catch((e) => log.warn('memory start failed', errMessage(e)));
+      await Promise.race([memoryStart, new Promise((r) => setTimeout(r, 3000))]);
+
+      this.state.update({ coreOnline: true });
+      this.state.snapshot();
+
+      this.queue = new JobQueue({
+        sb: this.sb,
+        userId: this.userId,
+        log,
+        handle: (v, signal) => this.processor.handle(v, signal),
+        isFastLane: this.processor.isFastLane,
+        onQueueLength: (n) => this.state.update({ queueLength: n }),
+      });
+      await this.queue.start();
+
+      await this.guard.tick(); // first heartbeat right away
+      this.guard.start();
+      this.heartbeatTimer = setInterval(() => this.state.snapshot(), 30_000);
+      this.heartbeatTimer.unref();
+
+      status.emit({
+        type: 'ready',
+        port,
+        mcpPort: this.mcp.listeningPort,
+        controlToken: c.http.controlToken ?? this.controlToken,
+        pid: process.pid,
+        version: RUNTIME_VERSION,
+      });
+      void this.processor.reclassify(this.abort.signal);
+      return true;
+    } catch (e) {
+      this.fatal('boot', errMessage(e), EXIT.FATAL);
+      return false;
+    }
+  }
+
+  private syncEngineState(): void {
+    this.state.update({ engine: this.engines.current, availableEngines: this.engines.available() });
+  }
+
+  private async onDeviceRow(row: DeviceRow): Promise<void> {
+    // MEM-8: the user can switch memory off per device from any client.
+    await this.memory?.configure(row.memory_enabled).catch((e) => this.log.warn('memory reconfigure failed', errMessage(e)));
+  }
+
+  private async reportMemoryStatus(s: string): Promise<void> {
+    const { error } = await this.sb.from('devices').update({ memory_status: s }).eq('id', this.deviceId);
+    if (error) this.log.debug('could not report memory_status', error.message);
+  }
+
+  /** Commands from POST /control. */
+  async control(cmd: ControlCommand): Promise<Record<string, unknown>> {
+    ControlCommandSchema.parse(cmd);
+    switch (cmd.action) {
+      case 'switch_engine': {
+        if (!this.engines.setCurrent(cmd.engine)) throw new Error(`${cmd.engine} 엔진을 사용할 수 없어요`);
+        this.syncEngineState();
+        return { engine: this.engines.current };
+      }
+      case 'redetect_engines': {
+        await this.engines.detect();
+        this.syncEngineState();
+        void this.processor.reclassify(this.abort.signal);
+        return { engines: this.engines.list() };
+      }
+      case 'reload_config': {
+        const patch = cmd.config ?? (this.o.reloadSource ? await this.o.reloadSource() : undefined);
+        if (patch === undefined) throw new Error('다시 읽을 설정이 없어요 (body.config 필요)');
+        const next = parseConfig(cmd.config ? mergeConfig(this.o.config, patch) : patch);
+        if (next.device.id !== this.deviceId) throw new Error('device id는 바꿀 수 없어요');
+        const prev = this.config;
+        this.config = next;
+        if (cmd.config) (this.o as { config: unknown }).config = mergeConfig(this.o.config, patch);
+        if (next.session.refreshToken !== prev.session.refreshToken) {
+          await replaceSession(this.sb, next.session.accessToken, next.session.refreshToken);
+          await (this.sb as unknown as { rpc(fn: string, a: unknown): Promise<unknown> }).rpc('bind_device_session', { p_device_id: this.deviceId });
+        }
+        if (JSON.stringify(next.memory) !== JSON.stringify(prev.memory)) await this.memory.start();
+        await this.engines.detect();
+        this.syncEngineState();
+        return { reloaded: true, engines: this.engines.available(), memory: this.memory.current };
+      }
+      case 'shutdown': {
+        setTimeout(() => void this.stop().finally(() => this.o.onExit(EXIT.OK)), 10);
+        return { stopping: true };
+      }
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.abort.abort();
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.guard?.stop();
+    try {
+      if (this.guard && !this.guard.isRevoked && this.state) this.state.update({ coreOnline: false });
+      await Promise.race([this.hub?.flush(), new Promise((r) => setTimeout(r, 1000))]);
+    } catch {
+      /* best effort */
+    }
+    await this.queue?.stop().catch(() => undefined);
+    await this.http?.close().catch(() => undefined);
+    await this.mcp?.close().catch(() => undefined);
+    await this.memory?.stop().catch(() => undefined);
+    await this.broadcaster?.stop().catch(() => undefined);
+    this.o.status.emit({ type: 'stopped' });
+  }
+}
+

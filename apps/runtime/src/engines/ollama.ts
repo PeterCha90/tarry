@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto';
+import type { RuntimeConfig } from '../config.js';
+import { callTool, TOOL_DEFS, toolJsonSchema } from '../tools/handlers.js';
+import {
+  clip,
+  EngineError,
+  type AdapterInput,
+  type AdapterResult,
+  type AdapterSink,
+  type EngineAdapter,
+  type EngineInfo,
+} from './types.js';
+
+const MAX_TOOL_ROUNDS = 8;
+
+interface OllamaToolCall {
+  function: { name: string; arguments: Record<string, unknown> | string };
+}
+interface OllamaMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  tool_calls?: OllamaToolCall[];
+  tool_name?: string;
+}
+interface OllamaChunk {
+  model?: string;
+  message?: { role: string; content?: string; thinking?: string; tool_calls?: OllamaToolCall[] };
+  done?: boolean;
+  done_reason?: string;
+  error?: string;
+  prompt_eval_count?: number;
+  eval_count?: number;
+}
+
+export function ollamaToolDefs() {
+  return TOOL_DEFS.map((t) => ({
+    type: 'function' as const,
+    function: { name: t.name, description: t.description, parameters: toolJsonSchema(t) },
+  }));
+}
+
+/** Decode an NDJSON byte stream into parsed objects. Exported for tests. */
+export async function* ndjson<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+  const dec = new TextDecoder();
+  let buf = '';
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (line) yield JSON.parse(line) as T;
+      }
+    }
+    const rest = (buf + dec.decode()).trim();
+    if (rest) yield JSON.parse(rest) as T;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export class OllamaAdapter implements EngineAdapter {
+  readonly name = 'ollama' as const;
+  readonly supportsResume = false;
+
+  constructor(private readonly getConfig: () => RuntimeConfig) {}
+
+  private url(path: string): string {
+    return new URL(path, this.getConfig().engines.ollamaUrl).toString();
+  }
+
+  async detect(): Promise<EngineInfo> {
+    try {
+      const res = await fetch(this.url('/api/tags'), { signal: AbortSignal.timeout(1500) });
+      if (!res.ok) return { engine: this.name, installed: true, available: false, reason: 'unreachable' };
+      const data = (await res.json()) as { models?: Array<{ name: string }> };
+      const models = (data.models ?? []).map((m) => m.name);
+      let version: string | undefined;
+      try {
+        const v = await fetch(this.url('/api/version'), { signal: AbortSignal.timeout(1500) });
+        if (v.ok) version = ((await v.json()) as { version?: string }).version;
+      } catch {
+        /* optional */
+      }
+      return { engine: this.name, installed: true, available: models.length > 0, models, version, ...(models.length ? {} : { reason: 'unreachable' as const }) };
+    } catch {
+      return { engine: this.name, installed: false, available: false, reason: 'not_installed' };
+    }
+  }
+
+  private async pickModel(): Promise<string> {
+    const c = this.getConfig();
+    if (c.engines.ollamaModel) return c.engines.ollamaModel;
+    const info = await this.detect();
+    const m = info.models?.[0];
+    if (!m) throw new EngineError('Ollama에 받아둔 모델이 없어요', 'unavailable');
+    return m;
+  }
+
+  async run(input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
+    const model = await this.pickModel();
+    const messages: OllamaMessage[] = [
+      { role: 'system', content: input.systemPrompt },
+      ...(input.history ?? []).map((h) => ({ role: h.role, content: h.content }) as OllamaMessage),
+      { role: 'user', content: input.prompt },
+    ];
+    let useTools = Boolean(input.tools);
+    let usage: unknown;
+    let finalText = '';
+
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      let turn: { text: string; calls: OllamaToolCall[]; usage?: unknown };
+      try {
+        turn = await this.chat(model, messages, useTools, input, sink);
+      } catch (e) {
+        if (useTools && e instanceof EngineError && /does not support tools/i.test(e.message)) {
+          useTools = false; // text-only model: still answers, just without tools
+          continue;
+        }
+        throw e;
+      }
+      usage = turn.usage;
+      finalText += turn.text;
+      if (turn.calls.length === 0 || !input.tools) break;
+
+      messages.push({ role: 'assistant', content: turn.text, tool_calls: turn.calls });
+      for (const call of turn.calls) {
+        const id = `ollama-${randomUUID()}`;
+        const name = call.function.name;
+        const args = typeof call.function.arguments === 'string' ? safeParse(call.function.arguments) : call.function.arguments;
+        sink.toolStart(id, name);
+        sink.toolArgs(id, JSON.stringify(args ?? {}));
+        sink.toolEnd(id);
+        const r = await callTool(input.tools, name, args);
+        sink.toolResult(id, clip(r.text));
+        messages.push({ role: 'tool', tool_name: name, content: r.isError ? `오류: ${r.text}` : r.text });
+      }
+      if (round === MAX_TOOL_ROUNDS - 1) throw new EngineError('도구 호출이 너무 길게 이어졌어요', 'failed');
+    }
+    return { finalText, usage };
+  }
+
+  private async chat(
+    model: string,
+    messages: OllamaMessage[],
+    useTools: boolean,
+    input: AdapterInput,
+    sink: AdapterSink,
+  ): Promise<{ text: string; calls: OllamaToolCall[]; usage?: unknown }> {
+    const c = this.getConfig();
+    let res: Response;
+    try {
+      res = await fetch(this.url('/api/chat'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model, messages, stream: true, ...(useTools ? { tools: ollamaToolDefs() } : {}) }),
+        signal: AbortSignal.any([input.signal, AbortSignal.timeout(c.engines.runTimeoutMs)]),
+      });
+    } catch (e) {
+      if (input.signal.aborted) throw new EngineError('중단됐어요', 'aborted');
+      throw new EngineError(`Ollama에 연결하지 못했어요: ${(e as Error).message}`, 'unavailable');
+    }
+    if (!res.ok || !res.body) {
+      const body = await res.text().catch(() => '');
+      throw new EngineError(`Ollama 오류 ${res.status}: ${body.slice(0, 300)}`, res.status === 404 ? 'unavailable' : 'failed');
+    }
+    let text = '';
+    const calls: OllamaToolCall[] = [];
+    let usage: unknown;
+    try {
+      for await (const chunk of ndjson<OllamaChunk>(res.body)) {
+        if (chunk.error) throw new EngineError(chunk.error, 'failed');
+        const m = chunk.message;
+        if (m?.content) {
+          text += m.content;
+          sink.appendText(m.content);
+        }
+        if (m?.tool_calls) calls.push(...m.tool_calls);
+        if (chunk.done) usage = { prompt_tokens: chunk.prompt_eval_count, completion_tokens: chunk.eval_count, done_reason: chunk.done_reason };
+      }
+    } catch (e) {
+      if (e instanceof EngineError) throw e;
+      if (input.signal.aborted) throw new EngineError('중단됐어요', 'aborted');
+      throw new EngineError(`Ollama 응답을 읽지 못했어요: ${(e as Error).message}`, 'failed');
+    }
+    return { text, calls, usage };
+  }
+}
+
+function safeParse(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return {};
+  }
+}

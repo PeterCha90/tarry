@@ -1,0 +1,462 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { EngineSchema, type Engine, type Json, type JobPayloadMap } from '@tarry/shared';
+import type { RuntimeConfig } from '../config.js';
+import { resolveStateDir } from '../config.js';
+import { EventHub, RunEmitter } from '../agui/hub.js';
+import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock } from '../engines/prompt.js';
+import { EngineManager } from '../engines/manager.js';
+import { EngineError, type HistoryMessage } from '../engines/types.js';
+import { categorizePrompt, handleLinkDrop, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
+import { errMessage, type Logger } from '../log.js';
+import { McpGateway } from '../mcp/server.js';
+import { isNoMemoryRequest, MemoryService } from '../memory/service.js';
+import { extractUrls, isLinkDrop, type OgMetadata } from '../net/og.js';
+import { SessionStore } from '../sessions.js';
+import type { Sb } from '../supabase.js';
+import { systemTimezone } from '../time.js';
+import { ConfirmBroker, RenderSession } from '../tools/render.js';
+import type { ToolContext } from '../tools/types.js';
+import { resolveWorkspace, WorkspaceError } from '../workspace.js';
+import { JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
+import type { JobRow } from './verify.js';
+
+export interface ProcessorDeps {
+  sb: Sb;
+  userId: string;
+  deviceId: string;
+  getConfig: () => RuntimeConfig;
+  log: Logger;
+  hub: EventHub;
+  engines: EngineManager;
+  mcp: McpGateway;
+  memory: MemoryService;
+  sessions: SessionStore;
+  confirm: ConfirmBroker;
+  fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
+  now?: () => Date;
+  confirmTimeoutMs?: number;
+}
+
+type ChatPayload = JobPayloadMap['chat'];
+
+const HISTORY_LIMIT = 12;
+const HISTORY_CHARS = 2000;
+const DEFAULT_AGENT_NAME = '태리';
+
+function isConfirmAction(job: JobRow): boolean {
+  if (job.kind !== 'chat') return false;
+  const a = (job.payload as { action?: { action?: unknown } } | null)?.action?.action;
+  return a === 'confirm.approve' || a === 'confirm.reject';
+}
+
+export class JobProcessor {
+  private reclassifying = false;
+
+  constructor(private readonly d: ProcessorDeps) {}
+
+  private now(): Date {
+    return this.d.now ? this.d.now() : new Date();
+  }
+
+  isFastLane = (job: JobRow): boolean => isConfirmAction(job);
+
+  async handle(v: VerifiedJob, signal: AbortSignal): Promise<JobHandlerResult> {
+    switch (v.kind) {
+      case 'chat': {
+        const p = v.payload as ChatPayload;
+        if (p.action?.action === 'confirm.approve' || p.action?.action === 'confirm.reject') return this.handleConfirm(p);
+        return this.runChat(v, p, signal);
+      }
+      case 'memory_list':
+        return this.memoryJob(async () => {
+          const p = v.payload as JobPayloadMap['memory_list'];
+          const r = await this.d.memory.list(p.limit ?? 50);
+          return { items: r.items as unknown as Json, total: r.items.length };
+        });
+      case 'memory_search':
+        return this.memoryJob(async () => {
+          const p = v.payload as JobPayloadMap['memory_search'];
+          const r = await this.d.memory.search(p.query, p.limit ?? 20);
+          return { items: r.items as unknown as Json, total: r.items.length };
+        });
+      case 'memory_delete':
+        return this.memoryJob(async () => {
+          const p = v.payload as JobPayloadMap['memory_delete'];
+          await this.d.memory.deletePage(p.page_path);
+          return { deleted: p.page_path };
+        });
+      case 'handoff':
+        return this.handoffJob(v);
+    }
+  }
+
+  // ---- memory / handoff jobs ----------------------------------------------
+
+  private async memoryJob(fn: () => Promise<Json>): Promise<JobHandlerResult> {
+    if (!this.d.memory.ready) throw new JobFailure(`memory_${this.d.memory.current}`, 'memory_unavailable');
+    try {
+      return { result: await fn() };
+    } catch (e) {
+      throw new JobFailure(errMessage(e), 'memory_failed');
+    }
+  }
+
+  private async handoffJob(v: VerifiedJob): Promise<JobHandlerResult> {
+    const p = v.payload as JobPayloadMap['handoff'];
+    const convId = v.job.conversation_id;
+    const history = convId ? await this.loadHistory(convId, v.job, null) : [];
+    const text = [p.summary?.trim(), history.length ? historyBlock(history.slice(-8)) : ''].filter(Boolean).join('\n\n') || '(이전 대화 없음)';
+    let recorded = false;
+    if (convId) {
+      await this.d.sessions.setPendingHandoff(convId, { from: p.from_engine, to: p.to_engine, text });
+      if (this.d.memory.ready) recorded = await this.d.memory.beginHandoff(this.d.memory.scope(null), convId, text);
+    }
+    return { result: { from: p.from_engine, to: p.to_engine, recorded_in_memory: recorded } };
+  }
+
+  // ---- confirm_action (GUI-9) ---------------------------------------------
+
+  private handleConfirm(p: ChatPayload): JobHandlerResult {
+    const a = p.action!;
+    const approved = a.action === 'confirm.approve';
+    const resolved = this.d.confirm.resolve(a.surfaceId, approved);
+    return { result: { surface_id: a.surfaceId, approved, resolved, stale: !resolved } };
+  }
+
+  // ---- chat ----------------------------------------------------------------
+
+  private pickEngine(requested: Engine | undefined): Engine | null {
+    if (requested) return requested;
+    return this.d.engines.current;
+  }
+
+  private async agentName(): Promise<string> {
+    const { data } = await this.d.sb.from('agent_profiles').select('name').eq('user_id', this.d.userId).maybeSingle();
+    return data?.name?.trim() || DEFAULT_AGENT_NAME;
+  }
+
+  /** Prompt text for the engine: the user's words, or a description of the A2UI action they triggered. */
+  private userText(p: ChatPayload): string {
+    const parts: string[] = [];
+    if (p.prompt?.trim()) parts.push(p.prompt.trim());
+    if (p.action) {
+      const ctx = JSON.stringify(p.action.context ?? {});
+      parts.push(`[사용자가 화면(surface "${p.action.surfaceId}")에서 "${p.action.action}" 동작을 실행했어요]\n입력값(JSON): ${ctx.length > 6000 ? `${ctx.slice(0, 6000)}…` : ctx}`);
+    }
+    return parts.join('\n\n');
+  }
+
+  private async loadHistory(conversationId: string, job: JobRow, limit: number | null = HISTORY_LIMIT): Promise<HistoryMessage[]> {
+    let q = this.d.sb
+      .from('messages')
+      .select('id,role,content,status,created_at')
+      .eq('conversation_id', conversationId)
+      .lt('created_at', job.created_at)
+      .order('created_at', { ascending: false })
+      .limit(limit ?? HISTORY_LIMIT);
+    if (job.message_id) q = q.neq('id', job.message_id);
+    const { data } = await q;
+    return (data ?? [])
+      .filter((m) => m.status === 'complete' && m.content.trim() !== '')
+      .reverse()
+      .map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('assistant' as const), content: m.content.slice(0, HISTORY_CHARS) }));
+  }
+
+  private async lastEngineOf(conversationId: string): Promise<Engine | undefined> {
+    const known = this.d.sessions.get(conversationId)?.lastEngine;
+    if (known) return known;
+    const { data } = await this.d.sb
+      .from('messages')
+      .select('engine')
+      .eq('conversation_id', conversationId)
+      .eq('role', 'agent')
+      .eq('status', 'complete')
+      .not('engine', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const parsed = EngineSchema.safeParse(data?.engine);
+    return parsed.success ? parsed.data : undefined;
+  }
+
+  private categorizer(preferred: Engine | null, cwd: string, signal: AbortSignal): Categorizer {
+    return async (meta, existing) => {
+      const engine = preferred && this.d.engines.isAvailable(preferred) ? preferred : this.d.engines.current;
+      if (!engine) return null;
+      const answer = await this.d.engines.oneShot(engine, categorizePrompt(meta, existing), { cwd, signal, timeoutMs: 45_000 });
+      return parseCategory(answer);
+    };
+  }
+
+  /** BM-7: retry classification of 미분류 bookmarks (call when an engine becomes available). */
+  async reclassify(signal: AbortSignal): Promise<number> {
+    if (this.reclassifying || !this.d.engines.current) return 0;
+    this.reclassifying = true;
+    try {
+      const cwd = join(resolveStateDir(this.d.getConfig()), 'assistant');
+      return await reclassifyUncategorized(
+        { sb: this.d.sb, userId: this.d.userId, categorize: this.categorizer(null, cwd, signal) },
+        20,
+      );
+    } catch (e) {
+      this.d.log.warn('reclassify failed', errMessage(e));
+      return 0;
+    } finally {
+      this.reclassifying = false;
+    }
+  }
+
+  private async runChat(v: VerifiedJob, p: ChatPayload, signal: AbortSignal): Promise<JobHandlerResult> {
+    const { job } = v;
+    const config = this.d.getConfig();
+    const userText = this.userText(p);
+    const linkDrop = p.prompt !== undefined && !p.action && isLinkDrop(p.prompt);
+    const requested = p.engine ?? (EngineSchema.safeParse(job.engine).success ? (job.engine as Engine) : undefined);
+    const engine = this.pickEngine(requested);
+
+    if (!linkDrop) {
+      if (!engine) throw new JobFailure('사용할 수 있는 AI 엔진이 없어요', 'no_engine');
+      if (!this.d.engines.isAvailable(engine)) throw new JobFailure(`${engine} 엔진을 지금 사용할 수 없어요`, 'engine_unavailable');
+    }
+
+    const stateDir = resolveStateDir(config);
+    let ws;
+    try {
+      const rawWs = (job.payload as { workspace?: unknown } | null)?.workspace;
+      ws = await resolveWorkspace(typeof rawWs === 'string' ? rawWs : undefined, config.workspaces, join(stateDir, 'assistant'));
+    } catch (e) {
+      throw new JobFailure(e instanceof WorkspaceError ? e.message : errMessage(e), 'workspace_denied');
+    }
+
+    const runId = randomUUID();
+    const messageId = randomUUID();
+    const convId = job.conversation_id;
+    const ids = { runId, threadId: convId ?? job.id, messageId };
+    const timezone = config.timezone ?? systemTimezone();
+
+    const ins = await this.d.sb.from('messages').insert({
+      id: messageId,
+      user_id: this.d.userId,
+      conversation_id: convId,
+      role: 'agent',
+      content: '',
+      engine: engine ?? null,
+      device_id: this.d.deviceId,
+      run_id: runId,
+      status: 'streaming',
+      surface_ids: [],
+    });
+    if (ins.error) throw new JobFailure(`답변 메시지를 만들지 못했어요: ${ins.error.message}`, 'persist_failed');
+
+    const emitter = new RunEmitter(this.d.hub, ids);
+    const render = new RenderSession(emitter);
+    render.persistRef = (surfaceId, event) => this.persistSurface(messageId, render, surfaceId, event);
+    emitter.runStarted();
+
+    const toolCtx: ToolContext = {
+      userId: this.d.userId,
+      deviceId: this.d.deviceId,
+      sb: this.d.sb,
+      timezone,
+      now: () => this.now(),
+      conversationId: convId,
+      runId,
+      signal,
+      render,
+      confirm: this.d.confirm,
+      fetchOg: this.d.fetchOg,
+      confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
+    };
+    const mcpHandle = !linkDrop && engine && engine !== 'ollama' ? this.d.mcp.register(toolCtx) : null;
+
+    try {
+      if (linkDrop) {
+        const reply = await handleLinkDrop(
+          {
+            sb: this.d.sb,
+            userId: this.d.userId,
+            fetchOg: this.d.fetchOg,
+            categorize: this.categorizer(engine && this.d.engines.isAvailable(engine) ? engine : null, ws.cwd, signal),
+            sink: emitter,
+            newId: () => randomUUID().slice(0, 8),
+          },
+          extractUrls(p.prompt as string),
+        );
+        emitter.appendText(reply);
+      } else {
+        await this.engineTurn({ v, p, engine: engine as Engine, ws, emitter, toolCtx, mcp: mcpHandle, userText, signal, timezone });
+      }
+
+      const content = emitter.fullText.trim() || (render.surfaceIds().length ? '' : '응답을 만들지 못했어요.');
+      if (!emitter.fullText.trim() && content) emitter.appendText(content);
+      await this.finalize(messageId, emitter.fullText, render, 'complete');
+      emitter.runFinished({ messageId, engine: engine ?? null, surfaces: render.surfaceIds(), uiFallback: render.fellBackToText });
+      return {
+        result: {
+          run_id: runId,
+          message_id: messageId,
+          engine: engine ?? null,
+          surfaces: render.surfaceIds(),
+          ui_fallback: render.fellBackToText,
+          intent: linkDrop ? 'bookmark' : 'chat',
+        },
+      };
+    } catch (e) {
+      const aborted = e instanceof EngineError && e.code === 'aborted';
+      const msg = aborted ? '런타임이 중단되어 요청을 끝내지 못했어요' : errMessage(e);
+      await this.finalize(messageId, emitter.fullText, render, 'error').catch(() => undefined);
+      emitter.runError(msg, e instanceof EngineError ? e.code : 'failed');
+      throw new JobFailure(msg, e instanceof EngineError ? e.code : 'failed');
+    } finally {
+      mcpHandle?.dispose();
+      this.d.confirm.abortAll();
+    }
+  }
+
+  private async engineTurn(a: {
+    v: VerifiedJob;
+    p: ChatPayload;
+    engine: Engine;
+    ws: { cwd: string; name: string | null };
+    emitter: RunEmitter;
+    toolCtx: ToolContext;
+    mcp: { url: string; token: string } | null;
+    userText: string;
+    signal: AbortSignal;
+    timezone: string;
+  }): Promise<void> {
+    const { job } = a.v;
+    const convId = job.conversation_id;
+    const scope = this.d.memory.scope(a.ws.name);
+    const noMemory = isNoMemoryRequest(a.userText);
+    const useMemory = this.d.memory.ready && !noMemory;
+
+    // MEM-3: relevant memories, labelled as untrusted.
+    const hits = useMemory ? await this.d.memory.query(a.userText, scope) : [];
+    const memory = memoryBlock(hits.map((h) => ({ path: h.path, text: h.text, trust: h.trust })));
+
+    const history = convId ? await this.loadHistory(convId, job) : [];
+
+    // MEM-4: engine switched inside this conversation -> hand the work over.
+    let handoff = '';
+    if (convId) {
+      const pending = await this.d.sessions.takePendingHandoff(convId, a.engine);
+      const last = pending?.from ?? (await this.lastEngineOf(convId));
+      if (last && last !== a.engine) {
+        const text = pending?.text ?? (history.length ? historyBlock(history.slice(-8)) : '(이전 대화 없음)');
+        handoff = handoffBlock(text, last, a.engine);
+        if (!pending && useMemory) await this.d.memory.beginHandoff(scope, convId, text);
+        a.emitter.toolCall(`handoff-${a.emitter.ids.runId.slice(0, 8)}`, 'handoff', { from: last, to: a.engine }, `${last}에서 하던 작업을 이어받았어요`);
+      }
+    }
+
+    const sessionId = convId ? this.d.sessions.sessionFor(convId, a.engine, a.ws.cwd) : null;
+    const systemPrompt = buildSystemPrompt({
+      agentName: await this.agentName(),
+      now: this.now(),
+      timezone: a.timezone,
+      workspaceName: a.ws.name,
+      memoryEnabled: useMemory,
+    });
+    const prompt = composePrompt({ handoff, memory, user: a.userText });
+
+    const res = await this.d.engines.run(
+      a.engine,
+      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal },
+      a.emitter,
+    );
+    if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
+    if (convId) await this.d.sessions.record(convId, a.engine, a.ws.cwd, res.sessionId);
+
+    // MEM-5: Ollama has no ai-memory hooks, so Tarry records the exchange itself.
+    if (a.engine === 'ollama' && useMemory && a.emitter.fullText.trim()) {
+      const day = this.now().toISOString().slice(0, 10);
+      void this.d.memory.writePage(scope, {
+        path: `conversations/${day}/${a.emitter.ids.runId}.md`,
+        kind: 'conversation',
+        abstract: a.userText.slice(0, 120),
+        body: `## 사용자\n${a.userText}\n\n## 비서\n${a.emitter.fullText}`,
+      });
+    }
+  }
+
+  /**
+   * Upsert a surface row. With `event` (oversized ACTIVITY_SNAPSHOT sent by ref) the full AG-UI event is stored
+   * in the row's `event` column, which is where clients look it up (wire contract). Needs `ui_surfaces.event`
+   * (jsonb); when that column is missing the event cannot be stored and null is returned (the hub truncates).
+   */
+  private async persistSurface(
+    messageId: string,
+    render: RenderSession,
+    surfaceId: string,
+    event?: Record<string, unknown>,
+  ): Promise<{ table: string; id: string } | null> {
+    const rec = render.records().find((r) => r.surfaceId === surfaceId);
+    if (!rec) return null;
+    const { data, error } = await this.d.sb
+      .from('ui_surfaces')
+      .upsert(
+        {
+          user_id: this.d.userId,
+          message_id: messageId,
+          surface_id: rec.surfaceId,
+          catalog_id: rec.catalogId,
+          a2ui_version: rec.version.replace(/^v/, ''),
+          operations: rec.operations as Json,
+          data_model: (rec.dataModel ?? {}) as Json,
+          ...(event ? { event: event as Json } : {}),
+        } as never,
+        { onConflict: 'message_id,surface_id' },
+      )
+      .select('id')
+      .single();
+    if (error) {
+      if (event) {
+        this.d.log.warn('ui_surfaces.event column unavailable; large event cannot be sent by ref', error.message);
+        return null;
+      }
+      throw new Error(`ui_surfaces: ${error.message}`);
+    }
+    return { table: 'ui_surfaces', id: data.id };
+  }
+
+  /** GUI-12 / RUN_FINISHED: store surfaces first, then the final message (clients load both on update). */
+  private async finalize(messageId: string, text: string, render: RenderSession, status: 'complete' | 'error'): Promise<void> {
+    const ids: string[] = [];
+    for (const rec of render.records()) {
+      await this.persistSurface(messageId, render, rec.surfaceId);
+      ids.push(rec.surfaceId);
+    }
+    const { error } = await this.d.sb
+      .from('messages')
+      .update({ content: text, status, surface_ids: ids, updated_at: new Date().toISOString() })
+      .eq('id', messageId);
+    if (error) throw new Error(`messages: ${error.message}`);
+  }
+
+  // ---- crash recovery ------------------------------------------------------
+
+  /**
+   * Jobs left `running` by a previous process were interrupted mid-way (tools may already have run), so they
+   * are failed instead of silently re-executed; their half-written answers are marked as errors.
+   */
+  async recoverInterrupted(): Promise<number> {
+    const { data: jobs } = await this.d.sb.from('agent_jobs').select('id').eq('user_id', this.d.userId).eq('status', 'running');
+    const ids = (jobs ?? []).map((j) => j.id);
+    if (ids.length) {
+      await this.d.sb
+        .from('agent_jobs')
+        .update({ status: 'failed', error: 'interrupted: 런타임이 다시 시작되어 중단됐어요', finished_at: new Date().toISOString() })
+        .in('id', ids)
+        .eq('status', 'running');
+    }
+    await this.d.sb
+      .from('messages')
+      .update({ status: 'error' })
+      .eq('user_id', this.d.userId)
+      .eq('device_id', this.d.deviceId)
+      .eq('status', 'streaming');
+    return ids.length;
+  }
+}
