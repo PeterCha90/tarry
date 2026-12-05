@@ -353,6 +353,19 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
   };
 }
 
+/**
+ * Test seam for browser-driven e2e runs (Playwright): `window.__TARRY_NATIVE__` replaces individual
+ * native calls (e.g. spawn the real runtime binary from the test process). Never present in the app.
+ */
+declare global {
+  interface Window {
+    __TARRY_NATIVE__?: Partial<NativeApi> & { browserOptions?: BrowserNativeOptions };
+  }
+}
+
 export async function createNative(): Promise<NativeApi> {
-  return isTauri() ? createTauriNative() : createBrowserNative();
+  if (isTauri()) return createTauriNative();
+  const hook = typeof window === 'undefined' ? undefined : window.__TARRY_NATIVE__;
+  const { browserOptions, ...overrides } = hook ?? {};
+  return { ...createBrowserNative(browserOptions), ...overrides };
 }

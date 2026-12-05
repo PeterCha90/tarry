@@ -56,7 +56,7 @@ import {
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
-import { clockStore, createStore, derived, queryStore } from './stores';
+import { clockStore, createStore, derived, queryStore as queryStoreBase } from './stores';
 
 export interface LiveEnv {
   supabaseUrl: string;
@@ -223,6 +223,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       supabaseUrl: env.supabaseUrl,
       anonKey: env.anonKey,
       storage: createAuthStorage(storage),
+      storageKey: 'tarry.pc.auth',
       keyStore: createNativeKeyStore(nativeRaw, storage, deviceId),
       relayUrl: env.relayUrl,
       ...(relay ? { relay } : {}),
@@ -254,6 +255,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   };
   void sdk.auth.getSession().then(applySession, () => applySession(null));
   const offAuth = sdk.auth.onAuthStateChange((_e, session) => applySession(session));
+  const gate = derived([authStore], (a) => a.status === 'signedIn');
+  const queryStore = <T,>(key: readonly unknown[], fn: () => Promise<T>) => queryStoreBase(qc, key, fn, gate);
 
   // ---- runtime ------------------------------------------------------------------------
   const runtime = createRuntimeController({
@@ -271,7 +274,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   });
 
   // ---- devices / core -----------------------------------------------------------------
-  const devicesQ = queryStore(qc, [...qk.deviceList, false], () => sdk.devices.list({ includeRevoked: false }));
+  const devicesQ = queryStore([...qk.deviceList, false], () => sdk.devices.list({ includeRevoked: false }));
   const devicesStore: Store<DevicesState> = derived([devicesQ, deviceId], (q, id) => ({
     devices: q.data ?? NO_DEVICES,
     thisDeviceId: id,
@@ -313,20 +316,20 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const invalidate = (...keys: (readonly unknown[])[]) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k }))).then(() => undefined);
 
   // ---- chat ---------------------------------------------------------------------------
-  const conversationsQ = queryStore(qc, qk.conversations, () => sdk.chat.listConversations());
+  const conversationsQ = queryStore(qk.conversations, () => sdk.chat.listConversations());
   const conversations: Store<Conversation[]> = derived([conversationsQ], (q) => q.data ?? NO_CONVERSATIONS);
 
   const chatStores = new Map<string, Store<ChatState>>();
   function messagesStore(conversationId: string): Store<ChatState> {
     const hit = chatStores.get(conversationId);
     if (hit) return hit;
-    const pageQ = queryStore(qc, [...qk.chat, 'pc', conversationId], async () => {
+    const pageQ = queryStore([...qk.chat, 'pc', conversationId], async () => {
       const page = await sdk.chat.listMessages(conversationId, { limit: 100 });
       const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
       const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
       return { messages: page.messages, surfaces };
     });
-    const jobsQ = queryStore(qc, qk.jobsFor(conversationId), () => sdk.jobs.listRecent(conversationId));
+    const jobsQ = queryStore(qk.jobsFor(conversationId), () => sdk.jobs.listRecent(conversationId));
     const store = derived([pageQ, jobsQ, liveStore, coreStore, authStore], (page, jobs, live, core, auth): ChatState => {
       const runs: Record<string, (typeof live.runs)[string]> = {};
       const order: string[] = [];
@@ -402,8 +405,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   };
 
   // ---- todos / reminders --------------------------------------------------------------
-  const todosQ = queryStore(qc, qk.todoList, () => sdk.todos.list());
-  const todoCatsQ = queryStore(qc, qk.todoCategories, () => sdk.todos.listCategories());
+  const todosQ = queryStore(qk.todoList, () => sdk.todos.list());
+  const todoCatsQ = queryStore(qk.todoCategories, () => sdk.todos.listCategories());
   const todos: TarryClient['todos'] = {
     ...derived([todosQ, todoCatsQ], (t, c): TodosState => ({ todos: t.data ?? [], categories: c.data ?? [], loading: t.loading || c.loading })),
     async create(draft) {
@@ -444,12 +447,12 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
   };
 
-  const allRemindersQ = queryStore(qc, [...qk.reminders, 'all'], async (): Promise<Reminder[]> => {
+  const allRemindersQ = queryStore([...qk.reminders, 'all'], async (): Promise<Reminder[]> => {
     const { data, error } = await sdk.supabase.from('reminders').select('*').order('created_at', { ascending: true });
     if (error) throw error;
     return (data ?? []) as unknown as Reminder[];
   });
-  const defaultsQ = queryStore(qc, qk.reminderDefaults, () => sdk.reminders.getDefaults());
+  const defaultsQ = queryStore(qk.reminderDefaults, () => sdk.reminders.getDefaults());
   const FALLBACK_DEFAULTS: ReminderDefaults = { user_id: '', offsets_min: [120], updated_at: new Date(0).toISOString() };
   const reminders: TarryClient['reminders'] = {
     ...derived([allRemindersQ, defaultsQ], (r, d): RemindersState => ({ reminders: r.data ?? [], defaults: d.data ?? FALLBACK_DEFAULTS })),
@@ -468,8 +471,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   };
 
   // ---- bookmarks ----------------------------------------------------------------------
-  const bookmarksQ = queryStore(qc, qk.bookmarkList, () => sdk.bookmarks.list());
-  const bookmarkCatsQ = queryStore(qc, qk.bookmarkCategories, () => sdk.bookmarks.listCategories());
+  const bookmarksQ = queryStore(qk.bookmarkList, () => sdk.bookmarks.list());
+  const bookmarkCatsQ = queryStore(qk.bookmarkCategories, () => sdk.bookmarks.listCategories());
   const bookmarks: TarryClient['bookmarks'] = {
     ...derived([bookmarksQ, bookmarkCatsQ], (b, c): BookmarksState => ({ bookmarks: b.data ?? [], categories: c.data ?? [], loading: b.loading || c.loading })),
     async create(url) {
@@ -518,8 +521,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     to.setHours(0, 0, 0, 0);
     return { from: from.toISOString(), to: to.toISOString() };
   };
-  const eventsQ = queryStore(qc, [...qk.calendar, 'pc-window'], () => sdk.calendar.list(calendarRange()));
-  const googleQ = queryStore(qc, qk.google, () => sdk.calendar.googleStatus());
+  const eventsQ = queryStore([...qk.calendar, 'pc-window'], () => sdk.calendar.list(calendarRange()));
+  const googleQ = queryStore(qk.google, () => sdk.calendar.googleStatus());
   const calendar: TarryClient['calendar'] = {
     ...derived([eventsQ, googleQ], (e, g): CalendarState => ({
       events: e.data ?? [],
@@ -567,7 +570,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   };
 
   // ---- profile / subscription ---------------------------------------------------------
-  const profileQ = queryStore(qc, qk.profile, () => sdk.profile.get());
+  const profileQ = queryStore(qk.profile, () => sdk.profile.get());
   const profile: TarryClient['profile'] = {
     ...derived([profileQ, authStore], (p, a): ProfileState | null => {
       const agent: AgentProfile | undefined = p.data;
@@ -595,7 +598,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
   };
 
-  const subscriptionQ = queryStore(qc, qk.subscription, () => sdk.subscription.getStatus());
+  const subscriptionQ = queryStore(qk.subscription, () => sdk.subscription.getStatus());
   const subscription: TarryClient['subscription'] = derived([subscriptionQ, authStore], (q, a): Subscription | null => {
     if (!q.data) return null;
     if (q.data.subscription) return q.data.subscription;

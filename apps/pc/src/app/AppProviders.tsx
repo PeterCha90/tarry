@@ -24,7 +24,11 @@ export function AppProviders({
   surfaceRenderer?: ComponentType<SurfaceRendererProps>;
   children: ReactNode;
 }) {
-  let tree = <TarryDataProvider client={client}>{children}</TarryDataProvider>;
+  let tree = (
+    <TarryDataProvider client={client} disposeOnUnmount={!live}>
+      {children}
+    </TarryDataProvider>
+  );
   if (surfaceRenderer) tree = <SurfaceRendererProvider renderer={surfaceRenderer}>{tree}</SurfaceRendererProvider>;
   if (live) tree = <LiveProvider handle={live}>{tree}</LiveProvider>;
   return (

@@ -9,13 +9,37 @@ export interface QueryState<T> {
   error: unknown;
 }
 
-/** A TanStack query exposed as an external store (shares the cache with `@tarry/client/react`). */
-export function queryStore<T>(qc: QueryClient, key: readonly unknown[], fn: () => Promise<T>): Store<QueryState<T>> {
-  const observer = new QueryObserver<T, Error, T>(qc, { queryKey: key, queryFn: fn });
+/** Only run queries while this is true (signed in). */
+export interface QueryGate {
+  getSnapshot(): boolean;
+  subscribe(listener: () => void): () => void;
+}
+
+/**
+ * A TanStack query exposed as an external store (shares the cache with `@tarry/client/react`).
+ * - `gate`: the query only runs while the gate is open (no anonymous requests before sign-in).
+ * - `TarryProvider` removes every `tarry` query on sign-out; the observer then re-creates its query.
+ */
+export function queryStore<T>(qc: QueryClient, key: readonly unknown[], fn: () => Promise<T>, gate?: QueryGate): Store<QueryState<T>> {
+  const options = () => ({ queryKey: key, queryFn: fn, enabled: gate ? gate.getSnapshot() : true });
+  const observer = new QueryObserver<T, Error, T>(qc, options());
   let last = observer.getCurrentResult();
   let state: QueryState<T> = { data: last.data, loading: last.isPending, error: last.error };
   return {
-    subscribe: (listener) => observer.subscribe(() => listener()),
+    subscribe(listener) {
+      observer.setOptions(options());
+      const offObserver = observer.subscribe(() => listener());
+      const offGate = gate?.subscribe(() => observer.setOptions(options()));
+      // the cache drops our query on sign-out: bind to a fresh one
+      const offCache = qc.getQueryCache().subscribe((e) => {
+        if (e.type === 'removed' && JSON.stringify(e.query.queryKey) === JSON.stringify(key)) observer.setOptions(options());
+      });
+      return () => {
+        offObserver();
+        offGate?.();
+        offCache();
+      };
+    },
     getSnapshot() {
       const r = observer.getCurrentResult();
       if (r !== last) {
