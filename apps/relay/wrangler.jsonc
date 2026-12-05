@@ -1,9 +1,13 @@
 {
-  // Tarry file relay + memory backup Worker. Local dev only: never deploy from this config as-is.
+  // Tarry file relay + memory backup Worker. Deployed as `tarry-relay` at https://relay.tarry.here
+  // (the buckets below must exist, and the three secrets must be set, before `wrangler deploy`).
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tarry-relay",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
+
+  // Custom domain on the tarry.here zone (Cloudflare creates the DNS record and the certificate).
+  "routes": [{ "pattern": "relay.tarry.here", "custom_domain": true }],
 
   "r2_buckets": [
     { "binding": "RELAY_BUCKET", "bucket_name": "tarry-relay" },
