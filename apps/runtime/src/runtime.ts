@@ -127,6 +127,7 @@ export class Runtime {
         this.o.onExit(EXIT.REVOKED);
       },
       onRow: (row) => void this.onDeviceRow(row),
+      intervalMs: c.heartbeatMs,
     });
     const first = await this.guard.check();
     if (first.ok === false) {

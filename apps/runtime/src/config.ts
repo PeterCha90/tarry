@@ -79,6 +79,8 @@ export const ConfigSchema = z.object({
       allowedOrigins: z.array(z.string()).default([]),
     })
     .default(() => ({ port: 0, mcpPort: 0, allowedOrigins: [] })),
+  /** Device heartbeat / revocation check period (default 30 s per PRD; lower only in tests). */
+  heartbeatMs: z.number().int().min(100).default(30_000),
   /** IANA timezone used to interpret natural-language dates. Default: the system timezone. */
   timezone: z.string().optional(),
   logLevel: z.enum(['debug', 'info', 'warn', 'error']).default('info'),

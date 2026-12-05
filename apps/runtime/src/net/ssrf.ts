@@ -103,7 +103,7 @@ export const publicOnly: AddressPolicy = (ip) => !isPrivateAddress(ip);
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.localdomain'];
 
 /** Synchronous checks that do not need DNS. Returns the parsed URL. */
-export function checkUrlSyntax(raw: string): URL {
+export function checkUrlSyntax(raw: string, policy: AddressPolicy = publicOnly): URL {
   let u: URL;
   try {
     u = new URL(raw);
@@ -116,7 +116,7 @@ export function checkUrlSyntax(raw: string): URL {
   if (host === '' || host === 'localhost' || BLOCKED_SUFFIXES.some((s) => host.endsWith(s))) {
     throw new BlockedUrlError('내부 주소는 열 수 없어요');
   }
-  if ((isIPv4(host) || isIPv6(host)) && isPrivateAddress(host)) throw new BlockedUrlError('내부 주소는 열 수 없어요');
+  if ((isIPv4(host) || isIPv6(host)) && !policy(host)) throw new BlockedUrlError('내부 주소는 열 수 없어요');
   return u;
 }
 
@@ -126,7 +126,7 @@ export async function assertPublicUrl(
   opts: { policy?: AddressPolicy; resolve?: (host: string) => Promise<string[]> } = {},
 ): Promise<URL> {
   const policy = opts.policy ?? publicOnly;
-  const u = checkUrlSyntax(raw);
+  const u = checkUrlSyntax(raw, policy);
   const host = u.hostname.replace(/^\[|\]$/g, '');
   if (isIPv4(host) || isIPv6(host)) return u;
   const resolve =
