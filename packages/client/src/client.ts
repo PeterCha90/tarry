@@ -70,7 +70,8 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     createClient<Database>(options.supabaseUrl, options.anonKey, {
       auth: {
         storage: options.storage,
-        storageKey: options.storageKey,
+        // an explicit `undefined` would replace supabase-js's default key and reach the storage as the key
+        ...(options.storageKey ? { storageKey: options.storageKey } : {}),
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: options.detectSessionInUrl ?? false,

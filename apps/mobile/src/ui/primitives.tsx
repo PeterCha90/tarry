@@ -23,7 +23,8 @@ export type IconName = ComponentProps<typeof Ionicons>['name'];
 
 export function Icon({ name, size = 22, color, style }: { name: IconName; size?: number; color?: string; style?: StyleProp<TextStyle> }) {
   const t = useTheme();
-  return <Ionicons name={name} size={size} color={color ?? t.colors.text} style={style} />;
+  // decorative: without this VoiceOver reads the icon font's private glyph as part of the button's name
+  return <Ionicons name={name} size={size} color={color ?? t.colors.text} style={style} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />;
 }
 
 // ---- text ----------------------------------------------------------------------

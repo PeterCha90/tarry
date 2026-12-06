@@ -48,7 +48,7 @@ export default function TabsLayout() {
           options={{
             title: tab.title,
             tabBarButtonTestID: `tab-${tab.name}`,
-            tabBarIcon: ({ color, focused, size }) => <Ionicons name={focused ? tab.iconFocused : tab.icon} size={size} color={color as string} />,
+            tabBarIcon: ({ color, focused, size }) => <Ionicons name={focused ? tab.iconFocused : tab.icon} size={size} color={color as string} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />,
           }}
         />
       ))}

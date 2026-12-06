@@ -87,6 +87,7 @@ export function getClientRuntime(): Built {
     supabaseUrl: SUPABASE_URL,
     anonKey: SUPABASE_ANON_KEY,
     storage: createSecureAuthStorage(),
+    storageKey: 'tarry.mobile.auth',
     keyStore,
     relayUrl: RELAY_URL,
     ...(files ? { relay: files.relay } : {}),
