@@ -1,0 +1,44 @@
+import type { z } from 'zod';
+import type { Sb } from '../supabase.js';
+import type { OgMetadata } from '../net/og.js';
+import type { ConfirmBroker, RenderSession } from './render.js';
+
+export interface ToolResult {
+  text: string;
+  isError?: boolean;
+}
+
+/** Everything a tool handler may touch for one run (built per job; the MCP bearer token maps to it). */
+export interface ToolContext {
+  userId: string;
+  deviceId: string;
+  sb: Sb;
+  timezone: string;
+  now(): Date;
+  conversationId: string | null;
+  runId: string;
+  signal: AbortSignal;
+  render: RenderSession;
+  confirm: ConfirmBroker;
+  /** OG metadata fetcher (SSRF-guarded in production, injectable for tests). */
+  fetchOg(url: string): Promise<OgMetadata & { ok: boolean }>;
+  /** How long confirm_action waits for the user. */
+  confirmTimeoutMs: number;
+}
+
+export interface ToolDef<S extends z.ZodType = z.ZodType> {
+  name: string;
+  description: string;
+  schema: S;
+  /** Override for the advertised JSON Schema (render_ui uses a compact one). */
+  jsonSchema?: Record<string, unknown>;
+  handler(ctx: ToolContext, args: z.infer<S>): Promise<ToolResult>;
+}
+
+export const ok = (text: string): ToolResult => ({ text });
+export const fail = (text: string): ToolResult => ({ text, isError: true });
+
+/** Identity helper so each tool's handler gets its args type inferred from the schema. */
+export function defineTool<S extends z.ZodType>(def: ToolDef<S>): ToolDef<S> {
+  return def;
+}

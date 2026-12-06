@@ -1,0 +1,68 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '@tarry/shared';
+
+/** Typed supabase client used by every module. */
+export type TarryDb = SupabaseClient<Database>;
+
+/** Auth session storage injected by the platform (localStorage wrapper, Expo SecureStore, Tauri store...). */
+export interface AuthStorage {
+  getItem(key: string): string | null | Promise<string | null>;
+  setItem(key: string, value: string): void | Promise<void>;
+  removeItem(key: string): void | Promise<void>;
+}
+
+/** What the platform keeps in the OS keychain / SecureStore for this device. */
+export interface DeviceKeyRecord {
+  /** `devices.id` once the device is registered/claimed (null while registration is in flight). */
+  deviceId: string | null;
+  /** Ed25519 secret key, base64 (32 bytes). */
+  secretKey: string;
+  /** Ed25519 public key, base64 (32 bytes). */
+  publicKey: string;
+}
+
+/** Tauri keychain / Expo SecureStore implement this later. */
+export interface KeyStore {
+  getDeviceKey(): Promise<DeviceKeyRecord | null>;
+  setDeviceKey(record: DeviceKeyRecord): Promise<void>;
+}
+
+/** Bytes or a Blob-like (anything with arrayBuffer()). */
+export type BinaryLike = Uint8Array | ArrayBuffer | { arrayBuffer(): Promise<ArrayBuffer>; size: number; type?: string };
+
+export interface RelayUploadInput {
+  data: BinaryLike;
+  fileName: string;
+  mimeType?: string;
+  /** Device that uploads (so the relay can exclude it from the ACK set). */
+  uploaderDeviceId?: string;
+}
+
+export interface RelayTransfer {
+  /** Transfer id (= `file_transfers.id`). */
+  id: string;
+}
+
+/**
+ * File relay (Cloudflare worker, docs/ARCHITECTURE.md "File relay"). The real client (client-side AES-GCM
+ * encryption, token handling) is built elsewhere; @tarry/client only needs this surface.
+ */
+export interface RelayClient {
+  upload(input: RelayUploadInput): Promise<RelayTransfer>;
+  download(transferId: string): Promise<Uint8Array>;
+  ack(transferId: string, deviceId: string): Promise<void>;
+}
+
+/** Everything a module needs from the client. */
+export interface ClientContext {
+  supabase: TarryDb;
+  keyStore: KeyStore;
+  relay: RelayClient | null;
+  relayUrl: string;
+  /** Current user id (from the local session, no network). Throws TarryError('not_authenticated'). */
+  userId(): Promise<string>;
+  newId(): string;
+  now(): number;
+}
+
+export type Unsubscribe = () => void;

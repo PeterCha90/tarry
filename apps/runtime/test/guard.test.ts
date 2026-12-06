@@ -1,0 +1,127 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { DeviceGuard, RevokedMarker, type RevokedReason } from '../src/device/guard.js';
+import { nullLogger } from '../src/log.js';
+import { Runtime } from '../src/runtime.js';
+import { EXIT, MemoryStatusEmitter } from '../src/status.js';
+import { testConfig } from './helpers/config.js';
+import { FakeSupabase } from './helpers/fake-supabase.js';
+import { DEVICE, USER } from './helpers/tool-context.js';
+
+function setup(row: Record<string, unknown> | null = {}) {
+  const db = new FakeSupabase();
+  if (row) db.seed('devices', [{ id: DEVICE, user_id: USER, is_core: true, revoked_at: null, public_key: 'pk', memory_enabled: true, type: 'pc', ...row }]);
+  const dir = mkdtempSync(join(tmpdir(), 'tarry-guard-'));
+  const status = new MemoryStatusEmitter();
+  const revoked: RevokedReason[] = [];
+  const guard = new DeviceGuard({
+    sb: db.asSb(),
+    userId: USER,
+    deviceId: DEVICE,
+    marker: new RevokedMarker(dir),
+    status,
+    log: nullLogger,
+    onRevoked: (r) => void revoked.push(r),
+  });
+  return { db, dir, status, revoked, guard };
+}
+
+describe('DeviceGuard (PRD 4.2 force release)', () => {
+  it('accepts an active core device and heartbeats', async () => {
+    const { guard, db, revoked } = setup();
+    expect(await guard.check()).toMatchObject({ ok: true });
+    await guard.tick();
+    expect(db.rpcCalls).toEqual([{ fn: 'heartbeat', args: { p_device_id: DEVICE } }]);
+    expect(revoked).toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown> | null, RevokedReason]>([
+    ['revoked_at set', { revoked_at: '2026-12-05T00:00:00Z', is_core: false }, 'revoked_at'],
+    ['no longer the core device', { is_core: false }, 'not_core'],
+    ['device row deleted', null, 'device_missing'],
+    ['row belongs to another user', { user_id: '99999999-9999-4999-8999-999999999999' }, 'device_missing'],
+  ])('revokes when %s: stops, signs out locally, tells the host, persists the marker', async (_n, row, reason) => {
+    const { guard, db, status, revoked, dir } = setup(row);
+    await guard.tick();
+    expect(revoked).toEqual([reason]);
+    expect(db.signedOut).toBe(true);
+    expect(status.lines).toContainEqual({ type: 'revoked', reason, deviceId: DEVICE });
+    expect(db.rpcCalls).toEqual([]); // never heartbeats a revoked device
+    expect(await new RevokedMarker(dir).has(DEVICE)).toBe(true);
+    expect(guard.isRevoked).toBe(true);
+    // idempotent
+    await guard.tick();
+    expect(revoked).toHaveLength(1);
+  });
+
+  it('treats a device_not_active heartbeat error as a revocation', async () => {
+    const { guard, db, revoked } = setup();
+    db.rpcHandlers.heartbeat = () => ({ error: { message: 'device_not_active', code: '42501' } });
+    await guard.tick();
+    expect(revoked).toHaveLength(1);
+  });
+
+  it('does not revoke on transient database errors', async () => {
+    const { guard, db, revoked } = setup();
+    db.injectError = (table) => (table === 'devices' ? { message: 'connection reset' } : null);
+    await guard.tick();
+    expect(revoked).toEqual([]);
+    expect(guard.isRevoked).toBe(false);
+    db.injectError = undefined;
+    db.rpcHandlers.heartbeat = () => ({ error: { message: 'network down' } });
+    await guard.tick();
+    expect(revoked).toEqual([]);
+  });
+
+  it('keeps checking on the heartbeat interval', async () => {
+    const { db } = setup();
+    const status = new MemoryStatusEmitter();
+    const revoked: string[] = [];
+    const g = new DeviceGuard({
+      sb: db.asSb(),
+      userId: USER,
+      deviceId: DEVICE,
+      marker: new RevokedMarker(mkdtempSync(join(tmpdir(), 'tarry-guard-'))),
+      status,
+      log: nullLogger,
+      onRevoked: (r) => void revoked.push(r),
+      intervalMs: 20,
+    });
+    g.start();
+    // Wait on observable signals instead of fixed sleeps: wall-clock timing is unreliable under parallel load.
+    await vi.waitFor(() => expect(db.rpcCalls.length).toBeGreaterThanOrEqual(2), { timeout: 5000, interval: 5 });
+    db.tables.devices![0]!.revoked_at = '2026-12-05T00:00:00Z';
+    await vi.waitFor(() => expect(revoked).toEqual(['revoked_at']), { timeout: 5000, interval: 5 });
+    g.stop();
+    expect(revoked).toEqual(['revoked_at']);
+  });
+});
+
+describe('Runtime boot refuses a previously revoked device', () => {
+  it('emits `revoked` and exits with EXIT.REVOKED before touching the network', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-rt-'));
+    await new RevokedMarker(dir).add(DEVICE);
+    const status = new MemoryStatusEmitter();
+    const exits: number[] = [];
+    const rt = new Runtime({
+      config: { ...testConfig({ stateDir: dir }), supabase: { url: 'http://127.0.0.1:1', anonKey: 'x' } },
+      status,
+      log: nullLogger,
+      onExit: (c) => void exits.push(c),
+    });
+    expect(await rt.start()).toBe(false);
+    expect(status.lines).toContainEqual({ type: 'revoked', reason: 'previously_revoked', deviceId: DEVICE });
+    expect(exits).toEqual([EXIT.REVOKED]);
+  });
+
+  it('exits with EXIT.CONFIG on an invalid config', async () => {
+    const status = new MemoryStatusEmitter();
+    const exits: number[] = [];
+    const rt = new Runtime({ config: { nope: true }, status, log: nullLogger, onExit: (c) => void exits.push(c) });
+    expect(await rt.start()).toBe(false);
+    await vi.waitFor(() => expect(exits).toEqual([EXIT.CONFIG]), { timeout: 5000, interval: 5 });
+    expect(status.lines.find((l) => l.type === 'error')).toMatchObject({ code: 'config', fatal: true });
+  });
+});

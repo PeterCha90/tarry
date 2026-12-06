@@ -1,0 +1,37 @@
+import { describe, it } from 'vitest';
+import type * as E from './entities.js';
+import type { Tables } from './database.types.js';
+
+/** Enum-typed fields are `string` in generated DB types; widen them before comparing. */
+type Widen<T> = {
+  [K in keyof T]: T[K] extends string ? string : T[K] extends string | null ? string | null : T[K];
+};
+/** Entity and DB row must agree both ways (same columns, same nullability). */
+type Same<Row, Entity> = [Row] extends [Widen<Entity>] ? ([Widen<Entity>] extends [Row] ? true : false) : false;
+const ok = <T extends true>(_?: T) => undefined;
+
+describe('database.types compatibility (compile-time)', () => {
+  it('entity schemas match supabase row types', () => {
+    ok<Same<Tables<'profiles'>, E.Profile>>();
+    // session_id is server-internal (migration 07 bind_device_session); clients never read it.
+    ok<Same<Omit<Tables<'devices'>, 'session_id'>, E.Device>>();
+    ok<Same<Tables<'agent_profiles'>, E.AgentProfile>>();
+    ok<Same<Tables<'conversations'>, E.Conversation>>();
+    ok<Same<Tables<'messages'>, E.Message>>();
+    ok<Same<Tables<'ui_surfaces'>, E.UiSurface>>();
+    ok<Same<Tables<'agent_jobs'>, E.AgentJob>>();
+    ok<Same<Tables<'todo_categories'>, E.TodoCategory>>();
+    ok<Same<Tables<'todos'>, E.Todo>>();
+    ok<Same<Tables<'bookmark_categories'>, E.BookmarkCategory>>();
+    ok<Same<Tables<'bookmarks'>, E.Bookmark>>();
+    ok<Same<Tables<'calendar_events'>, E.CalendarEvent>>();
+    ok<Same<Tables<'reminders'>, E.Reminder>>();
+    ok<Same<Tables<'reminder_defaults'>, E.ReminderDefaults>>();
+    ok<Same<Tables<'google_accounts'>, E.GoogleAccount>>();
+    ok<Same<Tables<'file_transfers'>, E.FileTransfer>>();
+    ok<Same<Tables<'notifications'>, E.Notification>>();
+    ok<Same<Tables<'subscriptions'>, E.Subscription>>();
+    ok<Same<Tables<'memory_backups'>, E.MemoryBackup>>();
+    ok<Same<Tables<'pairing_codes'>, E.PairingCode>>();
+  });
+});

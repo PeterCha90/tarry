@@ -1,0 +1,33 @@
+{
+  // Tarry file relay + memory backup Worker. Deployed as `tarry-relay` at https://relay.tarry.here
+  // (the buckets below must exist, and the three secrets must be set, before `wrangler deploy`).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tarry-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+
+  // Custom domain on the tarry.here zone (Cloudflare creates the DNS record and the certificate).
+  "routes": [{ "pattern": "relay.tarry.here", "custom_domain": true }],
+
+  "r2_buckets": [
+    { "binding": "RELAY_BUCKET", "bucket_name": "tarry-relay" },
+    { "binding": "BACKUP_BUCKET", "bucket_name": "tarry-memory-backups" }
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "TRANSFER_TRACKER", "class_name": "TransferTracker" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransferTracker"] }],
+
+  // Hourly TTL sweep (FILE-4): deletes relay objects older than 72 h.
+  "triggers": { "crons": ["0 * * * *"] },
+
+  // Secrets are NOT set here. Local: copy .dev.vars.example to .dev.vars.
+  // Deployed: `wrangler secret put RELAY_HMAC_SECRET|SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY`.
+  "vars": {
+    "MAX_FILE_BYTES": "104857600",
+    "MAX_BACKUP_BYTES": "104857600"
+  },
+
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { MAX_REMINDERS_PER_ITEM, type Reminder } from '@tarry/shared';
+import { useTarryClient } from './provider';
+import type {
+  ChatState,
+  Store,
+  MemoryItem,
+  SendInput,
+  TarryClient,
+} from './ports';
+
+const EMPTY_CHAT: ChatState = { messages: [], streaming: false, queued: 0, loading: false };
+const NOOP_STORE: Store<ChatState> = { getSnapshot: () => EMPTY_CHAT, subscribe: () => () => {} };
+
+export function useStore<T>(store: Store<T>): T {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
+
+export function useAuth() {
+  const c = useTarryClient();
+  const state = useStore(c.auth);
+  return { state, ...c.auth };
+}
+
+export function useCoreStatus() {
+  const c = useTarryClient();
+  const status = useStore(c.core);
+  return {
+    ...status,
+    registerThisDevice: c.core.registerThisDevice,
+    setEngines: c.core.setEngines,
+    selectEngine: c.core.selectEngine,
+    setMemoryEnabled: c.core.setMemoryEnabled,
+    createPairingCode: c.core.createPairingCode,
+  };
+}
+
+export function useDevices() {
+  const c = useTarryClient();
+  const state = useStore(c.devices);
+  return {
+    ...state,
+    revoke: c.devices.revoke,
+    forceReleaseCore: c.devices.forceReleaseCore,
+    releaseThisCore: c.devices.releaseThisCore,
+    requestReauthCode: c.auth.requestReauthCode,
+  };
+}
+
+export function useProfile() {
+  const c = useTarryClient();
+  const profile = useStore(c.profile);
+  return {
+    profile,
+    setAgentName: c.profile.setAgentName,
+    setPreset: c.profile.setPreset,
+    uploadImage: c.profile.uploadImage,
+    setDisplayName: c.profile.setDisplayName,
+  };
+}
+
+export function useConversations() {
+  const c = useTarryClient();
+  const conversations = useStore(c.chat.conversations);
+  return {
+    conversations,
+    createConversation: c.chat.createConversation,
+    deleteConversation: c.chat.deleteConversation,
+    deleteBefore: c.chat.deleteBefore,
+  };
+}
+
+/** Messages + send for one conversation. Pass `null` before a conversation exists. */
+export function useChat(conversationId: string | null) {
+  const c = useTarryClient();
+  const store = useMemo(() => (conversationId ? c.chat.messages(conversationId) : NOOP_STORE), [c, conversationId]);
+  const state = useStore(store);
+  const send = useCallback(
+    (input: SendInput) => {
+      if (!conversationId) return Promise.resolve();
+      return c.chat.send(conversationId, input);
+    },
+    [c, conversationId],
+  );
+  const cancel = useCallback(() => (conversationId ? c.chat.cancel(conversationId) : Promise.resolve()), [c, conversationId]);
+  return { ...state, send, cancel };
+}
+
+export function useTodos() {
+  const c = useTarryClient();
+  const state = useStore(c.todos);
+  return {
+    ...state,
+    create: c.todos.create,
+    update: c.todos.update,
+    setDone: c.todos.setDone,
+    remove: c.todos.remove,
+    createCategory: c.todos.createCategory,
+    renameCategory: c.todos.renameCategory,
+    removeCategory: c.todos.removeCategory,
+  };
+}
+
+const NO_REMINDERS: Reminder[] = [];
+
+/**
+ * Reminders for one target (todo/event) plus the global defaults.
+ * `setOffsets` replaces the target's reminders (max 5, NOTI-7).
+ */
+export function useReminders(targetType?: 'todo' | 'event', targetId?: string) {
+  const c = useTarryClient();
+  const state = useStore(c.reminders);
+  const reminders = useMemo(
+    () => (targetType && targetId ? state.reminders.filter((r) => r.target_type === targetType && r.target_id === targetId) : NO_REMINDERS),
+    [state.reminders, targetType, targetId],
+  );
+  const setOffsets = useCallback(
+    (offsets: number[]) => {
+      if (!targetType || !targetId) return Promise.resolve();
+      return c.reminders.setForTarget(targetType, targetId, offsets);
+    },
+    [c, targetType, targetId],
+  );
+  return {
+    reminders,
+    all: state.reminders,
+    defaults: state.defaults,
+    max: MAX_REMINDERS_PER_ITEM,
+    setOffsets,
+    setForTarget: c.reminders.setForTarget,
+    setDefaults: c.reminders.setDefaults,
+  };
+}
+
+export function useBookmarks() {
+  const c = useTarryClient();
+  const state = useStore(c.bookmarks);
+  return {
+    ...state,
+    create: c.bookmarks.create,
+    setRead: c.bookmarks.setRead,
+    move: c.bookmarks.move,
+    remove: c.bookmarks.remove,
+    createCategory: c.bookmarks.createCategory,
+    renameCategory: c.bookmarks.renameCategory,
+    mergeCategories: c.bookmarks.mergeCategories,
+    removeCategory: c.bookmarks.removeCategory,
+  };
+}
+
+export function useCalendar() {
+  const c = useTarryClient();
+  const state = useStore(c.calendar);
+  return {
+    ...state,
+    connectGoogle: c.calendar.connectGoogle,
+    create: c.calendar.create,
+    update: c.calendar.update,
+    remove: c.calendar.remove,
+  };
+}
+
+export type MemoryView =
+  | { kind: 'offline' }
+  | { kind: 'disabled' }
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'ready' };
+
+/** Memory list/search/delete, routed through the Core. Read is disabled while Core is offline. */
+export function useMemory() {
+  const c = useTarryClient();
+  const core = useStore(c.core);
+  const [query, setQuery] = useState('');
+  const [items, setItems] = useState<MemoryItem[]>([]);
+  const [view, setView] = useState<MemoryView>({ kind: 'loading' });
+  const seq = useRef(0);
+
+  const readable = core.coreOnline && core.memoryStatus === 'ready';
+
+  const load = useCallback(async () => {
+    const mine = ++seq.current;
+    if (!core.coreOnline) return setView({ kind: 'offline' });
+    if (core.memoryStatus !== 'ready') return setView({ kind: 'disabled' });
+    setView({ kind: 'loading' });
+    try {
+      const q = query.trim();
+      const res = q ? await c.memory.search(q) : await c.memory.list();
+      if (mine !== seq.current) return;
+      setItems(res);
+      setView({ kind: 'ready' });
+    } catch (e) {
+      if (mine !== seq.current) return;
+      setView({ kind: 'error', message: e instanceof Error ? e.message : '기억을 불러오지 못했어요' });
+    }
+  }, [c, core.coreOnline, core.memoryStatus, query]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void load(), query ? 200 : 0);
+    return () => clearTimeout(t);
+  }, [load, query]);
+
+  const remove = useCallback(
+    async (id: string) => {
+      await c.memory.remove(id);
+      setItems((l) => l.filter((m) => m.id !== id));
+    },
+    [c],
+  );
+
+  return { items, view, readable, query, setQuery, remove, reload: load };
+}
+
+export function useSubscription() {
+  const c = useTarryClient();
+  return useStore(c.subscription);
+}
+
+export function useSettings() {
+  const c = useTarryClient();
+  const state = useStore(c.settings);
+  return {
+    ...state,
+    addWorkspaceFolder: c.settings.addWorkspaceFolder,
+    removeWorkspaceFolder: c.settings.removeWorkspaceFolder,
+    setAutoStart: c.settings.setAutoStart,
+  };
+}
+
+export function useMockControls(): TarryClient['mockControls'] {
+  return useTarryClient().mockControls;
+}

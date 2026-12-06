@@ -1,0 +1,147 @@
+import type { FileTransfer } from '@tarry/shared';
+import { TarryError, toTarryError, unwrap, unwrapMaybe } from './errors.js';
+import type { BinaryLike, ClientContext, RelayClient, RelayUploadInput } from './types.js';
+
+/** FILE-7 */
+export const MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+export interface SendFileInput {
+  data: BinaryLike;
+  fileName: string;
+  mimeType?: string;
+}
+
+export interface FileReceipt {
+  transferId: string;
+  /** Devices that have not acknowledged yet (empty once expired). */
+  pendingDeviceIds: string[];
+  /** FILE-5: not received within 72 h. */
+  expired: boolean;
+  /** Milliseconds until the relay deletes the file (0 when expired). */
+  expiresInMs: number;
+}
+
+export interface FilesApi {
+  /** FILE-1/7: uploads through the injected RelayClient; returns the transfer id to attach to a chat message. */
+  send(input: SendFileInput): Promise<{ transferId: string }>;
+  /** Downloads a transfer and acknowledges it for this device (FILE-2). */
+  receive(transferId: string): Promise<Uint8Array>;
+  /** `file_transfers` row (mirrored by the relay worker). */
+  getTransfer(transferId: string): Promise<FileTransfer | null>;
+  listTransfers(): Promise<FileTransfer[]>;
+}
+
+export function receiptOf(t: FileTransfer, now: number = Date.now()): FileReceipt {
+  const exp = Date.parse(t.expires_at);
+  const expired = exp <= now;
+  return {
+    transferId: t.id,
+    pendingDeviceIds: expired ? [] : t.target_device_ids.filter((d) => !t.acked_device_ids.includes(d)),
+    expired,
+    expiresInMs: Math.max(0, exp - now),
+  };
+}
+
+function sizeOf(data: BinaryLike): number {
+  if (data instanceof Uint8Array) return data.byteLength;
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  return data.size;
+}
+
+export function createFilesApi(ctx: ClientContext): FilesApi {
+  const relay = (): RelayClient => {
+    if (!ctx.relay) throw new TarryError('relay_unavailable', 'no relay client configured');
+    return ctx.relay;
+  };
+
+  return {
+    async send(input) {
+      if (sizeOf(input.data) > MAX_FILE_BYTES) throw new TarryError('file_too_large');
+      const key = await ctx.keyStore.getDeviceKey();
+      const upload: RelayUploadInput = {
+        data: input.data,
+        fileName: input.fileName,
+        ...(input.mimeType ? { mimeType: input.mimeType } : {}),
+        ...(key?.deviceId ? { uploaderDeviceId: key.deviceId } : {}),
+      };
+      try {
+        const { id } = await relay().upload(upload);
+        return { transferId: id };
+      } catch (e) {
+        throw e instanceof TarryError ? e : toTarryError(e);
+      }
+    },
+
+    async receive(transferId) {
+      const r = relay();
+      const key = await ctx.keyStore.getDeviceKey();
+      if (!key?.deviceId) throw new TarryError('device_not_registered');
+      const bytes = await r.download(transferId);
+      await r.ack(transferId, key.deviceId);
+      return bytes;
+    },
+
+    async getTransfer(transferId) {
+      const res = await ctx.supabase.from('file_transfers').select('*').eq('id', transferId).maybeSingle();
+      return unwrapMaybe(res) as unknown as FileTransfer | null;
+    },
+
+    async listTransfers() {
+      const res = await ctx.supabase.from('file_transfers').select('*').order('created_at', { ascending: false });
+      return unwrap(res) as unknown as FileTransfer[];
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Minimal fetch relay (docs/ARCHITECTURE.md "File relay"). Replace with the real relay client when it ships:
+// that one adds client-side AES-GCM encryption (FILE-6), which this fallback does NOT do.
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface FetchRelayOptions {
+  relayUrl: string;
+  /** Returns a relay bearer token (edge function `relay-token`). */
+  getToken: () => Promise<string>;
+  fetch?: typeof fetch;
+}
+
+export function createFetchRelayClient(opts: FetchRelayOptions): RelayClient {
+  const f = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const base = opts.relayUrl.replace(/\/+$/, '');
+
+  async function call(path: string, init: RequestInit & { headers?: Record<string, string> }): Promise<Response> {
+    const token = await opts.getToken();
+    const res = await f(`${base}${path}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new TarryError('relay_unavailable', `relay ${path} -> ${res.status}`);
+    return res;
+  }
+
+  return {
+    async upload({ data, fileName, mimeType, uploaderDeviceId }) {
+      const body =
+        data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());
+      const res = await call('/files', {
+        method: 'POST',
+        body: body as BodyInit,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(fileName),
+          ...(mimeType ? { 'X-File-Type': mimeType } : {}),
+          ...(uploaderDeviceId ? { 'X-Device-Id': uploaderDeviceId } : {}),
+        },
+      });
+      const json = (await res.json()) as { id?: unknown };
+      if (typeof json.id !== 'string') throw new TarryError('relay_unavailable', 'relay returned no transfer id');
+      return { id: json.id };
+    },
+
+    async download(transferId) {
+      const res = await call(`/files/${encodeURIComponent(transferId)}`, { method: 'GET' });
+      return new Uint8Array(await res.arrayBuffer());
+    },
+
+    async ack(transferId, deviceId) {
+      await call(`/files/${encodeURIComponent(transferId)}/ack`, { method: 'POST', headers: { 'X-Device-Id': deviceId } });
+    },
+  };
+}

@@ -1,0 +1,847 @@
+/**
+ * `TarryPorts` backed by `@tarry/client` (Supabase + Realtime + AG-UI) and its TanStack Query cache.
+ * Screens never see the client: they use the hooks in `./hooks.ts`, which read these ports.
+ */
+import type { QueryClient } from '@tanstack/react-query';
+import {
+  TarryError,
+  buildChatItems,
+  deriveCoreStatus,
+  describeError,
+  deriveSubscriptionStatus,
+  type ChatItem,
+  type TarryClient,
+  type ToolCallView,
+} from '@tarry/client';
+import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
+import type { SurfaceStore } from '@tarry/a2ui';
+import {
+  MemoryStatusSchema,
+  type AgentJob,
+  type Bookmark,
+  type CalendarEvent,
+  type Conversation,
+  type Device,
+  type Message,
+  type Profile,
+  type Reminder,
+  type ReminderDefaults,
+  type Todo,
+  type UiSurface,
+} from '@tarry/shared';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
+import { parseUrlParams } from '@/lib/urlParams';
+import { currentPlatform } from '@/native/pairing';
+import { readLocalFile } from '@/native/fileTransfer';
+import {
+  summarizePlan,
+  type AuthState,
+  type BookmarksState,
+  type CalendarState,
+  type ChatAttachment,
+  type ChatMessage,
+  type CoreStatus,
+  type DevicesState,
+  type MemoryItem,
+  type MemoryState,
+  type PlanSummary,
+  type ProfileState,
+  type RemindersState,
+  type Result,
+  type Store,
+  type TarryPorts,
+  type TodosState,
+  type ToolCallSummary,
+} from './ports';
+import { derive, fromExternal, queryStore, type Snap } from './queryStore';
+import { createStore, type MutableStore } from './store';
+
+export interface ClientPortsDeps {
+  client: TarryClient;
+  queryClient: QueryClient;
+  /** `devices.id` of this install, kept in sync with the keychain. */
+  initialDeviceId?: string | null;
+}
+
+const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
+const okVoid = (): Result => ({ ok: true, value: undefined });
+const fail = (error: string): Result<never> => ({ ok: false, error });
+
+async function attempt<T>(fn: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return ok(await fn());
+  } catch (e) {
+    return fail(describeError(e));
+  }
+}
+
+const isoNow = () => new Date().toISOString();
+
+const GOOGLE_REDIRECT_PATH = 'google-callback';
+
+/** Korean one-liner for an agent tool call (`ToolCallChip`). */
+export function toolLabel(name: string, detail?: string): string {
+  const base: Record<string, string> = {
+    render_ui: '화면 그리기',
+    create_todo: '할 일 만들기',
+    update_todo: '할 일 고치기',
+    create_event: '일정 만들기',
+    update_event: '일정 고치기',
+    save_bookmark: '북마크 저장',
+    list_todos: '할 일 확인',
+    list_events: '일정 확인',
+    list_bookmarks: '북마크 확인',
+    memory_search: '기억 찾기',
+    memory_list: '기억 불러오기',
+    memory_delete: '기억 지우기',
+    memory_add: '기억하기',
+  };
+  const short = name.replace(/^mcp__[^_]+__/, '');
+  const label = base[short] ?? short.replace(/_/g, ' ');
+  return detail && short !== 'render_ui' && detail.length <= 60 ? `${label} · ${detail}` : label;
+}
+
+function toToolCall(c: ToolCallView): ToolCallSummary {
+  return { id: c.id, name: c.name, label: toolLabel(c.name), status: c.status };
+}
+
+// ---- stable "empty" values so snapshots keep identity ---------------------------------------------------------
+
+const EMPTY: never[] = [];
+
+export function createClientPorts({ client, queryClient: qc, initialDeviceId }: ClientPortsDeps): TarryPorts {
+  const supabase = client.supabase;
+
+  // ---- auth ------------------------------------------------------------------------------------------------
+
+  const authStore = createStore<AuthState>({ status: 'loading', session: null });
+  // state kept outside the query cache that belongs to one account: cleared whenever the account changes
+  const accountResets: (() => void)[] = [];
+  const applySession = (s: { user: { id: string; email?: string | undefined } } | null) => {
+    const prev = authStore.getSnapshot();
+    if ((prev.session?.userId ?? null) !== (s?.user.id ?? null)) accountResets.forEach((reset) => reset());
+    if (!s) {
+      if (prev.status !== 'signedOut') authStore.set({ status: 'signedOut', session: null });
+      return;
+    }
+    if (prev.status === 'signedIn' && prev.session?.userId === s.user.id && prev.session.email === (s.user.email ?? '')) return;
+    authStore.set({ status: 'signedIn', session: { userId: s.user.id, email: s.user.email ?? '' } });
+  };
+  client.auth.getSession().then(applySession, () => applySession(null));
+  client.auth.onAuthStateChange((_e, session) => applySession(session));
+
+  // ---- device id (keychain) ----------------------------------------------------------------------------------
+
+  const deviceIdStore: MutableStore<string | null | undefined> = createStore<string | null | undefined>(initialDeviceId);
+  if (initialDeviceId === undefined) {
+    client.keyStore.getDeviceKey().then(
+      (k) => deviceIdStore.set(k?.deviceId ?? null),
+      () => deviceIdStore.set(null),
+    );
+  }
+
+  // ---- shared queries --------------------------------------------------------------------------------------------
+
+  const devicesQ = queryStore<Device[]>(qc, { queryKey: [...qk.deviceList, false], queryFn: () => client.devices.list({ includeRevoked: false }) });
+  const todosQ = queryStore<Todo[]>(qc, { queryKey: qk.todoList, queryFn: () => client.todos.list() });
+  const todoCatsQ = queryStore(qc, { queryKey: qk.todoCategories, queryFn: () => client.todos.listCategories() });
+  const bookmarksQ = queryStore<Bookmark[]>(qc, { queryKey: qk.bookmarkList, queryFn: () => client.bookmarks.list() });
+  const bookmarkCatsQ = queryStore(qc, { queryKey: qk.bookmarkCategories, queryFn: () => client.bookmarks.listCategories() });
+  const conversationsQ = queryStore<Conversation[]>(qc, { queryKey: qk.conversations, queryFn: () => client.chat.listConversations() });
+  const pendingJobsQ = queryStore<AgentJob[]>(qc, { queryKey: [...qk.jobs, 'pending'], queryFn: () => client.jobs.listPending() });
+  const googleQ = queryStore(qc, { queryKey: qk.google, queryFn: () => client.calendar.googleStatus() });
+  const reminderDefaultsQ = queryStore<ReminderDefaults>(qc, { queryKey: qk.reminderDefaults, queryFn: () => client.reminders.getDefaults() });
+  const allRemindersQ = queryStore<Reminder[]>(qc, {
+    queryKey: [...qk.reminders, 'all'],
+    queryFn: async () => {
+      const res = await supabase.from('reminders').select('*');
+      if (res.error) throw new TarryError('unknown', res.error.message, res.error);
+      return res.data as unknown as Reminder[];
+    },
+  });
+  const profileQ = queryStore(qc, { queryKey: qk.profile, queryFn: () => client.profile.get() });
+  const userProfileQ = queryStore<Profile | null>(qc, {
+    queryKey: [...qk.profile, 'user'],
+    queryFn: async () => {
+      const id = await client.ctx.userId();
+      const res = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
+      if (res.error) throw new TarryError('unknown', res.error.message, res.error);
+      return (res.data as unknown as Profile | null) ?? null;
+    },
+  });
+  const subscriptionQ = queryStore(qc, { queryKey: qk.subscription, queryFn: () => client.subscription.getStatus() });
+
+  /** Realtime does not cover ui_surfaces for our combined chat key: refetch when surfaces / jobs change. */
+  client.realtime.addListener({
+    onDbChange: (change) => {
+      if (change.table === 'ui_surfaces') void qc.invalidateQueries({ queryKey: [...qk.chat, 'port'] });
+    },
+  });
+
+  // ---- devices ---------------------------------------------------------------------------------------------------
+
+  const devicesState = derive<DevicesState>([devicesQ, deviceIdStore], ([d, id]) => {
+    const snap = d as Snap<Device[]>;
+    const deviceId = id as string | null | undefined;
+    const devices = snap.data ?? (EMPTY as Device[]);
+    const mine = deviceId ? devices.find((x) => x.id === deviceId && !x.revoked_at) : undefined;
+    return { loading: snap.loading || deviceId === undefined, devices, thisDeviceId: mine ? mine.id : null };
+  });
+
+  const invalidateDevices = () => qc.invalidateQueries({ queryKey: qk.devices });
+
+  // ---- core status -------------------------------------------------------------------------------------------------
+
+  const engineOverride = createStore<{ engine: CoreStatus['engine']; sharedEngine: CoreStatus['engine'] } | null>(null);
+  const clock = ((): Store<number> => {
+    let now = Date.now();
+    const listeners = new Set<() => void>();
+    let timer: ReturnType<typeof setInterval> | null = null;
+    return {
+      getSnapshot: () => now,
+      subscribe(l) {
+        listeners.add(l);
+        if (!timer) {
+          timer = setInterval(() => {
+            now = Date.now();
+            listeners.forEach((fn) => fn());
+          }, 15_000);
+        }
+        return () => {
+          listeners.delete(l);
+          if (listeners.size === 0 && timer) {
+            clearInterval(timer);
+            timer = null;
+          }
+        };
+      },
+    };
+  })();
+  const liveStore = fromExternal(client.live.subscribe, client.live.getSnapshot);
+
+  const coreState = derive<CoreStatus>([devicesQ, liveStore, clock, pendingJobsQ, engineOverride], ([d, live, now, pending, override]) => {
+    const devices = (d as Snap<Device[]>).data ?? (EMPTY as Device[]);
+    const shared = (live as ReturnType<typeof client.live.getSnapshot>).shared;
+    const core = deriveCoreStatus(devices, now as number);
+    const queued = ((pending as Snap<AgentJob[]>).data ?? []).filter((j) => j.status === 'queued').length;
+    const parsedMemory = MemoryStatusSchema.safeParse(core.core?.memory_status);
+    const ov = override as { engine: CoreStatus['engine']; sharedEngine: CoreStatus['engine'] } | null;
+    // a local engine choice stays until the runtime reports a different engine than the one we saw when choosing
+    const engine = ov && ov.sharedEngine === shared.engine ? ov.engine : shared.engine;
+    return {
+      online: core.online,
+      hasCore: core.core !== null,
+      coreName: core.core?.name ?? null,
+      engine,
+      availableEngines: shared.availableEngines,
+      queueLength: Math.max(shared.queueLength, queued),
+      memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
+      lastSeenAt: core.lastSeenAt,
+    };
+  });
+
+  // ---- chat ---------------------------------------------------------------------------------------------------------
+
+  interface PortChatData {
+    messages: Message[];
+    surfaces: UiSurface[];
+  }
+
+  const localMessages = createStore<Record<string, ChatMessage[]>>({});
+  /** Attachments of messages sent from this phone, by message id (the DB row has no attachment info). */
+  const sentAttachments = new Map<string, ChatAttachment[]>();
+  const surfaceCache = new Map<string, { sig: string; store: SurfaceStore }>();
+  const messageStores = new Map<string, Store<ChatMessage[]>>();
+  let ensuring: Promise<Conversation> | null = null;
+
+  const mapItem = (item: ChatItem, jobs: readonly AgentJob[]): ChatMessage => {
+    let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
+    if (attachments.length === 0 && item.messageId && item.role === 'user') {
+      const job = jobs.find((j) => j.message_id === item.messageId);
+      const ids = (job?.payload as { attachment_transfer_ids?: unknown } | null)?.attachment_transfer_ids;
+      if (Array.isArray(ids)) {
+        attachments = ids
+          .filter((x): x is string => typeof x === 'string')
+          .map((id) => ({ id, name: '첨부 파일', mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+      }
+    }
+    return {
+      id: item.key,
+      role: item.role,
+      content: item.text,
+      status: item.status,
+      createdAt: item.createdAt ?? isoNow(),
+      engine: null,
+      toolCalls: item.toolCalls.map(toToolCall),
+      attachments,
+      surfaceIds: item.surfaceIds,
+      surfaces: item.surfaces,
+      delivery: item.delivery === 'queued' ? 'queued' : item.delivery === 'failed' ? 'failed' : 'sent',
+    };
+  };
+
+  const messagesOf = (conversationId: string): Store<ChatMessage[]> => {
+    const existing = messageStores.get(conversationId);
+    if (existing) return existing;
+    const dataQ = queryStore<PortChatData>(qc, {
+      queryKey: [...qk.chat, 'port', conversationId],
+      queryFn: async () => {
+        const page = await client.chat.listMessages(conversationId, { limit: 60 });
+        const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
+        const surfaces = ids.length > 0 ? await client.chat.listSurfaces(ids) : [];
+        return { messages: page.messages, surfaces };
+      },
+    });
+    const jobsQ = queryStore<AgentJob[]>(qc, { queryKey: qk.jobsFor(conversationId), queryFn: () => client.jobs.listRecent(conversationId) });
+    const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages], ([d, j, l, local]) => {
+      const data = (d as Snap<PortChatData>).data;
+      const jobs = (j as Snap<AgentJob[]>).data ?? (EMPTY as AgentJob[]);
+      const live = l as ReturnType<typeof client.live.getSnapshot>;
+      const runs: Record<string, (typeof live.runs)[string]> = {};
+      const order: string[] = [];
+      for (const id of live.order) {
+        const run = live.runs[id];
+        if (run && runBelongsTo(run, conversationId)) {
+          runs[id] = run;
+          order.push(id);
+        }
+      }
+      const items = buildChatItems({ messages: data?.messages ?? [], surfaceRows: data?.surfaces ?? [], runs, runOrder: order, jobs });
+      // keep SurfaceStore identity across recomputes (their local UI state lives per store)
+      const byMessage = new Map<string, UiSurface[]>();
+      for (const row of data?.surfaces ?? []) byMessage.set(row.message_id, [...(byMessage.get(row.message_id) ?? []), row]);
+      const mapped = items.map((item) => {
+        const msg = mapItem(item, jobs);
+        const rows = item.messageId ? byMessage.get(item.messageId) : undefined;
+        if (rows && item.surfaces) {
+          const sig = rows.map((r) => `${r.id}:${r.updated_at}`).join('|');
+          const cached = surfaceCache.get(item.messageId as string);
+          if (cached && cached.sig === sig) msg.surfaces = cached.store;
+          else surfaceCache.set(item.messageId as string, { sig, store: item.surfaces });
+        }
+        return msg;
+      });
+      const pending = (local as Record<string, ChatMessage[]>)[conversationId] ?? [];
+      return pending.length > 0 ? [...mapped, ...pending] : mapped;
+    });
+    messageStores.set(conversationId, store);
+    return store;
+  };
+
+  const invalidateChat = () => Promise.all([qc.invalidateQueries({ queryKey: qk.chat }), qc.invalidateQueries({ queryKey: qk.jobs })]);
+
+  // ---- todos ---------------------------------------------------------------------------------------------------------
+
+  const todosState = derive<TodosState>([todosQ, todoCatsQ], ([t, c]) => {
+    const ts = t as Snap<Todo[]>;
+    const cs = c as Snap<TodosState['categories']>;
+    return { loading: ts.loading || cs.loading, todos: ts.data ?? (EMPTY as Todo[]), categories: cs.data ?? (EMPTY as TodosState['categories']) };
+  });
+
+  const offsetsToSpec = (offsets: number[] | undefined) => (offsets === undefined ? ('default' as const) : offsets.length === 0 ? ('none' as const) : offsets);
+  const planOf = (outcome: { plan: Parameters<typeof summarizePlan>[0] } | null): PlanSummary | null => (outcome ? summarizePlan(outcome.plan) : null);
+  const invalidateReminders = () => qc.invalidateQueries({ queryKey: qk.reminders });
+
+  /** Reminder offsets of todos deleted in this session, for "undo" (`restoreTodo`). */
+  const deletedTodoReminders = new Map<string, number[]>();
+  accountResets.push(() => deletedTodoReminders.clear());
+
+  const requireTodo = async (id: string): Promise<Todo> => {
+    const t = await client.todos.get(id);
+    if (!t) throw new TarryError('validation', '할 일을 찾을 수 없어요');
+    return t;
+  };
+  const requireEvent = async (id: string): Promise<CalendarEvent> => {
+    const e = await client.calendar.get(id);
+    if (!e) throw new TarryError('validation', '일정을 찾을 수 없어요');
+    return e;
+  };
+
+  async function applyExplicitReminders(type: 'todo' | 'event', id: string, targetAt: string | null, offsets: number[]) {
+    await client.reminders.clear(type, id);
+    if (!targetAt) return null;
+    const outcome = await client.reminders.createFor({ type, id, targetAt }, offsets.length === 0 ? 'none' : offsets);
+    await invalidateReminders();
+    return outcome;
+  }
+
+  // ---- calendar ------------------------------------------------------------------------------------------------------
+
+  const calendarWindow = () => {
+    const from = new Date();
+    from.setHours(0, 0, 0, 0);
+    from.setMonth(from.getMonth() - 2, 1);
+    const to = new Date(from);
+    to.setMonth(to.getMonth() + 16);
+    return { from: from.toISOString(), to: to.toISOString() };
+  };
+  const win = calendarWindow();
+  const eventsQ = queryStore<CalendarEvent[]>(qc, { queryKey: qk.events(win.from, win.to), queryFn: () => client.calendar.list(win) });
+  const calendarState = derive<CalendarState>([googleQ, eventsQ], ([g, e]) => {
+    const gs = g as Snap<{ account: CalendarState['google'] }>;
+    const es = e as Snap<CalendarEvent[]>;
+    return { loading: gs.loading || (gs.data?.account ? es.loading : false), google: gs.data?.account ?? null, events: es.data ?? (EMPTY as CalendarEvent[]) };
+  });
+
+  // ---- memory --------------------------------------------------------------------------------------------------------
+
+  const memoryStore = createStore<MemoryState>({ status: 'idle', items: [], query: '', error: null });
+  let memoryRequest = 0;
+  accountResets.push(() => {
+    memoryRequest += 1; // an answer still on its way belongs to the previous account
+    memoryStore.set({ status: 'idle', items: [], query: '', error: null });
+  });
+  const toItem = (p: { pagePath: string; title?: string | undefined; excerpt?: string | undefined; updatedAt?: string | undefined; project?: string | undefined }): MemoryItem => ({
+    path: p.pagePath,
+    title: p.title ?? p.pagePath.split('/').pop() ?? p.pagePath,
+    snippet: p.excerpt ?? '',
+    project: p.project ?? '',
+    updatedAt: p.updatedAt ?? '',
+  });
+
+  // ---- profile ---------------------------------------------------------------------------------------------------------
+
+  const profileState = derive<ProfileState>([profileQ, userProfileQ], ([a, p]) => {
+    const agent = (a as Snap<ProfileState['agent']>).data;
+    const prof = (p as Snap<Profile | null>).data ?? null;
+    return {
+      loading: !agent && (a as Snap<unknown>).loading,
+      profile: prof,
+      agent: agent ?? { user_id: '', name: '태리', image_url: null, preset_id: 'dog-01', updated_at: isoNow() },
+    };
+  });
+
+  return {
+    auth: {
+      state: authStore,
+      signInWithPassword: (email, password) => attempt(async () => void (await client.auth.signInWithPassword(email.trim(), password))),
+      signUp: (email, password) =>
+        attempt(async () => {
+          const res = await client.auth.signUp(email.trim(), password, { redirectTo: Linking.createURL('auth/callback') });
+          return { needsEmailConfirmation: res.needsEmailConfirmation };
+        }),
+      requestEmailOtp: (email) => attempt(() => client.auth.sendEmailOtp(email.trim(), { redirectTo: Linking.createURL('auth/callback') })),
+      verifyEmailOtp: (email, code) =>
+        attempt(async () => {
+          try {
+            await client.auth.verifyEmailOtp(email.trim(), code.trim(), 'email');
+          } catch (first) {
+            // a sign-up confirmation code is of type `signup`
+            try {
+              await client.auth.verifyEmailOtp(email.trim(), code.trim(), 'signup');
+            } catch {
+              throw first;
+            }
+          }
+        }),
+      handleAuthCallbackUrl: (url) =>
+        attempt(async () => {
+          const params = parseUrlParams(url);
+          const err = params.error_description ?? params.error;
+          if (err) throw new TarryError('unknown', err);
+          const access = params.access_token;
+          const refresh = params.refresh_token;
+          const code = params.code;
+          const tokenHash = params.token_hash;
+          if (access && refresh) {
+            const { error } = await supabase.auth.setSession({ access_token: access, refresh_token: refresh });
+            if (error) throw error;
+          } else if (code) {
+            const { error } = await supabase.auth.exchangeCodeForSession(code);
+            if (error) throw error;
+          } else if (tokenHash) {
+            const type = (params.type ?? 'email') as 'email' | 'signup' | 'magiclink' | 'recovery' | 'invite' | 'email_change';
+            const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+            if (error) throw error;
+          } else {
+            throw new TarryError('validation', '로그인 정보가 없는 링크예요');
+          }
+        }),
+      async signOut() {
+        try {
+          await client.auth.signOut();
+        } finally {
+          applySession(null);
+        }
+      },
+    },
+
+    devices: {
+      state: devicesState,
+      pairWithCode: (code, device) =>
+        attempt(async () => {
+          const row = await client.devices.claimPairingCode({ code, name: device.name, deviceType: 'mobile', platform: device.platform ?? currentPlatform() });
+          deviceIdStore.set(row.id);
+          await invalidateDevices();
+          return { deviceId: row.id };
+        }),
+      async updatePushToken(token) {
+        const id = deviceIdStore.getSnapshot();
+        if (!id) return;
+        await client.devices.update(id, { push_token: token });
+      },
+      revokeDevice: (deviceId) =>
+        attempt(async () => {
+          await client.devices.revoke(deviceId);
+          await invalidateDevices();
+        }),
+      requestForceReleaseCode: (password) => attempt(() => client.auth.startReauth({ password })),
+      forceReleaseCore: ({ emailCode }) =>
+        attempt(async () => {
+          await client.auth.completeReauth({ code: emailCode });
+          await client.devices.forceReleaseCore(client.auth);
+          await invalidateDevices();
+        }),
+    },
+
+    core: {
+      state: coreState,
+      async selectEngine(engine) {
+        const shared = client.live.getSnapshot().shared;
+        const from = shared.engine ?? shared.availableEngines.find((e) => e !== engine) ?? 'claude-code';
+        engineOverride.set({ engine, sharedEngine: shared.engine });
+        if (from === engine) return;
+        try {
+          await client.chat.requestEngineSwitch({ conversationId: null, from, to: engine });
+          void qc.invalidateQueries({ queryKey: qk.jobs });
+        } catch (e) {
+          engineOverride.set(null);
+          throw e;
+        }
+      },
+    },
+
+    chat: {
+      conversations: derive<Conversation[]>([conversationsQ], ([c]) => (c as Snap<Conversation[]>).data ?? (EMPTY as Conversation[])),
+      messages: messagesOf,
+      async createConversation() {
+        const c = await client.chat.createConversation();
+        await qc.invalidateQueries({ queryKey: qk.conversations });
+        return c;
+      },
+      ensureConversation() {
+        // one in flight at a time: remounts / strict-mode effects must not create several empty conversations
+        ensuring ??= (async () => {
+          const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: () => client.chat.listConversations(), staleTime: 0 });
+          const first = list[0];
+          if (first) return first;
+          const c = await client.chat.createConversation();
+          await qc.invalidateQueries({ queryKey: qk.conversations });
+          return c;
+        })().finally(() => {
+          ensuring = null;
+        });
+        return ensuring;
+      },
+      async send({ conversationId, text, engine, attachments }) {
+        const files = attachments ?? [];
+        const trimmed = text.trim();
+        if (!trimmed && files.length === 0) return fail('보낼 내용이 없어요');
+        const pendingId = `local:${client.ctx.newId()}`;
+        const localAtts: ChatAttachment[] = files.map((a) => ({
+          id: `${pendingId}:${a.uri}`,
+          name: a.name,
+          mimeType: a.mimeType,
+          size: a.size,
+          kind: a.kind,
+          uri: a.uri,
+          transfer: 'uploading',
+        }));
+        if (files.length > 0) {
+          const pending: ChatMessage = {
+            id: pendingId,
+            role: 'user',
+            content: trimmed,
+            status: 'complete',
+            createdAt: isoNow(),
+            engine: engine ?? null,
+            toolCalls: [],
+            attachments: localAtts,
+            surfaceIds: [],
+            delivery: 'sent',
+          };
+          localMessages.update((m) => ({ ...m, [conversationId]: [...(m[conversationId] ?? []), pending] }));
+        }
+        const dropPending = () =>
+          localMessages.update((m) => ({ ...m, [conversationId]: (m[conversationId] ?? []).filter((x) => x.id !== pendingId) }));
+        try {
+          const transferIds: string[] = [];
+          for (const a of files) {
+            const bytes = await readLocalFile(a.uri);
+            const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}) });
+            transferIds.push(transferId);
+          }
+          const res = await client.chat.sendMessage({
+            conversationId,
+            text: trimmed || (files.length > 0 ? '파일을 보냈어요' : ''),
+            ...(engine ? { engine } : {}),
+            ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+          });
+          if (files.length > 0) sentAttachments.set(res.message.id, localAtts.map((a) => ({ ...a, transfer: 'ready' as const })));
+          await invalidateChat();
+          dropPending();
+          return ok({ messageId: res.message.id });
+        } catch (e) {
+          dropPending();
+          return fail(describeError(e));
+        }
+      },
+      deleteConversation: (id) =>
+        attempt(async () => {
+          await client.chat.deleteConversation(id);
+          messageStores.delete(id);
+          await qc.invalidateQueries({ queryKey: qk.chat });
+        }),
+      deleteMessagesBefore: (conversationId, before) =>
+        attempt(async () => {
+          await client.chat.deleteMessagesBetween({ from: new Date(0), to: before, conversationId });
+          await qc.invalidateQueries({ queryKey: qk.chat });
+        }),
+    },
+
+    todos: {
+      state: todosState,
+      createTodo: (input) =>
+        attempt(async () => {
+          const res = await client.todos.create({
+            title: input.title,
+            categoryId: input.categoryId,
+            dueAt: input.dueAt,
+            reminders: offsetsToSpec(input.reminderOffsetsMin),
+          });
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.todos }), invalidateReminders()]);
+          return { todo: res.todo, plan: planOf(res.reminders) };
+        }),
+      updateTodo: (id, patch) =>
+        attempt(async () => {
+          const fields = {
+            ...(patch.title !== undefined ? { title: patch.title } : {}),
+            ...(patch.categoryId !== undefined ? { category_id: patch.categoryId } : {}),
+            ...(patch.dueAt !== undefined ? { due_at: patch.dueAt } : {}),
+          };
+          // an empty update is not a valid PostgREST request (reminder-only edits)
+          const todo = Object.keys(fields).length > 0 ? await client.todos.update(id, fields) : await requireTodo(id);
+          let plan: PlanSummary | null = null;
+          if (patch.reminderOffsetsMin) plan = planOf(await applyExplicitReminders('todo', id, todo.due_at, patch.reminderOffsetsMin));
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.todos }), invalidateReminders()]);
+          return { todo, plan };
+        }),
+      setDone: (id, done) => attempt(async () => void (await setTodoDoneOptimistic(qc, client, id, done))),
+      deleteTodo: (id) =>
+        attempt(async () => {
+          // the server drops a todo's reminders with it: remember them for "undo"
+          const offsets = await client.reminders.list('todo', id).then((rs) => rs.map((r) => r.offset_min), () => null);
+          await client.todos.delete(id);
+          if (offsets) deletedTodoReminders.set(id, offsets);
+          await qc.invalidateQueries({ queryKey: qk.todos });
+        }),
+      restoreTodo: (todo) =>
+        attempt(async () => {
+          const res = await supabase.from('todos').insert(todo as never);
+          if (res.error) throw new TarryError('unknown', res.error.message, res.error);
+          // the insert applied the default reminders: put back what the todo had (possibly none)
+          const offsets = deletedTodoReminders.get(todo.id);
+          deletedTodoReminders.delete(todo.id);
+          if (offsets) await applyExplicitReminders('todo', todo.id, todo.due_at, offsets);
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.todos }), invalidateReminders()]);
+        }),
+      createCategory: (name) =>
+        attempt(async () => {
+          const c = await client.todos.createCategory(name);
+          await qc.invalidateQueries({ queryKey: qk.todos });
+          return c;
+        }),
+      renameCategory: (id, name) =>
+        attempt(async () => {
+          await client.todos.updateCategory(id, { name });
+          await qc.invalidateQueries({ queryKey: qk.todos });
+        }),
+      deleteCategory: (id) =>
+        attempt(async () => {
+          await client.todos.deleteCategory(id);
+          await qc.invalidateQueries({ queryKey: qk.todos });
+        }),
+    },
+
+    reminders: {
+      state: derive<RemindersState>([reminderDefaultsQ, allRemindersQ], ([d, r]) => {
+        const defaults = (d as Snap<ReminderDefaults>).data?.offsets_min ?? [120];
+        const byTarget: Record<string, number[]> = {};
+        for (const row of (r as Snap<Reminder[]>).data ?? []) {
+          const key = `${row.target_type}:${row.target_id}`;
+          (byTarget[key] ??= []).push(row.offset_min);
+        }
+        for (const list of Object.values(byTarget)) list.sort((a, b) => b - a);
+        return { defaults, byTarget };
+      }),
+      setDefaults: (offsets) =>
+        attempt(async () => {
+          await client.reminders.setDefaults(offsets);
+          await qc.invalidateQueries({ queryKey: qk.reminderDefaults });
+        }),
+      setForTarget: (type, id, offsets) =>
+        attempt(async () => {
+          const target =
+            type === 'todo'
+              ? ((await client.todos.get(id))?.due_at ?? null)
+              : ((await client.calendar.get(id))?.start_at ?? null);
+          await applyExplicitReminders(type, id, target, offsets);
+        }),
+    },
+
+    bookmarks: {
+      state: derive<BookmarksState>([bookmarksQ, bookmarkCatsQ], ([b, c]) => {
+        const bs = b as Snap<Bookmark[]>;
+        const cs = c as Snap<BookmarksState['categories']>;
+        return { loading: bs.loading || cs.loading, bookmarks: bs.data ?? (EMPTY as Bookmark[]), categories: cs.data ?? (EMPTY as BookmarksState['categories']) };
+      }),
+      add: (url) =>
+        attempt(async () => {
+          const b = await client.bookmarks.create({ url });
+          await qc.invalidateQueries({ queryKey: qk.bookmarks });
+          return b;
+        }),
+      setRead: (id, isRead) =>
+        attempt(async () => {
+          await client.bookmarks.setRead(id, isRead);
+          await qc.invalidateQueries({ queryKey: qk.bookmarks });
+        }),
+      setCategory: (id, categoryId) =>
+        attempt(async () => {
+          await client.bookmarks.move(id, categoryId);
+          await qc.invalidateQueries({ queryKey: qk.bookmarks });
+        }),
+      remove: (id) =>
+        attempt(async () => {
+          await client.bookmarks.delete(id);
+          await qc.invalidateQueries({ queryKey: qk.bookmarks });
+        }),
+      createCategory: (name) =>
+        attempt(async () => {
+          const c = await client.bookmarks.createCategory(name);
+          await qc.invalidateQueries({ queryKey: qk.bookmarks });
+          return c;
+        }),
+      renameCategory: (id, name) =>
+        attempt(async () => {
+          await client.bookmarks.renameCategory(id, name);
+          await qc.invalidateQueries({ queryKey: qk.bookmarks });
+        }),
+    },
+
+    calendar: {
+      state: calendarState,
+      connectGoogle: () =>
+        attempt(async () => {
+          const redirect = Linking.createURL(GOOGLE_REDIRECT_PATH);
+          const url = await client.calendar.startGoogleOAuth(redirect);
+          const res = await WebBrowser.openAuthSessionAsync(url, redirect);
+          if (res.type !== 'success') throw new TarryError('validation', 'Google 연결을 취소했어요');
+          const status = parseUrlParams(res.url).status;
+          if (status !== 'success') throw new TarryError('unknown', 'Google 캘린더를 연결하지 못했어요. 다시 시도해 주세요');
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.google }), qc.invalidateQueries({ queryKey: qk.calendar })]);
+        }),
+      createEvent: (input) =>
+        attempt(async () => {
+          const res = await client.calendar.create({
+            title: input.title,
+            startAt: input.startAt,
+            endAt: input.endAt,
+            allDay: input.allDay,
+            description: input.description ?? null,
+            location: input.location ?? null,
+            reminders: offsetsToSpec(input.reminderOffsetsMin),
+          });
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.calendar }), invalidateReminders()]);
+          return { event: res.event, plan: planOf(res.reminders) };
+        }),
+      updateEvent: (id, input) =>
+        attempt(async () => {
+          const fields = {
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.location !== undefined ? { location: input.location } : {}),
+            ...(input.allDay !== undefined ? { allDay: input.allDay } : {}),
+            ...(input.startAt !== undefined ? { startAt: input.startAt } : {}),
+            ...(input.endAt !== undefined ? { endAt: input.endAt } : {}),
+          };
+          const event = Object.keys(fields).length > 0 ? await client.calendar.update(id, fields) : await requireEvent(id);
+          let plan: PlanSummary | null = null;
+          if (input.reminderOffsetsMin) plan = planOf(await applyExplicitReminders('event', id, event.start_at, input.reminderOffsetsMin));
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.calendar }), invalidateReminders()]);
+          return { event, plan };
+        }),
+      deleteEvent: (id) =>
+        attempt(async () => {
+          await client.calendar.delete(id);
+          await qc.invalidateQueries({ queryKey: qk.calendar });
+        }),
+    },
+
+    memory: {
+      state: memoryStore,
+      async load(query = '') {
+        const q = query.trim();
+        const core = coreState.getSnapshot();
+        const request = ++memoryRequest;
+        const set = (next: MemoryState) => {
+          if (request === memoryRequest) memoryStore.set(next);
+        };
+        if (!core.hasCore || !core.online) return set({ status: 'offline', items: memoryStore.getSnapshot().items, query: q, error: null });
+        if (core.memoryStatus !== 'ready' && core.memoryStatus !== 'starting') return set({ status: 'unavailable', items: [], query: q, error: null });
+        set({ status: 'loading', items: memoryStore.getSnapshot().items, query: q, error: null });
+        try {
+          const pages = q ? await client.memory.search(q) : (await client.memory.list()).pages;
+          set({ status: 'ready', items: pages.map(toItem), query: q, error: null });
+        } catch (e) {
+          if (e instanceof TarryError && e.code === 'core_offline') return set({ status: 'offline', items: [], query: q, error: null });
+          set({ status: 'error', items: [], query: q, error: describeError(e) });
+        }
+      },
+      remove: (path) =>
+        attempt(async () => {
+          await client.memory.delete(path);
+          memoryStore.update((s) => ({ ...s, items: s.items.filter((i) => i.path !== path) }));
+        }),
+    },
+
+    profile: {
+      state: profileState,
+      updateAgent: (input) =>
+        attempt(async () => {
+          if (input.name !== undefined) await client.profile.setName(input.name);
+          if (input.presetId !== undefined) await client.profile.setPreset(input.presetId as never);
+          if (input.imageUri !== undefined) {
+            const bytes = await readLocalFile(input.imageUri);
+            const ext = input.imageUri.split('?')[0]?.split('.').pop()?.toLowerCase();
+            const contentType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+            await client.profile.uploadAvatar({ data: bytes, contentType });
+          }
+          await qc.invalidateQueries({ queryKey: qk.profile });
+        }),
+      updateDisplayName: (name) =>
+        attempt(async () => {
+          const id = await client.ctx.userId();
+          const res = await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', id);
+          if (res.error) throw new TarryError('unknown', res.error.message, res.error);
+          await qc.invalidateQueries({ queryKey: qk.profile });
+        }),
+      deleteAccount: (password) =>
+        attempt(async () => {
+          const email = authStore.getSnapshot().session?.email;
+          if (!email) throw new TarryError('not_authenticated');
+          // re-authentication: the password must match before the account is erased
+          await client.auth.signInWithPassword(email, password);
+          const { error } = await supabase.functions.invoke('delete-account', { body: { confirm: true } });
+          if (error) throw error;
+          await client.auth.signOut().catch(() => undefined);
+          applySession(null);
+        }),
+    },
+
+    subscription: {
+      state: derive([subscriptionQ], ([s]) => (s as Snap<ReturnType<typeof deriveSubscriptionStatus>>).data?.subscription ?? null),
+    },
+  };
+}

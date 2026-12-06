@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - apps/*
+
+# pnpm 11 blocks dependency build scripts unless listed here.
+# Astryx's postinstall only prints a hint, so it stays off.
+allowBuilds:
+  esbuild: true
+  workerd: true
+  '@astryxdesign/core': false
+  '@parcel/watcher': false

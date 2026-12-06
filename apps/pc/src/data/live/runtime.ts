@@ -1,0 +1,282 @@
+/**
+ * Runtime sidecar lifecycle for the Core PC (apps/runtime README):
+ *  - builds the runtime's config (Supabase session, device id, workspace allowlist) and starts the
+ *    sidecar through Rust (which adds the keychain secrets),
+ *  - follows the NDJSON status lines (booting / ready / session / error / revoked / stopped),
+ *  - connects to the local SSE `/events` so AG-UI reaches this PC without the Realtime round trip,
+ *  - keeps the webview's and the runtime's Supabase sessions in sync (one refresh token family),
+ *  - `POST /control` for engine switching, config reloads and shutdown.
+ */
+import type { TarryClient as Sdk } from '@tarry/client';
+import type { Engine } from '@tarry/shared';
+import type { NativeApi, NativeUnsubscribe, RuntimeEvent, RuntimeSnapshot } from '../../native/bridge';
+import type { Store } from '../ports';
+import { createStore } from '../store';
+import type { LocalSettings } from './platform';
+
+export type RuntimePhase = 'stopped' | 'starting' | 'ready' | 'error' | 'revoked';
+
+export interface RuntimeView {
+  phase: RuntimePhase;
+  port: number | null;
+  /** Last fatal / startup error (Korean-friendly text from the runtime or Rust). */
+  error: string | null;
+  /** Why this device was released (`revoked` status line). */
+  revokedReason: string | null;
+  /** The local SSE stream is connected. */
+  sseConnected: boolean;
+  /** Most recent runtime log lines (stderr + non-JSON stdout). */
+  logs: string[];
+}
+
+export const INITIAL_RUNTIME_VIEW: RuntimeView = {
+  phase: 'stopped',
+  port: null,
+  error: null,
+  revokedReason: null,
+  sseConnected: false,
+  logs: [],
+};
+
+export interface RuntimeControllerDeps {
+  native: NativeApi;
+  sdk: Sdk;
+  supabaseUrl: string;
+  anonKey: string;
+  settings: Store<LocalSettings>;
+  getDeviceId(): string | null;
+  /** Called when the runtime reports `revoked`: forget the device id and refresh the device list. */
+  onRevoked(info: { reason: string | null; deviceId: string | null }): void;
+  /** Optional Ollama model override (dev / e2e). */
+  ollamaModel?: string;
+  EventSourceImpl?: typeof EventSource;
+  fetchImpl?: typeof fetch;
+}
+
+export interface RuntimeController extends Store<RuntimeView> {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  restart(): Promise<void>;
+  /** `POST /control`. Rejects when the runtime is not running or refuses. */
+  control(cmd: Record<string, unknown>): Promise<Record<string, unknown>>;
+  switchEngine(engine: Engine): Promise<void>;
+  /** Push changed settings (workspace allowlist) into the running runtime. */
+  reloadConfig(): Promise<void>;
+  /** Wire up native events; resolves once the first status snapshot was applied. */
+  attach(): Promise<void>;
+  /** The `RuntimeSnapshot` shape the UI already knows. */
+  snapshot(): RuntimeSnapshot;
+  dispose(): void;
+}
+
+export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeController {
+  const { native, sdk } = deps;
+  const store = createStore<RuntimeView>(INITIAL_RUNTIME_VIEW);
+  const fetchImpl = deps.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  let control: { port: number; token: string } | null = null;
+  let es: EventSource | null = null;
+  let offNative: NativeUnsubscribe | null = null;
+  let offAuth: (() => void) | null = null;
+  let lastSyncedRefresh: string | null = null;
+  let attached = false;
+
+  const set = (patch: Partial<RuntimeView>) => store.set({ ...store.getSnapshot(), ...patch });
+  const log = (line: string) => set({ logs: [...store.getSnapshot().logs, line].slice(-60) });
+
+  function closeSse() {
+    es?.close();
+    es = null;
+    set({ sseConnected: false });
+  }
+
+  function openSse(port: number, token: string) {
+    closeSse();
+    const Impl = deps.EventSourceImpl ?? (typeof EventSource === 'undefined' ? undefined : EventSource);
+    if (!Impl) return;
+    const source = new Impl(`http://127.0.0.1:${port}/events?token=${encodeURIComponent(token)}`);
+    source.onopen = () => set({ sseConnected: true });
+    source.onerror = () => set({ sseConnected: false });
+    source.onmessage = (m) => {
+      try {
+        sdk.live.ingest(JSON.parse(String(m.data)));
+      } catch {
+        /* ignore a malformed frame */
+      }
+    };
+    es = source;
+  }
+
+  async function buildConfig(): Promise<Record<string, unknown>> {
+    const { data } = await sdk.supabase.auth.getSession();
+    const session = data.session;
+    if (!session) throw new Error('로그인이 필요해요');
+    const deviceId = deps.getDeviceId();
+    if (!deviceId) throw new Error('이 PC가 Core Device로 등록되지 않았어요');
+    const s = deps.settings.getSnapshot();
+    lastSyncedRefresh = session.refresh_token;
+    return {
+      supabase: { url: deps.supabaseUrl, anonKey: deps.anonKey },
+      session: { accessToken: session.access_token, refreshToken: session.refresh_token },
+      device: { id: deviceId },
+      engines: {
+        ...(s.defaultEngine ? { defaultEngine: s.defaultEngine } : {}),
+        ...(deps.ollamaModel ? { ollamaModel: deps.ollamaModel } : {}),
+      },
+      workspaces: s.workspaceFolders,
+      http: { allowedOrigins: typeof window === 'undefined' ? [] : [window.location.origin] },
+      logLevel: 'info',
+    };
+  }
+
+  async function onStatus(status: Record<string, unknown>) {
+    switch (status.type) {
+      case 'booting':
+        set({ phase: 'starting', error: null });
+        break;
+      case 'ready': {
+        const port = Number(status.port);
+        const token = String(status.controlToken ?? '');
+        control = { port, token };
+        set({ phase: 'ready', port, error: null, revokedReason: null });
+        openSse(port, token);
+        break;
+      }
+      case 'session': {
+        const access = String(status.accessToken ?? '');
+        const refresh = String(status.refreshToken ?? '');
+        if (!access || !refresh || refresh === lastSyncedRefresh) break;
+        lastSyncedRefresh = refresh;
+        await sdk.supabase.auth.setSession({ access_token: access, refresh_token: refresh }).catch(() => undefined);
+        break;
+      }
+      case 'error':
+        if (status.fatal) set({ phase: 'error', error: String(status.message ?? '런타임 오류') });
+        else log(`error ${String(status.code ?? '')}: ${String(status.message ?? '')}`);
+        break;
+      case 'revoked': {
+        closeSse();
+        control = null;
+        const reason = String(status.reason ?? '');
+        set({ phase: 'revoked', port: null, revokedReason: reason || null, error: null });
+        deps.onRevoked({ reason: reason || null, deviceId: typeof status.deviceId === 'string' ? status.deviceId : null });
+        // the process is already exiting; make sure the Rust side is clean
+        void native.runtimeStop().catch(() => undefined);
+        break;
+      }
+      case 'stopped':
+        if (store.getSnapshot().phase !== 'revoked') set({ phase: 'stopped', port: null });
+        break;
+      default:
+        break; // `state`: shared state arrives through SSE / Realtime
+    }
+  }
+
+  function onNativeEvent(e: RuntimeEvent) {
+    if (e.kind === 'status') void onStatus(e.status);
+    else if (e.kind === 'log') log(e.line);
+    else if (e.kind === 'exit') {
+      closeSse();
+      control = null;
+      const cur = store.getSnapshot();
+      if (cur.phase === 'revoked') return;
+      if (e.code === 3) {
+        set({ phase: 'revoked', port: null });
+      } else if (e.expected || e.code === 0) {
+        set({ phase: 'stopped', port: null });
+      } else {
+        set({ phase: 'error', port: null, error: cur.error ?? `런타임이 예기치 않게 종료됐어요 (코드 ${e.code ?? '?'})` });
+      }
+    }
+  }
+
+  async function sendControl(cmd: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (!control) throw new Error('런타임이 실행 중이 아니에요');
+    const res = await fetchImpl(`http://127.0.0.1:${control.port}/control`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${control.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(cmd),
+    });
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || body.ok === false) throw new Error(typeof body.error === 'string' ? body.error : `control ${res.status}`);
+    return body;
+  }
+
+  const api: RuntimeController = {
+    getSnapshot: store.getSnapshot,
+    subscribe: store.subscribe,
+
+    async attach() {
+      if (attached) return;
+      attached = true;
+      offNative = await native.onRuntimeEvent(onNativeEvent);
+      // adopt a runtime that is already running (webview reload while the sidecar lives on)
+      const snap = await native.runtimeStatus();
+      if (snap.revoked) void onStatus(snap.revoked);
+      else if (snap.running && snap.ready) void onStatus(snap.ready);
+      else if (snap.running) set({ phase: 'starting' });
+      offAuth = sdk.auth.onAuthStateChange((event, session) => {
+        if (event !== 'TOKEN_REFRESHED' || !session || store.getSnapshot().phase !== 'ready') return;
+        if (session.refresh_token === lastSyncedRefresh) return;
+        lastSyncedRefresh = session.refresh_token;
+        void sendControl({
+          action: 'reload_config',
+          config: { session: { accessToken: session.access_token, refreshToken: session.refresh_token } },
+        }).catch((e) => log(`session sync failed: ${e instanceof Error ? e.message : String(e)}`));
+      });
+    },
+
+    async start() {
+      const cur = store.getSnapshot();
+      if (cur.phase === 'starting' || cur.phase === 'ready') return;
+      set({ phase: 'starting', error: null, revokedReason: null });
+      try {
+        await native.runtimeStart(await buildConfig());
+      } catch (e) {
+        set({ phase: 'error', error: e instanceof Error ? e.message : String(e) });
+        throw e;
+      }
+    },
+
+    async stop() {
+      if (control) {
+        await sendControl({ action: 'shutdown' }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      closeSse();
+      control = null;
+      await native.runtimeStop().catch(() => undefined);
+      if (store.getSnapshot().phase !== 'revoked') set({ phase: 'stopped', port: null });
+    },
+
+    async restart() {
+      await api.stop();
+      await api.start();
+    },
+
+    control: sendControl,
+
+    async switchEngine(engine) {
+      await sendControl({ action: 'switch_engine', engine });
+    },
+
+    async reloadConfig() {
+      if (store.getSnapshot().phase !== 'ready') return;
+      const cfg = await buildConfig();
+      // the secrets are Rust-owned and already in the running process; send only what can change here
+      await sendControl({ action: 'reload_config', config: { workspaces: cfg.workspaces } });
+    },
+
+    snapshot(): RuntimeSnapshot {
+      const v = store.getSnapshot();
+      const state = v.phase === 'revoked' ? 'stopped' : v.phase;
+      return { state, running: v.phase === 'starting' || v.phase === 'ready', lastStatus: null };
+    },
+
+    dispose() {
+      closeSse();
+      offNative?.();
+      offAuth?.();
+    },
+  };
+  return api;
+}

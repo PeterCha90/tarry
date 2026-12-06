@@ -1,0 +1,85 @@
+import type { Engine } from '@tarry/shared';
+import type { ToolContext } from '../tools/types.js';
+
+/** What adapters need from the run's event producer (see RunEmitter). */
+export interface AdapterSink {
+  appendText(delta: string): void;
+  toolStart(toolCallId: string, name: string): void;
+  toolArgs(toolCallId: string, delta: string): void;
+  toolEnd(toolCallId: string): void;
+  toolResult(toolCallId: string, content: string): void;
+  toolCall(toolCallId: string, name: string, args: unknown, result?: string): void;
+}
+
+export interface HistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface McpEndpoint {
+  url: string;
+  token: string;
+}
+
+export interface AdapterInput {
+  /** The user turn, already wrapped with memory / handoff context. */
+  prompt: string;
+  systemPrompt: string;
+  cwd: string;
+  /** Engine session to continue (claude --resume / codex resume). */
+  sessionId?: string | null;
+  /** Recent messages: used by Ollama (stateless) and when a session cannot be resumed. */
+  history?: HistoryMessage[];
+  /** MCP endpoint for engines that speak MCP; null for tool-less one-shot calls. */
+  mcp: McpEndpoint | null;
+  /** In-process tools for engines without MCP (Ollama). */
+  tools: ToolContext | null;
+  signal: AbortSignal;
+}
+
+export interface AdapterResult {
+  sessionId?: string;
+  /** Final answer text as reported by the engine (used when nothing was streamed). */
+  finalText?: string;
+  usage?: unknown;
+}
+
+export class EngineError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'unavailable' | 'auth' | 'failed' | 'aborted' | 'resume_failed' | 'timeout' = 'failed',
+  ) {
+    super(message);
+    this.name = 'EngineError';
+  }
+}
+
+export interface EngineInfo {
+  engine: Engine;
+  /** Installed (or reachable) AND usable (API key present). */
+  available: boolean;
+  installed: boolean;
+  version?: string;
+  path?: string;
+  models?: string[];
+  reason?: 'not_installed' | 'missing_api_key' | 'unreachable';
+}
+
+export interface EngineAdapter {
+  readonly name: Engine;
+  /** True when the engine can continue a previous session by id. */
+  readonly supportsResume: boolean;
+  detect(): Promise<EngineInfo>;
+  run(input: AdapterInput, sink: AdapterSink): Promise<AdapterResult>;
+}
+
+/** Cut long tool output before it is streamed (the full text stays with the engine). */
+export function clip(text: string, max = 16_000): string {
+  return text.length > max ? `${text.slice(0, max)}\n…[${text.length - max}자 생략]` : text;
+}
+
+export const TARRY_TOOL_PREFIX = 'mcp__tarry__';
+/** `mcp__tarry__create_todo` -> `create_todo` for display. */
+export function displayToolName(name: string): string {
+  return name.startsWith(TARRY_TOOL_PREFIX) ? name.slice(TARRY_TOOL_PREFIX.length) : name;
+}

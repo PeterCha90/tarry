@@ -1,0 +1,214 @@
+import { createMockPorts } from './mock';
+
+const NOW = Date.parse('2026-12-05T09:00:00.000Z');
+const HOUR = 3_600_000;
+
+function make(opts: Parameters<typeof createMockPorts>[0] = {}) {
+  return createMockPorts({ now: () => NOW, streamDelayMs: 0, latencyMs: 0, signedIn: true, ...opts });
+}
+
+describe('mock adapter: auth', () => {
+  it('signs in with a valid password and rejects short ones', async () => {
+    const { ports } = make({ signedIn: false });
+    expect(ports.auth.state.getSnapshot().status).toBe('signedOut');
+    const bad = await ports.auth.signInWithPassword('a@b.co', 'short');
+    expect(bad.ok).toBe(false);
+    const ok = await ports.auth.signInWithPassword('a@b.co', 'longenough');
+    expect(ok.ok).toBe(true);
+    expect(ports.auth.state.getSnapshot().session?.email).toBe('a@b.co');
+  });
+
+  it('verifies the email OTP', async () => {
+    const { ports } = make({ signedIn: false });
+    expect((await ports.auth.verifyEmailOtp('a@b.co', '000000')).ok).toBe(false);
+    expect((await ports.auth.verifyEmailOtp('a@b.co', '123456')).ok).toBe(true);
+    expect(ports.auth.state.getSnapshot().status).toBe('signedIn');
+  });
+});
+
+describe('mock adapter: todos + reminders (NOTI-9)', () => {
+  it('plans default 2h reminder for a due date far away', async () => {
+    const { ports } = make();
+    const res = await ports.todos.createTodo({ title: '보고서', categoryId: null, dueAt: new Date(NOW + 26 * HOUR).toISOString() });
+    expect(res.ok && res.value.plan?.schedule).toHaveLength(1);
+    expect(res.ok && res.value.plan?.skippedCount).toBe(0);
+  });
+
+  it('skips a reminder that is already past and reports remaining time', async () => {
+    const { ports } = make();
+    const res = await ports.todos.createTodo({ title: '곧 마감', categoryId: null, dueAt: new Date(NOW + HOUR).toISOString() });
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.plan?.skippedCount).toBe(1);
+    expect(res.value.plan?.schedule).toHaveLength(0);
+    expect(res.value.plan?.remainingText).toBe('1시간 뒤 마감이에요');
+  });
+
+  it('keeps the still-future reminders when only some are past', async () => {
+    const { ports } = make();
+    const res = await ports.todos.createTodo({ title: 'x', categoryId: null, dueAt: new Date(NOW + 90 * 60_000).toISOString(), reminderOffsetsMin: [1440, 120, 10] });
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.plan?.skippedCount).toBe(2);
+    expect(res.value.plan?.schedule.map((s) => s.offset_min)).toEqual([10]);
+  });
+
+  it('has no plan without a due date', async () => {
+    const { ports } = make();
+    const res = await ports.todos.createTodo({ title: '메모', categoryId: null, dueAt: null });
+    expect(res.ok && res.value.plan).toBeNull();
+  });
+
+  it('rejects more than 5 default reminders', async () => {
+    const { ports } = make();
+    expect((await ports.reminders.setDefaults([1, 2, 3, 4, 5, 6])).ok).toBe(false);
+    expect((await ports.reminders.setDefaults([10, 120])).ok).toBe(true);
+    expect(ports.reminders.state.getSnapshot().defaults).toEqual([120, 10]);
+  });
+
+  it('toggles, deletes and restores', async () => {
+    const { ports } = make();
+    const todo = ports.todos.state.getSnapshot().todos[0]!;
+    await ports.todos.setDone(todo.id, true);
+    expect(ports.todos.state.getSnapshot().todos.find((t) => t.id === todo.id)?.done).toBe(true);
+    await ports.todos.deleteTodo(todo.id);
+    expect(ports.todos.state.getSnapshot().todos.some((t) => t.id === todo.id)).toBe(false);
+    await ports.todos.restoreTodo(todo);
+    expect(ports.todos.state.getSnapshot().todos.some((t) => t.id === todo.id)).toBe(true);
+  });
+
+  it('deleting a category keeps its todos uncategorized', async () => {
+    const { ports } = make();
+    const cat = ports.todos.state.getSnapshot().categories[0]!;
+    await ports.todos.deleteCategory(cat.id);
+    const s = ports.todos.state.getSnapshot();
+    expect(s.categories.some((c) => c.id === cat.id)).toBe(false);
+    expect(s.todos.some((t) => t.category_id === cat.id)).toBe(false);
+  });
+});
+
+describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
+  it('queues messages while the Core is offline and drains them in order when it returns', async () => {
+    const { ports, controls } = make({ coreOnline: false });
+    const conv = ports.chat.conversations.getSnapshot()[0]!;
+    const store = ports.chat.messages(conv.id);
+    await ports.chat.send({ conversationId: conv.id, text: '첫 번째' });
+    await ports.chat.send({ conversationId: conv.id, text: '두 번째' });
+    const queued = store.getSnapshot().filter((m) => m.role === 'user');
+    expect(queued.map((m) => m.delivery)).toEqual(['queued', 'queued']);
+    expect(ports.core.state.getSnapshot().queueLength).toBe(2);
+    expect(store.getSnapshot().filter((m) => m.role === 'agent')).toHaveLength(1); // only the greeting
+
+    controls.setCoreOnline(true);
+    await new Promise((r) => setTimeout(r, 0));
+    const after = store.getSnapshot();
+    expect(ports.core.state.getSnapshot().queueLength).toBe(0);
+    expect(after.filter((m) => m.role === 'user').every((m) => m.delivery === 'sent')).toBe(true);
+    const replies = after.filter((m) => m.role === 'agent').slice(1);
+    expect(replies).toHaveLength(2);
+    expect(replies[0]!.content).toContain('첫 번째');
+    expect(replies[1]!.content).toContain('두 번째');
+  });
+
+  it('turns a link into a bookmark with a tool-call summary', async () => {
+    const { ports } = make();
+    const conv = ports.chat.conversations.getSnapshot()[0]!;
+    const before = ports.bookmarks.state.getSnapshot().bookmarks.length;
+    await ports.chat.send({ conversationId: conv.id, text: 'https://example.org/post 나중에 읽기' });
+    const reply = ports.chat.messages(conv.id).getSnapshot().at(-1)!;
+    expect(reply.toolCalls[0]?.name).toBe('save_bookmark');
+    expect(reply.toolCalls[0]?.status).toBe('done');
+    expect(ports.bookmarks.state.getSnapshot().bookmarks.length).toBe(before + 1);
+  });
+
+  it('streams a reply chunk by chunk when a delay is set', async () => {
+    jest.useFakeTimers();
+    try {
+      const { ports } = createMockPorts({ now: () => NOW, streamDelayMs: 10, latencyMs: 0 });
+      const conv = ports.chat.conversations.getSnapshot()[0]!;
+      await ports.chat.send({ conversationId: conv.id, text: '안녕' });
+      await jest.advanceTimersByTimeAsync(30);
+      const mid = ports.chat.messages(conv.id).getSnapshot().at(-1)!;
+      expect(mid.status).toBe('streaming');
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(ports.chat.messages(conv.id).getSnapshot().at(-1)!.status).toBe('complete');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('only lets available engines be selected', async () => {
+    const { ports } = make();
+    await ports.core.selectEngine('codex');
+    expect(ports.core.state.getSnapshot().engine).toBe('codex');
+  });
+});
+
+describe('mock adapter: devices', () => {
+  it('pairs with the 6 digit code and registers the device key', async () => {
+    const { ports } = make({ paired: false });
+    expect(ports.devices.state.getSnapshot().thisDeviceId).toBeNull();
+    expect((await ports.devices.pairWithCode('111111', { name: 'iPhone', platform: 'ios', publicKey: 'pk' })).ok).toBe(false);
+    const res = await ports.devices.pairWithCode('123456', { name: 'iPhone', platform: 'ios', publicKey: 'pk' });
+    expect(res.ok).toBe(true);
+    const s = ports.devices.state.getSnapshot();
+    expect(s.thisDeviceId).not.toBeNull();
+    expect(s.devices.find((d) => d.id === s.thisDeviceId)?.public_key).toBe('pk');
+  });
+
+  it('force release needs the password and the email code, then the Core is gone', async () => {
+    const { ports } = make();
+    expect((await ports.devices.requestForceReleaseCode('short')).ok).toBe(false);
+    expect((await ports.devices.requestForceReleaseCode('longenough')).ok).toBe(true);
+    expect((await ports.devices.forceReleaseCore({ emailCode: '000000' })).ok).toBe(false);
+    expect((await ports.devices.forceReleaseCore({ emailCode: '123456' })).ok).toBe(true);
+    expect(ports.devices.state.getSnapshot().devices.some((d) => d.is_core)).toBe(false);
+    const core = ports.core.state.getSnapshot();
+    expect(core.hasCore).toBe(false);
+    expect(core.online).toBe(false);
+  });
+
+  it('does not allow revoking the Core PC through the normal path', async () => {
+    const { ports } = make();
+    const core = ports.devices.state.getSnapshot().devices.find((d) => d.is_core)!;
+    expect((await ports.devices.revokeDevice(core.id)).ok).toBe(false);
+  });
+});
+
+describe('mock adapter: memory', () => {
+  it('reports offline when the Core is offline', async () => {
+    const { ports } = make({ coreOnline: false });
+    await ports.memory.load();
+    expect(ports.memory.state.getSnapshot().status).toBe('offline');
+  });
+
+  it('lists, searches and deletes', async () => {
+    const { ports } = make();
+    await ports.memory.load();
+    expect(ports.memory.state.getSnapshot().items.length).toBeGreaterThan(0);
+    await ports.memory.load('치과');
+    const hits = ports.memory.state.getSnapshot().items;
+    expect(hits).toHaveLength(1);
+    await ports.memory.remove(hits[0]!.path);
+    expect(ports.memory.state.getSnapshot().items).toHaveLength(0);
+  });
+});
+
+describe('mock adapter: calendar', () => {
+  it('is gated until Google is connected (CAL-1)', async () => {
+    const { ports } = make();
+    expect(ports.calendar.state.getSnapshot().google).toBeNull();
+    await ports.calendar.connectGoogle();
+    const s = ports.calendar.state.getSnapshot();
+    expect(s.google?.google_email).toBeTruthy();
+    expect(s.events.length).toBeGreaterThan(0);
+  });
+
+  it('validates the time range and plans start reminders', async () => {
+    const { ports } = make({ googleConnected: true });
+    const bad = await ports.calendar.createEvent({ title: 'x', allDay: false, startAt: new Date(NOW + 2 * HOUR).toISOString(), endAt: new Date(NOW + HOUR).toISOString() });
+    expect(bad.ok).toBe(false);
+    const good = await ports.calendar.createEvent({ title: '치과', allDay: false, startAt: new Date(NOW + 30 * 60_000).toISOString(), endAt: new Date(NOW + 90 * 60_000).toISOString() });
+    if (!good.ok) throw new Error('expected ok');
+    expect(good.value.plan?.skippedCount).toBe(1);
+    expect(good.value.plan?.remainingText).toBe('30분 뒤 시작해요');
+  });
+});

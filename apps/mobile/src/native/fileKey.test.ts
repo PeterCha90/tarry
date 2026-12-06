@@ -1,0 +1,103 @@
+import { decryptBytes, encryptBytes, generateKey, keyToBase64Url } from '@tarry/relay/client';
+import { FILE_KEY_FIELD, createAccountFileKey, createRelayFiles } from './fileTransfer';
+import { createReactNativeCryptoProvider } from './rnCrypto';
+
+jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: { document: '/doc' } }));
+jest.mock('expo-sharing', () => ({ isAvailableAsync: async () => false, shareAsync: async () => undefined }));
+
+function fakeAuth(initial: Record<string, unknown> | null = {}) {
+  // one metadata record per account; `state.user` is who is signed in
+  const state = { user: 'user-a', failReads: false };
+  const metas: Record<string, Record<string, unknown> | null> = { 'user-a': initial };
+  const writes: Record<string, unknown>[] = [];
+  return {
+    writes,
+    state,
+    auth: {
+      userId: async () => state.user,
+      getUserMetadata: async () => {
+        if (state.failReads) throw new Error('network');
+        await Promise.resolve();
+        return metas[state.user] ?? null;
+      },
+      setUserMetadata: async (data: Record<string, unknown>) => {
+        writes.push(data);
+        metas[state.user] = { ...(metas[state.user] ?? {}), ...data };
+      },
+    },
+  };
+}
+
+describe('account file key', () => {
+  it('reuses the key another device already stored in the user metadata', async () => {
+    const key = generateKey();
+    const { auth, writes } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });
+    expect(Array.from(await createAccountFileKey(auth)())).toEqual(Array.from(key));
+    expect(writes).toHaveLength(0);
+  });
+
+  it('creates the key once when the account has none', async () => {
+    const { auth, writes } = fakeAuth({});
+    const getKey = createAccountFileKey(auth);
+    const first = await getKey();
+    expect(first).toHaveLength(32);
+    expect(await getKey()).toBe(first);
+    expect(writes).toHaveLength(1);
+    expect(typeof writes[0]?.[FILE_KEY_FIELD]).toBe('string');
+  });
+
+  it('creates the key once when several callers ask at the same time', async () => {
+    const { auth, writes } = fakeAuth({});
+    const getKey = createAccountFileKey(auth);
+    const [a, b] = await Promise.all([getKey(), getKey()]);
+    expect(a).toBe(b);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('does not hand the previous account its key after another account signs in', async () => {
+    const { auth, state } = fakeAuth({});
+    const getKey = createAccountFileKey(auth);
+    const keyA = await getKey();
+    state.user = 'user-b';
+    const keyB = await getKey();
+    expect(Array.from(keyB)).not.toEqual(Array.from(keyA));
+    state.user = 'user-a';
+    expect(Array.from(await getKey())).toEqual(Array.from(keyA));
+  });
+
+  it('never replaces the key when the account could not be read', async () => {
+    const key = generateKey();
+    const { auth, writes, state } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });
+    const getKey = createAccountFileKey(auth);
+    state.failReads = true;
+    await expect(getKey()).rejects.toThrow('network');
+    expect(writes).toHaveLength(0);
+    state.failReads = false;
+    expect(Array.from(await getKey())).toEqual(Array.from(key));
+  });
+
+  it('opens a file the PC encrypted (WebCrypto) and the PC opens what the phone encrypted', async () => {
+    const key = generateKey();
+    const { auth } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });
+    const getFileKey = createAccountFileKey(auth);
+    const plain = new TextEncoder().encode('PC에서 보낸 파일');
+    const fromPc = await encryptBytes(key, plain); // default provider = WebCrypto, as on the PC
+
+    let uploaded: Uint8Array | null = null;
+    const fetchStub = (async (url: string, init?: { method?: string; body?: unknown }) => {
+      if ((init?.method ?? 'GET') === 'GET') return new Response(fromPc as never, { status: 200 });
+      uploaded = new Uint8Array(await new Response(init?.body as never).arrayBuffer());
+      return new Response(JSON.stringify({ id: 't1', size: uploaded.length, expires_at: new Date().toISOString() }), { status: 201, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    const { relay } = createRelayFiles({ baseUrl: 'http://relay.test', getToken: async () => 'tok', getFileKey, fetch: fetchStub });
+
+    expect(new TextDecoder().decode(await relay.download('t1'))).toBe('PC에서 보낸 파일');
+
+    await relay.upload({ data: new TextEncoder().encode('폰에서 보낸 파일'), fileName: 'a.txt' });
+    expect(uploaded).not.toBeNull();
+    const opened = await decryptBytes(key, uploaded as unknown as Uint8Array); // WebCrypto side
+    expect(new TextDecoder().decode(opened)).toBe('폰에서 보낸 파일');
+    // sanity: the RN provider is the one in use on the phone
+    expect(createReactNativeCryptoProvider().subtle).toBeDefined();
+  });
+});

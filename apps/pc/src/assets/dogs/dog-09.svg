@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <circle cx="128" cy="128" r="128" fill="#E9E4DC"/>
+  <g>
+    <path d="M74 104 L62 56 C86 52 102 72 106 92 Z" fill="#2F2B2A"/><path d="M182 104 L194 56 C170 52 154 72 150 92 Z" fill="#2F2B2A"/>
+    <ellipse cx="128" cy="140" rx="68" ry="62" fill="#2F2B2A"/>
+    
+    <path d="M128 84 L146 140 C140 176 116 176 110 140 Z" fill="#FFFFFF"/>
+    <ellipse cx="128" cy="164" rx="36" ry="28" fill="#FFFFFF"/>
+    <ellipse cx="100" cy="138" rx="12" ry="12" fill="#2F2B2A"/><ellipse cx="156" cy="138" rx="12" ry="12" fill="#2F2B2A"/>
+    
+    <circle cx="100" cy="138" r="8" fill="#6B3D1E"/><circle cx="156" cy="138" r="8" fill="#6B3D1E"/>
+    <circle cx="102.5" cy="135" r="2.6" fill="#fff"/><circle cx="158.5" cy="135" r="2.6" fill="#fff"/>
+    
+    <path d="M118 154 Q128 148 138 154 Q134 164 128 164 Q122 164 118 154 Z" fill="#3A2D28"/>
+    <path d="M128 164 L128 172 M128 172 Q118 182 110 174 M128 172 Q138 182 146 174" fill="none" stroke="#3A2D28" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M120 178 Q128 200 136 178 Z" fill="#F07C8B"/><path d="M128 178 L128 190" stroke="#D95F72" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

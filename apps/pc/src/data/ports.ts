@@ -1,0 +1,334 @@
+/**
+ * Data-layer seam (phase 1). The screens only know these interfaces and the hooks in
+ * `./hooks.ts`. Phase 2 swaps `createTarryClient()` for the real `@tarry/client` (Supabase +
+ * Realtime + signed agent jobs); names are kept 1:1 with that package's brief:
+ *
+ *   createTarryClient, TarryDataProvider,
+ *   useTodos, useChat(conversationId), useCoreStatus, useDevices, useBookmarks,
+ *   useCalendar, useMemory, useProfile, useReminders, useSubscription
+ *
+ * Every port exposes an external store (`subscribe` + `getSnapshot`) read through
+ * `useSyncExternalStore`, plus async mutations. Row types are the `@tarry/shared` entities.
+ */
+import type { SurfaceStore } from '@tarry/a2ui';
+import type {
+  AgentProfile,
+  Bookmark,
+  BookmarkCategory,
+  CalendarEvent,
+  Conversation,
+  Device,
+  Engine,
+  MemoryStatus,
+  Message,
+  Reminder,
+  ReminderDefaults,
+  Subscription,
+  Todo,
+  TodoCategory,
+} from '@tarry/shared';
+
+// ---- store primitive --------------------------------------------------------------------
+
+export interface Store<T> {
+  getSnapshot(): T;
+  subscribe(listener: () => void): () => void;
+}
+
+// ---- auth -------------------------------------------------------------------------------
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string | null;
+}
+
+export type AuthState =
+  | { status: 'loading' }
+  | { status: 'signedOut' }
+  | { status: 'signedIn'; user: AuthUser };
+
+export interface AuthPort extends Store<AuthState> {
+  signInWithPassword(email: string, password: string): Promise<void>;
+  signUp(email: string, password: string): Promise<{ needsEmailConfirmation: boolean }>;
+  /** Sends a 6-digit email code (sign-in by OTP). */
+  requestOtp(email: string): Promise<void>;
+  verifyOtp(email: string, code: string): Promise<void>;
+  signOut(): Promise<void>;
+  /** Re-auth for force release (PRD 4.2): verifies the password and mails a code. */
+  requestReauthCode(password: string): Promise<void>;
+  reauthenticate(password: string, code: string): Promise<void>;
+  /** PRD 7.1: removes all data, files and memory backups. */
+  deleteAccount(opts?: { deleteLocalMemory: boolean }): Promise<void>;
+}
+
+// ---- core / devices ---------------------------------------------------------------------
+
+export interface CoreStatus {
+  /** The device list has not loaded yet (`registered` is not known). */
+  loading?: boolean;
+  /** An active (non-revoked) Core Device exists for this account. */
+  registered: boolean;
+  /** This PC is the Core Device. */
+  isThisDeviceCore: boolean;
+  /** Derived from devices.last_seen_at (<= 90 s) or the local runtime. */
+  coreOnline: boolean;
+  engine: Engine | null;
+  availableEngines: Engine[];
+  queueLength: number;
+  memoryStatus: MemoryStatus;
+  coreDeviceName: string | null;
+  lastSeenAt: string | null;
+}
+
+export interface PairingCode {
+  code: string; // 6 digits
+  expiresAt: string; // ISO, now + 5 min
+  /** Payload encoded in the QR: `tarry://pair?code=...`. */
+  qrPayload: string;
+}
+
+export interface CorePort extends Store<CoreStatus> {
+  /** Onboarding step 2: register this PC as the account's Core Device (PRD 4.2, MEM-1 later). */
+  registerThisDevice(input: { name: string }): Promise<void>;
+  /** Onboarding step 3: engines detected on this PC and the default pick. */
+  setEngines(input: { available: Engine[]; defaultEngine: Engine | null }): Promise<void>;
+  selectEngine(engine: Engine): Promise<void>;
+  setMemoryEnabled(enabled: boolean): Promise<void>;
+  createPairingCode(): Promise<PairingCode>;
+}
+
+export interface DevicesState {
+  devices: Device[];
+  thisDeviceId: string | null;
+  loading: boolean;
+}
+
+export interface ReauthProof {
+  password: string;
+  code: string;
+}
+
+export interface DevicesPort extends Store<DevicesState> {
+  /** Revoke a non-Core device. */
+  revoke(deviceId: string): Promise<void>;
+  /** PRD 4.2 / 8.5: release a Core that cannot be released from itself. Needs re-auth. */
+  forceReleaseCore(proof: ReauthProof): Promise<void>;
+  /** Normal Core transfer: release this device (it was Core). */
+  releaseThisCore(opts?: { deleteMemory: boolean }): Promise<void>;
+}
+
+// ---- profile ----------------------------------------------------------------------------
+
+export interface ProfileState {
+  agent: AgentProfile;
+  email: string | null;
+  displayName: string | null;
+}
+
+export interface ProfilePort extends Store<ProfileState | null> {
+  setAgentName(name: string): Promise<void>;
+  setPreset(presetId: string): Promise<void>;
+  /** Upload a custom image (PROF-2); the adapter resolves it to an `image_url`. */
+  uploadImage(file: File): Promise<void>;
+  setDisplayName(name: string): Promise<void>;
+}
+
+// ---- chat -------------------------------------------------------------------------------
+
+export interface ToolCallSummary {
+  id: string;
+  name: string;
+  /** Korean one-liner, e.g. "할 일 '보고서 쓰기' 추가". */
+  summary: string;
+  status: 'running' | 'done' | 'error';
+}
+
+export interface AttachmentRef {
+  id: string;
+  name: string;
+  size: number;
+  mime: string | null;
+}
+
+export interface ChatMessage extends Message {
+  toolCalls: ToolCallSummary[];
+  attachments: AttachmentRef[];
+  /** A2UI surfaces of this message (live or persisted); the renderer reads `surface_ids` from it. */
+  surfaces?: SurfaceStore | null;
+  /** User messages: the job that answers it failed (text from the runtime). */
+  error?: string | null;
+  /** User messages: state of the answering job (queued = waiting for the Core). */
+  delivery?: 'queued' | 'running' | 'done' | 'failed' | null;
+}
+
+export interface ChatState {
+  messages: ChatMessage[];
+  /** An agent message is currently streaming. */
+  streaming: boolean;
+  /** Messages waiting for the Core to come back online. */
+  queued: number;
+  loading: boolean;
+}
+
+export interface SendInput {
+  text: string;
+  engine: Engine | null;
+  attachments?: File[];
+}
+
+export interface ChatPort {
+  conversations: Store<Conversation[]>;
+  messages(conversationId: string): Store<ChatState>;
+  createConversation(title?: string): Promise<Conversation>;
+  deleteConversation(id: string): Promise<void>;
+  /** CHAT-8: delete messages older than `before` across all conversations. */
+  deleteBefore(before: Date): Promise<number>;
+  send(conversationId: string, input: SendInput): Promise<void>;
+  cancel(conversationId: string): Promise<void>;
+}
+
+// ---- todos / reminders ------------------------------------------------------------------
+
+export interface TodoDraft {
+  title: string;
+  categoryId: string | null;
+  dueAt: string | null;
+  /** Reminder offsets (minutes before due). Omit to use the user's defaults. */
+  reminderOffsets?: number[];
+}
+
+export interface TodosState {
+  todos: Todo[];
+  categories: TodoCategory[];
+  loading: boolean;
+}
+
+export interface TodosPort extends Store<TodosState> {
+  create(draft: TodoDraft): Promise<{ todo: Todo; skippedReminders: number; remainingText: string | null }>;
+  update(id: string, patch: Partial<Pick<Todo, 'title' | 'category_id' | 'due_at'>>): Promise<void>;
+  setDone(id: string, done: boolean): Promise<void>;
+  remove(id: string): Promise<void>;
+  createCategory(name: string): Promise<TodoCategory>;
+  renameCategory(id: string, name: string): Promise<void>;
+  removeCategory(id: string): Promise<void>;
+}
+
+export interface RemindersState {
+  reminders: Reminder[];
+  defaults: ReminderDefaults;
+}
+
+export interface RemindersPort extends Store<RemindersState> {
+  /** Replace all reminders of a target with these offsets (NOTI-7: max 5). */
+  setForTarget(targetType: 'todo' | 'event', targetId: string, offsetsMin: number[]): Promise<void>;
+  setDefaults(offsetsMin: number[]): Promise<void>;
+}
+
+// ---- bookmarks --------------------------------------------------------------------------
+
+export interface BookmarksState {
+  bookmarks: Bookmark[];
+  categories: BookmarkCategory[];
+  loading: boolean;
+}
+
+export interface BookmarksPort extends Store<BookmarksState> {
+  /** Saves a URL (the Core fetches OG metadata + classifies; offline => uncategorized). */
+  create(url: string): Promise<Bookmark>;
+  setRead(id: string, isRead: boolean): Promise<void>;
+  move(id: string, categoryId: string | null): Promise<void>;
+  remove(id: string): Promise<void>;
+  createCategory(name: string): Promise<BookmarkCategory>;
+  renameCategory(id: string, name: string): Promise<void>;
+  /** BM-4: merge `fromId` into `intoId`. */
+  mergeCategories(fromId: string, intoId: string): Promise<void>;
+  removeCategory(id: string): Promise<void>;
+}
+
+// ---- calendar ---------------------------------------------------------------------------
+
+export interface CalendarState {
+  events: CalendarEvent[];
+  googleConnected: boolean;
+  googleEmail: string | null;
+  loading: boolean;
+}
+
+export interface EventDraft {
+  title: string;
+  description?: string | null;
+  location?: string | null;
+  allDay: boolean;
+  startAt: string;
+  endAt: string;
+}
+
+export interface CalendarPort extends Store<CalendarState> {
+  /** Starts Google OAuth (CAL-1). Resolves when connected. */
+  connectGoogle(): Promise<void>;
+  create(draft: EventDraft): Promise<CalendarEvent>;
+  update(id: string, patch: Partial<EventDraft>): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+// ---- memory -----------------------------------------------------------------------------
+
+export interface MemoryItem {
+  id: string;
+  title: string;
+  content: string;
+  /** workspace project, e.g. `tarry/assistant` */
+  project: string;
+  trust: 'operator_authored' | 'tool_result' | 'model_generated';
+  updatedAt: string;
+}
+
+export interface MemoryPort {
+  /** Whether the memory screen can read (Core online and memory ready). */
+  list(): Promise<MemoryItem[]>;
+  search(query: string): Promise<MemoryItem[]>;
+  remove(id: string): Promise<void>;
+}
+
+// ---- subscription / settings ------------------------------------------------------------
+
+export interface SubscriptionPort extends Store<Subscription | null> {}
+
+export interface SettingsState {
+  /** PRD 7.1: restrict agent file access to these folders (empty = no restriction). */
+  workspaceFolders: string[];
+  autoStartOnLogin: boolean;
+}
+
+export interface SettingsPort extends Store<SettingsState> {
+  addWorkspaceFolder(path: string): Promise<void>;
+  removeWorkspaceFolder(path: string): Promise<void>;
+  setAutoStart(enabled: boolean): Promise<void>;
+}
+
+// ---- the client -------------------------------------------------------------------------
+
+export interface TarryClient {
+  readonly mode: 'mock' | 'live';
+  auth: AuthPort;
+  core: CorePort;
+  devices: DevicesPort;
+  profile: ProfilePort;
+  chat: ChatPort;
+  todos: TodosPort;
+  reminders: RemindersPort;
+  bookmarks: BookmarksPort;
+  calendar: CalendarPort;
+  memory: MemoryPort;
+  subscription: SubscriptionPort;
+  settings: SettingsPort;
+  /** Mock-only knobs (offline simulation, ...). Undefined on a live client. */
+  mockControls?: MockControls;
+  dispose(): void;
+}
+
+export interface MockControls {
+  setCoreOnline(online: boolean): void;
+  setGoogleConnected(connected: boolean): void;
+}
