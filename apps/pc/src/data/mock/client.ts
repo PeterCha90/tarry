@@ -632,6 +632,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async send(conversationId, input) {
         const text = input.text.trim();
         if (!text && !(input.attachments?.length)) return;
+        (input.attachments ?? []).forEach((f, index) => {
+          input.onUploadProgress?.({ index, sent: 0, total: f.size });
+          input.onUploadProgress?.({ index, sent: f.size, total: f.size });
+        });
         const st = chatStore(conversationId);
         const um = baseMessage(conversationId, 'user', text, input.engine);
         um.attachments = (input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null }));

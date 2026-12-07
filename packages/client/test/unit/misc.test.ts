@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FileTransfer, Subscription } from '@tarry/shared';
 import { TarryError, describeError, fromFunctionError, toTarryError } from '../../src/errors.js';
 import { createDevicesApi } from '../../src/devices.js';
@@ -202,6 +202,14 @@ describe('files', () => {
     await expect(api.send({ data: { arrayBuffer: async () => new ArrayBuffer(0), size: MAX_FILE_BYTES + 1 }, fileName: 'big' })).rejects.toMatchObject({ code: 'file_too_large' });
   });
 
+  it('send forwards onProgress to the relay only when given', async () => {
+    const r = relay();
+    const api = createFilesApi(makeCtx(fakeSupabase(), { relay: r }));
+    const onProgress = vi.fn();
+    await api.send({ data: new Uint8Array(3), fileName: 'a.pdf', onProgress });
+    expect(r.upload).toHaveBeenCalledWith(expect.objectContaining({ onProgress }));
+  });
+
   it('send without a relay reports relay_unavailable', async () => {
     const api = createFilesApi(makeCtx(fakeSupabase(), { relay: null }));
     await expect(api.send({ data: new Uint8Array(1), fileName: 'x' })).rejects.toMatchObject({ code: 'relay_unavailable' });
@@ -239,6 +247,64 @@ describe('files', () => {
     expect((init.headers as Record<string, string>)['X-File-Name']).toBe(encodeURIComponent('한글.png'));
     const bad = createFetchRelayClient({ relayUrl: 'http://r.test', getToken: async () => 'T', fetch: (async () => new Response('x', { status: 503 })) as unknown as typeof fetch });
     await expect(bad.ack('t', 'd')).rejects.toMatchObject({ code: 'relay_unavailable' });
+  });
+});
+
+describe('fetch relay upload progress', () => {
+  class FakeXhr {
+    static last: FakeXhr;
+    upload: { onprogress: ((e: { loaded: number; total: number; lengthComputable: boolean }) => void) | null } = { onprogress: null };
+    headers: Record<string, string> = {};
+    status = 200;
+    responseText = '{"id":"x1"}';
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    method = '';
+    url = '';
+    constructor() {
+      FakeXhr.last = this;
+    }
+    open(m: string, u: string) {
+      this.method = m;
+      this.url = u;
+    }
+    setRequestHeader(k: string, v: string) {
+      this.headers[k] = v;
+    }
+    send() {
+      this.upload.onprogress?.({ loaded: 2, total: 4, lengthComputable: true });
+      this.upload.onprogress?.({ loaded: 4, total: 4, lengthComputable: true });
+      this.onload?.();
+    }
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('uses XMLHttpRequest and reports (sent, total) when onProgress is given', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    const f = vi.fn();
+    const client = createFetchRelayClient({ relayUrl: 'http://r.test', getToken: async () => 'T', fetch: f as unknown as typeof fetch });
+    const seen: Array<[number, number]> = [];
+    expect(await client.upload({ data: new Uint8Array(4), fileName: 'a.bin', onProgress: (s, t) => seen.push([s, t]) })).toEqual({ id: 'x1' });
+    expect(f).not.toHaveBeenCalled();
+    expect(seen).toEqual([[0, 4], [2, 4], [4, 4]]);
+    expect(FakeXhr.last.url).toBe('http://r.test/files');
+    expect(FakeXhr.last.headers.Authorization).toBe('Bearer T');
+  });
+
+  it('maps an XHR error status to relay_unavailable', async () => {
+    vi.stubGlobal('XMLHttpRequest', class extends FakeXhr { override status = 503; });
+    const client = createFetchRelayClient({ relayUrl: 'http://r.test', getToken: async () => 'T' });
+    await expect(client.upload({ data: new Uint8Array(1), fileName: 'a', onProgress: () => undefined })).rejects.toMatchObject({ code: 'relay_unavailable' });
+  });
+
+  it('falls back to fetch (one final callback) when XMLHttpRequest is missing', async () => {
+    vi.stubGlobal('XMLHttpRequest', undefined);
+    const f = vi.fn(async () => new Response(JSON.stringify({ id: 'n' }), { status: 200 }));
+    const client = createFetchRelayClient({ relayUrl: 'http://r.test', getToken: async () => 'T', fetch: f as unknown as typeof fetch });
+    const seen: Array<[number, number]> = [];
+    await client.upload({ data: new Uint8Array(3), fileName: 'a', onProgress: (s, t) => seen.push([s, t]) });
+    expect(seen).toEqual([[0, 3], [3, 3]]);
   });
 });
 

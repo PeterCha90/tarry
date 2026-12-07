@@ -172,10 +172,19 @@ export interface ChatState {
   loading: boolean;
 }
 
+/** Upload progress of one attachment (`index` into `SendInput.attachments`). */
+export interface UploadProgress {
+  index: number;
+  sent: number;
+  total: number;
+}
+
 export interface SendInput {
   text: string;
   engine: Engine | null;
   attachments?: File[];
+  /** Called while attachments upload (the sent bytes of the encrypted blob, so slightly above the file size). */
+  onUploadProgress?: (p: UploadProgress) => void;
 }
 
 export interface ChatPort {

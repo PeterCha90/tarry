@@ -181,6 +181,7 @@ export const en: Messages = {
   composer: {
     attach: 'Attach files',
     attachments: 'Attachments',
+    dropHere: 'Drop files here to attach them',
     hint: 'Press Enter to send, Shift+Enter for a new line',
     input: 'Message',
     placeholder: 'Ask {{name}} to do anything',
@@ -189,6 +190,7 @@ export const en: Messages = {
     send: 'Send',
     stop: 'Stop response',
     tooLarge: '{{name}} is over 100 MB and cannot be sent',
+    uploadProgress: 'Upload progress of {{name}}',
   },
   core: {
     absent: 'Missing',

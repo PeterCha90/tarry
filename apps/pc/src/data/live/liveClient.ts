@@ -45,6 +45,7 @@ import type {
   TarryClient,
   TodosState,
   ToolCallSummary,
+  SendInput,
 } from '../ports';
 import {
   createAuthStorage,
@@ -399,10 +400,15 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return store;
   }
 
-  const attachmentIds = async (files: readonly File[] | undefined): Promise<string[]> => {
+  const attachmentIds = async (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress']): Promise<string[]> => {
     const ids: string[] = [];
-    for (const f of files ?? []) {
-      const { transferId } = await sdk.files.send({ data: f, fileName: f.name, ...(f.type ? { mimeType: f.type } : {}) });
+    for (const [index, f] of (files ?? []).entries()) {
+      const { transferId } = await sdk.files.send({
+        data: f,
+        fileName: f.name,
+        ...(f.type ? { mimeType: f.type } : {}),
+        ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
+      });
       ids.push(transferId);
     }
     return ids;
@@ -446,7 +452,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       return n;
     },
     async send(conversationId, input) {
-      const transferIds = await attachmentIds(input.attachments);
+      const transferIds = await attachmentIds(input.attachments, input.onUploadProgress);
       if (qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes') {
         // 메모장: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
