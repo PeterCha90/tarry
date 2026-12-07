@@ -7,6 +7,7 @@
  * R2 never see it. The first device that sends a file creates it (first write wins, then re-read).
  * Blobs that do not start with the `TRY1` magic (a device that skipped encryption) are used as is.
  */
+import { t as tr } from '../../i18n';
 import type { RelayClient as SdkRelayClient } from '@tarry/client';
 import { RelayClient as RelayHttp, decryptBytes, encryptBytes, generateKey, keyFromBase64Url, keyToBase64Url } from '@tarry/relay/client';
 
@@ -37,7 +38,7 @@ export function createFileKeyProvider(auth: FileKeyAuth): () => Promise<Uint8Arr
       meta = await auth.getUserMetadata();
       text = typeof meta?.[FILE_KEY_FIELD] === 'string' ? (meta[FILE_KEY_FIELD] as string) : null;
     }
-    if (!text) throw new Error('파일 암호화 키를 만들지 못했어요');
+    if (!text) throw new Error(tr('relay.keyFailed'));
     return keyFromBase64Url(text);
   };
   return async () => {

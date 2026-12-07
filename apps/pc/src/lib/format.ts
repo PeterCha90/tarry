@@ -1,15 +1,12 @@
-const KO_DAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
+import { currentLanguage, intlLocale, t } from '../i18n';
 
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** "오후 3:05" */
+/** "오후 3:05" (ko) / "3:05 PM" (en) */
 export function formatTime(d: Date): string {
-  const h = d.getHours();
-  const ap = h < 12 ? '오전' : '오후';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${ap} ${h12}:${pad2(d.getMinutes())}`;
+  return new Intl.DateTimeFormat(intlLocale(), { hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
 }
 
 /** "19:05" */
@@ -17,14 +14,19 @@ export function formatTime24(d: Date): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** "12월 5일 (금)" */
-export function formatDateKo(d: Date, withWeekday = true): string {
-  const base = `${d.getMonth() + 1}월 ${d.getDate()}일`;
-  return withWeekday ? `${base} (${KO_DAYS[d.getDay()]})` : base;
+/** "12월 5일 (금)" (ko) / "Fri, Dec 5" (en) */
+export function formatDate(d: Date, withWeekday = true): string {
+  if (currentLanguage() === 'ko') {
+    const base = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+    return withWeekday ? `${base} (${weekdayName(d.getDay())})` : base;
+  }
+  return new Intl.DateTimeFormat(intlLocale(), withWeekday ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' }).format(d);
 }
 
-export function weekdayKo(i: number): string {
-  return KO_DAYS[i] ?? '';
+/** Short weekday name for a Sunday-based index (0 = Sunday): "일" / "Sun". */
+export function weekdayName(i: number): string {
+  // 2023-01-01 was a Sunday
+  return new Intl.DateTimeFormat(intlLocale(), { weekday: 'short' }).format(new Date(2023, 0, 1 + (((i % 7) + 7) % 7)));
 }
 
 export function isSameDay(a: Date, b: Date): boolean {
@@ -55,13 +57,18 @@ export function startOfWeek(d: Date): Date {
   return addDays(startOfDay(d), -d.getDay());
 }
 
-/** "오늘", "내일", "어제" or "12월 5일 (금)". */
+/** "오전 3시" (ko) / "3 AM" (en) for the 0-23 hour. */
+export function formatHour(h: number): string {
+  return new Intl.DateTimeFormat(intlLocale(), { hour: 'numeric', hour12: true }).format(new Date(2023, 0, 1, h));
+}
+
+/** "오늘", "내일", "어제" or "12월 5일 (금)" (localized). */
 export function relativeDay(d: Date, now: Date = new Date()): string {
   const diff = Math.round((startOfDay(d).getTime() - startOfDay(now).getTime()) / 86_400_000);
-  if (diff === 0) return '오늘';
-  if (diff === 1) return '내일';
-  if (diff === -1) return '어제';
-  return formatDateKo(d);
+  if (diff === 0) return t('format.today');
+  if (diff === 1) return t('format.tomorrow');
+  if (diff === -1) return t('format.yesterday');
+  return formatDate(d);
 }
 
 /** Local `YYYY-MM-DDTHH:mm` for <input type="datetime-local">. */
@@ -85,10 +92,10 @@ export function formatBytes(n: number): string {
 }
 
 export function lastSeenText(iso: string | null, now: Date = new Date()): string {
-  if (!iso) return '접속 기록 없음';
+  if (!iso) return t('format.neverSeen');
   const min = Math.floor((now.getTime() - Date.parse(iso)) / 60_000);
-  if (min < 2) return '방금 전';
-  if (min < 60) return `${min}분 전`;
-  if (min < 1440) return `${Math.floor(min / 60)}시간 전`;
-  return `${Math.floor(min / 1440)}일 전`;
+  if (min < 2) return t('format.justNow');
+  if (min < 60) return t('format.minutesAgo', { count: min });
+  if (min < 1440) return t('format.hoursAgo', { count: Math.floor(min / 60) });
+  return t('format.daysAgo', { count: Math.floor(min / 1440) });
 }

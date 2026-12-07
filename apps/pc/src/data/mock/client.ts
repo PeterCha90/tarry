@@ -3,6 +3,7 @@
  * Phase 2 replaces `createTarryClient()` with `@tarry/client`; nothing outside `src/data`
  * should import from this folder.
  */
+import { defaultAgentName, t as tr } from '../../i18n';
 import {
   DEFAULT_REMINDER_OFFSETS_MIN,
   MAX_REMINDERS_PER_ITEM,
@@ -52,6 +53,8 @@ import {
 } from './seed';
 
 export interface MockOptions {
+  /** Account language to start with (`profiles.locale`); `null` = never set. */
+  language?: 'ko' | 'en' | null;
   /** Start signed in (default false). */
   signedIn?: boolean;
   /**
@@ -85,9 +88,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const demo = opts.demo ?? true;
   const wait = () => (latency > 0 ? sleep(latency) : Promise.resolve());
   const ts = () => iso(now());
+  let accountLanguage: 'ko' | 'en' | null = opts.language ?? null;
 
   // ---- auth ---------------------------------------------------------------------------
-  const user: AuthUser = { id: MOCK_USER_ID, email: 'peter@example.com', displayName: '피터' };
+  const user: AuthUser = { id: MOCK_USER_ID, email: 'peter@example.com', displayName: tr('mock.userName') };
   const authStore = createStore<AuthState>(opts.signedIn ? { status: 'signedIn', user } : { status: 'signedOut' });
   let passwordOk = opts.password;
   const signIn = (email: string) =>
@@ -109,7 +113,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     availableEngines: coreMode === 'none' ? [] : ['claude-code', 'codex'],
     queueLength: 0,
     memoryStatus: coreMode === 'none' ? 'off' : 'ready',
-    coreDeviceName: coreMode === 'none' ? null : coreMode === 'elsewhere' ? '사무실 Windows PC' : 'MacBook Pro (이 PC)',
+    coreDeviceName: coreMode === 'none' ? null : coreMode === 'elsewhere' ? tr('mock.officePc') : tr('mock.thisPc'),
     lastSeenAt: coreMode === 'none' ? null : ts(),
   });
   function syncCoreFromDevices() {
@@ -130,7 +134,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
 
   // ---- profile ------------------------------------------------------------------------
   const profileStore = createStore<ProfileState | null>({
-    agent: { user_id: MOCK_USER_ID, name: '태리', image_url: null, preset_id: 'dog-01', updated_at: ts() } satisfies AgentProfile,
+    agent: { user_id: MOCK_USER_ID, name: defaultAgentName(), image_url: null, preset_id: 'dog-01', updated_at: ts() } satisfies AgentProfile,
     email: user.email,
     displayName: user.displayName,
   });
@@ -195,8 +199,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   let memories: MemoryItem[] = demo ? seedMemories(now()) : [];
   const requireCore = () => {
     const c = coreStore.getSnapshot();
-    if (!c.coreOnline) throw new Error('PC가 오프라인이에요');
-    if (c.memoryStatus !== 'ready') throw new Error('기억 기능이 꺼져 있어요');
+    if (!c.coreOnline) throw new Error(tr('mock.pcOffline'));
+    if (c.memoryStatus !== 'ready') throw new Error(tr('mock.memoryOff'));
   };
 
   // ---- subscription / settings --------------------------------------------------------
@@ -237,7 +241,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     });
     return c;
   }
-  const notesConversation: Conversation = { id: uid(), user_id: MOCK_USER_ID, title: '메모장', kind: 'notes', created_at: ts(), updated_at: ts() };
+  const notesConversation: Conversation = { id: uid(), user_id: MOCK_USER_ID, title: tr('chat.notes'), kind: 'notes', created_at: ts(), updated_at: ts() };
   conversationStore.set([notesConversation]);
   function baseMessage(conversationId: string, role: 'user' | 'agent', content: string, engine: Engine | null): ChatMessage {
     return {
@@ -248,15 +252,15 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     };
   }
   if (demo) {
-    const c2 = addConversation('React 19 마이그레이션');
-    const c = addConversation('이번 주 계획 세우기');
+    const c2 = addConversation(tr('mock.conv1'));
+    const c = addConversation(tr('mock.conv2'));
     const s = chatStore(c.id);
-    const m1 = baseMessage(c.id, 'user', '이번 주에 해야 할 일 정리해줘', 'claude-code');
+    const m1 = baseMessage(c.id, 'user', tr('mock.msg1'), 'claude-code');
     const m2: ChatMessage = {
-      ...baseMessage(c.id, 'agent', '이번 주 할 일을 정리했어요. 마감이 가까운 순서대로 보여드릴게요.\n\n- 분기 보고서 초안 (오늘)\n- 팀 회의 자료 정리 (내일)\n- 영어 단어 30개 (모레)', 'claude-code'),
+      ...baseMessage(c.id, 'agent', tr('mock.reply1'), 'claude-code'),
       status: 'complete',
       surface_ids: ['demo-todo-summary'],
-      toolCalls: [{ id: uid(), name: 'list_todos', summary: '할 일 6개를 조회했어요', status: 'done' }],
+      toolCalls: [{ id: uid(), name: 'list_todos', summary: tr('mock.toolList'), status: 'done' }],
     };
     s.set({ messages: [m1, m2], streaming: false, queued: 0, loading: false });
     chatStore(c2.id).set({ messages: [], streaming: false, queued: 0, loading: false });
@@ -270,33 +274,33 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     const url = /https?:\/\/\S+/.exec(text)?.[0];
     if (url) {
       return {
-        tools: [{ name: 'save_bookmark', summary: `링크를 북마크에 저장했어요`, run: () => void bookmarkApi.create(url) }],
-        reply: '링크를 저장했어요. 내용을 보고 알맞은 카테고리에 넣어둘게요.',
+        tools: [{ name: 'save_bookmark', summary: tr('mock.toolBookmark'), run: () => void bookmarkApi.create(url) }],
+        reply: tr('mock.replyLink'),
       };
     }
-    if (/할 ?일|todo|까지/i.test(text)) {
-      const title = text.replace(/(할 ?일|추가해줘|해줘|todo)/gi, '').trim() || text;
+    if (/할 ?일|todo|to-?do|task|까지/i.test(text)) {
+      const title = text.replace(/(할 ?일|추가해줘|해줘|todo|to-?do|add a)/gi, '').trim() || text;
       return {
-        tools: [{ name: 'create_todo', summary: `할 일 '${title.slice(0, 20)}' 추가`, run: () => void todoApi.create({ title, categoryId: null, dueAt: null }) }],
-        reply: `'${title}' 할 일을 추가했어요.`,
+        tools: [{ name: 'create_todo', summary: tr('mock.toolTodo', { title: title.slice(0, 20) }), run: () => void todoApi.create({ title, categoryId: null, dueAt: null }) }],
+        reply: tr('mock.replyTodo', { title }),
       };
     }
-    if (/일정|회의|약속/.test(text)) {
+    if (/일정|회의|약속|event|meeting|appointment|schedule/i.test(text)) {
       const start = new Date(now().getTime() + 24 * 3_600_000);
       start.setHours(15, 0, 0, 0);
       return {
         tools: [{
           name: 'create_event',
-          summary: '내일 오후 3시 일정을 만들었어요',
+          summary: tr('mock.toolEvent'),
           run: () => void calendarApi.create({ title: text.slice(0, 24), allDay: false, startAt: iso(start), endAt: iso(new Date(start.getTime() + 3_600_000)) }),
         }],
-        reply: '내일 오후 3시에 일정을 만들어 뒀어요. 시간을 바꾸고 싶으면 말씀해 주세요.',
+        reply: tr('mock.replyEvent'),
       };
     }
-    if (/요약|정리/.test(text)) {
-      return { tools: [], reply: '요약해 봤어요. 아래 카드에서 한눈에 볼 수 있어요.', surface: 'demo-summary' };
+    if (/요약|정리|summar|organi[sz]e/i.test(text)) {
+      return { tools: [], reply: tr('mock.replySummary'), surface: 'demo-summary' };
     }
-    return { tools: [], reply: `말씀하신 "${text.slice(0, 40)}"에 대해 생각해 봤어요. 필요한 게 있으면 할 일, 북마크, 일정으로 바로 만들어 드릴게요.` };
+    return { tools: [], reply: tr('mock.replyDefault', { text: text.slice(0, 40) }) };
   }
 
   async function runReply(conversationId: string, text: string, engine: Engine | null) {
@@ -392,7 +396,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       const t = ts();
       const b: Bookmark = {
         id: uid(), user_id: MOCK_USER_ID, category_id: offline ? null : (bookmarkStore.getSnapshot().categories[2]?.id ?? null),
-        url, title: host, description: offline ? '오프라인이라 분류를 기다리고 있어요' : '링크 내용을 가져왔어요', thumbnail: null, is_read: false, created_at: t, updated_at: t,
+        url, title: host, description: offline ? tr('mock.bmOffline') : tr('mock.bmFetched'), thumbnail: null, is_read: false, created_at: t, updated_at: t,
       };
       bookmarkStore.update((s) => ({ ...s, bookmarks: [b, ...s.bookmarks] }));
       return b;
@@ -488,27 +492,27 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       ...authStore,
       async signInWithPassword(email, password) {
         await wait();
-        if (!validEmail(email)) throw new Error('이메일 형식이 올바르지 않아요');
-        if (passwordOk && password !== passwordOk) throw new Error('이메일 또는 비밀번호가 맞지 않아요');
-        if (password.length < 8) throw new Error('이메일 또는 비밀번호가 맞지 않아요');
+        if (!validEmail(email)) throw new Error(tr('mock.badEmail'));
+        if (passwordOk && password !== passwordOk) throw new Error(tr('mock.badCredentials'));
+        if (password.length < 8) throw new Error(tr('mock.badCredentials'));
         passwordOk = password;
         signIn(email);
       },
       async signUp(email, password) {
         await wait();
-        if (!validEmail(email)) throw new Error('이메일 형식이 올바르지 않아요');
-        if (password.length < 8) throw new Error('비밀번호는 8자 이상이어야 해요');
+        if (!validEmail(email)) throw new Error(tr('mock.badEmail'));
+        if (password.length < 8) throw new Error(tr('mock.shortPassword'));
         passwordOk = password;
         signIn(email);
         return { needsEmailConfirmation: false };
       },
       async requestOtp(email) {
         await wait();
-        if (!validEmail(email)) throw new Error('이메일 형식이 올바르지 않아요');
+        if (!validEmail(email)) throw new Error(tr('mock.badEmail'));
       },
       async verifyOtp(email, code) {
         await wait();
-        if (code !== OTP) throw new Error('인증 코드가 맞지 않아요');
+        if (code !== OTP) throw new Error(tr('mock.badCode'));
         signIn(email);
       },
       async signOut() {
@@ -519,7 +523,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async reauthenticate(password, code) {
         await wait();
-        if (code !== OTP || (passwordOk && password !== passwordOk) || password.length < 8) throw new Error('비밀번호 또는 인증 코드가 맞지 않아요');
+        if (code !== OTP || (passwordOk && password !== passwordOk) || password.length < 8) throw new Error(tr('mock.badPasswordOrCode'));
       },
       async deleteAccount(_opts) {
         await wait();
@@ -575,18 +579,18 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     profile: {
       ...profileStore,
       async setAgentName(name) {
-        profileStore.update((p) => p && { ...p, agent: { ...p.agent, name: name.trim() || '태리', updated_at: ts() } });
+        profileStore.update((p) => p && { ...p, agent: { ...p.agent, name: name.trim() || defaultAgentName(), updated_at: ts() } });
       },
       async setPreset(presetId) {
         profileStore.update((p) => p && { ...p, agent: { ...p.agent, preset_id: presetId, image_url: null, updated_at: ts() } });
       },
       async uploadImage(file) {
-        if (!file.type.startsWith('image/')) throw new Error('이미지 파일만 올릴 수 있어요');
-        if (file.size > 5 * 1024 * 1024) throw new Error('5MB 이하의 이미지를 올려 주세요');
+        if (!file.type.startsWith('image/')) throw new Error(tr('mock.imageOnly'));
+        if (file.size > 5 * 1024 * 1024) throw new Error(tr('live.imageSize'));
         const url = await new Promise<string>((resolve, reject) => {
           const r = new FileReader();
           r.onload = () => resolve(String(r.result));
-          r.onerror = () => reject(new Error('이미지를 읽지 못했어요'));
+          r.onerror = () => reject(new Error(tr('mock.imageRead')));
           r.readAsDataURL(file);
         });
         profileStore.update((p) => p && { ...p, agent: { ...p.agent, image_url: url, preset_id: null, updated_at: ts() } });
@@ -612,7 +616,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         return c;
       },
       async deleteConversation(id) {
-        if (conversationStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') throw new Error('메모장은 지울 수 없어요');
+        if (conversationStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') throw new Error(tr('live.notesNoDelete'));
         conversationStore.update((l) => l.filter((c) => c.id !== id));
         chatStores.delete(id);
       },
@@ -635,7 +639,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
         // 메모장: only store the note, the agent never answers
         if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') return;
-        if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || '새 대화' } : c)));
+        if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || tr('chat.newConversation') } : c)));
         if (!coreStore.getSnapshot().coreOnline) {
           pendingReplies.push({ conversationId, text, engine: input.engine });
           coreStore.update((c) => ({ ...c, queueLength: pendingReplies.length }));
@@ -646,7 +650,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async editMessage(id, text) {
         const next = text.trim();
-        if (!next) throw new Error('내용을 입력해 주세요');
+        if (!next) throw new Error(tr('mock.needContent'));
         for (const [, st] of chatStores) {
           if (st.getSnapshot().messages.some((m) => m.id === id && m.role === 'user')) {
             st.update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === id ? { ...m, content: next, edited_at: ts(), updated_at: ts() } : m)) }));
@@ -661,7 +665,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     reminders: {
       ...reminderStore,
       async setForTarget(type, id, offsets) {
-        if (offsets.length > MAX_REMINDERS_PER_ITEM) throw new Error(`알림은 최대 ${MAX_REMINDERS_PER_ITEM}개까지 추가할 수 있어요`);
+        if (offsets.length > MAX_REMINDERS_PER_ITEM) throw new Error(tr('reminders.max', { max: MAX_REMINDERS_PER_ITEM }));
         writeReminders(type, id, offsets);
       },
       async setDefaults(offsets) {
@@ -689,6 +693,14 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
     },
     subscription: subscriptionStore,
+    language: {
+      async get() {
+        return accountLanguage;
+      },
+      async set(lang) {
+        accountLanguage = lang;
+      },
+    },
     settings: {
       ...settingsStore,
       async addWorkspaceFolder(path) {

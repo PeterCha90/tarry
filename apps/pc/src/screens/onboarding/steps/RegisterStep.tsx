@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { setOnboardingInProgress } from '../../../app/onboardingFlag';
 import { Banner, Button, Field, Input, errMessage } from '../../../components/ui';
 import { useCoreStatus } from '../../../data/hooks';
@@ -12,15 +13,16 @@ function fingerprint(pub: string): string {
 }
 
 export function RegisterStep({ next }: StepProps) {
+  const { t } = useTranslation();
   const core = useCoreStatus();
   const native = useNative();
-  const [name, setName] = useState('내 PC');
+  const [name, setName] = useState(t('onboarding.register.defaultName'));
   const [pub, setPub] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void native.platform().then((p) => setName(p === 'macos' ? '내 Mac' : '내 Windows PC'));
+    void native.platform().then((p) => setName(p === 'macos' ? t('onboarding.register.macName') : t('onboarding.register.winName')));
   }, [native]);
 
   async function register() {
@@ -30,7 +32,7 @@ export function RegisterStep({ next }: StepProps) {
       // Rust creates the Ed25519 key pair and stores the private key in the OS keychain.
       const key = await native.devicePublicKey();
       setPub(key);
-      await core.registerThisDevice({ name: name.trim() || '내 PC' });
+      await core.registerThisDevice({ name: name.trim() || t('onboarding.register.defaultName') });
       setOnboardingInProgress(true);
       next();
     } catch (e) {
@@ -42,29 +44,29 @@ export function RegisterStep({ next }: StepProps) {
 
   return (
     <div className="step-body">
-      <h1>이 PC를 Core Device로 등록해요</h1>
-      <p className="muted">계정마다 Core Device는 한 대예요. 다른 기기에서 보낸 AI 요청은 이 PC가 대신 처리해요.</p>
+      <h1>{t('onboarding.register.title')}</h1>
+      <p className="muted">{t('onboarding.register.intro')}</p>
 
-      <Field label="기기 이름" htmlFor="device-name" hint="설정의 기기 목록에 이 이름으로 보여요">
+      <Field label={t('onboarding.register.deviceName')} htmlFor="device-name" hint={t('onboarding.register.deviceNameHint')}>
         <Input id="device-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
       </Field>
 
       <div className="keybox">
         <div className="keybox-head">
-          <strong>기기 인증 키</strong>
+          <strong>{t('onboarding.register.keyTitle')}</strong>
           <span className="muted small">Ed25519</span>
         </div>
         <p className="muted small">
-          등록하면 이 PC에서 인증 키가 만들어져요. 비공개 키는 운영체제 키체인에만 저장되고, 밖으로 나가지 않아요.
+          {t('onboarding.register.keyBody')}
         </p>
         {pub && <code className="mono keybox-fp">{fingerprint(pub)}</code>}
       </div>
 
-      {error && <Banner tone="danger" icon="alert" title="등록하지 못했어요">{error}</Banner>}
+      {error && <Banner tone="danger" icon="alert" title={t('onboarding.register.failed')}>{error}</Banner>}
 
       <div className="step-actions">
         <span />
-        <Button variant="primary" size="lg" loading={busy} onClick={() => void register()}>이 PC를 Core로 등록</Button>
+        <Button variant="primary" size="lg" loading={busy} onClick={() => void register()}>{t('onboarding.register.submit')}</Button>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@
  */
 import type { TarryClient as Sdk } from '@tarry/client';
 import type { Engine } from '@tarry/shared';
+import { t as tr } from '../../i18n';
 import type { NativeApi, NativeUnsubscribe, RuntimeEvent, RuntimeSnapshot } from '../../native/bridge';
 import type { Store } from '../ports';
 import { createStore } from '../store';
@@ -139,9 +140,9 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
   async function buildConfig(): Promise<Record<string, unknown>> {
     const { data } = await sdk.supabase.auth.getSession();
     const session = data.session;
-    if (!session) throw new Error('로그인이 필요해요');
+    if (!session) throw new Error(tr('runtime.signInRequired'));
     const deviceId = deps.getDeviceId();
-    if (!deviceId) throw new Error('이 PC가 Core Device로 등록되지 않았어요');
+    if (!deviceId) throw new Error(tr('runtime.notRegistered'));
     const s = deps.settings.getSnapshot();
     lastSyncedRefresh = session.refresh_token;
     return {
@@ -180,7 +181,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
         break;
       }
       case 'error':
-        if (status.fatal) set({ phase: 'error', error: String(status.message ?? '런타임 오류') });
+        if (status.fatal) set({ phase: 'error', error: String(status.message ?? tr('runtime.error')) });
         else log(`error ${String(status.code ?? '')}: ${String(status.message ?? '')}`);
         break;
       case 'revoked': {
@@ -214,13 +215,13 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       } else if (e.expected || e.code === 0) {
         set({ phase: 'stopped', port: null });
       } else {
-        set({ phase: 'error', port: null, error: cur.error ?? `런타임이 예기치 않게 종료됐어요 (코드 ${e.code ?? '?'})` });
+        set({ phase: 'error', port: null, error: cur.error ?? tr('runtime.exited', { code: e.code ?? '?' }) });
       }
     }
   }
 
   async function sendControl(cmd: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (!control) throw new Error('런타임이 실행 중이 아니에요');
+    if (!control) throw new Error(tr('runtime.notRunning'));
     const res = await fetchImpl(`http://127.0.0.1:${control.port}/control`, {
       method: 'POST',
       headers: { authorization: `Bearer ${control.token}`, 'content-type': 'application/json' },
