@@ -8,6 +8,7 @@ import { RenderChild } from '../node.js';
 import { textStyle, themedStyles, toneColors } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Sheet, Touch } from '../ui.js';
+import { useI18n } from '../i18n.js';
 
 const TONE_ICON = { neutral: 'info', info: 'info', success: 'success', warning: 'warning', danger: 'error' } as const;
 
@@ -45,6 +46,7 @@ export const Banner = memo(function Banner({ c, depth }: NodeProps<'Banner'>) {
 });
 
 export const ProgressBar = memo(function ProgressBar({ c }: NodeProps<'ProgressBar'>) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   const raw = useDyn<unknown>(c.value);
   const value = Math.min(100, Math.max(0, typeof raw === 'number' && Number.isFinite(raw) ? raw : 0));
@@ -53,7 +55,7 @@ export const ProgressBar = memo(function ProgressBar({ c }: NodeProps<'ProgressB
       style={{ gap: spacing.xs }}
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={c.label ?? '진행률'}
+      accessibilityLabel={c.label ?? tx.progress}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(value) }}
     >
       {c.label ? (
@@ -70,9 +72,10 @@ export const ProgressBar = memo(function ProgressBar({ c }: NodeProps<'ProgressB
 });
 
 export const Spinner = memo(function Spinner({ c }: NodeProps<'Spinner'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   return (
-    <View style={s.row} accessible accessibilityRole="progressbar" accessibilityLabel={c.label ?? '불러오는 중'}>
+    <View style={s.row} accessible accessibilityRole="progressbar" accessibilityLabel={c.label ?? tx.loading}>
       <ActivityIndicator color={t.colors.primary} />
       {c.label ? <Text style={s.label}>{c.label}</Text> : null}
     </View>
@@ -80,6 +83,7 @@ export const Spinner = memo(function Spinner({ c }: NodeProps<'Spinner'>) {
 });
 
 export const Skeleton = memo(function Skeleton({ c }: NodeProps<'Skeleton'>) {
+  const { tx } = useI18n();
   const { t } = useStyles();
   const opacity = useRef(new Animated.Value(0.5)).current;
   useEffect(() => {
@@ -94,7 +98,7 @@ export const Skeleton = memo(function Skeleton({ c }: NodeProps<'Skeleton'>) {
   }, [opacity]);
   const lines = c.lines ?? 3;
   return (
-    <Animated.View style={{ gap: spacing.sm, opacity }} accessible accessibilityLabel="불러오는 중" accessibilityRole="progressbar">
+    <Animated.View style={{ gap: spacing.sm, opacity }} accessible accessibilityLabel={tx.loading} accessibilityRole="progressbar">
       {Array.from({ length: lines }, (_, i) => (
         <View
           key={i}
@@ -110,12 +114,12 @@ export const Skeleton = memo(function Skeleton({ c }: NodeProps<'Skeleton'>) {
   );
 });
 
-const STATUS_LABEL = { online: '온라인', offline: '오프라인', busy: '바쁨', error: '오류' } as const;
 
 export const StatusDot = memo(function StatusDot({ c }: NodeProps<'StatusDot'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   return (
-    <View style={s.row} accessible accessibilityLabel={`${c.label}, ${STATUS_LABEL[c.status]}`}>
+    <View style={s.row} accessible accessibilityLabel={`${c.label}, ${tx[c.status]}`}>
       <View style={[s.dot, { backgroundColor: t.status[c.status] }]} />
       <Text style={textStyle(t, 'label')}>{c.label}</Text>
     </View>
@@ -123,6 +127,7 @@ export const StatusDot = memo(function StatusDot({ c }: NodeProps<'StatusDot'>) 
 });
 
 export const Timer = memo(function Timer({ c }: NodeProps<'Timer'>) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   const now = useNow(1000);
   const target = parseDateLike(c.until ?? c.since);
@@ -132,16 +137,17 @@ export const Timer = memo(function Timer({ c }: NodeProps<'Timer'>) {
   const done = counting && seconds <= 0;
   const clock = formatClock(seconds);
   return (
-    <View accessible accessibilityRole="timer" accessibilityLabel={`${counting ? '남은 시간' : '경과 시간'} ${clock}`}>
-      <Text style={s.label}>{counting ? (done ? '종료됐어요' : '남은 시간') : '경과 시간'}</Text>
+    <View accessible accessibilityRole="timer" accessibilityLabel={`${counting ? tx.remainingTime : tx.elapsedTime} ${clock}`}>
+      <Text style={s.label}>{counting ? (done ? tx.timerFinished : tx.remainingTime) : tx.elapsedTime}</Text>
       <Text style={s.timer}>{clock}</Text>
     </View>
   );
 });
 
-const STEP_LABEL = { done: '완료', current: '진행 중', todo: '대기' } as const;
+const STEP_LABEL = { done: 'stepDone', current: 'stepCurrent', todo: 'stepTodo' } as const;
 
 export const Stepper = memo(function Stepper({ c }: NodeProps<'Stepper'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   return (
     <View accessibilityRole="list">
@@ -151,7 +157,7 @@ export const Stepper = memo(function Stepper({ c }: NodeProps<'Stepper'>) {
         return (
           <View key={`${i}-${step.label}`}>
             {i > 0 ? <View style={[s.stepLine, step.state !== 'todo' ? { backgroundColor: color } : null]} /> : null}
-            <View style={s.row} accessible accessibilityLabel={`${i + 1}단계 ${step.label}, ${STEP_LABEL[step.state]}`}>
+            <View style={s.row} accessible accessibilityLabel={tx.stepLabel(i + 1, step.label, tx[STEP_LABEL[step.state]])}>
               <View
                 style={[
                   s.stepCircle,
@@ -183,14 +189,15 @@ export const Stepper = memo(function Stepper({ c }: NodeProps<'Stepper'>) {
 
 /** Reduced: tooltip hover does not exist on touch, so the text opens in a bottom sheet. */
 export const InfoTip = memo(function InfoTip({ c }: NodeProps<'InfoTip'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Touch onPress={() => setOpen(true)} label="도움말 보기" style={s.tipButton} hitSlop={12}>
+      <Touch onPress={() => setOpen(true)} label={tx.showHelp} style={s.tipButton} hitSlop={12}>
         <IconGlyph name="help" size={13} color={t.colors.textMuted} />
       </Touch>
-      <Sheet visible={open} onClose={() => setOpen(false)} title="도움말">
+      <Sheet visible={open} onClose={() => setOpen(false)} title={tx.help}>
         <Text style={s.tipBody}>{c.text}</Text>
       </Sheet>
     </>

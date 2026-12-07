@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState } from 'react';
 import { Svg, Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { radius as radiusTokens } from '@tarry/shared/tokens';
 import { formatCompact, formatWithUnit } from '../format.js';
+import { useI18n } from '../i18n.js';
 import { useTheme, type Theme } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { ChartFrame, useRows, type Row } from './frame.js';
@@ -48,13 +49,14 @@ function makePlot(width: number, height: number, tickLabels: readonly string[], 
 }
 
 function YGrid({ plot, scale, y, theme, unit }: { plot: Plot; scale: Scale; y: (v: number) => number; theme: Theme; unit?: string | undefined }) {
+  const { lang } = useI18n();
   return (
     <G>
       {scale.ticks.map((tick) => (
         <G key={tick}>
           <Line x1={plot.left} x2={plot.right} y1={y(tick)} y2={y(tick)} stroke={tick === 0 ? theme.colors.borderStrong : theme.colors.border} strokeWidth={1} />
           <SvgText x={plot.left - 6} y={y(tick) + 3.5} fontSize={FONT} fill={theme.colors.textMuted} textAnchor="end">
-            {formatCompact(tick) + (unit && unit.length <= 1 ? unit : '')}
+            {formatCompact(tick, lang) + (unit && unit.length <= 1 ? unit : '')}
           </SvgText>
         </G>
       ))}
@@ -144,6 +146,7 @@ function readoutFor(rows: readonly Row[], x: string, i: number | null, series: r
 // ---------------------------------------------------------------------------
 
 function LineAreaChart({ c, area }: { c: NodeProps<'LineChart'>['c'] | NodeProps<'AreaChart'>['c']; area: boolean }) {
+  const { lang } = useI18n();
   const t = useTheme();
   const rows = useRows(c.data);
   const [sel, setSel] = useState<number | null>(null);
@@ -175,7 +178,7 @@ function LineAreaChart({ c, area }: { c: NodeProps<'LineChart'>['c'] | NodeProps
       onTap={n > 0 ? (x) => setSel(xsRef.current ? nearestIndex(x, xsRef.current) : null) : undefined}
     >
       {({ width, height }) => {
-        const plot = makePlot(width, height, scale.ticks.map((v) => formatCompact(v)));
+        const plot = makePlot(width, height, scale.ticks.map((v) => formatCompact(v, lang)));
         const y = linear(scale.min, scale.max, plot.bottom, plot.top);
         const xs = rows.map((_, i) => (n === 1 ? plot.left + plot.w / 2 : plot.left + (i / (n - 1)) * plot.w));
         xsRef.current = xs;
@@ -266,6 +269,7 @@ function extentRange(ext: readonly [number, number][][]): [number, number] {
 }
 
 export const BarChart = memo(function BarChart({ c }: NodeProps<'BarChart'>) {
+  const { lang } = useI18n();
   const t = useTheme();
   const rows = useRows(c.data);
   const [sel, setSel] = useState<number | null>(null);
@@ -307,7 +311,7 @@ export const BarChart = memo(function BarChart({ c }: NodeProps<'BarChart'>) {
                 <G key={tick}>
                   <Line x1={xOf(tick)} x2={xOf(tick)} y1={plot.top} y2={plot.bottom} stroke={tick === 0 ? t.colors.borderStrong : t.colors.border} strokeWidth={1} />
                   <SvgText x={xOf(tick)} y={plot.bottom + 14} fontSize={FONT} fill={t.colors.textMuted} textAnchor="middle">
-                    {formatCompact(tick)}
+                    {formatCompact(tick, lang)}
                   </SvgText>
                 </G>
               ))}
@@ -329,7 +333,7 @@ export const BarChart = memo(function BarChart({ c }: NodeProps<'BarChart'>) {
             </Svg>
           );
         }
-        const plot = makePlot(width, height, scale.ticks.map((v) => formatCompact(v)));
+        const plot = makePlot(width, height, scale.ticks.map((v) => formatCompact(v, lang)));
         const y = linear(scale.min, scale.max, plot.bottom, plot.top);
         const band = plot.w / Math.max(1, n);
         bandRef.current = { start: plot.left, size: band };
@@ -364,6 +368,7 @@ function bandAt(pos: number, _horizontal: boolean, n: number, band: { start: num
 }
 
 export const ComboChart = memo(function ComboChart({ c }: NodeProps<'ComboChart'>) {
+  const { lang } = useI18n();
   const t = useTheme();
   const rows = useRows(c.data);
   const all = useMemo(() => [...c.bars, ...c.lines], [c.bars, c.lines]);
@@ -388,7 +393,7 @@ export const ComboChart = memo(function ComboChart({ c }: NodeProps<'ComboChart'
       onTap={n > 0 ? (x) => setSel(bandAt(x, false, n, bandRef.current)) : undefined}
     >
       {({ width, height }) => {
-        const plot = makePlot(width, height, scale.ticks.map((v) => formatCompact(v)));
+        const plot = makePlot(width, height, scale.ticks.map((v) => formatCompact(v, lang)));
         const y = linear(scale.min, scale.max, plot.bottom, plot.top);
         const band = plot.w / Math.max(1, n);
         bandRef.current = { start: plot.left, size: band };
@@ -428,6 +433,7 @@ export const ComboChart = memo(function ComboChart({ c }: NodeProps<'ComboChart'
 // ---------------------------------------------------------------------------
 
 export const Histogram = memo(function Histogram({ c }: NodeProps<'Histogram'>) {
+  const { tx, lang } = useI18n();
   const t = useTheme();
   const rows = useRows(c.data);
   const [sel, setSel] = useState<number | null>(null);
@@ -441,7 +447,7 @@ export const Histogram = memo(function Histogram({ c }: NodeProps<'Histogram'>) 
   const color = seriesColors(1, c.palette, t.name)[0] as string;
   const readout =
     sel !== null && bins[sel]
-      ? `${formatCompact((bins[sel] as { start: number }).start)}–${formatCompact((bins[sel] as { end: number }).end)}${c.unit ?? ''}: ${(bins[sel] as { count: number }).count}개`
+      ? `${formatCompact((bins[sel] as { start: number }).start, lang)}–${formatCompact((bins[sel] as { end: number }).end, lang)}${c.unit ?? ''}: ${tx.countValue((bins[sel] as { count: number }).count)}`
       : undefined;
   return (
     <ChartFrame
@@ -460,7 +466,7 @@ export const Histogram = memo(function Histogram({ c }: NodeProps<'Histogram'>) 
         return (
           <Svg width={width} height={height}>
             <YGrid plot={plot} scale={scale} y={y} theme={t} />
-            <XLabels labels={bins.map((b) => formatCompact(b.start))} xs={centers} plot={plot} theme={t} minPx={44} />
+            <XLabels labels={bins.map((b) => formatCompact(b.start, lang))} xs={centers} plot={plot} theme={t} minPx={44} />
             {bins.map((b, i) => (
               <Rect key={i} x={plot.left + band * i + 1} y={y(b.count)} width={Math.max(1, band - 2)} height={Math.max(0, plot.bottom - y(b.count))} rx={radiusTokens.sm / 3} fill={color} opacity={sel === null || sel === i ? 1 : 0.45} />
             ))}
@@ -476,6 +482,7 @@ export const Histogram = memo(function Histogram({ c }: NodeProps<'Histogram'>) 
 // ---------------------------------------------------------------------------
 
 export const ScatterChart = memo(function ScatterChart({ c }: NodeProps<'ScatterChart'>) {
+  const { lang } = useI18n();
   const t = useTheme();
   const rows = useRows(c.data);
   const pts = useMemo(
@@ -502,7 +509,7 @@ export const ScatterChart = memo(function ScatterChart({ c }: NodeProps<'Scatter
       legend={c.group && groups.length > 1 ? groups.map((g, i) => ({ label: g || '-', color: colors[i] as string })) : undefined}
     >
       {({ width, height }) => {
-        const plot = makePlot(width, height, yScale.ticks.map((v) => formatCompact(v)));
+        const plot = makePlot(width, height, yScale.ticks.map((v) => formatCompact(v, lang)));
         const y = linear(yScale.min, yScale.max, plot.bottom, plot.top);
         const x = linear(xScale.min, xScale.max, plot.left, plot.right);
         return (
@@ -510,7 +517,7 @@ export const ScatterChart = memo(function ScatterChart({ c }: NodeProps<'Scatter
             <YGrid plot={plot} scale={yScale} y={y} theme={t} unit={c.unit} />
             {xScale.ticks.map((tick) => (
               <SvgText key={tick} x={x(tick)} y={plot.bottom + 14} fontSize={FONT} fill={t.colors.textMuted} textAnchor="middle">
-                {formatCompact(tick)}
+                {formatCompact(tick, lang)}
               </SvgText>
             ))}
             {pts.map((p, i) => {

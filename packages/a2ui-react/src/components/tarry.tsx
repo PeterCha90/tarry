@@ -1,10 +1,11 @@
 /** Tarry-specific components. Agents send ids; live data comes from the injected TarryDataProvider. */
 import { useId, useState, type ReactNode } from 'react';
 import type { Action, ComponentOf } from '@tarry/a2ui';
-import { formatDurationKo, formatRemaining, reminderOffsetLabel, offsetFromInput, canAddReminder, MAX_REMINDERS_PER_ITEM, DEFAULT_REMINDER_OFFSETS_MIN } from '@tarry/shared';
+import { offsetFromInput, canAddReminder, MAX_REMINDERS_PER_ITEM, DEFAULT_REMINDER_OFFSETS_MIN } from '@tarry/shared';
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
 import { useBinding, useEnv, useFireAction } from '../env.js';
 import { addDays, formatBytes, formatDateTime, formatShortDate, formatTime, startOfDay, toDateKey, useNow } from '../format.js';
+import { dictionaries, durationLabel, offsetLabel, remainingLabel, useI18n, type Language } from '../i18n.js';
 import { Icon } from '../icons.js';
 import { ExternalLink } from '../external.js';
 import { useProviderValue, type TarryDataProvider } from '../provider.js';
@@ -14,9 +15,10 @@ import { isoToLocalInput, localInputToIso } from './inputs.js';
 // ---------------------------------------------------------------- helpers
 
 function Unavailable({ what }: { what: string }) {
+  const { tx } = useI18n();
   return (
     <span className="a2-fallback" role="note">
-      {what} 데이터를 불러올 수 없어요
+      {tx.unavailable(what)}
     </span>
   );
 }
@@ -74,6 +76,7 @@ export function filterTodos(todos: readonly Todo[], filter: 'today' | 'overdue' 
 }
 
 function TodoRow({ todo, provider, nowMs }: { todo: Todo; provider: TarryDataProvider; nowMs: number }) {
+  const { tx, lang } = useI18n();
   const fire = useFireAction();
   const id = useId();
   const category = todo.category_id ? provider.getTodoCategory?.(todo.category_id) : undefined;
@@ -86,7 +89,7 @@ function TodoRow({ todo, provider, nowMs }: { todo: Todo; provider: TarryDataPro
         type="checkbox"
         className="a2-todo-check"
         checked={todo.done}
-        aria-label={`${todo.title} ${todo.done ? '완료 취소' : '완료'}`}
+        aria-label={`${todo.title} ${todo.done ? tx.todoUndo : tx.todoDone}`}
         onChange={() => fire(act('todo.toggle', { todoId: todo.id }))}
       />
       <div className="a2-todo-body">
@@ -97,7 +100,7 @@ function TodoRow({ todo, provider, nowMs }: { todo: Todo; provider: TarryDataPro
           {category && <UiBadge text={category.name} />}
           {todo.due_at && !Number.isNaN(dueMs) && (
             <span className={`a2-caption ${overdue ? 'a2-tone-danger' : 'a2-muted'}`}>
-              {todo.done ? formatDateTime(new Date(dueMs)) : formatRemaining(dueMs - nowMs, 'due')}
+              {todo.done ? formatDateTime(new Date(dueMs), lang) : remainingLabel(dueMs - nowMs, 'due', lang)}
             </span>
           )}
           {provider.setTodoDueAt && <DueEditor todo={todo} provider={provider} />}
@@ -108,11 +111,12 @@ function TodoRow({ todo, provider, nowMs }: { todo: Todo; provider: TarryDataPro
 }
 
 function DueEditor({ todo, provider }: { todo: Todo; provider: TarryDataProvider }) {
+  const { tx } = useI18n();
   const id = useId();
   return (
     <span className="a2-due-edit">
       <label htmlFor={id} className="a2-sr-only">
-        {todo.title} 마감일 수정
+        {tx.editDue(todo.title)}
       </label>
       <input
         id={id}
@@ -126,11 +130,12 @@ function DueEditor({ todo, provider }: { todo: Todo; provider: TarryDataProvider
 }
 
 export function TodoCard({ c }: { c: ComponentOf<'TodoCard'> }) {
+  const { tx } = useI18n();
   const provider = useProvider();
   const todo = useProviderValue(provider, (p) => p.getTodo(c.todoId), [c.todoId]);
   const now = useNow(60_000);
-  if (!provider) return <Unavailable what="할 일" />;
-  if (!todo) return <span className="a2-fallback" role="note">할 일을 찾을 수 없어요 (삭제되었을 수 있어요)</span>;
+  if (!provider) return <Unavailable what={tx.whatTodo} />;
+  if (!todo) return <span className="a2-fallback" role="note">{tx.todoNotFound}</span>;
   return (
     <div className="a2-tarry-card">
       <TodoRow todo={todo} provider={provider} nowMs={now} />
@@ -139,6 +144,7 @@ export function TodoCard({ c }: { c: ComponentOf<'TodoCard'> }) {
 }
 
 export function TodoList({ c }: { c: ComponentOf<'TodoList'> }) {
+  const { tx } = useI18n();
   const provider = useProvider();
   const now = useNow(60_000);
   const filter = c.filter ?? 'all';
@@ -147,22 +153,23 @@ export function TodoList({ c }: { c: ComponentOf<'TodoList'> }) {
     (p) => (p.listTodos ? filterTodos(p.listTodos(c.categoryId ? { categoryId: c.categoryId } : {}), filter, Date.now()) : undefined),
     [c.categoryId, filter],
   );
-  if (!provider?.listTodos || !todos) return <Unavailable what="할 일 목록" />;
+  if (!provider?.listTodos || !todos) return <Unavailable what={tx.whatTodoList} />;
   const shown = todos.slice(0, c.limit ?? 20);
-  if (shown.length === 0) return <UiEmptyState title="해당하는 할 일이 없어요" />;
+  if (shown.length === 0) return <UiEmptyState title={tx.todoNone} />;
   return (
-    <ul className="a2-list a2-tarry-list" role="list" aria-label="할 일 목록">
+    <ul className="a2-list a2-tarry-list" role="list" aria-label={tx.whatTodoList}>
       {shown.map((t) => (
         <li key={t.id}>
           <TodoRow todo={t} provider={provider} nowMs={now} />
         </li>
       ))}
-      {todos.length > shown.length && <li className="a2-caption a2-muted">외 {todos.length - shown.length}개</li>}
+      {todos.length > shown.length && <li className="a2-caption a2-muted">{tx.moreItems(todos.length - shown.length)}</li>}
     </ul>
   );
 }
 
 export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
+  const { tx } = useI18n();
   const provider = useProvider();
   const fire = useFireAction();
   const titleId = useId();
@@ -192,7 +199,7 @@ export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
     >
       <div className="a2-field">
         <label htmlFor={titleId} className="a2-label">
-          할 일
+          {tx.quickTodo}
         </label>
         <input id={titleId} className="a2-input" required value={title} disabled={sent} onChange={(e) => setTitle(e.target.value)} />
       </div>
@@ -200,10 +207,10 @@ export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
         {categories && categories.length > 0 && (
           <div className="a2-field">
             <label htmlFor={catId} className="a2-label">
-              카테고리
+              {tx.category}
             </label>
             <select id={catId} className="a2-input" value={categoryId} disabled={sent} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">없음</option>
+              <option value="">{tx.none}</option>
               {categories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
                   {cat.name}
@@ -214,7 +221,7 @@ export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
         )}
         <div className="a2-field">
           <label htmlFor={dueId} className="a2-label">
-            마감
+            {tx.due}
           </label>
           <input
             id={dueId}
@@ -227,10 +234,10 @@ export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
         </div>
       </div>
       <div className="a2-row a2-gap-sm a2-align-center">
-        <UiButton label={sent ? '추가 요청함' : '추가'} variant="primary" type="submit" isDisabled={sent || title.trim() === ''} />
+        <UiButton label={sent ? tx.addRequested : tx.add} variant="primary" type="submit" isDisabled={sent || title.trim() === ''} />
         {sent && (
           <span role="status" className="a2-caption a2-muted">
-            할 일 추가를 요청했어요
+            {tx.addTodoRequested}
           </span>
         )}
       </div>
@@ -241,6 +248,7 @@ export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
 // ---------------------------------------------------------------- bookmark
 
 function BookmarkRow({ bookmark, provider }: { bookmark: Bookmark; provider: TarryDataProvider }) {
+  const { tx } = useI18n();
   const fire = useFireAction();
   const category = bookmark.category_id ? provider.getBookmarkCategory?.(bookmark.category_id) : undefined;
   const thumb = bookmark.thumbnail && /^https:\/\//i.test(bookmark.thumbnail) ? bookmark.thumbnail : undefined;
@@ -254,10 +262,10 @@ function BookmarkRow({ bookmark, provider }: { bookmark: Bookmark; provider: Tar
         <span className="a2-caption a2-muted">{host(bookmark.url)}</span>
         <div className="a2-row a2-gap-sm a2-align-center a2-wrap">
           {category && <UiBadge text={category.name} />}
-          {!bookmark.is_read && <UiBadge text="안 읽음" tone="info" />}
+          {!bookmark.is_read && <UiBadge text={tx.unread} tone="info" />}
           {!bookmark.is_read && (
             <button type="button" className="a2-link-btn" onClick={() => fire(act('bookmark.markRead', { bookmarkId: bookmark.id }))}>
-              읽음으로 표시
+              {tx.markRead}
             </button>
           )}
         </div>
@@ -267,10 +275,11 @@ function BookmarkRow({ bookmark, provider }: { bookmark: Bookmark; provider: Tar
 }
 
 export function BookmarkCard({ c }: { c: ComponentOf<'BookmarkCard'> }) {
+  const { tx } = useI18n();
   const provider = useProvider();
   const bookmark = useProviderValue(provider, (p) => p.getBookmark(c.bookmarkId), [c.bookmarkId]);
-  if (!provider) return <Unavailable what="북마크" />;
-  if (!bookmark) return <span className="a2-fallback" role="note">북마크를 찾을 수 없어요</span>;
+  if (!provider) return <Unavailable what={tx.whatBookmark} />;
+  if (!bookmark) return <span className="a2-fallback" role="note">{tx.bookmarkNotFound}</span>;
   return (
     <div className="a2-tarry-card">
       <BookmarkRow bookmark={bookmark} provider={provider} />
@@ -279,17 +288,18 @@ export function BookmarkCard({ c }: { c: ComponentOf<'BookmarkCard'> }) {
 }
 
 export function BookmarkList({ c }: { c: ComponentOf<'BookmarkList'> }) {
+  const { tx } = useI18n();
   const provider = useProvider();
   const list = useProviderValue(
     provider,
     (p) => p.listBookmarks?.({ ...(c.categoryId ? { categoryId: c.categoryId } : {}), ...(c.unreadOnly ? { unreadOnly: true } : {}) }),
     [c.categoryId, c.unreadOnly],
   );
-  if (!provider?.listBookmarks || !list) return <Unavailable what="북마크 목록" />;
+  if (!provider?.listBookmarks || !list) return <Unavailable what={tx.whatBookmarkList} />;
   const shown = list.slice(0, c.limit ?? 10);
-  if (shown.length === 0) return <UiEmptyState title="북마크가 없어요" />;
+  if (shown.length === 0) return <UiEmptyState title={tx.bookmarkNone} />;
   return (
-    <ul className="a2-list a2-tarry-list" role="list" aria-label="북마크 목록">
+    <ul className="a2-list a2-tarry-list" role="list" aria-label={tx.whatBookmarkList}>
       {shown.map((b) => (
         <li key={b.id}>
           <BookmarkRow bookmark={b} provider={provider} />
@@ -315,15 +325,16 @@ export function LinkPreview({ c }: { c: ComponentOf<'LinkPreview'> }) {
 
 // ---------------------------------------------------------------- events & calendar
 
-function eventTimeLabel(e: CalendarEvent): string {
+function eventTimeLabel(e: CalendarEvent, lang: Language): string {
   const s = new Date(e.start_at);
   const en = new Date(e.end_at);
-  if (e.all_day) return '종일';
+  if (e.all_day) return dictionaries[lang].allDay;
   const sameDay = toDateKey(s) === toDateKey(en);
-  return sameDay ? `${formatTime(s)} – ${formatTime(en)}` : `${formatDateTime(s)} – ${formatDateTime(en)}`;
+  return sameDay ? `${formatTime(s, lang)} – ${formatTime(en, lang)}` : `${formatDateTime(s, lang)} – ${formatDateTime(en, lang)}`;
 }
 
 function EventBody({ event, provider, withEdit }: { event: CalendarEvent; provider: TarryDataProvider; withEdit?: boolean }) {
+  const { tx, lang } = useI18n();
   const fire = useFireAction();
   const reminders = provider.listReminders?.('event', event.id) ?? [];
   return (
@@ -332,7 +343,7 @@ function EventBody({ event, provider, withEdit }: { event: CalendarEvent; provid
       <div className="a2-col a2-event-body">
         <span className="a2-event-title">{event.title}</span>
         <span className="a2-caption a2-muted">
-          <time dateTime={event.start_at}>{formatShortDate(new Date(event.start_at))}</time> · {eventTimeLabel(event)}
+          <time dateTime={event.start_at}>{formatShortDate(new Date(event.start_at), lang)}</time> · {eventTimeLabel(event, lang)}
         </span>
         {event.location && (
           <span className="a2-caption a2-muted">
@@ -343,7 +354,7 @@ function EventBody({ event, provider, withEdit }: { event: CalendarEvent; provid
           <span className="a2-row a2-gap-sm a2-wrap">
             {reminders.map((r) => (
               <span key={r.id} className="a2-caption a2-muted">
-                <Icon name="bell" size={12} /> {reminderOffsetLabel(r.offset_min)}
+                <Icon name="bell" size={12} /> {offsetLabel(r.offset_min, lang)}
               </span>
             ))}
           </span>
@@ -351,7 +362,7 @@ function EventBody({ event, provider, withEdit }: { event: CalendarEvent; provid
       </div>
       {withEdit && (
         <button type="button" className="a2-link-btn" onClick={() => fire(act('event.update', { eventId: event.id }))}>
-          수정
+          {tx.edit}
         </button>
       )}
     </div>
@@ -359,10 +370,11 @@ function EventBody({ event, provider, withEdit }: { event: CalendarEvent; provid
 }
 
 export function EventCard({ c }: { c: ComponentOf<'EventCard'> }) {
+  const { tx } = useI18n();
   const provider = useProvider();
   const event = useProviderValue(provider, (p) => p.getEvent(c.eventId), [c.eventId]);
-  if (!provider) return <Unavailable what="일정" />;
-  if (!event) return <span className="a2-fallback" role="note">일정을 찾을 수 없어요</span>;
+  if (!provider) return <Unavailable what={tx.whatEvent} />;
+  if (!event) return <span className="a2-fallback" role="note">{tx.eventNotFound}</span>;
   return (
     <div className="a2-tarry-card">
       <EventBody event={event} provider={provider} withEdit />
@@ -371,6 +383,7 @@ export function EventCard({ c }: { c: ComponentOf<'EventCard'> }) {
 }
 
 export function AgendaView({ c }: { c: ComponentOf<'AgendaView'> }) {
+  const { tx, lang } = useI18n();
   const provider = useProvider();
   const days = c.days ?? 1;
   const start = new Date(`${c.date}T00:00:00`);
@@ -379,9 +392,9 @@ export function AgendaView({ c }: { c: ComponentOf<'AgendaView'> }) {
     (p) => p.listEvents?.({ from: start.toISOString(), to: addDays(start, days).toISOString() }),
     [c.date, days],
   );
-  if (!provider?.listEvents || !events) return <Unavailable what="일정" />;
+  if (!provider?.listEvents || !events) return <Unavailable what={tx.whatEvent} />;
   return (
-    <div className="a2-col a2-gap-md" role="list" aria-label="일정 보기">
+    <div className="a2-col a2-gap-md" role="list" aria-label={tx.eventsView}>
       {Array.from({ length: days }, (_, i) => {
         const day = addDays(start, i);
         const key = toDateKey(day);
@@ -390,9 +403,9 @@ export function AgendaView({ c }: { c: ComponentOf<'AgendaView'> }) {
           .sort((a, b) => a.start_at.localeCompare(b.start_at));
         return (
           <section key={key} role="listitem" className="a2-col a2-gap-sm">
-            <h4 className="a2-agenda-day">{formatShortDate(day)}</h4>
+            <h4 className="a2-agenda-day">{formatShortDate(day, lang)}</h4>
             {todays.length === 0 ? (
-              <p className="a2-caption a2-muted">일정이 없어요</p>
+              <p className="a2-caption a2-muted">{tx.noEvents}</p>
             ) : (
               todays.map((e) => <EventBody key={e.id} event={e} provider={provider} />)
             )}
@@ -404,6 +417,7 @@ export function AgendaView({ c }: { c: ComponentOf<'AgendaView'> }) {
 }
 
 export function MiniCalendar({ c }: { c: ComponentOf<'MiniCalendar'> }) {
+  const { tx } = useI18n();
   const [yearStr, monthStr] = c.month.split('-');
   const year = Number(yearStr);
   const month = Number(monthStr) - 1;
@@ -416,11 +430,11 @@ export function MiniCalendar({ c }: { c: ComponentOf<'MiniCalendar'> }) {
   return (
     <table className="a2-minical">
       <caption className="a2-minical-title">
-        {year}년 {month + 1}월
+        {tx.monthTitle(year, month + 1)}
       </caption>
       <thead>
         <tr>
-          {['일', '월', '화', '수', '목', '금', '토'].map((d) => (
+          {tx.weekdaysShort.map((d) => (
             <th key={d} scope="col" className="a2-caption a2-muted">
               {d}
             </th>
@@ -437,7 +451,7 @@ export function MiniCalendar({ c }: { c: ComponentOf<'MiniCalendar'> }) {
               return (
                 <td key={j} className={has ? 'a2-minical-has' : undefined}>
                   <span>{d}</span>
-                  {has && <span className="a2-sr-only"> (일정 있음)</span>}
+                  {has && <span className="a2-sr-only">{tx.hasEvent}</span>}
                 </td>
               );
             })}
@@ -449,16 +463,17 @@ export function MiniCalendar({ c }: { c: ComponentOf<'MiniCalendar'> }) {
 }
 
 export function FreeSlotPicker({ c }: { c: ComponentOf<'FreeSlotPicker'> }) {
+  const { tx, lang } = useI18n();
   const name = useId();
   const fire = useFireAction();
   const [value, set] = useBinding<{ start: string; end: string }>(c.bind);
   return (
     <fieldset className="a2-fieldset">
-      <legend className="a2-label">빈 시간 선택</legend>
+      <legend className="a2-label">{tx.pickFreeSlot}</legend>
       <div className="a2-col a2-gap-sm" role="radiogroup">
         {c.slots.map((s) => {
           const on = value?.start === s.start && value?.end === s.end;
-          const label = `${formatShortDate(new Date(s.start))} ${formatTime(new Date(s.start))} – ${formatTime(new Date(s.end))}`;
+          const label = `${formatShortDate(new Date(s.start), lang)} ${formatTime(new Date(s.start), lang)} – ${formatTime(new Date(s.end), lang)}`;
           return (
             <label key={`${s.start}|${s.end}`} className={`a2-pill a2-pill-block${on ? ' a2-pill-on' : ''}`}>
               <input type="radio" className="a2-sr-only" name={name} checked={on} onChange={() => set({ start: s.start, end: s.end })} />
@@ -469,7 +484,7 @@ export function FreeSlotPicker({ c }: { c: ComponentOf<'FreeSlotPicker'> }) {
       </div>
       <div className="a2-row a2-gap-sm">
         <UiButton
-          label="이 시간으로 일정 만들기"
+          label={tx.createEventAtSlot}
           variant="primary"
           isDisabled={!value}
           onClick={() => value && fire(act('event.create', { start: value.start, end: value.end }))}
@@ -480,16 +495,18 @@ export function FreeSlotPicker({ c }: { c: ComponentOf<'FreeSlotPicker'> }) {
 }
 
 export function ConflictNotice({ c }: { c: ComponentOf<'ConflictNotice'> }) {
+  const { tx, lang } = useI18n();
   const provider = useProvider();
   const events = useProviderValue(provider, (p) => c.eventIds.map((id) => p.getEvent(id)), [c.eventIds]);
   const found = (events ?? []).filter((e): e is CalendarEvent => e !== undefined);
   const body = found.length
-    ? found.map((e) => `${e.title} (${formatShortDate(new Date(e.start_at))} ${eventTimeLabel(e)})`).join(' · ')
-    : `일정 ${c.eventIds.length}개가 서로 겹쳐요`;
-  return <UiBanner tone="warning" title="일정이 겹쳐요" body={body} />;
+    ? found.map((e) => `${e.title} (${formatShortDate(new Date(e.start_at), lang)} ${eventTimeLabel(e, lang)})`).join(' · ')
+    : tx.conflictBody(c.eventIds.length);
+  return <UiBanner tone="warning" title={tx.conflictTitle} body={body} />;
 }
 
 export function ReminderEditor({ c }: { c: ComponentOf<'ReminderEditor'> }) {
+  const { tx, lang } = useI18n();
   const provider = useProvider();
   const valueId = useId();
   const unitId = useId();
@@ -497,33 +514,33 @@ export function ReminderEditor({ c }: { c: ComponentOf<'ReminderEditor'> }) {
   const [amount, setAmount] = useState(String(DEFAULT_REMINDER_OFFSETS_MIN[0] ? DEFAULT_REMINDER_OFFSETS_MIN[0] / 60 : 2));
   const [unit, setUnit] = useState<'minute' | 'hour' | 'day'>('hour');
   const [error, setError] = useState<string | null>(null);
-  if (!provider?.listReminders || !reminders) return <Unavailable what="알림" />;
+  if (!provider?.listReminders || !reminders) return <Unavailable what={tx.whatReminder} />;
   const editable = Boolean(provider.addReminder && provider.removeReminder);
   const sorted = [...reminders].sort((a, b) => b.offset_min - a.offset_min);
   const add = () => {
     const offset = offsetFromInput(Number(amount), unit);
-    if (offset === null) return setError('올바른 시간을 입력해 주세요');
-    if (reminders.some((r) => r.offset_min === offset)) return setError('이미 있는 알림이에요');
-    if (!canAddReminder(reminders.length)) return setError(`알림은 최대 ${MAX_REMINDERS_PER_ITEM}개까지 둘 수 있어요`);
+    if (offset === null) return setError(tx.errInvalidTime);
+    if (reminders.some((r) => r.offset_min === offset)) return setError(tx.errDuplicateReminder);
+    if (!canAddReminder(reminders.length)) return setError(tx.errMaxReminders(MAX_REMINDERS_PER_ITEM));
     setError(null);
     void provider.addReminder?.(c.targetType, c.targetId, offset);
   };
   return (
     <div className="a2-tarry-card a2-col a2-gap-sm">
-      <span className="a2-label">알림 ({reminders.length}/{MAX_REMINDERS_PER_ITEM})</span>
+      <span className="a2-label">{tx.remindersTitle(reminders.length, MAX_REMINDERS_PER_ITEM)}</span>
       {sorted.length === 0 ? (
-        <p className="a2-caption a2-muted">설정된 알림이 없어요</p>
+        <p className="a2-caption a2-muted">{tx.remindersNone}</p>
       ) : (
         <ul className="a2-row a2-gap-sm a2-wrap" role="list">
           {sorted.map((r) => (
             <li key={r.id} className="a2-chip">
               <Icon name="bell" size={14} />
-              <span>{reminderOffsetLabel(r.offset_min)}</span>
+              <span>{offsetLabel(r.offset_min, lang)}</span>
               {editable && (
                 <button
                   type="button"
                   className="a2-chip-x"
-                  aria-label={`${reminderOffsetLabel(r.offset_min)} 알림 삭제`}
+                  aria-label={tx.removeReminder(offsetLabel(r.offset_min, lang))}
                   onClick={() => void provider.removeReminder?.(r.id)}
                 >
                   <Icon name="close" size={12} />
@@ -537,21 +554,21 @@ export function ReminderEditor({ c }: { c: ComponentOf<'ReminderEditor'> }) {
         <div className="a2-row a2-gap-sm a2-align-end a2-wrap">
           <div className="a2-field">
             <label htmlFor={valueId} className="a2-caption a2-muted">
-              간격
+              {tx.interval}
             </label>
             <input id={valueId} className="a2-input a2-input-sm" type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} />
           </div>
           <div className="a2-field">
             <label htmlFor={unitId} className="a2-caption a2-muted">
-              단위
+              {tx.unit}
             </label>
             <select id={unitId} className="a2-input a2-input-sm" value={unit} onChange={(e) => setUnit(e.target.value as typeof unit)}>
-              <option value="minute">분 전</option>
-              <option value="hour">시간 전</option>
-              <option value="day">일 전</option>
+              <option value="minute">{tx.unitMinute}</option>
+              <option value="hour">{tx.unitHour}</option>
+              <option value="day">{tx.unitDay}</option>
             </select>
           </div>
-          <UiButton label="알림 추가" size="sm" onClick={add} isDisabled={!canAddReminder(reminders.length)} />
+          <UiButton label={tx.addReminder} size="sm" onClick={add} isDisabled={!canAddReminder(reminders.length)} />
         </div>
       )}
       {error && (
@@ -566,56 +583,58 @@ export function ReminderEditor({ c }: { c: ComponentOf<'ReminderEditor'> }) {
 // ---------------------------------------------------------------- files, memory, engines
 
 export function FileCard({ c }: { c: ComponentOf<'FileCard'> }) {
+  const { tx, lang } = useI18n();
   const provider = useProvider();
   const transfer = useProviderValue(provider, (p) => p.getFileTransfer?.(c.transferId), [c.transferId]);
   const devices = useProviderValue(provider, (p) => p.listDevices?.() ?? [], []);
   const now = useNow(60_000);
-  if (!provider?.getFileTransfer) return <Unavailable what="파일" />;
-  if (!transfer) return <span className="a2-fallback" role="note">파일을 찾을 수 없어요 (만료되었을 수 있어요)</span>;
+  if (!provider?.getFileTransfer) return <Unavailable what={tx.whatFile} />;
+  if (!transfer) return <span className="a2-fallback" role="note">{tx.fileNotFound}</span>;
   const expiresMs = Date.parse(transfer.expires_at);
   const remainingMin = Math.floor((expiresMs - now) / 60_000);
-  const nameOf = (id: string) => devices?.find((d) => d.id === id)?.name ?? '기기';
+  const nameOf = (id: string) => devices?.find((d) => d.id === id)?.name ?? tx.device;
   return (
     <div className="a2-tarry-card a2-col a2-gap-sm">
       <div className="a2-row a2-gap-sm a2-align-center">
         <Icon name="file" size={20} />
         <div className="a2-col">
-          <span className="a2-event-title">{transfer.file_name ?? '이름 없는 파일'}</span>
+          <span className="a2-event-title">{transfer.file_name ?? tx.unnamedFile}</span>
           <span className="a2-caption a2-muted">{formatBytes(transfer.size)}</span>
         </div>
       </div>
       {transfer.target_device_ids.length > 0 && (
-        <ul className="a2-col a2-gap-xs" role="list" aria-label="기기별 수신 상태">
+        <ul className="a2-col a2-gap-xs" role="list" aria-label={tx.deviceReceiveStatus}>
           {transfer.target_device_ids.map((id) => {
             const got = transfer.acked_device_ids.includes(id);
             return (
               <li key={id} className="a2-row a2-gap-sm a2-align-center">
-                <UiBadge text={got ? '받음' : '대기 중'} tone={got ? 'success' : 'neutral'} />
+                <UiBadge text={got ? tx.received : tx.waiting} tone={got ? 'success' : 'neutral'} />
                 <span className="a2-caption">{nameOf(id)}</span>
               </li>
             );
           })}
         </ul>
       )}
-      <span className="a2-caption a2-muted">{remainingMin > 0 ? `${formatDurationKo(remainingMin)} 뒤 만료돼요` : '만료되었어요'}</span>
+      <span className="a2-caption a2-muted">{remainingMin > 0 ? tx.expiresIn(durationLabel(remainingMin, lang)) : tx.expired}</span>
     </div>
   );
 }
 
 export function EngineStatus(_: { c: ComponentOf<'EngineStatus'> }) {
+  const { tx } = useI18n();
   const provider = useProvider();
   const status = useProviderValue(provider, (p) => p.getEngineStatus?.(), []);
-  if (!provider?.getEngineStatus || !status) return <Unavailable what="엔진 상태" />;
+  if (!provider?.getEngineStatus || !status) return <Unavailable what={tx.whatEngine} />;
   return (
     <div className="a2-tarry-card a2-col a2-gap-sm">
       <span className="a2-row a2-gap-sm a2-align-center">
-        <UiStatusDot status={status.coreOnline ? 'online' : 'offline'} label={status.coreOnline ? 'Core PC 온라인' : 'Core PC 오프라인'} />
-        <span className="a2-text a2-text-label">{status.coreOnline ? 'Core PC 온라인' : 'Core PC 오프라인'}</span>
+        <UiStatusDot status={status.coreOnline ? 'online' : 'offline'} label={status.coreOnline ? tx.corePcOnline : tx.corePcOffline} />
+        <span className="a2-text a2-text-label">{status.coreOnline ? tx.corePcOnline : tx.corePcOffline}</span>
       </span>
-      <ul className="a2-row a2-gap-sm a2-wrap" role="list" aria-label="사용 가능한 엔진">
+      <ul className="a2-row a2-gap-sm a2-wrap" role="list" aria-label={tx.enginesAvailable}>
         {status.engines.map((e) => (
           <li key={e.id}>
-            <UiBadge text={`${ENGINE_NAMES[e.id]}${e.available ? '' : ' (사용 불가)'}`} tone={e.available ? 'success' : 'neutral'} />
+            <UiBadge text={`${ENGINE_NAMES[e.id]}${e.available ? '' : tx.unavailableSuffix}`} tone={e.available ? 'success' : 'neutral'} />
           </li>
         ))}
       </ul>
@@ -624,25 +643,26 @@ export function EngineStatus(_: { c: ComponentOf<'EngineStatus'> }) {
 }
 
 export function MemoryCard({ c }: { c: ComponentOf<'MemoryCard'> }) {
+  const { tx } = useI18n();
   const fire = useFireAction();
   const [forgotten, setForgotten] = useState(false);
   return (
     <div className="a2-tarry-card a2-col a2-gap-sm">
       <div className="a2-row a2-gap-sm a2-align-center">
         <Icon name="sparkles" size={18} />
-        <span className="a2-label">이걸 기억했어요</span>
+        <span className="a2-label">{tx.memoryRemembered}</span>
       </div>
       <blockquote className="a2-memory-excerpt">{c.excerpt}</blockquote>
       <span className="a2-caption a2-muted a2-mono">{c.pagePath}</span>
       {forgotten ? (
         <p role="status" className="a2-caption a2-muted">
-          잊도록 요청했어요
+          {tx.forgetRequested}
         </p>
       ) : (
         <div className="a2-row a2-gap-sm">
-          <UiButton label="수정" size="sm" onClick={() => fire(act('agent.send', { request: 'memory.edit', pagePath: c.pagePath }))} />
+          <UiButton label={tx.edit} size="sm" onClick={() => fire(act('agent.send', { request: 'memory.edit', pagePath: c.pagePath }))} />
           <UiButton
-            label="잊기"
+            label={tx.forget}
             size="sm"
             variant="danger"
             onClick={() => {
@@ -657,13 +677,14 @@ export function MemoryCard({ c }: { c: ComponentOf<'MemoryCard'> }) {
 }
 
 export function HandoffCard({ c }: { c: ComponentOf<'HandoffCard'> }) {
+  const { tx } = useI18n();
   return (
     <div className="a2-tarry-card a2-col a2-gap-sm">
       <div className="a2-row a2-gap-sm a2-align-center">
         <UiBadge text={ENGINE_NAMES[c.fromEngine]} />
-        <Icon name="arrow-right" size={16} label="에서" />
+        <Icon name="arrow-right" size={16} label={tx.handoffFrom} />
         <UiBadge text={ENGINE_NAMES[c.toEngine]} tone="info" />
-        <span className="a2-label">인수인계</span>
+        <span className="a2-label">{tx.handoff}</span>
       </div>
       <p className="a2-text a2-text-body">{c.summary}</p>
       {c.nextSteps.length > 0 && (
@@ -678,13 +699,14 @@ export function HandoffCard({ c }: { c: ComponentOf<'HandoffCard'> }) {
 }
 
 const CALL_STATUS = {
-  pending: { text: '대기', tone: 'neutral' },
-  running: { text: '실행 중', tone: 'info' },
-  done: { text: '완료', tone: 'success' },
-  error: { text: '실패', tone: 'danger' },
+  pending: { text: 'callPending', tone: 'neutral' },
+  running: { text: 'callRunning', tone: 'info' },
+  done: { text: 'callDone', tone: 'success' },
+  error: { text: 'callError', tone: 'danger' },
 } as const;
 
 export function ToolCallSummary({ c }: { c: ComponentOf<'ToolCallSummary'> }) {
+  const { tx } = useI18n();
   const failed = c.calls.filter((x) => x.status === 'error').length;
   return (
     <div className="a2-tarry-card">
@@ -692,7 +714,7 @@ export function ToolCallSummary({ c }: { c: ComponentOf<'ToolCallSummary'> }) {
         defaultOpen={c.calls.length <= 3 || failed > 0}
         trigger={
           <span className="a2-label">
-            PC에서 {c.calls.length}개 작업을 실행했어요{failed > 0 ? ` (실패 ${failed})` : ''}
+            {tx.toolCallsRan(c.calls.length, failed)}
           </span>
         }
       >
@@ -701,7 +723,7 @@ export function ToolCallSummary({ c }: { c: ComponentOf<'ToolCallSummary'> }) {
             <li key={i} className="a2-col">
               <span className="a2-row a2-gap-sm a2-align-center">
                 <span className="a2-mono">{call.name}</span>
-                <UiBadge text={CALL_STATUS[call.status].text} tone={CALL_STATUS[call.status].tone} />
+                <UiBadge text={tx[CALL_STATUS[call.status].text]} tone={CALL_STATUS[call.status].tone} />
               </span>
               {call.detail && <span className="a2-caption a2-muted">{call.detail}</span>}
             </li>
@@ -724,6 +746,7 @@ export function diffLines(diff: string): Array<{ kind: 'add' | 'del' | 'hunk' | 
 }
 
 export function DiffView({ c }: { c: ComponentOf<'DiffView'> }) {
+  const { tx } = useI18n();
   const lines = diffLines(c.diff);
   return (
     <figure className="a2-codeblock a2-diff">
@@ -734,8 +757,8 @@ export function DiffView({ c }: { c: ComponentOf<'DiffView'> }) {
         <code>
           {lines.map((l, i) => (
             <span key={i} className={`a2-diff-line a2-diff-${l.kind}`}>
-              {l.kind === 'add' && <span className="a2-sr-only">추가: </span>}
-              {l.kind === 'del' && <span className="a2-sr-only">삭제: </span>}
+              {l.kind === 'add' && <span className="a2-sr-only">{tx.diffAdded}</span>}
+              {l.kind === 'del' && <span className="a2-sr-only">{tx.diffRemoved}</span>}
               {l.text}
               {'\n'}
             </span>
@@ -749,9 +772,9 @@ export function DiffView({ c }: { c: ComponentOf<'DiffView'> }) {
 // ---------------------------------------------------------------- confirm
 
 const RISK = {
-  low: { tone: 'info', label: '낮음' },
-  medium: { tone: 'warning', label: '보통' },
-  high: { tone: 'danger', label: '높음' },
+  low: { tone: 'info', label: 'riskLow' },
+  medium: { tone: 'warning', label: 'riskMedium' },
+  high: { tone: 'danger', label: 'riskHigh' },
 } as const;
 
 /**
@@ -759,6 +782,7 @@ const RISK = {
  * no auto-focus, no timer, no keyboard shortcut. `high` risk shows the danger tone.
  */
 export function ConfirmAction({ c }: { c: ComponentOf<'ConfirmAction'> }) {
+  const { tx } = useI18n();
   const fire = useFireAction();
   const titleId = useId();
   const descId = useId();
@@ -784,14 +808,14 @@ export function ConfirmAction({ c }: { c: ComponentOf<'ConfirmAction'> }) {
         <h3 id={titleId} className="a2-card-title">
           {c.title}
         </h3>
-        <UiBadge text={`위험도 ${risk.label}`} tone={risk.tone} />
+        <UiBadge text={tx.riskLabel(tx[risk.label])} tone={risk.tone} />
       </header>
       <p id={descId} className="a2-text a2-text-body">
         {c.description}
       </p>
       {decision ? (
         <p role="status" className="a2-label">
-          {decision === 'approved' ? '승인했어요' : '취소했어요'}
+          {decision === 'approved' ? tx.approved : tx.rejected}
         </p>
       ) : (
         <div className="a2-row a2-gap-sm">
@@ -821,6 +845,7 @@ function BriefSection({ title, count, children }: { title: string; count: number
 }
 
 export function DailyBriefing({ c }: { c: ComponentOf<'DailyBriefing'> }) {
+  const { tx, lang } = useI18n();
   const provider = useProvider();
   const now = useNow(60_000);
   const day = new Date(`${c.date}T00:00:00`);
@@ -846,23 +871,23 @@ export function DailyBriefing({ c }: { c: ComponentOf<'DailyBriefing'> }) {
     },
     [c.date],
   );
-  if (!provider || !data) return <Unavailable what="오늘 브리핑" />;
+  if (!provider || !data) return <Unavailable what={tx.whatBriefing} />;
   return (
     <div className="a2-tarry-card a2-col a2-gap-md">
-      <h3 className="a2-card-title">{formatShortDate(day)} 브리핑</h3>
-      <BriefSection title="일정" count={data.events.length}>
-        {data.events.length === 0 ? <p className="a2-caption a2-muted">일정이 없어요</p> : data.events.map((e) => <EventBody key={e.id} event={e} provider={provider} />)}
+      <h3 className="a2-card-title">{tx.briefingTitle(formatShortDate(day, lang))}</h3>
+      <BriefSection title={tx.briefEvents} count={data.events.length}>
+        {data.events.length === 0 ? <p className="a2-caption a2-muted">{tx.noEvents}</p> : data.events.map((e) => <EventBody key={e.id} event={e} provider={provider} />)}
       </BriefSection>
-      <BriefSection title="마감 할 일" count={data.todos.length}>
+      <BriefSection title={tx.briefTodos} count={data.todos.length}>
         {data.todos.length === 0 ? (
-          <p className="a2-caption a2-muted">마감이 임박한 할 일이 없어요</p>
+          <p className="a2-caption a2-muted">{tx.briefNoTodos}</p>
         ) : (
           data.todos.map((t) => <TodoRow key={t.id} todo={t} provider={provider} nowMs={now} />)
         )}
       </BriefSection>
-      <BriefSection title="안 읽은 북마크" count={data.bookmarks.length}>
+      <BriefSection title={tx.briefBookmarks} count={data.bookmarks.length}>
         {data.bookmarks.length === 0 ? (
-          <p className="a2-caption a2-muted">안 읽은 북마크가 없어요</p>
+          <p className="a2-caption a2-muted">{tx.briefNoBookmarks}</p>
         ) : (
           data.bookmarks.map((b) => <BookmarkRow key={b.id} bookmark={b} provider={provider} />)
         )}

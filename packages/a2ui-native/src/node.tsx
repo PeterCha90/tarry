@@ -5,6 +5,7 @@ import { ComponentsContext } from './context.js';
 import { registry } from './registry.js';
 import { textStyle, themedStyles } from './theme.js';
 import type { NodeProps } from './types.js';
+import { LanguageContext, dictionaries, useI18n, type Language } from './i18n.js';
 
 /** Guard against reference cycles that slipped past validation. */
 export const MAX_DEPTH = 24;
@@ -25,6 +26,7 @@ interface BoundaryProps {
 }
 /** A broken component must not take the whole chat row down: it degrades to one line of text. */
 class NodeBoundary extends Component<BoundaryProps, { failed: boolean }> {
+  static override contextType = LanguageContext;
   override state = { failed: false };
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
@@ -34,7 +36,7 @@ class NodeBoundary extends Component<BoundaryProps, { failed: boolean }> {
     if (typeof console !== 'undefined') console.warn(`[a2ui-native] ${this.props.name}#${this.props.id} failed to render`, error);
   }
   override render(): ReactNode {
-    if (this.state.failed) return <FallbackText message={`${this.props.name}을(를) 표시할 수 없어요`} />;
+    if (this.state.failed) return <FallbackText message={dictionaries[this.context as Language].nodeFailed(this.props.name)} />;
     return this.props.children;
   }
 }
@@ -45,15 +47,16 @@ class NodeBoundary extends Component<BoundaryProps, { failed: boolean }> {
  * the component itself reads the data model.
  */
 export const RenderNode = memo(function RenderNode({ id, depth }: { id: string; depth: number }) {
+  const { tx } = useI18n();
   const components = useContext(ComponentsContext);
   const c = components[id];
   // Components may still be streaming in: render nothing until they exist.
   if (!c) return null;
-  if (depth > MAX_DEPTH) return <FallbackText message="화면이 너무 깊게 중첩되어 있어요" />;
+  if (depth > MAX_DEPTH) return <FallbackText message={tx.nodeTooDeep} />;
   const name = c.component as string;
-  if (!isComponentName(name)) return <FallbackText message={`지원하지 않는 구성요소예요 (${name})`} />;
+  if (!isComponentName(name)) return <FallbackText message={tx.nodeUnsupported(name)} />;
   const Impl = registry[name] as ComponentType<NodeProps<ComponentName>> | undefined;
-  if (!Impl) return <FallbackText message={`지원하지 않는 구성요소예요 (${name})`} />;
+  if (!Impl) return <FallbackText message={tx.nodeUnsupported(name)} />;
   return (
     <NodeBoundary id={id} name={name}>
       <Impl c={c as never} depth={depth} />

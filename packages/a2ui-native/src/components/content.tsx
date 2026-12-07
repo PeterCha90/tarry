@@ -8,7 +8,8 @@ import { parseMarkdown, type Block, type Inline } from '../markdown.js';
 import { RenderChild } from '../node.js';
 import { monoFont, textStyle, themedStyles, toneColors } from '../theme.js';
 import type { NodeProps } from '../types.js';
-import { IconGlyph, ICON_LABELS, Touch } from '../ui.js';
+import { IconGlyph, Touch } from '../ui.js';
+import { ICON_LABELS_BY_LANG, useI18n } from '../i18n.js';
 
 const useStyles = themedStyles((t) => ({
   body: textStyle(t, 'body'),
@@ -91,21 +92,23 @@ const useStyles = themedStyles((t) => ({
 // ---- text -----------------------------------------------------------------
 
 export const TextNode = memo(function TextNode({ c }: NodeProps<'Text'>) {
+  const { lang } = useI18n();
   const { t, s } = useStyles();
   const text = useDyn<unknown>(c.text);
   const variant = c.variant ?? 'body';
   const style: TextStyle[] = [variant === 'body' ? s.body : variant === 'caption' ? s.caption : s.label];
   if (c.tone && c.tone !== 'neutral') style.push({ color: toneColors(t, c.tone).fg });
-  return <Text style={style}>{text == null ? '' : displayValue(text)}</Text>;
+  return <Text style={style}>{text == null ? '' : displayValue(text, lang)}</Text>;
 });
 
 export const Heading = memo(function Heading({ c }: NodeProps<'Heading'>) {
+  const { lang } = useI18n();
   const { s } = useStyles();
   const text = useDyn<unknown>(c.text);
   const style = [s.h1, s.h2, s.h3, s.h4][(c.level ?? 2) - 1];
   return (
     <Text style={style} accessibilityRole="header">
-      {text == null ? '' : displayValue(text)}
+      {text == null ? '' : displayValue(text, lang)}
     </Text>
   );
 });
@@ -229,17 +232,19 @@ export const MarkdownText = memo(function MarkdownText({ content, onLink }: { co
 });
 
 export const Code = memo(function Code({ c }: NodeProps<'Code'>) {
+  const { lang } = useI18n();
   const { s } = useStyles();
   const code = useDyn<unknown>(c.code);
-  return <Text style={s.inlineCode}>{` ${code == null ? '' : displayValue(code)} `}</Text>;
+  return <Text style={s.inlineCode}>{` ${code == null ? '' : displayValue(code, lang)} `}</Text>;
 });
 
 export const CodeBlock = memo(function CodeBlock({ c }: NodeProps<'CodeBlock'>) {
+  const { tx, lang } = useI18n();
   const { s } = useStyles();
   const code = useDyn<unknown>(c.code);
   const header = c.filename ?? c.language;
   return (
-    <View style={s.codeBlock} accessibilityLabel={`코드 ${header ?? ''}`.trim()}>
+    <View style={s.codeBlock} accessibilityLabel={tx.codeLabel(header ?? '')}>
       {header ? (
         <View style={s.codeHeader}>
           <Text style={s.caption}>{c.filename ?? ''}</Text>
@@ -248,7 +253,7 @@ export const CodeBlock = memo(function CodeBlock({ c }: NodeProps<'CodeBlock'>) 
       ) : null}
       <ScrollView horizontal nestedScrollEnabled>
         <Text style={s.codeText} selectable>
-          {code == null ? '' : displayValue(code)}
+          {code == null ? '' : displayValue(code, lang)}
         </Text>
       </ScrollView>
     </View>
@@ -323,6 +328,7 @@ export const Avatar = memo(function Avatar({ c }: NodeProps<'Avatar'>) {
 });
 
 export const AvatarGroup = memo(function AvatarGroup({ c }: NodeProps<'AvatarGroup'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const max = c.max ?? 4;
   const shown = c.people.slice(0, max);
@@ -332,7 +338,7 @@ export const AvatarGroup = memo(function AvatarGroup({ c }: NodeProps<'AvatarGro
     <View
       style={{ flexDirection: 'row', alignItems: 'center' }}
       accessible
-      accessibilityLabel={`참여자 ${c.people.length}명: ${c.people.map((p) => p.name).join(', ')}`}
+      accessibilityLabel={tx.participants(c.people.length, c.people.map((p) => p.name).join(', '))}
     >
       {shown.map((p, i) => (
         <View
@@ -369,6 +375,7 @@ export const Badge = memo(function Badge({ c }: NodeProps<'Badge'>) {
 });
 
 export const Chip = memo(function Chip({ c }: NodeProps<'Chip'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const [removed, setRemoved] = useUiState(c.id, 'removed', false);
   if (removed) return null;
@@ -377,7 +384,7 @@ export const Chip = memo(function Chip({ c }: NodeProps<'Chip'>) {
       {c.icon ? <IconGlyph name={c.icon} size={13} color={t.colors.textMuted} /> : null}
       <Text style={textStyle(t, 'label')}>{c.text}</Text>
       {c.removable ? (
-        <Touch onPress={() => setRemoved(true)} label={`${c.text} 제거`} hitSlop={10}>
+        <Touch onPress={() => setRemoved(true)} label={tx.removeItem(c.text)} hitSlop={10}>
           <IconGlyph name="close" size={12} color={t.colors.textMuted} />
         </Touch>
       ) : null}
@@ -386,9 +393,10 @@ export const Chip = memo(function Chip({ c }: NodeProps<'Chip'>) {
 });
 
 export const Icon = memo(function Icon({ c }: NodeProps<'Icon'>) {
+  const { lang } = useI18n();
   const { t } = useStyles();
   return (
-    <View accessible accessibilityLabel={ICON_LABELS[c.name] ?? c.name} accessibilityRole="image">
+    <View accessible accessibilityLabel={ICON_LABELS_BY_LANG[lang][c.name] ?? c.name} accessibilityRole="image">
       <IconGlyph name={c.name} size={20} color={t.colors.text} />
     </View>
   );
@@ -406,6 +414,7 @@ export const Link = memo(function Link({ c }: NodeProps<'Link'>) {
 });
 
 export const Timestamp = memo(function Timestamp({ c }: NodeProps<'Timestamp'>) {
+  const { lang } = useI18n();
   const { s } = useStyles();
   const format = c.format ?? 'relative';
   // relative timestamps refresh once a minute; absolute ones never change
@@ -413,9 +422,9 @@ export const Timestamp = memo(function Timestamp({ c }: NodeProps<'Timestamp'>) 
   const d = parseDateLike(c.value);
   if (!d) return <Text style={s.caption}>{c.value}</Text>;
   const text =
-    format === 'relative' ? formatRelativeKo(d, now) : format === 'date' ? formatDateKo(d, now) : formatDateTimeKo(d, now);
+    format === 'relative' ? formatRelativeKo(d, now, lang) : format === 'date' ? formatDateKo(d, now, lang) : formatDateTimeKo(d, now, lang);
   return (
-    <Text style={s.caption} accessibilityLabel={formatDateTimeKo(d, now)}>
+    <Text style={s.caption} accessibilityLabel={formatDateTimeKo(d, now, lang)}>
       {text}
     </Text>
   );
@@ -432,6 +441,7 @@ export const Quote = memo(function Quote({ c }: NodeProps<'Quote'>) {
 });
 
 export const Citation = memo(function Citation({ c }: NodeProps<'Citation'>) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   const openUrl = useOpenUrl(c.id);
   return (
@@ -439,7 +449,7 @@ export const Citation = memo(function Citation({ c }: NodeProps<'Citation'>) {
       onPress={() => openUrl(c.url)}
       style={s.citation}
       role="link"
-      label={`출처 ${c.title}, ${hostOf(c.url)}`}
+      label={tx.sourceLabel(c.title, hostOf(c.url))}
       disabled={!isHttps(c.url)}
     >
       <Text style={[s.body, { fontWeight: '600' }]} numberOfLines={2}>
@@ -456,6 +466,7 @@ export const Citation = memo(function Citation({ c }: NodeProps<'Citation'>) {
 });
 
 export const KeyValue = memo(function KeyValue({ c }: NodeProps<'KeyValue'>) {
+  const { lang } = useI18n();
   const { s } = useStyles();
   const resolve = useResolver();
   return (
@@ -463,7 +474,7 @@ export const KeyValue = memo(function KeyValue({ c }: NodeProps<'KeyValue'>) {
       {c.items.map((item, i) => (
         <View key={`${i}-${item.label}`} style={[s.kvRow, i > 0 ? s.kvWrap : null]} accessible>
           <Text style={s.kvLabel}>{item.label}</Text>
-          <Text style={s.kvValue}>{displayValue(resolve(item.value))}</Text>
+          <Text style={s.kvValue}>{displayValue(resolve(item.value), lang)}</Text>
         </View>
       ))}
     </View>
@@ -485,10 +496,11 @@ export const EmptyState = memo(function EmptyState({ c, depth }: NodeProps<'Empt
 
 /** GUI-11: keyboard shortcuts make no sense on a phone; show them as plain text. */
 export const Kbd = memo(function Kbd({ c }: NodeProps<'Kbd'>) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   const text = c.keys.join(' + ');
   return (
-    <View style={s.kbd} accessible accessibilityLabel={`단축키 ${text}`}>
+    <View style={s.kbd} accessible accessibilityLabel={tx.shortcutLabel(text)}>
       <Text style={s.label}>{text}</Text>
     </View>
   );

@@ -30,7 +30,7 @@ export interface Slice {
 }
 
 /** At most 6 slices: the 5 largest plus "기타" for the rest. Non-positive and non-numeric values are dropped. */
-export function pieSlices(rows: readonly Row[], labelKey: string, valueKey: string): Slice[] {
+export function pieSlices(rows: readonly Row[], labelKey: string, valueKey: string, otherLabel: string = OTHER_LABEL): Slice[] {
   const slices: Slice[] = [];
   for (const r of rows) {
     const value = toNumber(r[valueKey]);
@@ -41,7 +41,7 @@ export function pieSlices(rows: readonly Row[], labelKey: string, valueKey: stri
   const sorted = [...slices].sort((a, b) => b.value - a.value);
   const head = sorted.slice(0, PIE_MAX_SLICES - 1);
   const rest = sorted.slice(PIE_MAX_SLICES - 1).reduce((s, x) => s + x.value, 0);
-  return [...head, { name: OTHER_LABEL, value: rest }];
+  return [...head, { name: otherLabel, value: rest }];
 }
 
 export interface Bin {
