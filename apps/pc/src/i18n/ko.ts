@@ -267,6 +267,9 @@ export const ko = {
     pcNotRegistered: '이 PC가 아직 등록되지 않았어요',
   },
   memory: {
+    kindConversation: '대화',
+    kindHandoff: '엔진 인수인계',
+    kindNote: '메모',
     deleteBody: '\'{{title}}\'을(를) 잊어요. 되돌릴 수 없어요.',
     deleteConfirm: '지우기',
     deleteNamed: '{{title}} 삭제',
@@ -639,6 +642,9 @@ export const ko = {
     placeholder: 'A2UI 화면 자리',
   },
   todo: {
+    nextPage: '다음 페이지',
+    pager: '페이지',
+    prevPage: '이전 페이지',
     categoryDeleteHint: '카테고리를 지워도 할 일은 \'분류 없음\'으로 남아요.',
     categoryOf: '{{title}} 카테고리',
     complete: '{{title}} 완료',

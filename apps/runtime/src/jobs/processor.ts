@@ -458,6 +458,8 @@ export class JobProcessor {
       void this.d.memory.writePage(scope, {
         path: `conversations/${day}/${a.emitter.ids.runId}.md`,
         kind: 'conversation',
+        // the question names the page on the 기억 screen
+        title: a.userText.trim().split('\n')[0]!.slice(0, 80),
         abstract: a.userText.slice(0, 120),
         body: `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`,
       });

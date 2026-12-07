@@ -2,7 +2,8 @@ import type { CalendarEvent, Todo } from '@tarry/shared';
 import { describe, expect, it } from 'vitest';
 import { filterBookmarks, hostOf } from './bookmark/BookmarkScreen';
 import { eventsOnDay, layoutDay, monthMatrix, rangeLabel, weekDays } from './calendar/calendarLogic';
-import { ALL_TAB, countByCategory, dueTone, selectTodos } from './todo/todoLogic';
+import { ALL_TAB, PAGE_SIZE, countByCategory, dueTone, paginate, selectTodos } from './todo/todoLogic';
+import { formatWhen } from '../lib/format';
 
 const todo = (id: string, o: Partial<Todo> = {}): Todo => ({
   id, user_id: 'u', category_id: null, title: id, due_at: null, done: false, done_at: null,
@@ -118,5 +119,35 @@ describe('calendar logic', () => {
     expect(rangeLabel('month', new Date(2026, 11, 5))).toBe('2026년 12월');
     expect(rangeLabel('week', new Date(2026, 11, 9))).toBe('2026년 12월 6일 – 12일');
     expect(rangeLabel('week', new Date(2026, 11, 30))).toContain('–');
+  });
+});
+
+describe('todo pagination', () => {
+  const list = Array.from({ length: 19 }, (_, i) => i);
+  it('slices pages of PAGE_SIZE', () => {
+    expect(PAGE_SIZE).toBe(8);
+    expect(paginate(list, 0)).toEqual({ items: [0, 1, 2, 3, 4, 5, 6, 7], page: 0, pageCount: 3 });
+    expect(paginate(list, 2)).toEqual({ items: [16, 17, 18], page: 2, pageCount: 3 });
+  });
+  it('clamps out-of-range pages', () => {
+    expect(paginate(list, 9).page).toBe(2);
+    expect(paginate(list, -3).page).toBe(0);
+    expect(paginate(list, Number.NaN).page).toBe(0);
+  });
+  it('has one empty page for an empty list and exact multiples do not add a page', () => {
+    expect(paginate([], 4)).toEqual({ items: [], page: 0, pageCount: 1 });
+    expect(paginate(list.slice(0, 8), 0).pageCount).toBe(1);
+    expect(paginate(list.slice(0, 16), 1).pageCount).toBe(2);
+  });
+});
+
+describe('memory dates', () => {
+  const now = new Date(2026, 11, 7, 22, 0);
+  it('says today / yesterday with the time, and the year only for another year', () => {
+    expect(formatWhen(new Date(2026, 11, 7, 16, 45).toISOString(), now)).toBe('오늘 오후 4:45');
+    expect(formatWhen(new Date(2026, 11, 6, 9, 5).toISOString(), now)).toBe('어제 오전 9:05');
+    expect(formatWhen(new Date(2026, 11, 5, 12, 0).toISOString(), now)).toBe('12월 5일 (토) 오후 12:00');
+    expect(formatWhen(new Date(2025, 11, 31, 23, 0).toISOString(), new Date(2026, 0, 1, 1, 0))).toBe('2025년 12월 31일 (수)');
+    expect(formatWhen('nope', now)).toBeNull();
   });
 });

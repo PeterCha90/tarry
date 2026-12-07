@@ -47,3 +47,18 @@ export function countByCategory(todos: Todo[], hideDone: boolean): Map<string, n
   }
   return m;
 }
+
+export const PAGE_SIZE = 8;
+
+export interface Paged<T> {
+  items: T[];
+  page: number; // zero-based, clamped into range
+  pageCount: number; // always >= 1
+}
+
+/** Slices one page out of a list; an out-of-range page is clamped (e.g. after deleting the last item of the last page). */
+export function paginate<T>(items: T[], page: number, size: number = PAGE_SIZE): Paged<T> {
+  const pageCount = Math.max(1, Math.ceil(items.length / size));
+  const clamped = Math.min(Math.max(0, Number.isFinite(page) ? Math.floor(page) : 0), pageCount - 1);
+  return { items: items.slice(clamped * size, (clamped + 1) * size), page: clamped, pageCount };
+}

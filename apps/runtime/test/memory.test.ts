@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { composePrompt, handoffBlock, historyBlock, memoryBlock } from '../src/engines/prompt.js';
 import { nullLogger } from '../src/log.js';
 import type { MemoryTransport } from '../src/memory/client.js';
-import { isNoMemoryRequest, MemoryService, parseMemoryResult, projectSlug } from '../src/memory/service.js';
+import { epochToIso, isNoMemoryRequest, MemoryService, parseMemoryResult, projectSlug } from '../src/memory/service.js';
 import { testConfig } from './helpers/config.js';
 
 class FakeTransport implements MemoryTransport {
@@ -154,8 +154,50 @@ describe('MemoryService', () => {
       ],
     });
     const r = await svc.search('hello', 5);
-    expect(t.calls.at(-1)).toEqual({ name: 'memory_query', args: { query: 'hello', global: true, limit: 25 } });
-    expect(r.items).toEqual([{ path: 'tarry/my-app/conversations/b.md', text: 'hello', trust: 'unknown' }]);
+    expect(t.calls.find((c) => c.name === 'memory_query')).toEqual({ name: 'memory_query', args: { query: 'hello', global: true, limit: 25 } });
+    expect(r.items).toEqual([{ path: 'tarry/my-app/conversations/b.md', text: 'hello', trust: 'unknown', project: 'my-app' }]);
+  });
+
+  it('dates recent pages from their rank and lends that date (and title) to search hits', async () => {
+    const { svc, t } = await ready();
+    // ai-memory 3.7.3: memory_recent ranks by update time in epoch microseconds; titles default to the file name
+    t.responses.memory_recent = JSON.stringify({
+      hits: [
+        { path: 'conversations/2026-12-07/run-1.md', title: 'run-1', snippet: '내 이름은 &quot;피터&quot;야', rank: 1796629533766932.0, trust_class: 'operator_authored' },
+        { path: 'prefs/morning.md', title: '아침 루틴', snippet: '7시 기상', rank: 1796600000000000.0 },
+      ],
+    });
+    const list = await svc.list(10, { workspace: 'tarry', project: 'assistant' });
+    expect(list.items[0]).toEqual({
+      path: 'tarry/assistant/conversations/2026-12-07/run-1.md',
+      text: '내 이름은 "피터"야',
+      trust: 'operator_authored',
+      project: 'assistant',
+      updatedAt: '2026-12-07T07:45:33.767Z',
+    });
+    expect(list.items[1]).toMatchObject({ title: '아침 루틴' });
+
+    t.responses.memory_query = JSON.stringify({
+      hits: [],
+      global_hits: [{ workspace_name: 'tarry', project_name: 'assistant', path: 'prefs/morning.md', snippet: '7시', rank: -0.03 }],
+    });
+    const found = await svc.search('7시', 5);
+    expect(found.items[0]).toMatchObject({ path: 'tarry/assistant/prefs/morning.md', title: '아침 루틴', updatedAt: new Date(1796600000000).toISOString() });
+
+    // an untitled (pre-H1) page found mid-text is named by its opening sentence, not by the match
+    t.responses.memory_query = JSON.stringify({
+      hits: [],
+      global_hits: [{ workspace_name: 'tarry', project_name: 'assistant', path: 'conversations/2026-12-07/run-1.md', title: 'run-1', snippet: '…끊겨 있어요. &lt;mark&gt;피터&lt;/mark&gt;' }],
+    });
+    expect((await svc.search('피터', 5)).items[0]).toMatchObject({ title: '내 이름은 "피터"야', text: '…끊겨 있어요. <mark>피터</mark>' });
+  });
+
+  it('names a written page with an H1 so ai-memory does not title it with the file name', async () => {
+    const { svc, t } = await ready();
+    await svc.writePage({ workspace: 'tarry', project: 'assistant' }, { path: 'conversations/d/r.md', title: '내일 #일정\n알려줘', body: '## 사용자\n...' });
+    expect(t.calls.at(-1)).toMatchObject({ name: 'memory_write_page', args: { body: '# 내일 일정 알려줘\n\n## 사용자\n...' } });
+    await svc.writePage({ workspace: 'tarry', project: 'assistant' }, { path: 'x.md', body: 'plain' });
+    expect(t.calls.at(-1)).toMatchObject({ args: { body: 'plain' } });
   });
 
   it('serves memory list / search / delete for jobs', async () => {
@@ -200,7 +242,15 @@ describe('MemoryService', () => {
 describe('parseMemoryResult (ai-memory 3.7.3 shapes)', () => {
   it('reads global_hits and prefixes the origin workspace/project onto the path', () => {
     const r = parseMemoryResult(JSON.stringify({ hits: [], global_hits: [{ workspace_name: 'tarry', project_name: 'assistant', path: 'a.md', snippet: 'S', trust_class: 'operator_authored' }] }));
-    expect(r.hits).toEqual([{ path: 'tarry/assistant/a.md', text: 'S', trust: 'operator_authored' }]);
+    expect(r.hits).toEqual([{ path: 'tarry/assistant/a.md', text: 'S', trust: 'operator_authored', project: 'assistant' }]);
+  });
+
+  it('converts epoch seconds / ms / µs and ignores relevance scores', () => {
+    expect(epochToIso(1796629533766932)).toBe('2026-12-07T07:45:33.767Z');
+    expect(epochToIso(1796629533766)).toBe('2026-12-07T07:45:33.766Z');
+    expect(epochToIso(1796629533)).toBe('2026-12-07T07:45:33.000Z');
+    expect(epochToIso(-0.036)).toBeNull();
+    expect(epochToIso(12.5)).toBeNull();
   });
 });
 

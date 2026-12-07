@@ -268,6 +268,9 @@ export const en: Messages = {
     pcNotRegistered: 'This PC is not registered yet',
   },
   memory: {
+    kindConversation: 'Conversation',
+    kindHandoff: 'Engine handoff',
+    kindNote: 'Note',
     deleteBody: '\'{{title}}\' will be forgotten. This cannot be undone.',
     deleteConfirm: 'Delete',
     deleteNamed: 'Delete {{title}}',
@@ -640,6 +643,9 @@ export const en: Messages = {
     placeholder: 'A2UI surface placeholder',
   },
   todo: {
+    nextPage: 'Next page',
+    pager: 'Pages',
+    prevPage: 'Previous page',
     categoryDeleteHint: 'If you delete a category, its to-dos stay as \'Uncategorized\'.',
     categoryOf: 'Category of {{title}}',
     complete: 'Complete {{title}}',

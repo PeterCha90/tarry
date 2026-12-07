@@ -466,6 +466,20 @@ describe('memory', () => {
     await waitFor(() => expect(screen.queryByText('선호하는 엔진')).not.toBeInTheDocument());
   });
 
+  it('shows what each memory is: a readable title, its kind and when it was saved', async () => {
+    renderApp({ route: '/memory' });
+    const title = await screen.findByText('내일 오전 일정 알려줘');
+    const card = title.closest('li') as HTMLElement;
+    expect(card).toHaveTextContent('내일 오전에는 팀 회의가 10시에 있어요');
+    expect(within(card).getByText('대화')).toBeInTheDocument();
+    expect(within(card).queryByText('내가 알려준 것')).not.toBeInTheDocument();
+    expect(card.querySelector('time')?.textContent).toMatch(/^(오늘|어제) 오[전후] \d{1,2}:\d{2}$/);
+    // a workspace project is named, the chat's own project is not
+    const repo = (await screen.findByText('tarry 저장소 작업 메모')).closest('li') as HTMLElement;
+    expect(within(repo).getByText('tarry')).toBeInTheDocument();
+    expect(within(repo).getByText('도구 결과')).toBeInTheDocument();
+  });
+
   it('is read-disabled with an explanation while the Core is offline', async () => {
     renderApp({ route: '/memory', mock: { core: 'offline' } });
     const offline = await screen.findByTestId('memory-offline');

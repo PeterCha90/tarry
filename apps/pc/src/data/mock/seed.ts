@@ -163,11 +163,12 @@ export function seedDevices(now: Date, coreIsThis: boolean): Device[] {
 }
 
 export function seedMemories(now: Date): MemoryItem[] {
-  const mk = (n: number, title: string, content: string, project: string, trust: MemoryItem['trust'], hAgo: number): MemoryItem => ({
+  const mk = (n: number, title: string, content: string, project: string, trust: MemoryItem['trust'], hAgo: number, kind: MemoryItem['kind'] = 'note'): MemoryItem => ({
     id: `m-${n}`,
     title,
     content,
     project,
+    kind,
     trust,
     updatedAt: iso(addH(now, -hAgo)),
   });
@@ -177,5 +178,6 @@ export function seedMemories(now: Date): MemoryItem[] {
     mk(3, L('tarry 저장소 작업 메모', 'Notes on working in the tarry repo'), L('pnpm 워크스페이스. 테스트는 vitest, Rust는 cargo test. 커밋 메시지는 한글 가능.', 'pnpm workspace. Tests use vitest, Rust uses cargo test. Commit messages may be in Korean.'), 'tarry/tarry', 'tool_result', 8),
     mk(4, L('북마크 분류 습관', 'Bookmark sorting habit'), L('"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'Links about "React" are grouped under Development > Frontend.'), 'tarry/assistant', 'model_generated', 120),
     mk(5, L('선호하는 엔진', 'Preferred engines'), L('코드 리뷰는 Claude Code, 빠른 질문은 Ollama를 즐겨 쓴다.', 'Uses Claude Code for code review and Ollama for quick questions.'), 'tarry/assistant', 'model_generated', 200),
+    mk(6, L('내일 오전 일정 알려줘', "What's on tomorrow morning?"), L('내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'Tomorrow morning there is a team meeting at 10. It helps to finish preparing the material before then.'), 'assistant', 'operator_authored', 2, 'conversation'),
   ];
 }

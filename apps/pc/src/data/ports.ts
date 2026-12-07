@@ -298,10 +298,13 @@ export interface MemoryItem {
   id: string;
   title: string;
   content: string;
-  /** workspace project, e.g. `tarry/assistant` */
+  /** ai-memory project: `assistant` (chat) or a workspace folder slug; '' when unknown */
   project: string;
-  trust: 'operator_authored' | 'tool_result' | 'model_generated';
-  updatedAt: string;
+  kind: 'conversation' | 'handoff' | 'note';
+  /** null when ai-memory did not report it */
+  trust: 'operator_authored' | 'tool_result' | 'model_generated' | null;
+  /** null when unknown (search hits older than the recent list) */
+  updatedAt: string | null;
 }
 
 export interface MemoryPort {
