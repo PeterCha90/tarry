@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -8,11 +8,11 @@ import { useCalendar } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
-import { eventsOnDay, monthGrid, shiftCursor, weekRangeLabel, type CalendarView } from '@/features/calendar/calendarLogic';
+import { PAGE_DAYS, eventsOnDay, monthGrid, rangeLabel, shiftCursor, type CalendarView } from '@/features/calendar/calendarLogic';
 import { calendarColorOf, isCalendarShown, visibleEvents } from '@/features/calendar/calendarColor';
 import { WeekTimeGrid } from '@/features/calendar/WeekTimeGrid';
 import { CalendarFilterSheet } from '@/features/calendar/CalendarFilterSheet';
-import { formatDateShort, formatEventRange, formatMonth, sameDay, startOfDay, weekdaysShort } from '@/lib/format';
+import { addDays, formatDateShort, formatEventRange, formatMonth, sameDay, startOfDay, weekdaysShort } from '@/lib/format';
 import { haptic } from '@/native/haptics';
 
 const VIEWS: { key: CalendarView; label: 'calendar.month' | 'calendar.week' | 'calendar.day' }[] = [
@@ -51,8 +51,12 @@ export default function CalendarTab() {
   };
 
   const addEvent = () => router.push({ pathname: '/event-edit', params: { date: cursor.toISOString() } });
-  const addEventAt = (day: Date, hour: number) => router.push({ pathname: '/event-edit', params: { date: day.toISOString(), hour: String(hour) } });
-  const openEvent = (ev: CalendarEvent) => router.push({ pathname: '/event-edit', params: { id: ev.id } });
+  const addEventAt = useCallback((day: Date, hour: number) => router.push({ pathname: '/event-edit', params: { date: day.toISOString(), hour: String(hour) } }), []);
+  const openEvent = useCallback((ev: CalendarEvent) => router.push({ pathname: '/event-edit', params: { id: ev.id } }), []);
+  // week view: the cursor is the first visible day of the 4-day strip; prev/next page by 4 days
+  const events = useMemo(() => visibleEvents(cal.events, cal.calendars), [cal.events, cal.calendars]);
+  const colorOf = useMemo(() => calendarColorOf(cal.calendars), [cal.calendars]);
+  const step = (dir: 1 | -1) => setCursor((c) => (view === 'week' ? addDays(c, dir * PAGE_DAYS) : shiftCursor(c, view, dir)));
 
   if (!cal.connected) {
     return (
@@ -68,10 +72,8 @@ export default function CalendarTab() {
     );
   }
 
-  const title = view === 'day' ? formatDateShort(cursor) : view === 'week' ? weekRangeLabel(cursor) : formatMonth(cursor);
+  const title = view === 'day' ? formatDateShort(cursor) : view === 'week' ? rangeLabel(cursor, PAGE_DAYS) : formatMonth(cursor);
   const today = new Date();
-  const events = visibleEvents(cal.events, cal.calendars);
-  const colorOf = calendarColorOf(cal.calendars);
   const dayEvents = eventsOnDay(events, cursor);
 
   return (
@@ -101,11 +103,11 @@ export default function CalendarTab() {
       ) : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.spacing.lg, gap: t.spacing.sm }}>
-        <IconButton name="chevron-back" label={tr('calendar.prev')} onPress={() => setCursor((c) => shiftCursor(c, view, -1))} testID="cal-prev" />
+        <IconButton name="chevron-back" label={tr('calendar.prev')} onPress={() => step(-1)} testID="cal-prev" />
         <AppText variant="h4" style={{ flex: 1, textAlign: 'center' }} testID="cal-title">
           {title}
         </AppText>
-        <IconButton name="chevron-forward" label={tr('calendar.next')} onPress={() => setCursor((c) => shiftCursor(c, view, 1))} testID="cal-next" />
+        <IconButton name="chevron-forward" label={tr('calendar.next')} onPress={() => step(1)} testID="cal-next" />
       </View>
 
       <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.sm, alignItems: 'center' }}>
@@ -117,7 +119,7 @@ export default function CalendarTab() {
       </View>
 
       {view === 'week' ? (
-        <WeekTimeGrid cursor={cursor} events={events} onEvent={openEvent} onSlot={addEventAt} colorOf={colorOf} />
+        <WeekTimeGrid first={cursor} onFirstChange={setCursor} events={events} onEvent={openEvent} onSlot={addEventAt} colorOf={colorOf} />
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: t.spacing.xxxl }}>
           {view === 'month' ? <MonthGrid cursor={cursor} events={events} today={today} onSelect={setCursor} /> : null}
