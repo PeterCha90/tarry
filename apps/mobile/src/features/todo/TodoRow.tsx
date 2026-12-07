@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { FadeIn, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import type { Todo } from '@tarry/shared';
+import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText, Icon } from '@/ui/primitives';
 import { formatDue } from '@/lib/format';
@@ -36,6 +37,7 @@ function Action({ side, icon, label, color }: { side: 'left' | 'right'; icon: 'c
 
 export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, now, onToggle, onDelete, onOpen, onPickCategory }: TodoRowProps) {
   const t = useTheme();
+  const tr = useTr();
   const ref = useRef<SwipeableMethods>(null);
   const state = dueState(todo, now);
   const dueTone = state === 'overdue' ? t.tones.danger.solid : state === 'soon' ? t.tones.warning.solid : t.colors.textMuted;
@@ -52,8 +54,8 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
         overshootRight={false}
         leftThreshold={72}
         rightThreshold={72}
-        renderLeftActions={() => <Action side="left" icon="checkmark" label={todo.done ? '되돌리기' : '완료'} color={t.tones.success.solid} />}
-        renderRightActions={() => <Action side="right" icon="trash" label="삭제" color={t.tones.danger.solid} />}
+        renderLeftActions={() => <Action side="left" icon="checkmark" label={todo.done ? tr('todo.undone') : tr('todo.done')} color={t.tones.success.solid} />}
+        renderRightActions={() => <Action side="right" icon="trash" label={tr('common.delete')} color={t.tones.danger.solid} />}
         onSwipeableOpen={(direction) => {
           if (direction === 'right') {
             // Swiped right: left actions revealed -> toggle complete.
@@ -69,14 +71,14 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
         <Pressable
           testID={`todo-row-${todo.id}`}
           accessibilityRole="button"
-          accessibilityLabel={`${todo.title}${todo.due_at ? `, ${formatDue(todo.due_at, now)}` : ''}${todo.done ? ', 완료' : ''}`}
+          accessibilityLabel={`${todo.title}${todo.due_at ? `, ${formatDue(todo.due_at, now)}` : ''}${todo.done ? tr('todo.doneSuffix') : ''}`}
           onPress={() => onOpen(todo)}
           style={[styles.row, { backgroundColor: highlighted ? t.colors.primarySubtle : t.colors.surface, borderColor: highlighted ? t.colors.primary : t.colors.border }]}
         >
           <Pressable
             testID={`todo-check-${todo.id}`}
             accessibilityRole="checkbox"
-            accessibilityLabel={`${todo.title} 완료 표시`}
+            accessibilityLabel={tr('todo.doneMark', { title: todo.title })}
             accessibilityState={{ checked: todo.done }}
             hitSlop={10}
             onPress={() => {
@@ -97,7 +99,7 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
                     <Icon name="time-outline" size={13} color={todo.done ? t.colors.textMuted : dueTone} />
                     <AppText variant="caption" style={{ color: todo.done ? t.colors.textMuted : dueTone }}>
                       {formatDue(todo.due_at, now)}
-                      {state === 'overdue' ? ' · 지났어요' : ''}
+                      {state === 'overdue' ? tr('todo.overdue') : ''}
                     </AppText>
                   </View>
                 ) : null}
@@ -113,8 +115,8 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
             <Pressable
               testID={`todo-category-${todo.id}`}
               accessibilityRole="button"
-              accessibilityLabel={`${todo.title} 카테고리: ${categoryName ?? '분류 없음'}`}
-              accessibilityHint="카테고리를 골라요"
+              accessibilityLabel={tr('todo.categoryLabel', { title: todo.title, category: categoryName ?? tr('todo.uncategorized') })}
+              accessibilityHint={tr('todo.categoryHint')}
               hitSlop={8}
               onPress={() => {
                 haptic.tap();
@@ -132,7 +134,7 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
               ]}
             >
               <AppText variant="caption" weight="medium" numberOfLines={1} style={{ maxWidth: 84, color: categoryName ? t.colors.text : t.colors.textMuted }}>
-                {categoryName ?? '분류'}
+                {categoryName ?? tr('todo.categoryShort')}
               </AppText>
               <Icon name="chevron-down" size={12} color={t.colors.textMuted} />
             </Pressable>

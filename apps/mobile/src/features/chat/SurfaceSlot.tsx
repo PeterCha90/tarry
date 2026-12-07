@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext } from 'react';
 import { View } from 'react-native';
 import type { SurfaceStore } from '@tarry/a2ui';
 import { A2uiSurface } from '@tarry/a2ui-native';
+import { useTr } from '@/i18n';
 import { useClientRuntime } from '@/data/provider';
 import { useTheme } from '@/theme';
 import { AppText, Icon } from '@/ui/primitives';
@@ -18,6 +19,7 @@ export const ConversationIdContext = createContext<string | null>(null);
  */
 export function SurfaceSlot({ surfaceIds, store, fallbackText }: { surfaceIds: string[]; store?: SurfaceStore | null; fallbackText?: string }) {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const runtime = useClientRuntime();
   const conversationId = useContext(ConversationIdContext);
@@ -53,7 +55,7 @@ export function SurfaceSlot({ surfaceIds, store, fallbackText }: { surfaceIds: s
       >
         <Icon name="albums-outline" size={16} color={t.colors.textMuted} />
         <AppText variant="caption" tone="muted">
-          카드 {surfaceIds.length}개
+          {tr('chat.cards', { count: surfaceIds.length })}
         </AppText>
       </View>
     );

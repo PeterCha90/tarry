@@ -1,6 +1,7 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, TextInput } from 'react-native';
 import { router } from 'expo-router';
+import { useTr } from '@/i18n';
 import { useAuth } from '@/data/hooks';
 import { AuthShell } from '@/features/auth/AuthShell';
 import { AppText, Button, Icon, TextField } from '@/ui/primitives';
@@ -9,6 +10,7 @@ import { haptic } from '@/native/haptics';
 
 export default function SignIn() {
   const t = useTheme();
+  const tr = useTr();
   const { signInWithPassword } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -33,18 +35,18 @@ export default function SignIn() {
 
   return (
     <AuthShell
-      title="다시 만나서 반가워요"
-      subtitle="태리가 기다리고 있었어요"
+      title={tr('auth.signInTitle')}
+      subtitle={tr('auth.signInSubtitle')}
       footer={
         <Pressable accessibilityRole="link" onPress={() => router.push('/sign-up')} hitSlop={8}>
           <AppText tone="muted">
-            처음이세요? <AppText tone="primary" weight="semibold">회원가입</AppText>
+            {tr('auth.firstTime')} <AppText tone="primary" weight="semibold">{tr('auth.signUp')}</AppText>
           </AppText>
         </Pressable>
       }
     >
       <TextField
-        label="이메일"
+        label={tr('auth.email')}
         icon="mail-outline"
         value={email}
         onChangeText={setEmail}
@@ -59,11 +61,11 @@ export default function SignIn() {
         testID="email-input"
       />
       <TextField
-        label="비밀번호"
+        label={tr('auth.password')}
         icon="lock-closed-outline"
         value={password}
         onChangeText={setPassword}
-        placeholder="8자 이상"
+        placeholder={tr('auth.passwordHint')}
         secureTextEntry={!showPw}
         textContentType="password"
         autoComplete="password"
@@ -72,13 +74,13 @@ export default function SignIn() {
         testID="password-input"
         error={error}
         right={
-          <Pressable accessibilityRole="button" accessibilityLabel={showPw ? '비밀번호 숨기기' : '비밀번호 보기'} onPress={() => setShowPw((v) => !v)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={showPw ? tr('auth.hidePassword') : tr('auth.showPassword')} onPress={() => setShowPw((v) => !v)} hitSlop={8}>
             <Icon name={showPw ? 'eye-off-outline' : 'eye-outline'} size={20} color={t.colors.textMuted} />
           </Pressable>
         }
       />
-      <Button label="로그인" onPress={submit} loading={busy} disabled={!email || !password} testID="sign-in-button" />
-      <Button label="이메일 코드로 로그인" variant="secondary" icon="keypad-outline" onPress={() => router.push({ pathname: '/otp', params: { email } })} />
+      <Button label={tr('auth.signIn')} onPress={submit} loading={busy} disabled={!email || !password} testID="sign-in-button" />
+      <Button label={tr('auth.signInWithCode')} variant="secondary" icon="keypad-outline" onPress={() => router.push({ pathname: '/otp', params: { email } })} />
     </AuthShell>
   );
 }

@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
-import { reminderOffsetLabel } from '@tarry/shared';
+import { agentName, useTr } from '@/i18n';
 import { useAuth, useCoreStatus, useMockControls, useProfile, useReminders, useSubscription } from '@/data/hooks';
 import { useTheme } from '@/theme';
-import { AppText, Badge, Banner, Button, Card, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
+import { AppText, Badge, Banner, Button, Card, Icon, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
 import { AgentAvatar } from '@/ui/DogAvatar';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
@@ -13,9 +13,14 @@ import { GoogleCalendarsSection } from '@/features/settings/GoogleCalendarsSecti
 import { subscriptionLabel } from '@/features/settings/subscription';
 import { haptic } from '@/native/haptics';
 import { resetAppState } from '@/state/app';
+import { reminderOffsetLabel } from '@/i18n/sharedText';
+import { useLanguage } from '@/i18n/language';
+import type { Language } from '@/i18n';
 
 export default function SettingsTab() {
   const t = useTheme();
+  const tr = useTr();
+  const { language, setLanguage } = useLanguage();
   const toast = useToast();
   const { session, signOut } = useAuth();
   const { agent, deleteAccount } = useProfile();
@@ -29,10 +34,10 @@ export default function SettingsTab() {
   const [error, setError] = useState<string | null>(null);
 
   const confirmSignOut = () =>
-    Alert.alert('로그아웃할까요?', undefined, [
-      { text: '취소', style: 'cancel' },
+    Alert.alert(tr('settings.signOutConfirm'), undefined, [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: '로그아웃',
+        text: tr('settings.signOut'),
         style: 'destructive',
         onPress: async () => {
           resetAppState();
@@ -52,80 +57,99 @@ export default function SettingsTab() {
     }
     setDeleteOpen(false);
     resetAppState();
-    toast.show({ message: '계정을 삭제했어요' });
+    toast.show({ message: tr('settings.accountDeleted') });
   };
 
   const subInfo = subscriptionLabel(sub);
 
   return (
     <Screen testID="settings-screen">
-      <ScreenHeader title="설정" />
+      <ScreenHeader title={tr('settings.title')} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xxxl }}>
-        <PressableScale testID="profile-card" accessibilityRole="button" accessibilityLabel="프로필 수정" onPress={() => router.push('/profile')}>
+        <PressableScale testID="profile-card" accessibilityRole="button" accessibilityLabel={tr('settings.editProfile')} onPress={() => router.push('/profile')}>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
             <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={56} />
             <View style={{ flex: 1 }}>
-              <AppText variant="h4">{agent.name}</AppText>
+              <AppText variant="h4">{agentName(agent.name)}</AppText>
               <AppText variant="caption" tone="muted">
                 {session?.email}
               </AppText>
             </View>
             <AppText variant="label" tone="primary" weight="semibold">
-              프로필 수정
+              {tr('settings.editProfile')}
             </AppText>
           </Card>
         </PressableScale>
 
-        <SectionTitle>연결</SectionTitle>
+        <SectionTitle>{tr('settings.connection')}</SectionTitle>
         <Card padded={false}>
           <ListRow
             icon="laptop-outline"
-            title="기기 관리"
-            subtitle={core.hasCore ? `Core PC: ${core.coreName} · ${core.online ? '온라인' : '오프라인'}` : 'Core PC 없음'}
+            title={tr('settings.devices')}
+            subtitle={core.hasCore ? tr('settings.corePc', { name: core.coreName, status: core.online ? tr('settings.online') : tr('settings.offline') }) : tr('settings.noCore')}
             onPress={() => router.push('/devices')}
             testID="open-devices"
           />
           <Separator />
-          <ListRow icon="sparkles-outline" title="기억" subtitle="태리가 기억하는 것 보기·지우기" onPress={() => router.push('/memory')} testID="open-memory" />
+          <ListRow icon="sparkles-outline" title={tr('settings.memory')} subtitle={tr('settings.memorySubtitle')} onPress={() => router.push('/memory')} testID="open-memory" />
+        </Card>
+
+        <SectionTitle>{tr('settings.languageSection')}</SectionTitle>
+        <Card padded={false}>
+          {(['ko', 'en'] as const satisfies readonly Language[]).map((lang, i) => (
+            <View key={lang}>
+              {i > 0 ? <Separator /> : null}
+              <ListRow
+                icon={lang === 'ko' ? 'language-outline' : 'globe-outline'}
+                title={lang === 'ko' ? tr('settings.languageKo') : tr('settings.languageEn')}
+                right={language === lang ? <Icon name="checkmark-circle" size={22} color={t.colors.primary} /> : undefined}
+                onPress={() => {
+                  haptic.tap();
+                  void setLanguage(lang);
+                }}
+                testID={`language-${lang}`}
+              />
+            </View>
+          ))}
         </Card>
 
         <GoogleCalendarsSection />
 
-        <SectionTitle>알림</SectionTitle>
+        <SectionTitle>{tr('settings.notifications')}</SectionTitle>
         <Card padded={false}>
           <ListRow
             icon="notifications-outline"
-            title="기본 알림 시간"
-            subtitle={reminders.defaults.length ? reminders.defaults.map(reminderOffsetLabel).join(', ') : '알림 없음'}
+            title={tr('settings.defaultReminders')}
+            subtitle={reminders.defaults.length ? reminders.defaults.map(reminderOffsetLabel).join(', ') : tr('reminders.none')}
             onPress={() => router.push('/reminder-settings')}
             testID="open-reminders"
           />
         </Card>
 
-        <SectionTitle>구독</SectionTitle>
+        <SectionTitle>{tr('settings.subscription')}</SectionTitle>
         <Card padded={false}>
-          <ListRow icon="ribbon-outline" title="구독 상태" subtitle={subInfo.detail} right={<Badge text={subInfo.label} tone={subInfo.tone} />} testID="subscription-row" />
+          <ListRow icon="ribbon-outline" title={tr('settings.subscriptionStatus')} subtitle={subInfo.detail} right={<Badge text={subInfo.label} tone={subInfo.tone} />} testID="subscription-row" />
         </Card>
 
         {mock ? (
           <>
-            <SectionTitle>개발용 (목업)</SectionTitle>
+            <SectionTitle>{tr('settings.dev')}</SectionTitle>
             <Card padded={false}>
               <ListRow
                 icon="power-outline"
-                title="PC 오프라인 시뮬레이션"
-                subtitle="켜면 요청이 대기열에 쌓이고, 끄면 순서대로 처리돼요"
-                right={<Switch value={!core.online} onValueChange={(off) => mock.setCoreOnline(!off)} trackColor={{ true: t.colors.primary }} testID="simulate-offline" accessibilityLabel="PC 오프라인 시뮬레이션" />}
+                title={tr('settings.simulateOffline')}
+                subtitle={tr('settings.simulateOfflineHint')}
+                right={<Switch value={!core.online} onValueChange={(off) => mock.setCoreOnline(!off)} trackColor={{ true: t.colors.primary }} testID="simulate-offline" accessibilityLabel={tr('settings.simulateOffline')} />}
               />
             </Card>
           </>
         ) : null}
 
-        <SectionTitle>계정</SectionTitle>
+        <SectionTitle>{tr('settings.account')}</SectionTitle>
         <Card padded={false}>
-          <ListRow icon="log-out-outline" title="로그아웃" onPress={confirmSignOut} testID="sign-out" />
+          <ListRow icon="log-out-outline" title={tr('settings.signOut')} onPress={confirmSignOut} testID="sign-out" />
           <Separator />
-          <ListRow icon="trash-outline" title="계정 삭제" subtitle="모든 데이터가 영구적으로 지워져요" tone="danger" onPress={() => setDeleteOpen(true)} testID="delete-account" />
+          <ListRow icon="trash-outline" title={tr('settings.deleteAccount')} subtitle={tr('settings.deleteAccountHint')} tone="danger" onPress={() => setDeleteOpen(true)} testID="delete-account" />
         </Card>
 
         <AppText variant="caption" tone="muted" style={{ textAlign: 'center', marginTop: t.spacing.xl }}>
@@ -136,12 +160,12 @@ export default function SettingsTab() {
       <Sheet
         visible={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        title="계정을 삭제할까요?"
-        footer={<Button label="영구 삭제" variant="danger" onPress={doDelete} loading={busy} disabled={!password} testID="confirm-delete-account" />}
+        title={tr('settings.deleteTitle')}
+        footer={<Button label={tr('settings.deleteForever')} variant="danger" onPress={doDelete} loading={busy} disabled={!password} testID="confirm-delete-account" />}
       >
         <View style={{ gap: t.spacing.md, paddingBottom: t.spacing.md }}>
-          <Banner tone="danger" icon="warning" text="채팅, 할 일, 북마크, 일정, 연결된 기기가 모두 지워지고 되돌릴 수 없어요. Core PC의 기억은 PC에서 따로 지워야 해요." />
-          <TextField label="비밀번호 확인" value={password} onChangeText={setPassword} secureTextEntry error={error} placeholder="현재 비밀번호" testID="delete-password" />
+          <Banner tone="danger" icon="warning" text={tr('settings.deleteWarning')} />
+          <TextField label={tr('settings.confirmPassword')} value={password} onChangeText={setPassword} secureTextEntry error={error} placeholder={tr('settings.currentPassword')} testID="delete-password" />
         </View>
       </Sheet>
     </Screen>

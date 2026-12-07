@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import { agentName, useTr } from '@/i18n';
 import { useProfile } from '@/data/hooks';
 import { DOG_ART } from '@/assets/dogArt';
 import { useTheme } from '@/theme';
@@ -31,27 +32,32 @@ function PresetTile({ id, name, selected, onPress }: { id: string; name: string;
 /** PROF-1..4: agent name, 10 dog presets, custom photo; and your own display name. */
 export default function ProfileScreen() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const { agent, profile, updateAgent, updateDisplayName } = useProfile();
-  const [name, setName] = useState(agent.name);
+  const shownName = agentName(agent.name);
+  const [name, setName] = useState(shownName);
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const dirty = name.trim() !== agent.name || displayName.trim() !== (profile?.display_name ?? '');
+  const dirty = name.trim() !== shownName || displayName.trim() !== (profile?.display_name ?? '');
 
   const save = async () => {
     setBusy(true);
     setError(null);
-    const a = await updateAgent({ name });
-    if (!a.ok) {
-      setBusy(false);
-      return setError(a.error);
+    // the default name is shown translated; only a real rename is stored
+    if (name.trim() !== shownName) {
+      const a = await updateAgent({ name });
+      if (!a.ok) {
+        setBusy(false);
+        return setError(a.error);
+      }
     }
     await updateDisplayName(displayName);
     setBusy(false);
     haptic.success();
-    toast.show({ message: '저장했어요', tone: 'success' });
+    toast.show({ message: tr('profile.saved'), tone: 'success' });
   };
 
   const choosePreset = async (id: string) => {
@@ -66,32 +72,32 @@ export default function ProfileScreen() {
     const r = await updateAgent({ imageUri: res.value });
     if (r.ok) {
       haptic.success();
-      toast.show({ message: '프로필 사진을 바꿨어요', tone: 'success' });
+      toast.show({ message: tr('profile.photoChanged'), tone: 'success' });
     } else toast.show({ message: r.error, tone: 'danger' });
   };
 
   return (
     <Screen edges={['top', 'bottom']} testID="profile-screen">
-      <ScreenHeader title="프로필" left={<IconButton name="chevron-back" label="뒤로" onPress={() => router.back()} />} />
+      <ScreenHeader title={tr('profile.title')} left={<IconButton name="chevron-back" label={tr('common.back')} onPress={() => router.back()} />} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ padding: t.spacing.lg, paddingBottom: t.spacing.xxxl }} keyboardShouldPersistTaps="handled">
           <View style={{ alignItems: 'center', gap: t.spacing.md }}>
             <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={112} />
-            <Button label="내 사진으로 바꾸기" icon="image-outline" variant="secondary" size="sm" fullWidth={false} onPress={upload} testID="upload-avatar" />
+            <Button label={tr('profile.changePhoto')} icon="image-outline" variant="secondary" size="sm" fullWidth={false} onPress={upload} testID="upload-avatar" />
           </View>
 
-          <SectionTitle>기본 프로필</SectionTitle>
+          <SectionTitle>{tr('profile.presets')}</SectionTitle>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {DOG_ART.map((d) => (
               <PresetTile key={d.id} id={d.id} name={d.label} selected={agent.preset_id === d.id && !agent.image_url} onPress={() => choosePreset(d.id)} />
             ))}
           </View>
 
-          <SectionTitle>이름</SectionTitle>
+          <SectionTitle>{tr('profile.names')}</SectionTitle>
           <View style={{ gap: t.spacing.md }}>
-            <TextField label="비서 이름" value={name} onChangeText={setName} placeholder="태리" maxLength={20} error={error} testID="agent-name-input" />
-            <TextField label="내 이름" value={displayName} onChangeText={setDisplayName} placeholder="태리가 부를 이름" maxLength={30} testID="display-name-input" />
-            <Button label="저장" onPress={save} loading={busy} disabled={!dirty} testID="save-profile" />
+            <TextField label={tr('profile.agentName')} value={name} onChangeText={setName} placeholder={tr('agent.defaultName')} maxLength={20} error={error} testID="agent-name-input" />
+            <TextField label={tr('profile.myName')} value={displayName} onChangeText={setDisplayName} placeholder={tr('profile.myNamePlaceholder')} maxLength={30} testID="display-name-input" />
+            <Button label={tr('common.save')} onPress={save} loading={busy} disabled={!dirty} testID="save-profile" />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

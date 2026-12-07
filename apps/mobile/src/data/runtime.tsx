@@ -9,6 +9,7 @@ import { createA2uiHost } from './a2uiBridge';
 import { createClientPorts } from './clientPorts';
 import { DataContext, type ClientRuntime, type DataContextValue } from './context';
 import { RELAY_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from './env';
+import { useTr } from '@/i18n';
 import { AppText, Screen } from '@/ui/primitives';
 import { createAccountFileKey, createRelayFiles } from '@/native/fileTransfer';
 import { createSecureAuthStorage, createSecureKeyStore } from '@/native/keyStore';
@@ -111,15 +112,16 @@ export function getClientRuntime(): Built {
 }
 
 export function ClientBackedProvider({ children }: { children: ReactNode }) {
+  const tr = useTr();
   const configured = SUPABASE_URL !== '' && SUPABASE_ANON_KEY !== '';
   const b = useMemo(() => (configured ? getClientRuntime() : null), [configured]);
   if (!b) {
     return (
       <Screen>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 8 }}>
-          <AppText variant="h3">설정이 필요해요</AppText>
+          <AppText variant="h3">{tr('auth.setupTitle')}</AppText>
           <AppText tone="muted" style={{ textAlign: 'center' }}>
-            apps/mobile/.env.local에 EXPO_PUBLIC_SUPABASE_URL과 EXPO_PUBLIC_SUPABASE_ANON_KEY를 넣어 주세요 (pnpm --filter @tarry/mobile dev-env).
+            {tr('auth.setupBody')}
           </AppText>
         </View>
       </Screen>

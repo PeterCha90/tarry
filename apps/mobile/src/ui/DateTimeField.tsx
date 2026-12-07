@@ -1,5 +1,6 @@
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { useT, useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { formatDateShort, formatTime } from '@/lib/format';
 import { AppText, Icon } from './primitives';
@@ -16,8 +17,10 @@ export interface DateTimeFieldProps {
 }
 
 /** Native date(-time) picker row: compact inline picker on iOS, dialogs on Android. */
-export function DateTimeField({ label, value, onChange, mode = 'datetime', clearable, placeholder = '설정 안 함', testID }: DateTimeFieldProps) {
+export function DateTimeField({ label, value, onChange, mode = 'datetime', clearable, placeholder, testID }: DateTimeFieldProps) {
   const t = useTheme();
+  const tr = useTr();
+  const { language } = useT();
 
   const openAndroid = () => {
     const base = value ?? new Date();
@@ -45,16 +48,16 @@ export function DateTimeField({ label, value, onChange, mode = 'datetime', clear
         {label}
       </AppText>
       {Platform.OS === 'ios' && value ? (
-        <DateTimePicker value={value} mode={mode === 'date' ? 'date' : 'datetime'} display="compact" locale="ko-KR" onChange={(_e, d) => d && onChange(d)} />
+        <DateTimePicker value={value} mode={mode === 'date' ? 'date' : 'datetime'} display="compact" locale={language === 'en' ? 'en-US' : 'ko-KR'} onChange={(_e, d) => d && onChange(d)} />
       ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel={`${label} 선택`} onPress={() => (Platform.OS === 'ios' ? onChange(roundedNow()) : openAndroid())}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('fields.select', { label })} onPress={() => (Platform.OS === 'ios' ? onChange(roundedNow()) : openAndroid())}>
           <AppText variant="body" tone={value ? 'primary' : 'muted'} weight="medium">
-            {value ? `${formatDateShort(value)}${mode === 'datetime' ? ` ${formatTime(value)}` : ''}` : placeholder}
+            {value ? `${formatDateShort(value)}${mode === 'datetime' ? ` ${formatTime(value)}` : ''}` : (placeholder ?? tr('common.notSet'))}
           </AppText>
         </Pressable>
       )}
       {clearable && value ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`${label} 지우기`} hitSlop={8} onPress={() => onChange(null)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('fields.clear', { label })} hitSlop={8} onPress={() => onChange(null)}>
           <Icon name="close-circle" size={20} color={t.colors.textMuted} />
         </Pressable>
       ) : null}

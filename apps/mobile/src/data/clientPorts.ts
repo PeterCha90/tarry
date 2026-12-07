@@ -32,6 +32,7 @@ import {
 } from '@tarry/shared';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
+import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
 import { currentPlatform } from '@/native/pairing';
 import { readLocalFile } from '@/native/fileTransfer';
@@ -81,25 +82,15 @@ const isoNow = () => new Date().toISOString();
 
 const GOOGLE_REDIRECT_PATH = 'google-callback';
 
-/** Korean one-liner for an agent tool call (`ToolCallChip`). */
+const KNOWN_TOOLS = ['render_ui', 'create_todo', 'update_todo', 'create_event', 'update_event', 'save_bookmark', 'list_todos', 'list_events', 'list_bookmarks', 'memory_search', 'memory_list', 'memory_delete', 'memory_add'] as const;
+function isKnownTool(name: string): name is (typeof KNOWN_TOOLS)[number] {
+  return (KNOWN_TOOLS as readonly string[]).includes(name);
+}
+
+/** One-liner (active language) for an agent tool call (`ToolCallChip`). */
 export function toolLabel(name: string, detail?: string): string {
-  const base: Record<string, string> = {
-    render_ui: '화면 그리기',
-    create_todo: '할 일 만들기',
-    update_todo: '할 일 고치기',
-    create_event: '일정 만들기',
-    update_event: '일정 고치기',
-    save_bookmark: '북마크 저장',
-    list_todos: '할 일 확인',
-    list_events: '일정 확인',
-    list_bookmarks: '북마크 확인',
-    memory_search: '기억 찾기',
-    memory_list: '기억 불러오기',
-    memory_delete: '기억 지우기',
-    memory_add: '기억하기',
-  };
   const short = name.replace(/^mcp__[^_]+__/, '');
-  const label = base[short] ?? short.replace(/_/g, ' ');
+  const label = isKnownTool(short) ? t(`tools.${short}`) : short.replace(/_/g, ' ');
   return detail && short !== 'render_ui' && detail.length <= 60 ? `${label} · ${detail}` : label;
 }
 
@@ -281,7 +272,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
     if (attachments.length === 0 && item.attachmentTransferIds?.length) {
       // 메모장 notes keep their files on the message itself (no job)
-      attachments = item.attachmentTransferIds.map((id) => ({ id, name: '첨부 파일', mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+      attachments = item.attachmentTransferIds.map((id) => ({ id, name: t('chat.attachment'), mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
     }
     if (attachments.length === 0 && item.messageId && item.role === 'user') {
       const job = jobs.find((j) => j.message_id === item.messageId);
@@ -289,7 +280,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       if (Array.isArray(ids)) {
         attachments = ids
           .filter((x): x is string => typeof x === 'string')
-          .map((id) => ({ id, name: '첨부 파일', mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+          .map((id) => ({ id, name: t('chat.attachment'), mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
       }
     }
     return {
@@ -375,13 +366,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   accountResets.push(() => deletedTodoReminders.clear());
 
   const requireTodo = async (id: string): Promise<Todo> => {
-    const t = await client.todos.get(id);
-    if (!t) throw new TarryError('validation', '할 일을 찾을 수 없어요');
-    return t;
+    const todo = await client.todos.get(id);
+    if (!todo) throw new TarryError('validation', t('errors.todoNotFound'));
+    return todo;
   };
   const requireEvent = async (id: string): Promise<CalendarEvent> => {
     const e = await client.calendar.get(id);
-    if (!e) throw new TarryError('validation', '일정을 찾을 수 없어요');
+    if (!e) throw new TarryError('validation', t('errors.eventNotFound'));
     return e;
   };
 
@@ -489,7 +480,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
             const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
             if (error) throw error;
           } else {
-            throw new TarryError('validation', '로그인 정보가 없는 링크예요');
+            throw new TarryError('validation', t('errors.noSessionLink'));
           }
         }),
       async signOut() {
@@ -572,7 +563,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       async send({ conversationId, text, engine, attachments }) {
         const files = attachments ?? [];
         const trimmed = text.trim();
-        if (!trimmed && files.length === 0) return fail('보낼 내용이 없어요');
+        if (!trimmed && files.length === 0) return fail(t('errors.nothingToSend'));
         const pendingId = `local:${client.ctx.newId()}`;
         const localAtts: ChatAttachment[] = files.map((a) => ({
           id: `${pendingId}:${a.uri}`,
@@ -616,7 +607,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
               })
             : await client.chat.sendMessage({
                 conversationId,
-                text: trimmed || (files.length > 0 ? '파일을 보냈어요' : ''),
+                text: trimmed || (files.length > 0 ? t('chat.sentFile') : ''),
                 ...(engine ? { engine } : {}),
                 ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
               });
@@ -631,7 +622,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       },
       async editMessage(id, text) {
         const trimmed = text.trim();
-        if (!trimmed) return fail('내용을 입력해 주세요');
+        if (!trimmed) return fail(t('errors.enterContent'));
         const prefix = [...qk.chat, 'port'];
         const snapshots = qc.getQueriesData<PortChatData>({ queryKey: prefix });
         // optimistic: show the new text right away, roll back on failure
@@ -652,7 +643,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       },
       deleteConversation: (id) =>
         attempt(async () => {
-          if (isNotes(id)) throw new Error('메모장은 지울 수 없어요');
+          if (isNotes(id)) throw new Error(t('errors.notesUndeletable'));
           await client.chat.deleteConversation(id);
           messageStores.delete(id);
           await qc.invalidateQueries({ queryKey: qk.chat });
@@ -801,9 +792,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
           const redirect = Linking.createURL(GOOGLE_REDIRECT_PATH);
           const url = await client.calendar.startGoogleOAuth(redirect);
           const res = await WebBrowser.openAuthSessionAsync(url, redirect);
-          if (res.type !== 'success') throw new TarryError('validation', 'Google 연결을 취소했어요');
+          if (res.type !== 'success') throw new TarryError('validation', t('errors.googleCancelled'));
           const status = parseUrlParams(res.url).status;
-          if (status !== 'success') throw new TarryError('unknown', 'Google 캘린더를 연결하지 못했어요. 다시 시도해 주세요');
+          if (status !== 'success') throw new TarryError('unknown', t('errors.googleFailed'));
           await Promise.all([qc.invalidateQueries({ queryKey: qk.google }), qc.invalidateQueries({ queryKey: qk.calendar })]);
         }),
       createEvent: (input) =>

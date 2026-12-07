@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useTr } from '@/i18n';
 import { useDevices } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Chip, Icon, Screen } from '@/ui/primitives';
@@ -18,6 +19,7 @@ type Mode = 'scan' | 'code';
 /** PRD 4.3: pair this phone with the Core PC by scanning its QR code or typing the 6 digit code. */
 export default function PairScreen() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const { pairWithCode, paired } = useDevices();
   const params = useLocalSearchParams<{ code?: string }>();
@@ -31,10 +33,10 @@ export default function PairScreen() {
   const finish = useCallback(async () => {
     // the push token is registered by `usePushRegistration` as soon as this device shows up as paired
     haptic.success();
-    toast.show({ message: 'PC와 연결됐어요', tone: 'success' });
+    toast.show({ message: tr('pair.paired'), tone: 'success' });
     if (router.canGoBack()) router.back();
     else router.replace('/');
-  }, [toast]);
+  }, [toast, tr]);
 
   const submit = useCallback(
     async (value: string) => {
@@ -77,7 +79,7 @@ export default function PairScreen() {
       if (!parsed) {
         // Ignore unrelated QR codes but tell the user once per second.
         scanLock.current = true;
-        setError('Tarry 연결 QR 코드가 아니에요');
+        setError(tr('pair.notTarryQr'));
         setTimeout(() => (scanLock.current = false), 1500);
         return;
       }
@@ -85,7 +87,7 @@ export default function PairScreen() {
       haptic.medium();
       void submit(parsed);
     },
-    [submit],
+    [submit, tr],
   );
 
   const close = () => {
@@ -100,16 +102,16 @@ export default function PairScreen() {
         <ScrollView contentContainerStyle={{ padding: t.spacing.xl, gap: t.spacing.lg, flexGrow: 1 }} keyboardShouldPersistTaps="handled">
           <View style={{ gap: t.spacing.xs }}>
             <AppText variant="h1" accessibilityRole="header">
-              PC와 연결하기
+              {tr('pair.title')}
             </AppText>
             <AppText tone="muted">
-              PC의 Tarry 앱에 표시된 QR 코드를 스캔하거나, 6자리 코드를 입력해 주세요.
+              {tr('pair.body')}
             </AppText>
           </View>
 
           <View style={{ flexDirection: 'row', gap: t.spacing.sm }}>
-            <Chip label="QR 스캔" icon="qr-code-outline" selected={mode === 'scan'} onPress={() => setMode('scan')} testID="mode-scan" />
-            <Chip label="코드 입력" icon="keypad-outline" selected={mode === 'code'} onPress={() => setMode('code')} testID="mode-code" />
+            <Chip label={tr('pair.scan')} icon="qr-code-outline" selected={mode === 'scan'} onPress={() => setMode('scan')} testID="mode-scan" />
+            <Chip label={tr('pair.code')} icon="keypad-outline" selected={mode === 'code'} onPress={() => setMode('code')} testID="mode-code" />
           </View>
 
           {mode === 'scan' ? (
@@ -130,18 +132,18 @@ export default function PairScreen() {
                 <View style={styles.permission}>
                   <Icon name="camera-outline" size={40} color={t.colors.primary} />
                   <AppText variant="h4" style={{ textAlign: 'center' }}>
-                    카메라 권한이 필요해요
+                    {tr('pair.cameraNeeded')}
                   </AppText>
                   <AppText tone="muted" style={{ textAlign: 'center' }}>
-                    {permission && !permission.canAskAgain ? '설정 앱에서 카메라를 허용해 주세요. 아니면 코드를 직접 입력할 수 있어요.' : 'QR 코드를 읽는 데만 사용해요.'}
+                    {permission && !permission.canAskAgain ? tr('pair.cameraSettings') : tr('pair.cameraUse')}
                   </AppText>
-                  {permission?.canAskAgain !== false ? <Button label="카메라 허용" onPress={requestPermission} fullWidth={false} size="sm" testID="grant-camera" /> : null}
+                  {permission?.canAskAgain !== false ? <Button label={tr('pair.allowCamera')} onPress={requestPermission} fullWidth={false} size="sm" testID="grant-camera" /> : null}
                 </View>
               )}
               {busy ? (
                 <View style={[StyleSheet.absoluteFill, styles.busy, { backgroundColor: t.colors.overlay }]}>
                   <AppText tone="inverse" weight="semibold">
-                    연결하는 중...
+                    {tr('pair.connecting')}
                   </AppText>
                 </View>
               ) : null}
@@ -159,10 +161,10 @@ export default function PairScreen() {
                 error={!!error}
                 testID="pair-code-input"
               />
-              <Button label="연결하기" onPress={() => void submit(code)} loading={busy} disabled={code.length !== 6} testID="pair-submit" />
+              <Button label={tr('pair.connect')} onPress={() => void submit(code)} loading={busy} disabled={code.length !== 6} testID="pair-submit" />
               {__DEV__ && MOCK ? (
                 <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-                  목업 어댑터: 코드는 123456
+                  {tr('auth.mockCode')}
                 </AppText>
               ) : null}
             </View>
@@ -171,7 +173,7 @@ export default function PairScreen() {
           {error ? <Banner tone="danger" icon="alert-circle" text={error} /> : null}
 
           <View style={{ flex: 1 }} />
-          <Button label={paired ? '닫기' : '나중에 할게요'} variant="ghost" onPress={close} testID="pair-skip" />
+          <Button label={paired ? tr('common.close') : tr('pair.later')} variant="ghost" onPress={close} testID="pair-skip" />
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>

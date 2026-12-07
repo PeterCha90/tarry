@@ -1,5 +1,6 @@
 import { occursOnLocalDay, type CalendarEvent } from '@tarry/shared';
-import { addDays, startOfDay } from '@/lib/format';
+import { addDays, monthName, startOfDay } from '@/lib/format';
+import { t } from '@/i18n';
 
 export type CalendarView = 'month' | 'week' | 'day';
 
@@ -90,16 +91,16 @@ export function weekRangeLabel(cursor: Date): string {
   const a = days[0]!;
   const b = days[6]!;
   return a.getMonth() === b.getMonth()
-    ? `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}일 – ${b.getDate()}일`
-    : `${a.getMonth() + 1}월 ${a.getDate()}일 – ${b.getMonth() + 1}월 ${b.getDate()}일`;
+    ? t('time.weekRangeSameMonth', { year: a.getFullYear(), month: monthName(a.getMonth()), from: a.getDate(), to: b.getDate() })
+    : t('time.weekRangeCrossMonth', { fromMonth: monthName(a.getMonth()), fromDay: a.getDate(), toMonth: monthName(b.getMonth()), toDay: b.getDate() });
 }
 
 /** Gutter label: empty for 0시, otherwise 오전 N시 / 오후 N시. */
 export function hourLabel(h: number): string {
   if (h === 0) return '';
-  if (h < 12) return `오전 ${h}시`;
-  if (h === 12) return '오후 12시';
-  return `오후 ${h - 12}시`;
+  if (h < 12) return t('time.hourLabelAm', { h });
+  if (h === 12) return t('time.hourLabelNoon');
+  return t('time.hourLabelPm', { h: h - 12 });
 }
 
 /** Pixel offset of `now` within the day grid. */

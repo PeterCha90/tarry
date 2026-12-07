@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Switch, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { allDayDates, allDayRange, isWritableCalendar, planReminders, reminderOffsetLabel, ymdLocal, type CalendarEvent } from '@tarry/shared';
+import { allDayDates, allDayRange, isWritableCalendar, planReminders, ymdLocal, type CalendarEvent } from '@tarry/shared';
+import { reminderOffsetLabel, remainingText } from '@/i18n/sharedText';
+import { useTr } from '@/i18n';
 import { useCalendar, useReminders } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Chip, IconButton, Screen, ScreenHeader, TextField } from '@/ui/primitives';
@@ -36,6 +38,7 @@ function defaultStart(dateParam?: string, hourParam?: string): Date {
 
 export default function EventEdit() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const { id, date, hour } = useLocalSearchParams<{ id?: string; date?: string; hour?: string }>();
   const cal = useCalendar();
@@ -74,8 +77,8 @@ export default function EventEdit() {
 
   const save = async () => {
     if (readOnly) return;
-    if (!title.trim()) return setError('제목을 입력해 주세요');
-    if (!allDay && end.getTime() < start.getTime()) return setError('끝나는 시간이 시작보다 빠를 수 없어요');
+    if (!title.trim()) return setError(tr('calendar.needTitle'));
+    if (!allDay && end.getTime() < start.getTime()) return setError(tr('calendar.endBeforeStart'));
     setBusy(true);
     setError(null);
     // all-day: store the picked date (and keep a multi-day event's length), never the local time of `start`
@@ -96,16 +99,16 @@ export default function EventEdit() {
     setBusy(false);
     if (!res.ok) return setError(res.error);
     haptic.success();
-    toast.show({ message: planMessage(existing ? '일정을 저장했어요' : '일정을 만들었어요', res.value.plan), tone: 'success', durationMs: 4500 });
+    toast.show({ message: planMessage(existing ? tr('calendar.saved') : tr('calendar.created'), res.value.plan), tone: 'success', durationMs: 4500 });
     router.back();
   };
 
   const remove = () => {
     if (!existing || readOnly) return;
-    Alert.alert('일정을 삭제할까요?', 'Google 캘린더에서도 지워져요.', [
-      { text: '취소', style: 'cancel' },
+    Alert.alert(tr('calendar.deleteConfirm'), tr('calendar.deleteNote'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: '삭제',
+        text: tr('common.delete'),
         style: 'destructive',
         onPress: async () => {
           haptic.warning();
@@ -118,47 +121,47 @@ export default function EventEdit() {
 
   return (
     <Screen edges={['top', 'bottom']}>
-      <ScreenHeader title={readOnly ? '일정' : existing ? '일정 수정' : '새 일정'} right={<IconButton name="close" label="닫기" tone="filled" onPress={() => router.back()} testID="close-editor" />} />
+      <ScreenHeader title={readOnly ? tr('calendar.viewTitle') : existing ? tr('calendar.editTitle') : tr('calendar.newTitle')} right={<IconButton name="close" label={tr('common.close')} tone="filled" onPress={() => router.back()} testID="close-editor" />} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.lg }} keyboardShouldPersistTaps="handled">
           {readOnly ? (
             <AppText variant="caption" tone="muted" testID="event-readonly-note">
-              읽기 전용 캘린더라 태리에서 바꿀 수 없어요
+              {tr('calendar.readOnlyNote')}
             </AppText>
           ) : null}
           {!existing && writableCalendars.length > 1 ? (
             <View style={{ gap: t.spacing.sm }}>
               <AppText variant="label" tone="muted">
-                캘린더
+                {tr('calendar.calendarField')}
               </AppText>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
                 {writableCalendars.map((c) => (
-                  <Chip key={c.calendar_id} label={c.is_primary ? '내 캘린더' : c.summary} selected={calendarId === c.calendar_id} onPress={() => setCalendarId(c.calendar_id)} testID={`calendar-chip-${c.calendar_id}`} />
+                  <Chip key={c.calendar_id} label={c.is_primary ? tr('calendar.myCalendar') : c.summary} selected={calendarId === c.calendar_id} onPress={() => setCalendarId(c.calendar_id)} testID={`calendar-chip-${c.calendar_id}`} />
                 ))}
               </View>
             </View>
           ) : null}
-          <TextField label="제목" value={title} onChangeText={setTitle} placeholder="예: 치과 진료" autoFocus={!existing} testID="event-title-input" error={error} editable={!readOnly} />
-          <TextField label="장소" icon="location-outline" value={location} onChangeText={setLocation} placeholder="선택" testID="event-location-input" editable={!readOnly} />
+          <TextField label={tr('calendar.titleField')} value={title} onChangeText={setTitle} placeholder={tr('calendar.titlePlaceholder')} autoFocus={!existing} testID="event-title-input" error={error} editable={!readOnly} />
+          <TextField label={tr('calendar.locationField')} icon="location-outline" value={location} onChangeText={setLocation} placeholder={tr('calendar.optional')} testID="event-location-input" editable={!readOnly} />
 
           <View style={{ gap: t.spacing.sm }} pointerEvents={readOnly ? 'none' : 'auto'}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <AppText variant="label" tone="muted">
-                시간
+                {tr('calendar.timeField')}
               </AppText>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <AppText variant="label">하루 종일</AppText>
-                <Switch value={allDay} onValueChange={setAllDay} trackColor={{ true: t.colors.primary }} disabled={readOnly} testID="all-day-switch" accessibilityLabel="하루 종일" />
+                <AppText variant="label">{tr('calendar.allDay')}</AppText>
+                <Switch value={allDay} onValueChange={setAllDay} trackColor={{ true: t.colors.primary }} disabled={readOnly} testID="all-day-switch" accessibilityLabel={tr('calendar.allDay')} />
               </View>
             </View>
-            <DateTimeField label="시작" value={start} onChange={changeStart} mode={allDay ? 'date' : 'datetime'} testID="start-field" />
-            {!allDay ? <DateTimeField label="끝" value={end} onChange={(d) => d && setEnd(d)} testID="end-field" /> : null}
+            <DateTimeField label={tr('calendar.start')} value={start} onChange={changeStart} mode={allDay ? 'date' : 'datetime'} testID="start-field" />
+            {!allDay ? <DateTimeField label={tr('calendar.end')} value={end} onChange={(d) => d && setEnd(d)} testID="end-field" /> : null}
           </View>
 
           {readOnly ? null : (
           <View style={{ gap: t.spacing.sm }}>
             <AppText variant="label" tone="muted">
-              알림 (최대 5개)
+              {tr('todo.reminders')}
             </AppText>
             <ReminderEditor
               offsets={offsets}
@@ -168,13 +171,13 @@ export default function EventEdit() {
               }}
             />
             {preview && preview.skipped.length > 0 ? (
-              <Banner tone="info" icon="information-circle" text={`${preview.remainingText}. ${preview.skipped.map((s) => reminderOffsetLabel(s.offset_min)).join(', ')} 알림은 이미 지나서 건너뛰어요`} />
+              <Banner tone="info" icon="information-circle" text={tr('todo.skipPreview', { remaining: remainingText(preview), skipped: preview.skipped.map((s) => reminderOffsetLabel(s.offset_min)).join(', ') })} />
             ) : null}
           </View>
           )}
 
-          {readOnly ? null : <Button label={existing ? '저장' : '만들기'} onPress={save} loading={busy} testID="save-event" />}
-          {existing && !readOnly ? <Button label="삭제" variant="danger" onPress={remove} testID="delete-event" /> : null}
+          {readOnly ? null : <Button label={existing ? tr('common.save') : tr('calendar.create')} onPress={save} loading={busy} testID="save-event" />}
+          {existing && !readOnly ? <Button label={tr('common.delete')} variant="danger" onPress={remove} testID="delete-event" /> : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
