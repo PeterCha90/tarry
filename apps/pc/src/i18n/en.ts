@@ -118,6 +118,12 @@ export const en: Messages = {
   },
   chat: {
     attachment: 'Attachment',
+    downloadFailed: 'Could not download the file',
+    downloadFile: 'Download {{name}}',
+    fileAvailable: 'Available for 72 hours after upload (about {{hours}} h left)',
+    fileExpired: 'Expired',
+    fileGone: 'The file has expired or was already removed',
+    fileSaved: '{{name}} saved · Downloads/Tarry',
     collapseList: 'Collapse conversation list',
     deleteBody: 'Its messages will be deleted on all devices. This cannot be undone.',
     deleteNamed: 'Delete {{title}}',

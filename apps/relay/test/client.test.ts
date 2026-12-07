@@ -51,6 +51,17 @@ describe('RelayClient against the Worker', () => {
     await expect(pcClient.downloadFile(info.id)).rejects.toMatchObject({ status: 410, code: 'gone' });
   });
 
+  it('retain keeps the file after a single-device upload so the uploader can fetch it again', async () => {
+    const me = principal();
+    supabase.devices.set(me.userId, [me.deviceId]);
+    const c = clientFor(me);
+    const plain = bytes(500);
+    const info = await c.uploadFile(plain, { fileName: 'n.md', retain: true });
+    expect(info.status).toBe('active');
+    expect((await c.downloadFile(info.id)).data).toEqual(plain);
+    expect((await c.downloadFile(info.id)).data).toEqual(plain);
+  });
+
   it('manages backups', async () => {
     const p = principal();
     const c = clientFor(p);

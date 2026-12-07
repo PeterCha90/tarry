@@ -5,13 +5,13 @@ import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
 import { Button, IconButton, errMessage, useToast } from '../../components/ui';
 import { OverlayScrollbar } from '../../components/OverlayScrollbar';
-import type { ChatMessage, ToolCallSummary } from '../../data/ports';
+import type { AttachmentRef, ChatMessage, ToolCallSummary } from '../../data/ports';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { toolStepsView } from '../../lib/toolSteps';
 import { formatBytes, formatTime } from '../../lib/format';
 import type { Engine } from '@tarry/shared';
 import { MarkdownText } from '@tarry/a2ui-react';
-import { useNative } from '../../data/provider';
+import { useNative, useTarryClient } from '../../data/provider';
 import { useTheme } from '../../theme/ThemeProvider';
 
 const FALLBACK_HEIGHT = 640;
@@ -128,6 +128,46 @@ function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; w
   );
 }
 
+const HOUR_MS = 3600_000;
+
+/** A file chip: click to download. Files stay on the relay for 72 h after upload, then the chip reads "만료됨". */
+function AttachmentChip({ a }: { a: AttachmentRef }) {
+  const { t } = useTranslation();
+  const client = useTarryClient();
+  const native = useNative();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const expMs = a.expiresAt ? Date.parse(a.expiresAt) : NaN;
+  const expired = Number.isFinite(expMs) && expMs <= Date.now();
+  const hours = Number.isFinite(expMs) ? Math.max(1, Math.ceil((expMs - Date.now()) / HOUR_MS)) : null;
+  const download = async () => {
+    if (busy || expired) return;
+    setBusy(true);
+    try {
+      const file = await client.chat.fetchAttachment(a);
+      await native.saveDownload(file.name, file.bytes);
+      toast.show(t('chat.fileSaved', { name: file.name }));
+    } catch (e) {
+      toast.show(errMessage(e, t('chat.downloadFailed')), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={`attach-chip attach-chip-btn${expired ? ' is-expired' : ''}`}
+      disabled={expired || busy}
+      aria-label={t('chat.downloadFile', { name: a.name })}
+      title={expired ? t('chat.fileExpired') : hours !== null ? t('chat.fileAvailable', { hours }) : undefined}
+      onClick={() => void download()}
+    >
+      <Icon name="paperclip" size={13} /> {a.name}{' '}
+      <span className="muted">{expired ? t('chat.fileExpired') : formatBytes(a.size)}</span>
+    </button>
+  );
+}
+
 const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; agentName: string; onEdit?: (id: string, text: string) => Promise<void> }) {
   const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
@@ -165,7 +205,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
               setEditing(false);
             }}
           />
-        ) : (m.content || streaming || isUser) && (
+        ) : (m.content || streaming || (isUser && m.attachments.length === 0)) && (
           <div className={isUser ? 'bubble-row' : undefined}>
           {canEdit && (
             <IconButton
@@ -196,7 +236,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
         {m.attachments.length > 0 && (
           <ul className="attach-list">
             {m.attachments.map((a) => (
-              <li key={a.id} className="attach-chip"><Icon name="paperclip" size={13} /> {a.name} <span className="muted">{formatBytes(a.size)}</span></li>
+              <li key={a.id}><AttachmentChip a={a} /></li>
             ))}
           </ul>
         )}
