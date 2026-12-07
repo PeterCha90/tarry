@@ -24,6 +24,7 @@ interface LogEntry {
 }
 
 function App() {
+  const language = new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'ko';
   const [theme, setTheme] = useState<ThemeSetting>('system');
   const [log, setLog] = useState<LogEntry[]>([]);
   const data = useMemo(() => createPlaygroundData(), []);
@@ -70,7 +71,7 @@ function App() {
               {g.names.map((name) => (
                 <article key={name} className={`pg-cell${['LineChart', 'AreaChart', 'BarChart', 'PieChart', 'ScatterChart', 'ComboChart', 'VegaChart', 'CalendarHeatmap', 'TimelineChart', 'Histogram', 'Table', 'Markdown'].includes(name) ? ' pg-wide' : ''}`}>
                   <h3>{name}</h3>
-                  <A2uiSurface store={stores.get(name)!} surfaceId={`s-${name}`} provider={data.provider} onAction={onAction} theme={theme} />
+                  <A2uiSurface store={stores.get(name)!} surfaceId={`s-${name}`} provider={data.provider} onAction={onAction} theme={theme} language={language} />
                 </article>
               ))}
             </div>

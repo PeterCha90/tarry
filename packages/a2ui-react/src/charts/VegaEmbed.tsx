@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import embed from 'vega-embed';
 import { categoricalFor, colorsFor, type ThemeName } from '@tarry/shared/tokens';
 import { ChartSummary } from './ChartFrame.js';
+import { useI18n } from '../i18n.js';
 
-const blocked = () => Promise.reject(new Error('외부 데이터를 불러올 수 없어요'));
+const blocked = () => Promise.reject(new Error('External data cannot be loaded'));
 
 /** A loader that refuses every request: specs may only use inline `data.values`. */
 const OFFLINE_LOADER = {
@@ -35,6 +36,7 @@ export default function VegaEmbed(props: {
   title: string;
   summary: string;
 }) {
+  const { tx } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { spec, theme, height } = props;
@@ -57,7 +59,7 @@ export default function VegaEmbed(props: {
         else finalize = () => result.finalize();
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : '차트를 그리지 못했어요');
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Chart failed to render');
       });
     return () => {
       cancelled = true;
@@ -65,6 +67,6 @@ export default function VegaEmbed(props: {
     };
   }, [spec, theme, height]);
 
-  if (error) return <ChartSummary title={props.title} summary={props.summary} note="차트를 그리지 못해 요약만 보여드려요" />;
+  if (error) return <ChartSummary title={props.title} summary={props.summary} note={tx.chartSummaryOnly} />;
   return <div ref={host} className="a2-vega" />;
 }

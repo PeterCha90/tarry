@@ -1,17 +1,19 @@
 import { Component, createElement, memo, useContext, type ErrorInfo, type ReactNode } from 'react';
 import type { TarryComponent } from '@tarry/a2ui';
 import { DepthContext, OwnerContext, useSurface } from './env.js';
+import { useI18n } from './i18n.js';
 import { renderers } from './registry.js';
 
 /** Components nest at most this deep (guards against cyclic `ref`s from an unvalidated store). */
 export const MAX_DEPTH = 24;
 
 export function Fallback({ reason, name }: { reason: 'unknown' | 'missing' | 'error' | 'depth'; name?: string }) {
+  const { tx } = useI18n();
   const text = {
-    unknown: '지원하지 않는 항목이라 표시하지 않았어요',
-    missing: '표시할 항목을 찾을 수 없어요',
-    error: '이 항목을 표시하는 중 문제가 생겼어요',
-    depth: '너무 깊게 중첩되어 표시하지 않았어요',
+    unknown: tx.fallbackUnknown,
+    missing: tx.fallbackMissing,
+    error: tx.fallbackError,
+    depth: tx.fallbackDepth,
   }[reason];
   return (
     <span className="a2-fallback" role="note" data-a2-fallback={reason} {...(name ? { 'data-a2-component': name } : {})}>

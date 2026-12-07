@@ -8,6 +8,7 @@ import { Children } from '../node.js';
 import { paletteColors } from '../theme.js';
 import { ChartFrame, ChartSummary, heightPx } from './ChartFrame.js';
 import { heatmapCells, timelineSpan } from './data.js';
+import { useI18n } from '../i18n.js';
 
 // ---------------------------------------------------------------- ProgressRing
 
@@ -57,7 +58,8 @@ function MiniLine({ values }: { values: readonly number[] }) {
 
 export function StatTile({ c }: { c: ComponentOf<'StatTile'> }) {
   const bound = useDyn<unknown>(c.value);
-  const value = typeof bound === 'number' ? formatNumber(bound) : String(bound ?? '');
+  const { lang } = useI18n();
+  const value = typeof bound === 'number' ? formatNumber(bound, undefined, lang) : String(bound ?? '');
   return (
     <div className="a2-stat">
       <span className="a2-caption a2-muted">{c.label}</span>
@@ -79,6 +81,7 @@ export function StatGroup({ c }: { c: ComponentOf<'StatGroup'> }) {
 // ---------------------------------------------------------------- CalendarHeatmap
 
 export function CalendarHeatmap({ c }: { c: ComponentOf<'CalendarHeatmap'> }) {
+  const { tx, lang } = useI18n();
   const { theme } = useEnv();
   const rows = useRows(c.data);
   const { cells, max, weeks } = useMemo(() => heatmapCells(rows, c.date, c.value, c.range), [rows, c.date, c.value, c.range]);
@@ -88,8 +91,8 @@ export function CalendarHeatmap({ c }: { c: ComponentOf<'CalendarHeatmap'> }) {
     const el = scroller.current?.closest<HTMLElement>('.a2-heat-body');
     if (el) el.scrollLeft = el.scrollWidth;
   }, [weeks]);
-  if (rows.length === 0) return <ChartSummary title={c.title} summary={c.summary} note="표시할 데이터가 없어요" />;
-  const days = ['일', '월', '화', '수', '목', '금', '토'];
+  if (rows.length === 0) return <ChartSummary title={c.title} summary={c.summary} note={tx.noData} />;
+  const days = tx.weekdaysShort;
   return (
     <ChartFrame title={c.title} summary={c.summary} bodyClass="a2-heat-body">
       <div ref={scroller} className="a2-heat" style={{ gridTemplateColumns: `auto repeat(${weeks}, minmax(10px, 1fr))` }} aria-hidden="true">
@@ -102,7 +105,7 @@ export function CalendarHeatmap({ c }: { c: ComponentOf<'CalendarHeatmap'> }) {
           <span
             key={cell.key}
             className="a2-heat-cell"
-            title={`${formatDate(cell.date)}: ${formatNumber(cell.value, c.unit)}`}
+            title={`${formatDate(cell.date, lang)}: ${formatNumber(cell.value, c.unit, lang)}`}
             style={{
               gridRow: cell.row + 1,
               gridColumn: cell.col + 2,
@@ -118,11 +121,12 @@ export function CalendarHeatmap({ c }: { c: ComponentOf<'CalendarHeatmap'> }) {
 // ---------------------------------------------------------------- TimelineChart
 
 export function TimelineChart({ c }: { c: ComponentOf<'TimelineChart'> }) {
+  const { tx, lang } = useI18n();
   const { theme } = useEnv();
   const { items, min, max } = useMemo(() => timelineSpan(c.items), [c.items]);
   const groups = useMemo(() => [...new Set(items.map((i) => i.group ?? ''))], [items]);
   const colors = paletteColors(groups.length, c.palette, theme);
-  if (items.length === 0) return <ChartSummary title={c.title} summary={c.summary} note="표시할 데이터가 없어요" />;
+  if (items.length === 0) return <ChartSummary title={c.title} summary={c.summary} note={tx.noData} />;
   const span = Math.max(1, max - min);
   const h = c.height ? heightPx(c.height) : undefined;
   return (
@@ -139,22 +143,22 @@ export function TimelineChart({ c }: { c: ComponentOf<'TimelineChart'> }) {
                 <span
                   className="a2-timeline-bar"
                   style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%`, background: color }}
-                  title={`${it.label}: ${formatDateTime(new Date(it.start))} ~ ${formatDateTime(new Date(it.end))}`}
+                  title={`${it.label}: ${formatDateTime(new Date(it.start), lang)} ~ ${formatDateTime(new Date(it.end), lang)}`}
                 />
               </span>
             </div>
           );
         })}
         <div className="a2-timeline-axis a2-caption a2-muted">
-          <span>{formatDate(parseDate(min) as Date)}</span>
-          <span>{formatDate(parseDate(max) as Date)}</span>
+          <span>{formatDate(parseDate(min) as Date, lang)}</span>
+          <span>{formatDate(parseDate(max) as Date, lang)}</span>
         </div>
       </div>
       {groups.length > 1 && (
         <ul className="a2-legend a2-caption">
           {groups.map((g, i) => (
             <li key={g}>
-              <span className="a2-legend-swatch" style={{ background: colors[i] }} aria-hidden="true" /> {g || '기타'}
+              <span className="a2-legend-swatch" style={{ background: colors[i] }} aria-hidden="true" /> {g || tx.other}
             </li>
           ))}
         </ul>
