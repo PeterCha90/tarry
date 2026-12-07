@@ -11,6 +11,7 @@ import { ThemeProvider, useTheme } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
 import { configureNotifications } from '@/native/push';
 import { ClientEffects } from '@/native/ClientEffects';
+import { AppIconEffect } from '@/native/AppIconEffect';
 import { DEV_ROUTE } from '@/data/env';
 import { useNotificationRouting } from '@/native/notificationRouting';
 
@@ -38,6 +39,7 @@ function RootNavigator() {
     <>
       <StatusBar style={t.isDark ? 'light' : 'dark'} />
       <ClientEffects />
+      <AppIconEffect />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.colors.bg }, animation: 'slide_from_right' }}>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />

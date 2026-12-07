@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react
 import { OPEN_SCREEN_EVENT } from '../data/live/events';
 import { Spinner } from '../components/ui';
 import { useAuth, useCoreStatus } from '../data/hooks';
+import { useAppIconSync } from '../native/useAppIconSync';
 import { AuthScreen } from '../screens/auth/AuthScreen';
 import { BookmarkScreen } from '../screens/bookmark/BookmarkScreen';
 import { CalendarScreen } from '../screens/calendar/CalendarScreen';
@@ -63,6 +64,7 @@ function useOpenScreen() {
 
 export function App() {
   useOpenScreen();
+  useAppIconSync();
   return (
     <Routes>
       <Route element={<PublicOnly />}>
