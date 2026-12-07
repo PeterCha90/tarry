@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import type { SurfaceStore } from '@tarry/a2ui';
 import { A2uiSurface } from '@tarry/a2ui-native';
 import { useTr } from '@/i18n';
+import { useLanguage } from '@/i18n/language';
 import { useClientRuntime } from '@/data/provider';
 import { useTheme } from '@/theme';
 import { AppText, Icon } from '@/ui/primitives';
@@ -20,6 +21,7 @@ export const ConversationIdContext = createContext<string | null>(null);
 export function SurfaceSlot({ surfaceIds, store, fallbackText }: { surfaceIds: string[]; store?: SurfaceStore | null; fallbackText?: string }) {
   const t = useTheme();
   const tr = useTr();
+  const { language } = useLanguage();
   const toast = useToast();
   const runtime = useClientRuntime();
   const conversationId = useContext(ConversationIdContext);
@@ -64,7 +66,7 @@ export function SurfaceSlot({ surfaceIds, store, fallbackText }: { surfaceIds: s
   return (
     <View testID="surface-slot" style={{ marginTop: 6, gap: 8, alignSelf: 'stretch' }}>
       {surfaceIds.map((id) => (
-        <A2uiSurface key={id} store={store} surfaceId={id} dataProvider={host.dataProvider} onAction={onAction} pickFile={pickFile} {...(fallbackText ? { fallbackText } : {})} />
+        <A2uiSurface key={id} store={store} surfaceId={id} dataProvider={host.dataProvider} onAction={onAction} pickFile={pickFile} language={language} {...(fallbackText ? { fallbackText } : {})} />
       ))}
     </View>
   );
