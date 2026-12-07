@@ -281,6 +281,29 @@ pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
     Ok(path.to_string_lossy().to_string())
 }
 
+/// Set the app icon (Dock on macOS, window icon on Windows) to a preset's prepared PNG.
+#[tauri::command]
+pub fn set_app_icon_preset(app: AppHandle, preset_id: String) -> Result<()> {
+    let png = crate::app_icon::preset_png(&preset_id)?.to_vec();
+    crate::app_icon::apply(&app, Some(png))
+}
+
+/// Set the app icon from an uploaded image (raw request body), rendered as a rounded square.
+#[tauri::command]
+pub fn set_app_icon_image(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<()> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(TarryError::Invalid("expected a raw body".into()));
+    };
+    let png = crate::app_icon::icon_png_for_image(bytes)?;
+    crate::app_icon::apply(&app, Some(png))
+}
+
+/// Restore the default app icon.
+#[tauri::command]
+pub fn reset_app_icon(app: AppHandle) -> Result<()> {
+    crate::app_icon::apply(&app, None)
+}
+
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());

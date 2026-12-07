@@ -1,4 +1,5 @@
 mod ai_memory;
+mod app_icon;
 mod commands;
 mod device_key;
 mod engines;
@@ -86,6 +87,9 @@ pub fn run() {
             commands::platform_info,
             commands::save_download,
             commands::open_external,
+            commands::set_app_icon_preset,
+            commands::set_app_icon_image,
+            commands::reset_app_icon,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tarry");
