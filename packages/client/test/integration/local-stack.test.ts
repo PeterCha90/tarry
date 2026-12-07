@@ -191,7 +191,7 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
     expect(inRange.map((x) => x.id)).toContain(event.id);
     expect(await a.calendar.list({ from: new Date(end.getTime() + 60_000), to: new Date(end.getTime() + 120_000) })).toEqual([]);
     expect((await a.calendar.update(event.id, { title: '치과 검진' })).title).toBe('치과 검진');
-    expect(await a.calendar.googleStatus()).toEqual({ connected: false, account: null });
+    expect(await a.calendar.googleStatus()).toEqual({ connected: false, account: null, canListCalendars: false });
     expect(await b.calendar.get(event.id)).toBeNull();
     await a.calendar.delete(event.id);
     expect(await a.calendar.get(event.id)).toBeNull();
