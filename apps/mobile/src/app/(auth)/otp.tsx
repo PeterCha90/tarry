@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useTr } from '@/i18n';
 import { useAuth } from '@/data/hooks';
 import { AuthShell } from '@/features/auth/AuthShell';
 import { AppText, Button, TextField } from '@/ui/primitives';
@@ -12,6 +13,7 @@ const RESEND_SECONDS = 30;
 
 /** Email one-time code: used after sign-up and as passwordless sign-in. */
 export default function Otp() {
+  const tr = useTr();
   const params = useLocalSearchParams<{ email?: string; signup?: string }>();
   const { requestEmailOtp, verifyEmailOtp } = useAuth();
   const isSignup = params.signup === '1';
@@ -54,11 +56,11 @@ export default function Otp() {
 
   return (
     <AuthShell
-      title={sent ? '메일을 확인해 주세요' : '이메일 코드로 로그인'}
-      subtitle={sent ? `${email} 으로 6자리 코드를 보냈어요` : '비밀번호 없이 이메일로 받은 코드로 들어와요'}
+      title={sent ? tr('auth.checkMail') : tr('auth.signInWithCode')}
+      subtitle={sent ? tr('auth.codeSentTo', { email }) : tr('auth.codeSubtitle')}
       footer={
         <Pressable accessibilityRole="link" onPress={() => router.back()} hitSlop={8}>
-          <AppText tone="muted">뒤로 가기</AppText>
+          <AppText tone="muted">{tr('auth.goBack')}</AppText>
         </Pressable>
       }
     >
@@ -82,16 +84,16 @@ export default function Otp() {
           ) : null}
           {__DEV__ && MOCK ? (
             <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-              목업 어댑터: 코드는 123456
+              {tr('auth.mockCode')}
             </AppText>
           ) : null}
-          <Button label="확인" onPress={() => verify()} loading={busy} disabled={code.length !== 6} testID="otp-verify" />
-          <Button label={cooldown > 0 ? `코드 다시 받기 (${cooldown}초)` : '코드 다시 받기'} variant="ghost" disabled={cooldown > 0 || busy} onPress={send} />
+          <Button label={tr('common.confirm')} onPress={() => verify()} loading={busy} disabled={code.length !== 6} testID="otp-verify" />
+          <Button label={cooldown > 0 ? tr('auth.resendCodeIn', { seconds: cooldown }) : tr('auth.resendCode')} variant="ghost" disabled={cooldown > 0 || busy} onPress={send} />
         </>
       ) : (
         <>
           <TextField
-            label="이메일"
+            label={tr('auth.email')}
             icon="mail-outline"
             value={email}
             onChangeText={setEmail}
@@ -103,7 +105,7 @@ export default function Otp() {
             onSubmitEditing={send}
             testID="email-input"
           />
-          <Button label="코드 받기" onPress={send} loading={busy} disabled={!email} testID="otp-send" />
+          <Button label={tr('auth.getCode')} onPress={send} loading={busy} disabled={!email} testID="otp-send" />
         </>
       )}
     </AuthShell>

@@ -28,6 +28,7 @@ import { formatNumber } from '../format.js';
 import { paletteColors } from '../theme.js';
 import { ChartFrame, ChartSummary, heightPx } from './ChartFrame.js';
 import { histogramBins, numericRows, pieSlices, toNumber, type Row } from './data.js';
+import { useI18n, type Language } from '../i18n.js';
 
 /** Used before the container is measured (and in jsdom, which has no layout). */
 const INITIAL_WIDTH = 480;
@@ -56,10 +57,10 @@ function useAxisStyle() {
   };
 }
 
-function valueFormatter(unit: string | undefined) {
+function valueFormatter(unit: string | undefined, lang: Language = 'ko') {
   return (v: unknown) => {
     const n = toNumber(v);
-    return n === null ? String(v ?? '') : formatNumber(n, unit);
+    return n === null ? String(v ?? '') : formatNumber(n, unit, lang);
   };
 }
 
@@ -80,7 +81,8 @@ type Common = {
 };
 
 function Empty({ c }: { c: { title: string; summary: string } }) {
-  return <ChartSummary title={c.title} summary={c.summary} note="표시할 데이터가 없어요" />;
+  const { tx } = useI18n();
+  return <ChartSummary title={c.title} summary={c.summary} note={tx.noData} />;
 }
 
 type SeriesDef = { key: string; label: string };
@@ -218,6 +220,7 @@ export function BarChart({ c }: { c: ComponentOf<'BarChart'> }) {
 }
 
 export function Histogram({ c }: { c: ComponentOf<'Histogram'> }) {
+  const { tx } = useI18n();
   const a = useAxisStyle();
   const { theme } = useEnv();
   const raw = useRows(c.data);
@@ -232,8 +235,8 @@ export function Histogram({ c }: { c: ComponentOf<'Histogram'> }) {
           <CartesianGrid stroke={a.grid} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tick={a.tick} axisLine={a.axisLine} tickLine={a.tickLine} minTickGap={12} />
           <YAxis allowDecimals={false} tick={a.tick} axisLine={false} tickLine={false} width={36} />
-          <Tooltip {...a.tooltip} formatter={((v: unknown) => [`${v}개`, '개수']) as never} cursor={{ fill: a.grid, fillOpacity: 0.4 }} />
-          <Bar dataKey="count" name="개수" fill={color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+          <Tooltip {...a.tooltip} formatter={((v: unknown) => [tx.countValue(Number(v)), tx.countWord]) as never} cursor={{ fill: a.grid, fillOpacity: 0.4 }} />
+          <Bar dataKey="count" name={tx.countWord} fill={color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
         </RBarChart>
       </Plot>
     </ChartFrame>
@@ -243,10 +246,11 @@ export function Histogram({ c }: { c: ComponentOf<'Histogram'> }) {
 // ---------------------------------------------------------------- pie
 
 export function PieChart({ c }: { c: ComponentOf<'PieChart'> }) {
+  const { tx } = useI18n();
   const a = useAxisStyle();
   const { theme } = useEnv();
   const raw = useRows(c.data);
-  const slices = useMemo(() => pieSlices(raw, c.label, c.value), [raw, c.label, c.value]);
+  const slices = useMemo(() => pieSlices(raw, c.label, c.value, tx.other), [raw, c.label, c.value, tx.other]);
   const colors = paletteColors(slices.length, c.palette, theme);
   const h = heightPx(c.height);
   if (slices.length === 0) return <Empty c={c} />;

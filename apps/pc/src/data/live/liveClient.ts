@@ -25,6 +25,7 @@ import {
   type Subscription,
 } from '@tarry/shared';
 import { buildChatItems, deriveQueueState, type ChatItem } from '@tarry/client';
+import { defaultAgentName, t as tr } from '../../i18n';
 import type { NativeApi } from '../../native/bridge';
 import type {
   AttachmentRef,
@@ -110,24 +111,25 @@ const NO_CONVERSATIONS: Conversation[] = [];
 const NO_DEVICES: Device[] = [];
 const NO_ENGINES: Engine[] = [];
 
-const TOOL_LABEL: Record<string, string> = {
-  render_ui: '화면 만들기',
-  create_todo: '할 일 추가',
-  list_todos: '할 일 확인',
-  complete_todo: '할 일 완료',
-  create_event: '일정 추가',
-  list_events: '일정 확인',
-  save_bookmark: '북마크 저장',
-  list_bookmarks: '북마크 확인',
-  confirm_action: '승인 요청',
-  memory_search: '기억 찾기',
-  memory_list: '기억 불러오기',
-};
+const TOOL_LABEL_KEY = {
+  render_ui: 'tool.renderUi',
+  create_todo: 'tool.createTodo',
+  list_todos: 'tool.listTodos',
+  complete_todo: 'tool.completeTodo',
+  create_event: 'tool.createEvent',
+  list_events: 'tool.listEvents',
+  save_bookmark: 'tool.saveBookmark',
+  list_bookmarks: 'tool.listBookmarks',
+  confirm_action: 'tool.confirmAction',
+  memory_search: 'tool.memorySearch',
+  memory_list: 'tool.memoryList',
+} as const;
 
 export function toolSummary(name: string, detail?: string): string {
   const bare = name.replace(/^mcp__[a-z0-9-]+__/i, '');
-  const label = TOOL_LABEL[bare] ?? bare;
-  return detail && !TOOL_LABEL[bare] ? `${label}: ${detail}` : label;
+  const key = (TOOL_LABEL_KEY as Record<string, (typeof TOOL_LABEL_KEY)[keyof typeof TOOL_LABEL_KEY]>)[bare];
+  const label = key ? tr(key) : bare;
+  return detail && !key ? `${label}: ${detail}` : label;
 }
 
 function toAuthUser(u: { id: string; email?: string | null; user_metadata?: Record<string, unknown> }): AuthUser {
@@ -163,7 +165,7 @@ export function toChatMessages(items: readonly ChatItem[], messages: readonly Me
       updated_at: base?.updated_at ?? ts,
       edited_at: base?.edited_at ?? null,
       toolCalls: tools,
-      attachments: (it.attachmentTransferIds ?? []).map((id) => transfers?.get(id) ?? { id, name: '첨부 파일', size: 0, mime: null }),
+      attachments: (it.attachmentTransferIds ?? []).map((id) => transfers?.get(id) ?? { id, name: tr('chat.attachment'), size: 0, mime: null }),
       surfaces: it.surfaces,
       error: it.error,
       delivery: it.delivery,
@@ -327,7 +329,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
 
   const requireDeviceId = (): string => {
     const id = deviceId.getSnapshot();
-    if (!id) throw new Error('이 PC가 아직 등록되지 않았어요');
+    if (!id) throw new Error(tr('live.pcNotRegistered'));
     return id;
   };
 
@@ -359,7 +361,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       const transfers = new Map<string, AttachmentRef>();
       if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
         for (const t of await sdk.files.listTransfers().catch(() => [])) {
-          transfers.set(t.id, { id: t.id, name: t.file_name ?? '첨부 파일', size: t.size, mime: t.mime_type });
+          transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type });
         }
       }
       return { messages: page.messages, surfaces, transfers };
@@ -432,7 +434,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async deleteConversation(id) {
       if (qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === id)?.kind === 'notes') {
-        throw new Error('메모장은 지울 수 없어요');
+        throw new Error(tr('live.notesNoDelete'));
       }
       await sdk.chat.deleteConversation(id);
       chatStores.delete(id);
@@ -658,7 +660,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
           return;
         }
       }
-      throw new Error('Google 연결이 끝나지 않았어요. 다시 시도해 주세요');
+      throw new Error(tr('live.googleIncomplete'));
     },
     async create(draft) {
       const res = await sdk.calendar.create({
@@ -692,7 +694,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       return { agent, email: a.status === 'signedIn' ? a.user.email : null, displayName: a.status === 'signedIn' ? a.user.displayName : null };
     }),
     async setAgentName(name) {
-      await sdk.profile.setName(name.trim() || '태리');
+      await sdk.profile.setName(name.trim() || defaultAgentName());
       await invalidate(qk.profile);
     },
     async setPreset(presetId) {
@@ -701,8 +703,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async uploadImage(file) {
       const type = file.type as 'image/png' | 'image/jpeg' | 'image/webp';
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new Error('png, jpg, webp 이미지만 올릴 수 있어요');
-      if (file.size > 5 * 1024 * 1024) throw new Error('5MB 이하의 이미지를 올려 주세요');
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new Error(tr('live.imageTypes'));
+      if (file.size > 5 * 1024 * 1024) throw new Error(tr('live.imageSize'));
       await sdk.profile.uploadAvatar({ data: file, contentType: type });
       await invalidate(qk.profile);
     },
@@ -924,6 +926,24 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     memory,
     subscription,
     settings: settingsPort,
+    language: {
+      async get() {
+        const { data: s } = await sdk.supabase.auth.getSession();
+        const id = s.session?.user.id;
+        if (!id) return null;
+        const { data, error } = await sdk.supabase.from('profiles').select('locale').eq('id', id).maybeSingle();
+        if (error) throw error;
+        const v = data?.locale;
+        return v === 'ko' || v === 'en' ? v : null;
+      },
+      async set(lang) {
+        const { data: s } = await sdk.supabase.auth.getSession();
+        const id = s.session?.user.id;
+        if (!id) throw new Error(tr('runtime.signInRequired'));
+        const { error } = await sdk.supabase.from('profiles').update({ locale: lang }).eq('id', id);
+        if (error) throw error;
+      },
+    },
     dispose() {
       offBoot?.();
       offAuth();

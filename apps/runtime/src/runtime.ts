@@ -231,6 +231,7 @@ export class Runtime {
         userId: this.userId,
         log,
         handle: (v, signal) => this.processor.handle(v, signal),
+        language: () => this.processor.language(),
         isFastLane: this.processor.isFastLane,
         onQueueLength: (n) => this.state.update({ queueLength: n }),
       });

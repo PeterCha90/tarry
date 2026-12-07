@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTr } from '@/i18n';
 import type { OutgoingAttachment } from '@/data/ports';
 import { useTheme } from '@/theme';
 import { AppText, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
@@ -9,8 +10,9 @@ import { useToast } from '@/ui/Toast';
 import { formatBytes, pickDocument, pickImage, takePhoto } from '@/native/filePicker';
 import { haptic } from '@/native/haptics';
 
-export function Composer({ onSend, placeholder = '태리에게 메시지 보내기', bottomInset = false }: { onSend: (text: string, attachments: OutgoingAttachment[]) => void; placeholder?: string; bottomInset?: boolean }) {
+export function Composer({ onSend, placeholder, bottomInset = false }: { onSend: (text: string, attachments: OutgoingAttachment[]) => void; placeholder?: string; bottomInset?: boolean }) {
   const t = useTheme();
+  const tr = useTr();
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const [text, setText] = useState('');
@@ -46,7 +48,7 @@ export function Composer({ onSend, placeholder = '태리에게 메시지 보내�
               <AppText variant="caption" weight="semibold" numberOfLines={1} style={{ color: t.colors.primary, maxWidth: 140 }}>
                 {a.name} {a.size ? `· ${formatBytes(a.size)}` : ''}
               </AppText>
-              <PressableScale accessibilityRole="button" accessibilityLabel={`${a.name} 첨부 취소`} hitSlop={8} onPress={() => setAttachments((l) => l.filter((_, j) => j !== i))}>
+              <PressableScale accessibilityRole="button" accessibilityLabel={tr('chat.attachCancel', { name: a.name })} hitSlop={8} onPress={() => setAttachments((l) => l.filter((_, j) => j !== i))}>
                 <Icon name="close" size={14} color={t.colors.primary} />
               </PressableScale>
             </View>
@@ -54,14 +56,14 @@ export function Composer({ onSend, placeholder = '태리에게 메시지 보내�
         </View>
       ) : null}
       <View style={styles.row}>
-        <IconButton name="add" label="파일 첨부" tone="filled" onPress={() => setSheet(true)} testID="attach-button" />
+        <IconButton name="add" label={tr('chat.attachFile')} tone="filled" onPress={() => setSheet(true)} testID="attach-button" />
         <View style={[styles.inputWrap, { backgroundColor: t.colors.surface, borderColor: t.colors.border, borderRadius: 22 }]}>
           <TextInput
             testID="composer-input"
-            accessibilityLabel="메시지 입력"
+            accessibilityLabel={tr('chat.messageInput')}
             value={text}
             onChangeText={setText}
-            placeholder={placeholder}
+            placeholder={placeholder ?? tr('chat.placeholder')}
             placeholderTextColor={t.colors.textMuted}
             selectionColor={t.colors.primary}
             multiline
@@ -69,15 +71,15 @@ export function Composer({ onSend, placeholder = '태리에게 메시지 보내�
             style={[styles.input, { color: t.colors.text, fontSize: t.type.body.fontSize }]}
           />
         </View>
-        <IconButton name="arrow-up" label="보내기" tone={canSend ? 'primary' : 'filled'} color={canSend ? undefined : t.colors.textMuted} onPress={send} testID="send-button" />
+        <IconButton name="arrow-up" label={tr('chat.send')} tone={canSend ? 'primary' : 'filled'} color={canSend ? undefined : t.colors.textMuted} onPress={send} testID="send-button" />
       </View>
 
-      <Sheet visible={sheet} onClose={() => setSheet(false)} title="첨부하기">
-        <ListRow icon="images-outline" title="사진 보관함" onPress={() => pick(pickImage)} testID="attach-photo" />
+      <Sheet visible={sheet} onClose={() => setSheet(false)} title={tr('chat.attach')}>
+        <ListRow icon="images-outline" title={tr('chat.photoLibrary')} onPress={() => pick(pickImage)} testID="attach-photo" />
         <Separator />
-        <ListRow icon="camera-outline" title="사진 찍기" onPress={() => pick(takePhoto)} testID="attach-camera" />
+        <ListRow icon="camera-outline" title={tr('chat.takePhoto')} onPress={() => pick(takePhoto)} testID="attach-camera" />
         <Separator />
-        <ListRow icon="document-outline" title="파일 선택" subtitle="한 개당 최대 100MB" onPress={() => pick(pickDocument)} testID="attach-file" />
+        <ListRow icon="document-outline" title={tr('chat.chooseFile')} subtitle={tr('chat.maxSize')} onPress={() => pick(pickDocument)} testID="attach-file" />
       </Sheet>
     </View>
   );

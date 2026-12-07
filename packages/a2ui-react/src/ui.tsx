@@ -24,6 +24,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Tone } from '@tarry/shared/tokens';
+import { useI18n } from './i18n.js';
 
 export type { Tone };
 
@@ -83,7 +84,8 @@ export function UiHeading({ level, children }: { level: 1 | 2 | 3 | 4; children:
 }
 
 export function UiSpinner({ label }: { label?: string | undefined }) {
-  return <Spinner aria-label={label ?? '불러오는 중'} {...(label ? { label } : {})} />;
+  const { tx } = useI18n();
+  return <Spinner aria-label={label ?? tx.loading} {...(label ? { label } : {})} />;
 }
 
 export function UiSkeleton({ width = '100%', height = 14 }: { width?: number | string; height?: number | string }) {
@@ -138,7 +140,8 @@ export function UiCollapsible(props: { trigger: ReactNode; defaultOpen?: boolean
 }
 
 export function UiInfoTip({ text }: { text: string }) {
-  return <InfoTip content={text} label="자세히 보기" />;
+  const { tx } = useI18n();
+  return <InfoTip content={text} label={tx.moreInfo} />;
 }
 
 export function UiEmptyState(props: { title: string; description?: string | undefined; action?: ReactNode }) {

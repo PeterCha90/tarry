@@ -6,7 +6,9 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { TarryClient as Sdk } from '@tarry/client';
-import { formatRemaining, userChannel, type FileTransfer } from '@tarry/shared';
+import { userChannel, type FileTransfer } from '@tarry/shared';
+import { t as tr } from '../../i18n';
+import { remainingText } from '../../i18n/sharedText';
 import type { NativeApi } from '../../native/bridge';
 import type { EncryptedRelay } from './relay';
 import type { SettingsStore } from './platform';
@@ -76,8 +78,8 @@ export function pickCatchUp(rows: readonly NotificationRow[], shown: (id: string
 
 /** Text for a missed reminder (the moment it fired is long past, so say when the item is due). */
 export function missedReminderText(title: string | null, kind: 'due' | 'start', targetAt: string | null, now: number): { title: string; body: string } {
-  const body = targetAt ? formatRemaining(Date.parse(targetAt) - now, kind) : kind === 'due' ? '마감이 다가와요' : '일정이 있어요';
-  return { title: title?.trim() || (kind === 'due' ? 'Todo' : '일정'), body };
+  const body = targetAt ? remainingText(Date.parse(targetAt) - now, kind) : kind === 'due' ? tr('notify.dueSoon') : tr('notify.eventSoon');
+  return { title: title?.trim() || (kind === 'due' ? 'Todo' : tr('notify.event')), body };
 }
 
 export interface ServicesDeps {
@@ -172,7 +174,7 @@ export function createServices(deps: ServicesDeps): Services {
         await native.saveDownload(name, file.bytes); // FILE-2: store locally first ...
         await relay.ack(t.id, deviceId); // ... then acknowledge
         settings.patch({ receivedTransferIds: [...settings.getSnapshot().receivedTransferIds, t.id].slice(-MAX_REMEMBERED_IDS) });
-        await native.notify('파일을 받았어요', `${name} · Downloads/Tarry`).catch(() => undefined);
+        await native.notify(tr('notify.fileReceived'), `${name} · Downloads/Tarry`).catch(() => undefined);
         saved++;
       } catch {
         /* retried on the next sweep (db change / reconnect / restart) */

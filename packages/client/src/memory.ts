@@ -4,6 +4,7 @@ import { TarryError, unwrapMaybe } from './errors.js';
 import type { JobsApi } from './jobs.js';
 import type { ClientContext } from './types.js';
 import { isPlainObject } from './util.js';
+import { tr } from './messages.js';
 
 /** One ai-memory page as shown on the 기억 screen (MEM-6). Fields the runtime does not send stay undefined. */
 export interface MemoryPage {
@@ -84,7 +85,7 @@ export function createMemoryApi(ctx: ClientContext, jobs: JobsApi): MemoryApi {
 
     async search(query, opts = {}) {
       const q = query.trim();
-      if (!q) throw new TarryError('validation', '검색어를 입력해 주세요');
+      if (!q) throw new TarryError('validation', tr(ctx.language(), 'searchRequired'));
       const job = await run('memory_search', { query: q, ...(opts.limit ? { limit: opts.limit } : {}) }, opts.timeoutMs);
       return parseMemoryResult(job.result).pages;
     },

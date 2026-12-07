@@ -141,12 +141,12 @@ export interface Slice {
 }
 
 /** Max `max` slices; the rest are summed into "기타". Non-positive values are dropped. */
-export function groupSlices(items: readonly Slice[], max = 6): Slice[] {
+export function groupSlices(items: readonly Slice[], max = 6, otherLabel = '기타'): Slice[] {
   const positive = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
   if (positive.length <= max) return positive;
   const head = positive.slice(0, max - 1);
   const rest = positive.slice(max - 1).reduce((sum, i) => sum + i.value, 0);
-  return [...head, { label: '기타', value: rest }];
+  return [...head, { label: otherLabel, value: rest }];
 }
 
 export interface Bin {

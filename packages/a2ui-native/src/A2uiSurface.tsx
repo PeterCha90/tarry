@@ -14,6 +14,7 @@ import { RenderNode } from './node.js';
 import { Skeleton } from './components/feedback.js';
 import { textStyle, themedStyles, ThemeNameContext, type ThemeName } from './theme.js';
 import type { ActionHandler, FilePicker, TarryDataProvider } from './types.js';
+import { DEFAULT_LANGUAGE, LanguageContext, dictionaries, type Language } from './i18n.js';
 
 export interface A2uiSurfaceProps {
   /** Surface store (from `@tarry/a2ui`). One store usually holds every surface of a conversation. */
@@ -29,6 +30,8 @@ export interface A2uiSurfaceProps {
   colorScheme?: ThemeName;
   /** Text shown when the surface cannot be rendered (GUI-3 fallback). */
   fallbackText?: string;
+  /** Language of every built-in label, date and number format. Agent-provided text is never translated. */
+  language?: Language;
 }
 
 const useStyles = themedStyles((t) => ({
@@ -41,7 +44,6 @@ function FallbackText({ text }: { text: string }) {
   return <Text style={s.fallback}>{text}</Text>;
 }
 
-const DEFAULT_FALLBACK = '이 화면을 표시할 수 없어요';
 
 class SurfaceBoundary extends Component<{ fallbackText: string; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
@@ -69,6 +71,7 @@ export const A2uiSurface = memo(function A2uiSurface({
   pickFile,
   colorScheme,
   fallbackText,
+  language = DEFAULT_LANGUAGE,
 }: A2uiSurfaceProps) {
   const state = useSyncExternalStore<SurfaceState | undefined>(
     store.subscribe,
@@ -92,16 +95,17 @@ export const A2uiSurface = memo(function A2uiSurface({
     [store, surfaceId, dataProvider, pickFile],
   );
 
-  const text = fallbackText ?? DEFAULT_FALLBACK;
+  const text = fallbackText ?? dictionaries[language].defaultFallback;
   if (!state) return fallbackText ? <FallbackText text={fallbackText} /> : null;
 
   return (
+    <LanguageContext.Provider value={language}>
     <ThemeNameContext.Provider value={colorScheme ?? null}>
       <RendererContext.Provider value={value}>
         <ComponentsContext.Provider value={state.components}>
           <DataModelContext.Provider value={state.dataModel}>
             <SurfaceBoundary fallbackText={text}>
-              <View accessibilityLabel="Tarry 화면" style={{ alignSelf: 'stretch' }}>
+              <View accessibilityLabel={dictionaries[language].surfaceLabel} style={{ alignSelf: 'stretch' }}>
                 {state.root === null ? <Skeleton c={{ id: '__loading', component: 'Skeleton', lines: 2 }} depth={0} /> : <RenderNode id={ROOT_COMPONENT_ID} depth={0} />}
               </View>
             </SurfaceBoundary>
@@ -109,5 +113,6 @@ export const A2uiSurface = memo(function A2uiSurface({
         </ComponentsContext.Provider>
       </RendererContext.Provider>
     </ThemeNameContext.Provider>
+    </LanguageContext.Provider>
   );
 });

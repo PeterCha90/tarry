@@ -9,6 +9,7 @@ import { createTarryDataProvider, qk } from '@tarry/client/react';
 import type { TarryClient } from '@tarry/client';
 import type { Bookmark, CalendarEvent, Device, FileTransfer, Reminder, Todo } from '@tarry/shared';
 import type { CoreStatus, Store } from './ports';
+import { t } from '@/i18n';
 
 export interface A2uiHost {
   dataProvider: NativeDataProvider;
@@ -148,7 +149,7 @@ export function createA2uiHost({ client, queryClient: qc, core, openUrl, openScr
         if (!res.ok) return { ok: false, error: res.error };
         return { ok: true, ...('message' in res && res.message ? { message: res.message } : {}) };
       } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : '실행하지 못했어요' };
+        return { ok: false, error: e instanceof Error ? e.message : t('common.unknownError') };
       }
     },
     dispose() {

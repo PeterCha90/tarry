@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { FlatList, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Todo } from '@tarry/shared';
+import { useTr } from '@/i18n';
 import { useTodos } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
@@ -16,6 +17,7 @@ import { haptic } from '@/native/haptics';
 
 export default function TodoTab() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const { highlight } = useLocalSearchParams<{ highlight?: string }>();
   const todos = useTodos();
@@ -41,7 +43,7 @@ export default function TodoTab() {
     const res = await todos.createTodo({ title, categoryId: activeTab === ALL_TAB ? null : activeTab, dueAt: null });
     if (res.ok) {
       haptic.light();
-      toast.show({ message: planMessage('할 일을 추가했어요', res.value.plan), tone: 'success' });
+      toast.show({ message: planMessage(tr('todo.added'), res.value.plan), tone: 'success' });
     } else toast.show({ message: res.error, tone: 'danger' });
   };
 
@@ -59,47 +61,47 @@ export default function TodoTab() {
 
   const onDelete = async (todo: Todo) => {
     await todos.deleteTodo(todo.id);
-    toast.show({ message: `"${todo.title}" 삭제했어요`, actionLabel: '실행취소', onAction: () => void todos.restoreTodo(todo) });
+    toast.show({ message: tr('todo.deleted', { title: todo.title }), actionLabel: tr('todo.undo'), onAction: () => void todos.restoreTodo(todo) });
   };
 
   return (
     <Screen testID="todo-screen">
       <ScreenHeader
         title="Todo"
-        subtitle={openCount === 0 ? '할 일이 모두 끝났어요' : `남은 할 일 ${openCount}개`}
-        right={<IconButton name="add" label="할 일 자세히 추가" tone="primary" testID="add-todo" onPress={() => router.push({ pathname: '/todo-edit', params: activeTab !== ALL_TAB ? { categoryId: activeTab } : {} })} />}
+        subtitle={openCount === 0 ? tr('todo.allDone') : tr('todo.remaining', { count: openCount })}
+        right={<IconButton name="add" label={tr('todo.addDetailed')} tone="primary" testID="add-todo" onPress={() => router.push({ pathname: '/todo-edit', params: activeTab !== ALL_TAB ? { categoryId: activeTab } : {} })} />}
       />
       <ChipTabs
         testID="category-tabs"
         active={activeTab}
         onChange={setTab}
-        tabs={[{ key: ALL_TAB, label: '전체' }, ...todos.categories.map((c) => ({ key: c.id, label: c.name }))]}
-        trailing={<IconButton name="options-outline" label="카테고리 관리" onPress={() => setManage(true)} testID="manage-categories" size={20} />}
+        tabs={[{ key: ALL_TAB, label: tr('common.all') }, ...todos.categories.map((c) => ({ key: c.id, label: c.name }))]}
+        trailing={<IconButton name="options-outline" label={tr('todo.manageCategories')} onPress={() => setManage(true)} testID="manage-categories" size={20} />}
       />
       <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingTop: t.spacing.md, alignItems: 'center' }}>
-        <Chip label={sort === 'due' ? '마감일순' : '생성순'} icon="swap-vertical" onPress={() => setSort((s) => (s === 'due' ? 'created' : 'due'))} testID="sort-toggle" />
-        <Chip label="완료 숨기기" icon={hideDone ? 'eye-off' : 'eye-outline'} selected={hideDone} onPress={() => setHideDone((v) => !v)} testID="hide-done" />
+        <Chip label={sort === 'due' ? tr('todo.sortDue') : tr('todo.sortCreated')} icon="swap-vertical" onPress={() => setSort((s) => (s === 'due' ? 'created' : 'due'))} testID="sort-toggle" />
+        <Chip label={tr('todo.hideDone')} icon={hideDone ? 'eye-off' : 'eye-outline'} selected={hideDone} onPress={() => setHideDone((v) => !v)} testID="hide-done" />
       </View>
 
       <View style={{ margin: t.spacing.lg, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.colors.surface, borderColor: t.colors.border, borderWidth: 1, borderRadius: t.radius.lg, paddingHorizontal: 14 }}>
         <Icon name="add-circle-outline" size={22} color={t.colors.primary} />
         <TextInput
           testID="quick-add-input"
-          accessibilityLabel="할 일 빠르게 추가"
+          accessibilityLabel={tr('todo.quickAdd')}
           value={draft}
           onChangeText={setDraft}
           onSubmitEditing={quickAdd}
           returnKeyType="done"
           blurOnSubmit={false}
-          placeholder="할 일을 입력하고 엔터"
+          placeholder={tr('todo.quickPlaceholder')}
           placeholderTextColor={t.colors.textMuted}
           selectionColor={t.colors.primary}
           style={{ flex: 1, paddingVertical: 14, color: t.colors.text, fontSize: t.type.body.fontSize }}
         />
         {draft.trim() ? (
-          <PressableScale accessibilityRole="button" accessibilityLabel="추가" onPress={quickAdd} haptics>
+          <PressableScale accessibilityRole="button" accessibilityLabel={tr('common.add')} onPress={quickAdd} haptics>
             <AppText tone="primary" weight="bold">
-              추가
+              {tr('common.add')}
             </AppText>
           </PressableScale>
         ) : null}
@@ -114,8 +116,8 @@ export default function TodoTab() {
         ListEmptyComponent={
           <EmptyState
             icon={todos.todos.length === 0 ? 'sparkles-outline' : 'checkmark-done-outline'}
-            title={todos.todos.length === 0 ? '아직 할 일이 없어요' : '보여줄 할 일이 없어요'}
-            description={todos.todos.length === 0 ? '위 입력창에 적거나, 채팅으로 태리에게 맡겨 보세요' : '다른 카테고리를 확인하거나 필터를 바꿔 보세요'}
+            title={todos.todos.length === 0 ? tr('todo.emptyTitle') : tr('todo.filteredTitle')}
+            description={todos.todos.length === 0 ? tr('todo.emptyDesc') : tr('todo.filteredDesc')}
           />
         }
         renderItem={({ item }) => (
@@ -132,9 +134,9 @@ export default function TodoTab() {
         )}
       />
 
-      <Sheet visible={pickOpen} onClose={() => setPickOpen(false)} title="카테고리 선택" testID="todo-category-sheet">
+      <Sheet visible={pickOpen} onClose={() => setPickOpen(false)} title={tr('todo.pickCategory')} testID="todo-category-sheet">
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm, paddingBottom: t.spacing.lg }}>
-          <Chip label="분류 없음" selected={picking?.category_id === null} onPress={() => void pickCategory(null)} testID="todo-cat-none" />
+          <Chip label={tr('todo.uncategorized')} selected={picking?.category_id === null} onPress={() => void pickCategory(null)} testID="todo-cat-none" />
           {todos.categories.map((c) => (
             <Chip key={c.id} label={c.name} selected={picking?.category_id === c.id} onPress={() => void pickCategory(c.id)} testID={`todo-cat-${c.name}`} />
           ))}
@@ -144,7 +146,7 @@ export default function TodoTab() {
       <CategoryManagerSheet
         visible={manage}
         onClose={() => setManage(false)}
-        title="카테고리 관리"
+        title={tr('todo.manageCategories')}
         categories={todos.categories}
         onCreate={todos.createCategory}
         onRename={todos.renameCategory}

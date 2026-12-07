@@ -6,6 +6,7 @@ import { RenderChild, RenderChildren, RenderNode } from '../node.js';
 import { textStyle, themedStyles, toneColors } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
+import { useI18n } from '../i18n.js';
 
 const ALIGN = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' } as const;
 
@@ -106,6 +107,7 @@ export const Card = memo(function Card({ c, depth }: NodeProps<'Card'>) {
 });
 
 export const Section = memo(function Section({ c, depth }: NodeProps<'Section'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const [collapsed, setCollapsed] = useUiState(c.id, 'collapsed', false);
   const collapsible = !!c.collapsible;
@@ -115,7 +117,7 @@ export const Section = memo(function Section({ c, depth }: NodeProps<'Section'>)
       {collapsible ? (
         <Touch
           onPress={() => setCollapsed(!collapsed)}
-          label={`${c.title}, ${isCollapsed ? '접힘' : '펼침'}`}
+          label={tx.collapsedState(c.title, isCollapsed)}
           style={s.sectionHeader}
         >
           <Text style={s.sectionTitle}>{c.title}</Text>

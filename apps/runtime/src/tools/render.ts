@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { formatErrorsForLlm, SurfaceStore, TARRY_CATALOG_ID } from '@tarry/a2ui';
 import type { RefProvider } from '../agui/hub.js';
 import type { ToolResult } from './types.js';
+import type { Language } from '@tarry/shared';
+import { rt } from '../i18n.js';
 
 /** After this many failed render_ui attempts in one run, UI generation is switched off (GUI-3). */
 export const MAX_RENDER_FAILURES = 2;
@@ -23,6 +25,8 @@ export interface SurfaceEmitter {
  * retry budget, and accumulates the operations that get persisted into `ui_surfaces`.
  */
 export class RenderSession {
+  /** Language of the user-visible tool summary; set by the job runner. */
+  lang?: Language;
   readonly store = new SurfaceStore();
   private failures = 0;
   private disabled = false;
@@ -85,7 +89,7 @@ export class RenderSession {
       const content = { surfaceId: last, operations: [...this.allOps], dataModel: this.store.dataModel(last) ?? {} };
       this.emitter.surfaceSnapshot(content, this.persistRef ? (event) => this.persistRef!(last, event) : undefined);
     }
-    return { text: `렌더링했어요: ${[...touched].join(', ')}` };
+    return { text: rt(this.lang, 'rendered', { ids: [...touched].join(', ') }) };
   }
 
   /** Surfaces that still exist at the end of the run (deleted ones are dropped). */

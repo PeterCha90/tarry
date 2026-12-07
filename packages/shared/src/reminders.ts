@@ -1,4 +1,5 @@
 /** Reminder rules (PRD 5.6, NOTI-1..9). Pure functions, no timers. */
+import { DEFAULT_LANGUAGE, type Language } from './language.js';
 
 export const DEFAULT_REMINDER_OFFSETS_MIN: readonly number[] = [120];
 export const MAX_REMINDERS_PER_ITEM = 5;
@@ -32,7 +33,7 @@ export interface ReminderPlan {
   targetPassed: boolean;
   /** Milliseconds until the target (negative when passed). */
   remainingMs: number;
-  /** Korean "남은 시간" sentence, e.g. "1시간 뒤 마감이에요". */
+  /** "Time left" sentence in the requested language, e.g. "1시간 뒤 마감이에요" / "Due in 1 hour". */
   remainingText: string;
 }
 
@@ -44,6 +45,8 @@ export interface PlanRemindersInput {
   now?: string | Date | number;
   kind?: ReminderTargetKind;
   maxReminders?: number;
+  /** Language of `remainingText`. Default 'ko'. */
+  lang?: Language;
 }
 
 function toMs(t: string | Date | number): number {
@@ -100,45 +103,73 @@ export function planReminders(input: PlanRemindersInput): ReminderPlan {
     rejected,
     targetPassed: remainingMs <= 0,
     remainingMs,
-    remainingText: formatRemaining(remainingMs, kind),
+    remainingText: formatRemaining(remainingMs, kind, input.lang),
   };
 }
 
 /**
- * Korean "남은 시간" sentence.
- *  due : "1시간 뒤 마감이에요" / "곧 마감이에요" / "이미 마감이 지났어요"
- *  start: "30분 뒤 시작해요" / "곧 시작해요" / "이미 시작했어요"
- * At most two units ("1시간 30분", "2일 3시간"); minutes round down.
+ * "Time left" sentence.
+ *  ko due : "1시간 뒤 마감이에요" / "곧 마감이에요" / "이미 마감이 지났어요"
+ *  ko start: "30분 뒤 시작해요" / "곧 시작해요" / "이미 시작했어요"
+ *  en due : "Due in 1 hour" / "Due any moment now" / "Already past due"
+ *  en start: "Starts in 30 minutes" / "Starting any moment now" / "Already started"
+ * At most two units ("1시간 30분", "2 days 3 hours"); minutes round down.
  */
-export function formatRemaining(remainingMs: number, kind: ReminderTargetKind = 'due'): string {
-  if (remainingMs <= 0) return kind === 'due' ? '이미 마감이 지났어요' : '이미 시작했어요';
+export function formatRemaining(
+  remainingMs: number,
+  kind: ReminderTargetKind = 'due',
+  lang: Language = DEFAULT_LANGUAGE,
+): string {
+  const due = kind === 'due';
+  if (lang === 'en') {
+    if (remainingMs <= 0) return due ? 'Already past due' : 'Already started';
+    const totalMin = Math.floor(remainingMs / MIN_MS);
+    if (totalMin < 1) return due ? 'Due any moment now' : 'Starting any moment now';
+    return `${due ? 'Due in' : 'Starts in'} ${formatDuration(totalMin, 'en')}`;
+  }
+  if (remainingMs <= 0) return due ? '이미 마감이 지났어요' : '이미 시작했어요';
   const totalMin = Math.floor(remainingMs / MIN_MS);
-  if (totalMin < 1) return kind === 'due' ? '곧 마감이에요' : '곧 시작해요';
-  return `${formatDurationKo(totalMin)} 뒤 ${kind === 'due' ? '마감이에요' : '시작해요'}`;
+  if (totalMin < 1) return due ? '곧 마감이에요' : '곧 시작해요';
+  return `${formatDuration(totalMin, 'ko')} 뒤 ${due ? '마감이에요' : '시작해요'}`;
 }
 
-/** 90 -> "1시간 30분", 1500 -> "1일 1시간", 120 -> "2시간", 5 -> "5분". Max two units. */
-export function formatDurationKo(totalMinutes: number): string {
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * 90 -> "1시간 30분" / "1 hour 30 minutes", 1500 -> "1일 1시간" / "1 day 1 hour",
+ * 120 -> "2시간" / "2 hours", 5 -> "5분" / "5 minutes". Max two units.
+ */
+export function formatDuration(totalMinutes: number, lang: Language = DEFAULT_LANGUAGE): string {
   const m = Math.max(0, Math.floor(totalMinutes));
   const days = Math.floor(m / 1440);
   const hours = Math.floor((m % 1440) / 60);
   const mins = m % 60;
+  const ko = lang !== 'en';
+  const d = (n: number) => (ko ? `${n}일` : plural(n, 'day'));
+  const h = (n: number) => (ko ? `${n}시간` : plural(n, 'hour'));
+  const mi = (n: number) => (ko ? `${n}분` : plural(n, 'minute'));
   const parts: string[] = [];
   if (days > 0) {
-    parts.push(`${days}일`);
-    if (hours > 0) parts.push(`${hours}시간`);
+    parts.push(d(days));
+    if (hours > 0) parts.push(h(hours));
   } else if (hours > 0) {
-    parts.push(`${hours}시간`);
-    if (mins > 0) parts.push(`${mins}분`);
+    parts.push(h(hours));
+    if (mins > 0) parts.push(mi(mins));
   } else {
-    parts.push(`${mins}분`);
+    parts.push(mi(mins));
   }
   return parts.join(' ');
 }
 
-/** Label for an offset: 120 -> "2시간 전", 0 -> "정각". */
-export function reminderOffsetLabel(offsetMin: number): string {
-  return offsetMin === 0 ? '정각' : `${formatDurationKo(offsetMin)} 전`;
+/** Alias kept for existing callers: `formatDurationKo(90)` -> "1시간 30분" (pass `lang` for English). */
+export function formatDurationKo(totalMinutes: number, lang: Language = DEFAULT_LANGUAGE): string {
+  return formatDuration(totalMinutes, lang);
+}
+
+/** Label for an offset: 120 -> "2시간 전" / "2 hours before", 0 -> "정각" / "At time". */
+export function reminderOffsetLabel(offsetMin: number, lang: Language = DEFAULT_LANGUAGE): string {
+  if (offsetMin === 0) return lang === 'en' ? 'At time' : '정각';
+  return lang === 'en' ? `${formatDuration(offsetMin, 'en')} before` : `${formatDuration(offsetMin, 'ko')} 전`;
 }
 
 export type OffsetUnit = 'minute' | 'hour' | 'day';

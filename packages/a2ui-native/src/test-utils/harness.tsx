@@ -38,6 +38,7 @@ export async function renderSurface(
     provider?: TarryDataProvider;
     handler?: ActionHandler;
     colorScheme?: 'light' | 'dark';
+    language?: 'ko' | 'en';
     /** Reuse an existing store (to test remounting). */
     store?: SurfaceStore;
     pickFile?: React.ComponentProps<typeof A2uiSurface>['pickFile'];
@@ -56,6 +57,7 @@ export async function renderSurface(
       onAction={onAction}
       {...(opts.provider ? { dataProvider: opts.provider } : {})}
       {...(opts.colorScheme ? { colorScheme: opts.colorScheme } : {})}
+      {...(opts.language ? { language: opts.language } : {})}
       {...(opts.pickFile ? { pickFile: opts.pickFile } : {})}
     />
   );

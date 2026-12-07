@@ -14,8 +14,12 @@ import { ClientEffects } from '@/native/ClientEffects';
 import { AppIconEffect } from '@/native/AppIconEffect';
 import { DEV_ROUTE } from '@/data/env';
 import { useNotificationRouting } from '@/native/notificationRouting';
+import { LanguageSync } from '@/i18n/LanguageSync';
+import { bootstrapLanguage } from '@/i18n/language';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+// the cached language (else the device language) applies before the first screen is drawn
+void bootstrapLanguage();
 configureNotifications();
 
 function RootNavigator() {
@@ -38,6 +42,7 @@ function RootNavigator() {
   return (
     <>
       <StatusBar style={t.isDark ? 'light' : 'dark'} />
+      <LanguageSync />
       <ClientEffects />
       <AppIconEffect />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.colors.bg }, animation: 'slide_from_right' }}>

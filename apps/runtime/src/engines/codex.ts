@@ -11,6 +11,8 @@ import {
   type EngineAdapter,
   type EngineInfo,
 } from './types.js';
+import { rt } from '../i18n.js';
+import type { Language } from '@tarry/shared';
 
 type J = Record<string, any>;
 
@@ -34,7 +36,7 @@ export class CodexStreamParser {
 
   private readonly started = new Set<string>();
 
-  constructor(private readonly sink: AdapterSink) {}
+  constructor(private readonly sink: AdapterSink, private readonly lang?: Language) {}
 
   feed(line: string): void {
     let o: J;
@@ -120,7 +122,7 @@ export class CodexStreamParser {
       case 'command_execution': {
         const id = String(item.id);
         this.ensureStarted(item);
-        const out = clip(String(item.aggregated_output ?? ''));
+        const out = clip(String(item.aggregated_output ?? ''), undefined, this.lang);
         const code = item.exit_code;
         this.sink.toolResult(id, code != null && code !== 0 ? `exit ${code}\n${out}` : out);
         return;
@@ -128,20 +130,20 @@ export class CodexStreamParser {
       case 'mcp_tool_call': {
         const id = String(item.id);
         this.ensureStarted(item);
-        const text = item.error ? `오류: ${String(item.error.message ?? '')}` : mcpResultText(item.result as J);
-        this.sink.toolResult(id, clip(text));
+        const text = item.error ? rt(this.lang, 'toolError', { text: String(item.error.message ?? '') }) : mcpResultText(item.result as J);
+        this.sink.toolResult(id, clip(text, undefined, this.lang));
         return;
       }
       case 'web_search': {
         const id = String(item.id);
         this.ensureStarted(item);
-        this.sink.toolResult(id, '검색 완료');
+        this.sink.toolResult(id, rt(this.lang, 'searchDone'));
         return;
       }
       case 'file_change': {
         const changes = (item.changes ?? []) as J[];
         const summary = changes.map((c) => `${c.kind ?? 'update'} ${c.path}`).join('\n');
-        this.sink.toolCall(String(item.id), 'file_change', { changes }, item.status === 'failed' ? `실패\n${summary}` : summary);
+        this.sink.toolCall(String(item.id), 'file_change', { changes }, item.status === 'failed' ? rt(this.lang, 'failedPrefix', { summary }) : summary);
         return;
       }
       default:
@@ -207,12 +209,12 @@ export class CodexAdapter implements EngineAdapter {
   async run(input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
     const c = this.getConfig();
     const path = await resolveBinary(c.engines.codexPath, 'codex');
-    if (!path) throw new EngineError('Codex가 설치돼 있지 않아요', 'unavailable');
-    if (!c.engines.openaiApiKey) throw new EngineError('OpenAI API 키가 설정되지 않았어요', 'auth');
+    if (!path) throw new EngineError(rt(input.lang, 'codexMissing'), 'unavailable');
+    if (!c.engines.openaiApiKey) throw new EngineError(rt(input.lang, 'openaiKeyMissing'), 'auth');
 
     // Codex has no system-prompt flag: instructions travel with the prompt.
     const stdin = input.systemPrompt ? `<instructions>\n${input.systemPrompt}\n</instructions>\n\n${input.prompt}` : input.prompt;
-    const parser = new CodexStreamParser(sink);
+    const parser = new CodexStreamParser(sink, input.lang);
     const res = await runProcess({
       cmd: path,
       args: codexArgs(c, input),
@@ -229,10 +231,11 @@ export class CodexAdapter implements EngineAdapter {
       signal: input.signal,
       timeoutMs: c.engines.runTimeoutMs,
       onLine: (l) => parser.feed(l),
+      lang: input.lang,
     });
     if (parser.error) throw classify(parser.error, input);
     if (!parser.sawTurnCompleted) {
-      throw classify(parser.lastNotice || res.stderrTail || `Codex가 결과 없이 종료됐어요 (code ${res.code})`, input);
+      throw classify(parser.lastNotice || res.stderrTail || rt(input.lang, 'codexNoResult', { code: String(res.code) }), input);
     }
     return { sessionId: parser.sessionId, finalText: parser.finalText, usage: parser.usage };
   }

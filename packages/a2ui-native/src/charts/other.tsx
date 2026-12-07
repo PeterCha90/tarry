@@ -11,7 +11,7 @@ import {
   formatWithUnit,
   parseDateLike,
   startOfDay,
-  WEEKDAY_LABELS,
+  weekdayLabels,
 } from '../format.js';
 import { RenderNode } from '../node.js';
 import { textStyle, themedStyles, toneColors, useTheme } from '../theme.js';
@@ -28,6 +28,7 @@ import {
   type Point,
   type Slice,
 } from './geometry.js';
+import { useI18n } from '../i18n.js';
 
 const useStyles = themedStyles((t) => ({
   tile: {
@@ -80,6 +81,7 @@ export const Sparkline = memo(function Sparkline({ c }: NodeProps<'Sparkline'>) 
 });
 
 export const StatTile = memo(function StatTile({ c }: NodeProps<'StatTile'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const raw = useDyn<unknown>(c.value);
   const value = typeof raw === 'number' ? formatNumber(raw) : raw == null ? '-' : String(raw);
@@ -88,7 +90,7 @@ export const StatTile = memo(function StatTile({ c }: NodeProps<'StatTile'>) {
   const tone = c.deltaTone ?? 'neutral';
   const spark = c.sparkline && c.sparkline.length > 1 ? c.sparkline : undefined;
   return (
-    <View style={s.tile} accessible accessibilityLabel={`${c.label} ${value}${delta ? `, 변화 ${delta}` : ''}`}>
+    <View style={s.tile} accessible accessibilityLabel={`${c.label} ${value}${delta ? tx.statChange(delta) : ''}`}>
       <Text style={s.tileLabel} numberOfLines={1}>
         {c.label}
       </Text>
@@ -122,6 +124,7 @@ export const StatGroup = memo(function StatGroup({ c, depth }: NodeProps<'StatGr
 // ---------------------------------------------------------------------------
 
 export const PieChart = memo(function PieChart({ c }: NodeProps<'PieChart'>) {
+  const { tx } = useI18n();
   const t = useTheme();
   const rows = useRows(c.data);
   const [sel, setSel] = useState<number | null>(null);
@@ -133,8 +136,9 @@ export const PieChart = memo(function PieChart({ c }: NodeProps<'PieChart'>) {
           return v === null ? [] : [{ label: String(r[c.label] ?? ''), value: v }];
         }),
         6,
+        tx.other,
       ),
-    [rows, c.label, c.value],
+    [rows, c.label, c.value, tx.other],
   );
   const colors = useMemo(() => seriesColors(Math.max(1, slices.length), c.palette, t.name), [slices.length, c.palette, t.name]);
   const total = slices.reduce((sum, sl) => sum + sl.value, 0);
@@ -261,6 +265,7 @@ export function heatmapDays(range: 'week' | 'month' | 'year', end: Date): Date[]
 }
 
 export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'CalendarHeatmap'>) {
+  const { tx, lang } = useI18n();
   const t = useTheme();
   const rows = useRows(c.data);
   const [sel, setSel] = useState<string | null>(null);
@@ -286,7 +291,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
     return m;
   }, [days, totals]);
 
-  const readout = sel ? `${formatDateKo(parseDateLike(sel) as Date)}: ${formatWithUnit(totals.get(sel) ?? 0, c.unit)}` : ' ';
+  const readout = sel ? `${formatDateKo(parseDateLike(sel) as Date, undefined, lang)}: ${formatWithUnit(totals.get(sel) ?? 0, c.unit)}` : ' ';
   const colorOf = (key: string): string => {
     const v = totals.get(key);
     return v === undefined || v === 0 || max === 0 ? t.colors.surfaceSunken : intensityColor(0.2 + 0.8 * (v / max), c.palette, t.name);
@@ -325,7 +330,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
           );
           const monthLabels = days.flatMap((col, wi) => {
             const first = col[0] as Date;
-            return first.getDate() <= 7 ? [<SvgText key={`m${wi}`} x={labelW + wi * (size + gap)} y={9} fontSize={9} fill={t.colors.textMuted}>{`${first.getMonth() + 1}월`}</SvgText>] : [];
+            return first.getDate() <= 7 ? [<SvgText key={`m${wi}`} x={labelW + wi * (size + gap)} y={9} fontSize={9} fill={t.colors.textMuted}>{tx.monthShort(first.getMonth())}</SvgText>] : [];
           });
           body = (
             <G>
@@ -333,7 +338,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
               {body}
               {[1, 3, 5].map((di) => (
                 <SvgText key={di} x={0} y={top + di * (size + gap) + size - 1} fontSize={8} fill={t.colors.textMuted}>
-                  {WEEKDAY_LABELS[di]}
+                  {weekdayLabels(lang)[di]}
                 </SvgText>
               ))}
             </G>
@@ -349,7 +354,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
             return (
               <G key={key}>
                 <SvgText x={x + size / 2} y={10} fontSize={9} fill={t.colors.textMuted} textAnchor="middle">
-                  {WEEKDAY_LABELS[d.getDay()]}
+                  {weekdayLabels(lang)[d.getDay()]}
                 </SvgText>
                 <Rect x={x} y={16} width={size} height={size} rx={4} fill={colorOf(key)} stroke={sel === key ? t.colors.text : 'none'} strokeWidth={1.5} />
                 <SvgText x={x + size / 2} y={16 + size / 2 + 4} fontSize={11} fill={t.colors.text} textAnchor="middle">
@@ -364,7 +369,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
           const month = end.getMonth();
           body = (
             <G>
-              {WEEKDAY_LABELS.map((w, i) => (
+              {weekdayLabels(lang).map((w, i) => (
                 <SvgText key={w} x={i * (size + gap) + size / 2} y={10} fontSize={9} fill={t.colors.textMuted} textAnchor="middle">
                   {w}
                 </SvgText>
@@ -407,6 +412,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
 const ROW_H = 40;
 
 export const TimelineChart = memo(function TimelineChart({ c }: NodeProps<'TimelineChart'>) {
+  const { tx, lang } = useI18n();
   const t = useTheme();
   const items = useMemo(
     () =>
@@ -424,7 +430,7 @@ export const TimelineChart = memo(function TimelineChart({ c }: NodeProps<'Timel
   const min = Math.min(...items.map((i) => i.start.getTime()));
   const max = Math.max(...items.map((i) => i.end.getTime()));
   const [sel, setSel] = useState<number | null>(null);
-  const readout = sel !== null && items[sel] ? `${(items[sel] as { label: string }).label}: ${formatDateKo((items[sel] as { start: Date }).start)} – ${formatDateKo((items[sel] as { end: Date }).end)}` : ' ';
+  const readout = sel !== null && items[sel] ? `${(items[sel] as { label: string }).label}: ${formatDateKo((items[sel] as { start: Date }).start, undefined, lang)} – ${formatDateKo((items[sel] as { end: Date }).end, undefined, lang)}` : ' ';
   const heightPx = Math.max(96, items.length * ROW_H + 28);
   return (
     <ChartFrame
@@ -432,7 +438,7 @@ export const TimelineChart = memo(function TimelineChart({ c }: NodeProps<'Timel
       summary={c.summary}
       heightPx={heightPx}
       readout={readout}
-      legend={groups.length > 1 || (groups[0] ?? '') !== '' ? groups.map((g, i) => ({ label: g || '기타', color: colors[i] as string })) : undefined}
+      legend={groups.length > 1 || (groups[0] ?? '') !== '' ? groups.map((g, i) => ({ label: g || tx.other, color: colors[i] as string })) : undefined}
       onTap={(_, y) => {
         const i = Math.floor((y - 4) / ROW_H);
         setSel(i >= 0 && i < items.length ? i : null);
@@ -482,12 +488,13 @@ export const TimelineChart = memo(function TimelineChart({ c }: NodeProps<'Timel
 // ---------------------------------------------------------------------------
 
 export const VegaChart = memo(function VegaChart({ c }: NodeProps<'VegaChart'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   return (
     <View style={s.vega} accessible accessibilityRole="summary" accessibilityLabel={`${c.title}. ${c.summary}`}>
       <Text style={s.vegaTitle}>{c.title}</Text>
       <Text style={textStyle(t, 'body')}>{c.summary}</Text>
-      <Text style={s.vegaNote}>이 차트는 PC에서 볼 수 있어요. 모바일에서는 요약으로 보여드려요.</Text>
+      <Text style={s.vegaNote}>{tx.vegaNote}</Text>
     </View>
   );
 });

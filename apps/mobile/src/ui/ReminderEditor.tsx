@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { MAX_REMINDERS_PER_ITEM, canAddReminder, offsetFromInput, reminderOffsetLabel, type OffsetUnit } from '@tarry/shared';
+import { MAX_REMINDERS_PER_ITEM, canAddReminder, offsetFromInput, type OffsetUnit } from '@tarry/shared';
+import { reminderOffsetLabel } from '@/i18n/sharedText';
+import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { Button, AppText, Chip, Icon, PressableScale, TextField } from './primitives';
 import { haptic } from '@/native/haptics';
@@ -8,10 +10,10 @@ import { haptic } from '@/native/haptics';
 /** Offsets in minutes before the target. */
 export const PRESET_OFFSETS_MIN = [0, 10, 30, 60, 120, 1440, 2880, 10080] as const;
 
-const UNITS: { unit: OffsetUnit; label: string }[] = [
-  { unit: 'minute', label: '분' },
-  { unit: 'hour', label: '시간' },
-  { unit: 'day', label: '일' },
+const UNITS: { unit: OffsetUnit; label: 'reminders.unitMinute' | 'reminders.unitHour' | 'reminders.unitDay' }[] = [
+  { unit: 'minute', label: 'reminders.unitMinute' },
+  { unit: 'hour', label: 'reminders.unitHour' },
+  { unit: 'day', label: 'reminders.unitDay' },
 ];
 
 export interface ReminderEditorProps {
@@ -24,6 +26,7 @@ export interface ReminderEditorProps {
 /** Up to 5 reminders (NOTI-7): removable chips, presets, and a custom interval (NOTI-8). */
 export function ReminderEditor({ offsets, onChange, max = MAX_REMINDERS_PER_ITEM, testID }: ReminderEditorProps) {
   const t = useTheme();
+  const tr = useTr();
   const [adding, setAdding] = useState(false);
   const [customValue, setCustomValue] = useState('');
   const [unit, setUnit] = useState<OffsetUnit>('hour');
@@ -34,11 +37,11 @@ export function ReminderEditor({ offsets, onChange, max = MAX_REMINDERS_PER_ITEM
 
   const add = (minutes: number) => {
     if (offsets.includes(minutes)) {
-      setError('이미 추가된 알림이에요');
+      setError(tr('reminders.duplicate'));
       return;
     }
     if (full) {
-      setError(`알림은 최대 ${max}개까지 추가할 수 있어요`);
+      setError(tr('reminders.maxReached', { max }));
       return;
     }
     haptic.tap();
@@ -50,7 +53,7 @@ export function ReminderEditor({ offsets, onChange, max = MAX_REMINDERS_PER_ITEM
     const n = Number(customValue);
     const minutes = offsetFromInput(n, unit);
     if (minutes === null || customValue.trim() === '') {
-      setError('올바른 숫자를 입력해 주세요');
+      setError(tr('reminders.invalidNumber'));
       return;
     }
     add(minutes);
@@ -62,14 +65,14 @@ export function ReminderEditor({ offsets, onChange, max = MAX_REMINDERS_PER_ITEM
       <View style={styles.wrap}>
         {sorted.length === 0 ? (
           <AppText variant="label" tone="muted">
-            알림 없음
+            {tr('reminders.none')}
           </AppText>
         ) : (
           sorted.map((m) => (
             <PressableScale
               key={m}
               accessibilityRole="button"
-              accessibilityLabel={`${reminderOffsetLabel(m)} 알림 삭제`}
+              accessibilityLabel={tr('reminders.deleteLabel', { label: reminderOffsetLabel(m) })}
               onPress={() => {
                 haptic.tap();
                 onChange(offsets.filter((o) => o !== m));
@@ -94,25 +97,25 @@ export function ReminderEditor({ offsets, onChange, max = MAX_REMINDERS_PER_ITEM
             ))}
           </View>
           <AppText variant="label" tone="muted" style={{ marginTop: t.spacing.md }}>
-            직접 입력
+            {tr('reminders.custom')}
           </AppText>
           <View style={styles.customRow}>
             <TextField
               containerStyle={{ flex: 1 }}
               value={customValue}
               onChangeText={(v) => setCustomValue(v.replace(/\D/g, '').slice(0, 5))}
-              placeholder="숫자"
+              placeholder={tr('reminders.number')}
               keyboardType="number-pad"
-              accessibilityLabel="알림 간격 숫자"
+              accessibilityLabel={tr('reminders.numberLabel')}
               testID="custom-offset-input"
             />
             <View style={styles.wrap}>
               {UNITS.map((u) => (
-                <Chip key={u.unit} label={u.label} selected={unit === u.unit} onPress={() => setUnit(u.unit)} />
+                <Chip key={u.unit} label={tr(u.label)} selected={unit === u.unit} onPress={() => setUnit(u.unit)} />
               ))}
             </View>
           </View>
-          <Button label="이 간격으로 추가" variant="secondary" size="sm" fullWidth={false} onPress={addCustom} testID="add-custom-offset" style={{ marginTop: t.spacing.sm }} />
+          <Button label={tr('reminders.addCustom')} variant="secondary" size="sm" fullWidth={false} onPress={addCustom} testID="add-custom-offset" style={{ marginTop: t.spacing.sm }} />
         </View>
       ) : null}
 
@@ -123,7 +126,7 @@ export function ReminderEditor({ offsets, onChange, max = MAX_REMINDERS_PER_ITEM
       ) : null}
 
       <Button
-        label={adding ? '닫기' : full ? `최대 ${max}개까지 추가했어요` : '알림 추가'}
+        label={adding ? tr('common.close') : full ? tr('reminders.full', { max }) : tr('reminders.add')}
         icon={adding ? 'chevron-up' : 'add'}
         variant="ghost"
         size="sm"

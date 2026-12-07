@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { EngineSchema, type Engine, type Json, type JobPayloadMap } from '@tarry/shared';
+import { displayAgentName, EngineSchema, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
+import { LanguageResolver, rt } from '../i18n.js';
 import type { RuntimeConfig } from '../config.js';
 import { resolveStateDir } from '../config.js';
 import { EventHub, RunEmitter } from '../agui/hub.js';
@@ -45,7 +46,6 @@ const HISTORY_LIMIT = 12;
 /** Realtime messages are a metered resource (Supabase): batch text deltas for this long. */
 const STREAM_COALESCE_MS = 250; // measured: 98 -> 19 broadcasts for a ~470-char reply; 4 updates/s still reads as streaming
 const HISTORY_CHARS = 2000;
-const DEFAULT_AGENT_NAME = '태리';
 
 function isConfirmAction(job: JobRow): boolean {
   if (job.kind !== 'chat') return false;
@@ -56,7 +56,16 @@ function isConfirmAction(job: JobRow): boolean {
 export class JobProcessor {
   private reclassifying = false;
 
-  constructor(private readonly d: ProcessorDeps) {}
+  private readonly langs: LanguageResolver;
+
+  constructor(private readonly d: ProcessorDeps) {
+    this.langs = new LanguageResolver(d.sb, d.userId, () => this.now().getTime());
+  }
+
+  /** The user's language (profiles.locale), cached for a few minutes. */
+  language(): Promise<Language> {
+    return this.langs.get();
+  }
 
   private now(): Date {
     return this.d.now ? this.d.now() : new Date();
@@ -104,7 +113,8 @@ export class JobProcessor {
     if (!conversationId) return;
     const conv = await this.d.sb.from('conversations').select('kind').eq('id', conversationId).maybeSingle();
     if (conv.data && (conv.data as { kind?: string }).kind === 'notes') {
-      throw new JobFailure('메모장에서는 태리가 답하지 않아요', 'notes_conversation');
+      const lang = await this.langs.get();
+      throw new JobFailure(rt(lang, 'notesNoAnswer', { agent: await this.agentName(lang) }), 'notes_conversation');
     }
   }
 
@@ -122,8 +132,9 @@ export class JobProcessor {
   private async handoffJob(v: VerifiedJob): Promise<JobHandlerResult> {
     const p = v.payload as JobPayloadMap['handoff'];
     const convId = v.job.conversation_id;
+    const lang = await this.langs.get();
     const history = convId ? await this.loadHistory(convId, v.job, null) : [];
-    const text = [p.summary?.trim(), history.length ? historyBlock(history.slice(-8)) : ''].filter(Boolean).join('\n\n') || '(이전 대화 없음)';
+    const text = [p.summary?.trim(), history.length ? historyBlock(history.slice(-8), lang) : ''].filter(Boolean).join('\n\n') || rt(lang, 'noPriorChat');
     let recorded = false;
     if (convId) {
       await this.d.sessions.setPendingHandoff(convId, { from: p.from_engine, to: p.to_engine, text });
@@ -148,9 +159,10 @@ export class JobProcessor {
     return this.d.engines.current;
   }
 
-  private async agentName(): Promise<string> {
+  /** The agent's name: the user's own, or the language's default (태리 / Tarry) while never renamed. */
+  private async agentName(lang: Language): Promise<string> {
     const { data } = await this.d.sb.from('agent_profiles').select('name').eq('user_id', this.d.userId).maybeSingle();
-    return data?.name?.trim() || DEFAULT_AGENT_NAME;
+    return displayAgentName(data?.name, lang);
   }
 
   /**
@@ -158,7 +170,7 @@ export class JobProcessor {
    * milestones). Runs after the reply, never blocks or fails the job. Without a usable engine
    * an untitled conversation gets the first line of its first message instead.
    */
-  private async retitle(conversationId: string | null, engine: Engine | null, cwd: string): Promise<void> {
+  private async retitle(conversationId: string | null, engine: Engine | null, cwd: string, lang: Language): Promise<void> {
     if (!conversationId) return;
     const conv = await this.d.sb.from('conversations').select('title, kind').eq('id', conversationId).maybeSingle();
     if (conv.error || !conv.data) return;
@@ -180,13 +192,13 @@ export class JobProcessor {
     let next: string | null = null;
     if (engine && this.d.engines.isAvailable(engine)) {
       try {
-        const answer = await this.d.engines.oneShot(engine, titlePrompt(msgs, await this.agentName()), { cwd, timeoutMs: 45_000 });
+        const answer = await this.d.engines.oneShot(engine, titlePrompt(msgs, await this.agentName(lang), lang), { cwd, timeoutMs: 45_000, lang });
         next = parseTitle(answer);
       } catch (e) {
         this.d.log.warn('conversation title failed', errMessage(e));
       }
     }
-    if (!next && !current?.trim()) next = fallbackTitle(userMsgs[0]!.content);
+    if (!next && !current?.trim()) next = fallbackTitle(userMsgs[0]!.content, lang);
     if (!next || next === current) return;
     const up = await this.d.sb
       .from('conversations')
@@ -196,12 +208,12 @@ export class JobProcessor {
   }
 
   /** Prompt text for the engine: the user's words, or a description of the A2UI action they triggered. */
-  private userText(p: ChatPayload): string {
+  private userText(p: ChatPayload, lang: Language): string {
     const parts: string[] = [];
     if (p.prompt?.trim()) parts.push(p.prompt.trim());
     if (p.action) {
       const ctx = JSON.stringify(p.action.context ?? {});
-      parts.push(`[사용자가 화면(surface "${p.action.surfaceId}")에서 "${p.action.action}" 동작을 실행했어요]\n입력값(JSON): ${ctx.length > 6000 ? `${ctx.slice(0, 6000)}…` : ctx}`);
+      parts.push(rt(lang, 'surfaceAction', { surface: p.action.surfaceId, action: p.action.action, input: ctx.length > 6000 ? `${ctx.slice(0, 6000)}…` : ctx }));
     }
     return parts.join('\n\n');
   }
@@ -239,11 +251,11 @@ export class JobProcessor {
     return parsed.success ? parsed.data : undefined;
   }
 
-  private categorizer(preferred: Engine | null, cwd: string, signal: AbortSignal): Categorizer {
+  private categorizer(preferred: Engine | null, cwd: string, signal: AbortSignal, lang: Language): Categorizer {
     return async (meta, existing) => {
       const engine = preferred && this.d.engines.isAvailable(preferred) ? preferred : this.d.engines.current;
       if (!engine) return null;
-      const answer = await this.d.engines.oneShot(engine, categorizePrompt(meta, existing), { cwd, signal, timeoutMs: 45_000 });
+      const answer = await this.d.engines.oneShot(engine, categorizePrompt(meta, existing, lang), { cwd, signal, timeoutMs: 45_000, lang });
       return parseCategory(answer);
     };
   }
@@ -254,8 +266,9 @@ export class JobProcessor {
     this.reclassifying = true;
     try {
       const cwd = join(resolveStateDir(this.d.getConfig()), 'assistant');
+      const lang = await this.langs.get();
       return await reclassifyUncategorized(
-        { sb: this.d.sb, userId: this.d.userId, categorize: this.categorizer(null, cwd, signal) },
+        { sb: this.d.sb, userId: this.d.userId, categorize: this.categorizer(null, cwd, signal, lang) },
         20,
       );
     } catch (e) {
@@ -269,20 +282,21 @@ export class JobProcessor {
   private async runChat(v: VerifiedJob, p: ChatPayload, signal: AbortSignal): Promise<JobHandlerResult> {
     const { job } = v;
     const config = this.d.getConfig();
-    const userText = this.userText(p);
+    const lang = await this.langs.get();
+    const userText = this.userText(p, lang);
     const linkDrop = p.prompt !== undefined && !p.action && isLinkDrop(p.prompt);
     const requested = p.engine ?? (EngineSchema.safeParse(job.engine).success ? (job.engine as Engine) : undefined);
     const engine = this.pickEngine(requested);
 
     if (!linkDrop) {
-      if (!engine) throw new JobFailure('사용할 수 있는 AI 엔진이 없어요', 'no_engine');
-      if (!this.d.engines.isAvailable(engine)) throw new JobFailure(`${engine} 엔진을 지금 사용할 수 없어요`, 'engine_unavailable');
+      if (!engine) throw new JobFailure(rt(lang, 'noEngine'), 'no_engine');
+      if (!this.d.engines.isAvailable(engine)) throw new JobFailure(rt(lang, 'engineUnavailableNow', { engine }), 'engine_unavailable');
     }
 
     const stateDir = resolveStateDir(config);
     let ws;
     try {
-      ws = await resolveWorkspace(p.workspace, config.workspaces, join(stateDir, 'assistant'));
+      ws = await resolveWorkspace(p.workspace, config.workspaces, join(stateDir, 'assistant'), lang);
     } catch (e) {
       throw new JobFailure(e instanceof WorkspaceError ? e.message : errMessage(e), 'workspace_denied');
     }
@@ -305,11 +319,12 @@ export class JobProcessor {
       status: 'streaming',
       surface_ids: [],
     });
-    if (ins.error) throw new JobFailure(`답변 메시지를 만들지 못했어요: ${ins.error.message}`, 'persist_failed');
+    if (ins.error) throw new JobFailure(rt(lang, 'replyNotCreated', { error: ins.error.message }), 'persist_failed');
 
     // coalesce streamed deltas: each event is one Realtime message to the other devices
     const emitter = new RunEmitter(this.d.hub, ids, { coalesceMs: STREAM_COALESCE_MS });
     const render = new RenderSession(emitter);
+    render.lang = lang;
     render.persistRef = (surfaceId, event) => this.persistSurface(messageId, render, surfaceId, event);
     emitter.runStarted();
 
@@ -326,6 +341,7 @@ export class JobProcessor {
       confirm: this.d.confirm,
       fetchOg: this.d.fetchOg,
       confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
+      lang,
     };
     const mcpHandle = !linkDrop && engine && engine !== 'ollama' ? this.d.mcp.register(toolCtx) : null;
 
@@ -336,22 +352,23 @@ export class JobProcessor {
             sb: this.d.sb,
             userId: this.d.userId,
             fetchOg: this.d.fetchOg,
-            categorize: this.categorizer(engine && this.d.engines.isAvailable(engine) ? engine : null, ws.cwd, signal),
+            categorize: this.categorizer(engine && this.d.engines.isAvailable(engine) ? engine : null, ws.cwd, signal, lang),
             sink: emitter,
             newId: () => randomUUID().slice(0, 8),
+            lang,
           },
           extractUrls(p.prompt as string),
         );
         emitter.appendText(reply);
       } else {
-        await this.engineTurn({ v, p, engine: engine as Engine, ws, emitter, toolCtx, mcp: mcpHandle, userText, signal, timezone });
+        await this.engineTurn({ v, p, engine: engine as Engine, ws, emitter, toolCtx, mcp: mcpHandle, userText, signal, timezone, lang });
       }
 
-      const content = emitter.fullText.trim() || (render.surfaceIds().length ? '' : '응답을 만들지 못했어요.');
+      const content = emitter.fullText.trim() || (render.surfaceIds().length ? '' : rt(lang, 'emptyReply'));
       if (!emitter.fullText.trim() && content) emitter.appendText(content);
       await this.finalize(messageId, emitter.fullText, render, 'complete');
       emitter.runFinished({ messageId, engine: engine ?? null, surfaces: render.surfaceIds(), uiFallback: render.fellBackToText });
-      void this.retitle(convId, engine && this.d.engines.isAvailable(engine) ? engine : this.d.engines.current, ws.cwd)
+      void this.retitle(convId, engine && this.d.engines.isAvailable(engine) ? engine : this.d.engines.current, ws.cwd, lang)
         .catch((e) => this.d.log.warn('conversation title failed', errMessage(e)));
       return {
         result: {
@@ -365,11 +382,11 @@ export class JobProcessor {
       };
     } catch (e) {
       const aborted = e instanceof EngineError && e.code === 'aborted';
-      const msg = aborted ? '런타임이 중단되어 요청을 끝내지 못했어요' : errMessage(e);
+      const msg = aborted ? rt(lang, 'runtimeAborted') : errMessage(e);
       await this.finalize(messageId, emitter.fullText, render, 'error').catch(() => undefined);
       emitter.runError(msg, e instanceof EngineError ? e.code : 'failed');
       // the engine just failed (credits, quota...): only name an untitled conversation from its first message
-      void this.retitle(convId, null, ws.cwd).catch(() => undefined);
+      void this.retitle(convId, null, ws.cwd, lang).catch(() => undefined);
       throw new JobFailure(msg, e instanceof EngineError ? e.code : 'failed');
     } finally {
       mcpHandle?.dispose();
@@ -388,6 +405,7 @@ export class JobProcessor {
     userText: string;
     signal: AbortSignal;
     timezone: string;
+    lang: Language;
   }): Promise<void> {
     const { job } = a.v;
     const convId = job.conversation_id;
@@ -397,7 +415,7 @@ export class JobProcessor {
 
     // MEM-3: relevant memories, labelled as untrusted.
     const hits = useMemory ? await this.d.memory.query(a.userText, scope) : [];
-    const memory = memoryBlock(hits.map((h) => ({ path: h.path, text: h.text, trust: h.trust })));
+    const memory = memoryBlock(hits.map((h) => ({ path: h.path, text: h.text, trust: h.trust })), a.lang);
 
     const history = convId ? await this.loadHistory(convId, job) : [];
 
@@ -407,26 +425,27 @@ export class JobProcessor {
       const pending = await this.d.sessions.takePendingHandoff(convId, a.engine);
       const last = pending?.from ?? (await this.lastEngineOf(convId));
       if (last && last !== a.engine) {
-        const text = pending?.text ?? (history.length ? historyBlock(history.slice(-8)) : '(이전 대화 없음)');
-        handoff = handoffBlock(text, last, a.engine);
+        const text = pending?.text ?? (history.length ? historyBlock(history.slice(-8), a.lang) : rt(a.lang, 'noPriorChat'));
+        handoff = handoffBlock(text, last, a.engine, a.lang);
         if (!pending && useMemory) await this.d.memory.beginHandoff(scope, convId, text);
-        a.emitter.toolCall(`handoff-${a.emitter.ids.runId.slice(0, 8)}`, 'handoff', { from: last, to: a.engine }, `${last}에서 하던 작업을 이어받았어요`);
+        a.emitter.toolCall(`handoff-${a.emitter.ids.runId.slice(0, 8)}`, 'handoff', { from: last, to: a.engine }, rt(a.lang, 'handoffTaken', { engine: last }));
       }
     }
 
     const sessionId = convId ? this.d.sessions.sessionFor(convId, a.engine, a.ws.cwd) : null;
     const systemPrompt = buildSystemPrompt({
-      agentName: await this.agentName(),
+      agentName: await this.agentName(a.lang),
       now: this.now(),
       timezone: a.timezone,
       workspaceName: a.ws.name,
       memoryEnabled: useMemory,
+      lang: a.lang,
     });
     const prompt = composePrompt({ handoff, memory, user: a.userText });
 
     const res = await this.d.engines.run(
       a.engine,
-      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal },
+      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang },
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
@@ -440,7 +459,7 @@ export class JobProcessor {
         path: `conversations/${day}/${a.emitter.ids.runId}.md`,
         kind: 'conversation',
         abstract: a.userText.slice(0, 120),
-        body: `## 사용자\n${a.userText}\n\n## 비서\n${a.emitter.fullText}`,
+        body: `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`,
       });
     }
   }
@@ -511,7 +530,7 @@ export class JobProcessor {
     if (ids.length) {
       await this.d.sb
         .from('agent_jobs')
-        .update({ status: 'failed', error: 'interrupted: 런타임이 다시 시작되어 중단됐어요', finished_at: new Date().toISOString() })
+        .update({ status: 'failed', error: rt(await this.langs.get(), 'interrupted'), finished_at: new Date().toISOString() })
         .in('id', ids)
         .eq('status', 'running');
     }

@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import type { GoogleCalendar } from '@tarry/shared';
+import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText, Icon, PressableScale } from '@/ui/primitives';
 import { Sheet } from '@/ui/Sheet';
@@ -17,6 +18,7 @@ type Setter = (calendarId: string, value: boolean) => Promise<Result>;
  */
 export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, setSelected }: { visible: boolean; onClose: () => void; calendars: GoogleCalendar[]; setHidden: Setter; setSelected: Setter }) {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
 
   const toggle = async (c: GoogleCalendar) => {
@@ -34,7 +36,7 @@ export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, se
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="보이는 캘린더" testID="calendar-filter-sheet">
+    <Sheet visible={visible} onClose={onClose} title={tr('calendar.visibleCalendars')} testID="calendar-filter-sheet">
       <View style={{ gap: 2, paddingBottom: t.spacing.md }}>
         {calendars.map((c) => {
           const color = c.color ?? t.colors.primary;
@@ -45,7 +47,7 @@ export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, se
               key={c.calendar_id}
               testID={`calendar-filter-${c.calendar_id}`}
               accessibilityRole="checkbox"
-              accessibilityLabel={c.is_primary ? '내 캘린더' : c.summary}
+              accessibilityLabel={c.is_primary ? tr('calendar.myCalendar') : c.summary}
               accessibilityState={{ checked: shown, disabled: locked }}
               disabled={locked}
               onPress={() => void toggle(c)}
@@ -68,11 +70,11 @@ export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, se
               </View>
               <View style={{ flex: 1 }}>
                 <AppText weight="medium" numberOfLines={1}>
-                  {c.is_primary ? '내 캘린더' : c.summary}
+                  {c.is_primary ? tr('calendar.myCalendar') : c.summary}
                 </AppText>
                 {locked ? (
                   <AppText variant="caption" tone="muted">
-                    기본 캘린더는 항상 보여요
+                    {tr('calendar.primaryAlways')}
                   </AppText>
                 ) : null}
               </View>

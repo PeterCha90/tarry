@@ -10,6 +10,8 @@ import {
   type EngineAdapter,
   type EngineInfo,
 } from './types.js';
+import { rt } from '../i18n.js';
+import type { Language } from '@tarry/shared';
 
 const MAX_TOOL_ROUNDS = 8;
 
@@ -91,17 +93,17 @@ export class OllamaAdapter implements EngineAdapter {
     }
   }
 
-  private async pickModel(): Promise<string> {
+  private async pickModel(lang?: Language): Promise<string> {
     const c = this.getConfig();
     if (c.engines.ollamaModel) return c.engines.ollamaModel;
     const info = await this.detect();
     const m = info.models?.[0];
-    if (!m) throw new EngineError('Ollama에 받아둔 모델이 없어요', 'unavailable');
+    if (!m) throw new EngineError(rt(lang, 'ollamaNoModel'), 'unavailable');
     return m;
   }
 
   async run(input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
-    const model = await this.pickModel();
+    const model = await this.pickModel(input.lang);
     const messages: OllamaMessage[] = [
       { role: 'system', content: input.systemPrompt },
       ...(input.history ?? []).map((h) => ({ role: h.role, content: h.content }) as OllamaMessage),
@@ -135,10 +137,10 @@ export class OllamaAdapter implements EngineAdapter {
         sink.toolArgs(id, JSON.stringify(args ?? {}));
         sink.toolEnd(id);
         const r = await callTool(input.tools, name, args);
-        sink.toolResult(id, clip(r.text));
+        sink.toolResult(id, clip(r.text, undefined, input.lang));
         messages.push({ role: 'tool', tool_name: name, content: r.isError ? `오류: ${r.text}` : r.text });
       }
-      if (round === MAX_TOOL_ROUNDS - 1) throw new EngineError('도구 호출이 너무 길게 이어졌어요', 'failed');
+      if (round === MAX_TOOL_ROUNDS - 1) throw new EngineError(rt(input.lang, 'toolLoopTooLong'), 'failed');
     }
     return { finalText, usage };
   }
@@ -160,12 +162,12 @@ export class OllamaAdapter implements EngineAdapter {
         signal: AbortSignal.any([input.signal, AbortSignal.timeout(c.engines.runTimeoutMs)]),
       });
     } catch (e) {
-      if (input.signal.aborted) throw new EngineError('중단됐어요', 'aborted');
-      throw new EngineError(`Ollama에 연결하지 못했어요: ${(e as Error).message}`, 'unavailable');
+      if (input.signal.aborted) throw new EngineError(rt(input.lang, 'aborted'), 'aborted');
+      throw new EngineError(rt(input.lang, 'ollamaConnect', { error: (e as Error).message }), 'unavailable');
     }
     if (!res.ok || !res.body) {
       const body = await res.text().catch(() => '');
-      throw new EngineError(`Ollama 오류 ${res.status}: ${body.slice(0, 300)}`, res.status === 404 ? 'unavailable' : 'failed');
+      throw new EngineError(rt(input.lang, 'ollamaHttp', { status: res.status, body: body.slice(0, 300) }), res.status === 404 ? 'unavailable' : 'failed');
     }
     let text = '';
     const calls: OllamaToolCall[] = [];
@@ -183,8 +185,8 @@ export class OllamaAdapter implements EngineAdapter {
       }
     } catch (e) {
       if (e instanceof EngineError) throw e;
-      if (input.signal.aborted) throw new EngineError('중단됐어요', 'aborted');
-      throw new EngineError(`Ollama 응답을 읽지 못했어요: ${(e as Error).message}`, 'failed');
+      if (input.signal.aborted) throw new EngineError(rt(input.lang, 'aborted'), 'aborted');
+      throw new EngineError(rt(input.lang, 'ollamaRead', { error: (e as Error).message }), 'failed');
     }
     return { text, calls, usage };
   }

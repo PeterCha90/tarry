@@ -3,6 +3,7 @@ import type { ComponentOf } from '@tarry/a2ui';
 import { Children, Node } from '../node.js';
 import { Icon } from '../icons.js';
 import { UiCard, UiCollapsible, UiDivider } from '../ui.js';
+import { useI18n } from '../i18n.js';
 
 const alignClass = (a: string | undefined, fallback: string) => `a2-align-${a ?? fallback}`;
 const gapClass = (g: string | undefined) => `a2-gap-${g ?? 'md'}`;
@@ -132,6 +133,7 @@ export function Tabs({ c }: { c: ComponentOf<'Tabs'> }) {
 }
 
 export function Carousel({ c }: { c: ComponentOf<'Carousel'> }) {
+  const { tx } = useI18n();
   const track = useRef<HTMLDivElement>(null);
   const scrollBy = (dir: 1 | -1) => {
     const el = track.current;
@@ -139,18 +141,18 @@ export function Carousel({ c }: { c: ComponentOf<'Carousel'> }) {
     el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' });
   };
   return (
-    <div className="a2-carousel" role="group" aria-roledescription="캐러셀">
-      <button type="button" className="a2-carousel-btn a2-carousel-prev" aria-label="이전" onClick={() => scrollBy(-1)}>
+    <div className="a2-carousel" role="group" aria-roledescription={tx.carousel}>
+      <button type="button" className="a2-carousel-btn a2-carousel-prev" aria-label={tx.prev} onClick={() => scrollBy(-1)}>
         <Icon name="chevron-left" />
       </button>
-      <div className="a2-carousel-track" ref={track} tabIndex={0} aria-label="가로로 스크롤할 수 있는 목록">
+      <div className="a2-carousel-track" ref={track} tabIndex={0} aria-label={tx.hScrollList}>
         {c.children.map((id, i) => (
-          <div key={`${id}:${i}`} className="a2-carousel-item" role="group" aria-roledescription="슬라이드" aria-label={`${i + 1} / ${c.children.length}`}>
+          <div key={`${id}:${i}`} className="a2-carousel-item" role="group" aria-roledescription={tx.slide} aria-label={`${i + 1} / ${c.children.length}`}>
             <Node id={id} />
           </div>
         ))}
       </div>
-      <button type="button" className="a2-carousel-btn a2-carousel-next" aria-label="다음" onClick={() => scrollBy(1)}>
+      <button type="button" className="a2-carousel-btn a2-carousel-next" aria-label={tx.next} onClick={() => scrollBy(1)}>
         <Icon name="chevron-right" />
       </button>
     </div>
@@ -158,8 +160,9 @@ export function Carousel({ c }: { c: ComponentOf<'Carousel'> }) {
 }
 
 export function ScrollArea({ c }: { c: ComponentOf<'ScrollArea'> }) {
+  const { tx } = useI18n();
   return (
-    <div className="a2-scroll" style={{ maxHeight: `var(--a2-scroll-${c.maxHeight ?? 'md'})` }} role="region" aria-label="스크롤 영역" tabIndex={0}>
+    <div className="a2-scroll" style={{ maxHeight: `var(--a2-scroll-${c.maxHeight ?? 'md'})` }} role="region" aria-label={tx.scrollArea} tabIndex={0}>
       <Node id={c.child} />
     </div>
   );

@@ -2,6 +2,8 @@ import { DEFAULT_A2UI_VERSION, SurfaceStore, storeFromOperations } from '@tarry/
 import type { AgentJob, JobStatus, Message, MessageStatus, UiSurface } from '@tarry/shared';
 import { isPlainObject } from '../util.js';
 import type { LiveRun, LiveToolCall } from './run-state.js';
+import type { Language } from '@tarry/shared';
+import { tr } from '../messages.js';
 
 export type DeliveryStatus = 'queued' | 'running' | 'done' | 'failed';
 
@@ -40,6 +42,8 @@ export interface BuildChatItemsInput {
   runs: Readonly<Record<string, LiveRun>>;
   runOrder: readonly string[];
   jobs: readonly AgentJob[];
+  /** Language of fallback texts. Default Korean. */
+  lang?: Language;
 }
 
 /** `ui_surfaces` rows (+ their data_model) -> one SurfaceStore, or null when nothing applies. */
@@ -127,7 +131,7 @@ export function buildChatItems(input: BuildChatItemsInput): ChatItem[] {
       surfaces,
       surfaceIds: persistedStore ? rows.map((r) => r.surface_id) : (run?.surfaceIds ?? m.surface_ids),
       delivery: null,
-      error: m.status === 'error' ? (run?.error?.message ?? '응답을 만들지 못했어요') : null,
+      error: m.status === 'error' ? (run?.error?.message ?? tr(input.lang, 'replyFailed')) : null,
       live: useLive,
     });
   }

@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { planReminders, reminderOffsetLabel } from '@tarry/shared';
+import { planReminders } from '@tarry/shared';
+import { reminderOffsetLabel, remainingText } from '@/i18n/sharedText';
+import { useTr } from '@/i18n';
 import { useReminders, useTodos } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Chip, IconButton, Screen, ScreenHeader, TextField } from '@/ui/primitives';
@@ -13,6 +15,7 @@ import { haptic } from '@/native/haptics';
 
 export default function TodoEdit() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const { id, categoryId: presetCategory } = useLocalSearchParams<{ id?: string; categoryId?: string }>();
   const todos = useTodos();
@@ -35,7 +38,7 @@ export default function TodoEdit() {
   }, [due, offsets]);
 
   const save = async () => {
-    if (!title.trim()) return setError('할 일을 입력해 주세요');
+    if (!title.trim()) return setError(tr('todo.needTitle'));
     setBusy(true);
     setError(null);
     const dueAt = due ? due.toISOString() : null;
@@ -45,16 +48,16 @@ export default function TodoEdit() {
     setBusy(false);
     if (!res.ok) return setError(res.error);
     haptic.success();
-    toast.show({ message: planMessage(existing ? '저장했어요' : '할 일을 추가했어요', res.value.plan), tone: 'success', durationMs: 4500 });
+    toast.show({ message: planMessage(existing ? tr('todo.saved') : tr('todo.added'), res.value.plan), tone: 'success', durationMs: 4500 });
     router.back();
   };
 
   const remove = () => {
     if (!existing) return;
-    Alert.alert('이 할 일을 삭제할까요?', existing.title, [
-      { text: '취소', style: 'cancel' },
+    Alert.alert(tr('todo.deleteConfirm'), existing.title, [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: '삭제',
+        text: tr('common.delete'),
         style: 'destructive',
         onPress: async () => {
           haptic.warning();
@@ -67,17 +70,17 @@ export default function TodoEdit() {
 
   return (
     <Screen edges={['top', 'bottom']}>
-      <ScreenHeader title={existing ? '할 일 수정' : '새 할 일'} right={<IconButton name="close" label="닫기" tone="filled" onPress={() => router.back()} testID="close-editor" />} />
+      <ScreenHeader title={existing ? tr('todo.editTitle') : tr('todo.newTitle')} right={<IconButton name="close" label={tr('common.close')} tone="filled" onPress={() => router.back()} testID="close-editor" />} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.lg }} keyboardShouldPersistTaps="handled">
-          <TextField label="할 일" value={title} onChangeText={setTitle} placeholder="예: 금요일까지 보고서 쓰기" autoFocus={!existing} returnKeyType="done" testID="todo-title-input" error={error} />
+          <TextField label={tr('todo.fieldTodo')} value={title} onChangeText={setTitle} placeholder={tr('todo.todoPlaceholder')} autoFocus={!existing} returnKeyType="done" testID="todo-title-input" error={error} />
 
           <View style={{ gap: t.spacing.sm }}>
             <AppText variant="label" tone="muted">
-              카테고리
+              {tr('todo.category')}
             </AppText>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
-              <Chip label="없음" selected={categoryId === null} onPress={() => setCategoryId(null)} />
+              <Chip label={tr('todo.categoryNone')} selected={categoryId === null} onPress={() => setCategoryId(null)} />
               {todos.categories.map((c) => (
                 <Chip key={c.id} label={c.name} selected={categoryId === c.id} onPress={() => setCategoryId(c.id)} testID={`cat-${c.name}`} />
               ))}
@@ -86,14 +89,14 @@ export default function TodoEdit() {
 
           <View style={{ gap: t.spacing.sm }}>
             <AppText variant="label" tone="muted">
-              마감일
+              {tr('todo.dueDate')}
             </AppText>
-            <DateTimeField label="마감" value={due} onChange={setDue} clearable testID="due-field" />
+            <DateTimeField label={tr('todo.dueShort')} value={due} onChange={setDue} clearable testID="due-field" />
           </View>
 
           <View style={{ gap: t.spacing.sm }}>
             <AppText variant="label" tone="muted">
-              알림 (최대 5개)
+              {tr('todo.reminders')}
             </AppText>
             {due ? (
               <>
@@ -108,19 +111,19 @@ export default function TodoEdit() {
                   <Banner
                     tone="info"
                     icon="information-circle"
-                    text={`${preview.remainingText}. ${preview.skipped.map((s) => reminderOffsetLabel(s.offset_min)).join(', ')} 알림은 이미 지나서 건너뛰어요`}
+                    text={tr('todo.skipPreview', { remaining: remainingText(preview), skipped: preview.skipped.map((s) => reminderOffsetLabel(s.offset_min)).join(', ') })}
                   />
                 ) : null}
               </>
             ) : (
               <AppText variant="caption" tone="muted">
-                마감일을 정하면 기본 알림({reminders.defaults.map(reminderOffsetLabel).join(', ') || '없음'})을 받아요
+                {tr('todo.defaultsHint', { list: reminders.defaults.map(reminderOffsetLabel).join(', ') || tr('common.none') })}
               </AppText>
             )}
           </View>
 
-          <Button label={existing ? '저장' : '추가'} onPress={save} loading={busy} testID="save-todo" />
-          {existing ? <Button label="삭제" variant="danger" onPress={remove} testID="delete-todo" /> : null}
+          <Button label={existing ? tr('common.save') : tr('common.add')} onPress={save} loading={busy} testID="save-todo" />
+          {existing ? <Button label={tr('common.delete')} variant="danger" onPress={remove} testID="delete-todo" /> : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>

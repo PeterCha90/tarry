@@ -1,6 +1,7 @@
 import { A2uiSurface } from '@tarry/a2ui-react';
 import '@tarry/a2ui-react/styles.css';
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLive } from '../data/live/LiveContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { useToast } from './ui';
@@ -15,6 +16,7 @@ export function LiveSurface({ surfaceId, store, conversationId }: SurfaceRendere
   const live = useLive();
   const toast = useToast();
   const { theme } = useTheme();
+  const { i18n } = useTranslation();
 
   const onAction = useCallback(
     (action: Parameters<NonNullable<Parameters<typeof A2uiSurface>[0]['onAction']>>[0], event: { surfaceId: string }) => {
@@ -31,5 +33,5 @@ export function LiveSurface({ surfaceId, store, conversationId }: SurfaceRendere
   );
 
   if (!live || !store) return null;
-  return <A2uiSurface store={store} surfaceId={surfaceId} provider={live.bridge.provider} onAction={onAction} theme={theme} className="chat-surface" />;
+  return <A2uiSurface store={store} surfaceId={surfaceId} provider={live.bridge.provider} onAction={onAction} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} className="chat-surface" />;
 }

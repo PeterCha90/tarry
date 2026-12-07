@@ -1,15 +1,17 @@
 import { useRef, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText } from './primitives';
 
 /** Six big digit boxes backed by one hidden numeric input (OTP, pairing code, force-release code). */
 export function CodeInput({ value, onChange, length = 6, autoFocus, testID, error }: { value: string; onChange: (v: string) => void; length?: number; autoFocus?: boolean; testID?: string; error?: boolean }) {
   const t = useTheme();
+  const tr = useTr();
   const ref = useRef<ComponentRef<typeof TextInput>>(null);
   const digits = value.padEnd(length, ' ').split('').slice(0, length);
   return (
-    <Pressable accessibilityLabel={`${length}자리 코드 입력`} onPress={() => ref.current?.focus()} style={styles.row}>
+    <Pressable accessibilityLabel={tr('auth.codeInputLabel', { length })} onPress={() => ref.current?.focus()} style={styles.row}>
       {digits.map((d, i) => {
         const active = i === Math.min(value.length, length - 1);
         return (

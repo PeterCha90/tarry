@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+import { useTr } from '@/i18n';
 import type { ChatMessage, Result } from '@/data/ports';
 import { haptic } from '@/native/haptics';
 import { AppText, Button, ListRow, TextField } from '@/ui/primitives';
@@ -14,6 +15,7 @@ export function canEditMessage(m: ChatMessage): boolean {
 /** Long-press menu + edit sheet for the user's own messages (chat and 메모장). */
 export function useMessageEditing(editMessage: (id: string, text: string) => Promise<Result>): { onEdit: (m: ChatMessage) => void; element: ReactNode } {
   const toast = useToast();
+  const tr = useTr();
   const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [draft, setDraft] = useState('');
@@ -40,35 +42,35 @@ export function useMessageEditing(editMessage: (id: string, text: string) => Pro
       setEditing(null);
     } else {
       haptic.error();
-      toast.show({ message: res.error || '수정하지 못했어요', tone: 'danger' });
+      toast.show({ message: res.error || tr('chat.editFailed'), tone: 'danger' });
     }
   };
 
   const element = (
     <>
       <Sheet visible={menuFor !== null} onClose={() => setMenuFor(null)} testID="message-menu">
-        {menuFor ? <ListRow icon="create-outline" title="수정" onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
+        {menuFor ? <ListRow icon="create-outline" title={tr('chat.edit')} onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
       </Sheet>
       <Sheet
         visible={editing !== null}
         onClose={() => setEditing(null)}
-        title="메시지 고치기"
+        title={tr('chat.editSheetTitle')}
         testID="message-edit-sheet"
         footer={
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
-              <Button label="취소" variant="secondary" onPress={() => setEditing(null)} testID="message-edit-cancel" />
+              <Button label={tr('common.cancel')} variant="secondary" onPress={() => setEditing(null)} testID="message-edit-cancel" />
             </View>
             <View style={{ flex: 1 }}>
-              <Button label="저장" onPress={() => void save()} disabled={draft.trim().length === 0} loading={saving} testID="message-edit-save" />
+              <Button label={tr('common.save')} onPress={() => void save()} disabled={draft.trim().length === 0} loading={saving} testID="message-edit-save" />
             </View>
           </View>
         }
       >
         <AppText variant="caption" tone="muted" style={{ marginBottom: 8 }}>
-          고쳐도 태리의 답변은 그대로예요.
+          {tr('chat.editNote')}
         </AppText>
-        <TextField testID="message-edit-input" value={draft} onChangeText={setDraft} multiline autoFocus accessibilityLabel="메시지 내용" />
+        <TextField testID="message-edit-input" value={draft} onChangeText={setDraft} multiline autoFocus accessibilityLabel={tr('chat.editInput')} />
       </Sheet>
     </>
   );

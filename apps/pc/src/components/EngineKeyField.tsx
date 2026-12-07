@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Engine } from '@tarry/shared';
 import { useNative } from '../data/provider';
 import { ENGINE_KEY_HINT } from '../lib/engines';
@@ -9,6 +10,7 @@ import { Badge, Button, Input, errMessage, useToast } from './ui';
  * whether one is stored, never its value.
  */
 export function EngineKeyField({ engine, compact = false }: { engine: Engine; compact?: boolean }) {
+  const { t } = useTranslation();
   const native = useNative();
   const toast = useToast();
   const [saved, setSaved] = useState<boolean | null>(null);
@@ -40,7 +42,7 @@ export function EngineKeyField({ engine, compact = false }: { engine: Engine; co
       await native.setEngineKey(engine, value);
       setValue('');
       setSaved(true);
-      toast.show('API 키를 안전하게 저장했어요');
+      toast.show(t('engineKey.saved'));
       await applyToRuntime();
     } catch (e) {
       setError(errMessage(e));
@@ -54,7 +56,7 @@ export function EngineKeyField({ engine, compact = false }: { engine: Engine; co
     try {
       await native.deleteEngineKey(engine);
       setSaved(false);
-      toast.show('API 키를 삭제했어요');
+      toast.show(t('engineKey.deleted'));
       await applyToRuntime();
     } catch (e) {
       setError(errMessage(e));
@@ -69,17 +71,17 @@ export function EngineKeyField({ engine, compact = false }: { engine: Engine; co
         <Input
           type="password"
           autoComplete="off"
-          aria-label={`${engine} API 키`}
-          placeholder={saved ? '저장된 키가 있어요 (새로 입력하면 바꿔요)' : ENGINE_KEY_HINT[engine]}
+          aria-label={t('engineKey.label', { engine })}
+          placeholder={saved ? t('engineKey.placeholderSaved') : ENGINE_KEY_HINT[engine]}
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
-        <Button size="md" loading={busy} disabled={!value.trim()} onClick={() => void save()}>저장</Button>
-        {saved && <Button size="md" variant="ghost" disabled={busy} onClick={() => void remove()}>삭제</Button>}
+        <Button size="md" loading={busy} disabled={!value.trim()} onClick={() => void save()}>{t('common.save')}</Button>
+        {saved && <Button size="md" variant="ghost" disabled={busy} onClick={() => void remove()}>{t('common.delete')}</Button>}
       </div>
       <div className="row small">
-        {saved ? <Badge tone="success" icon="key">키체인에 저장됨</Badge> : <Badge>키 없음</Badge>}
-        {error ? <span className="field-error">{error}</span> : <span className="muted">키는 이 PC의 키체인에만 저장돼요</span>}
+        {saved ? <Badge tone="success" icon="key">{t('engineKey.inKeychain')}</Badge> : <Badge>{t('engineKey.noKey')}</Badge>}
+        {error ? <span className="field-error">{error}</span> : <span className="muted">{t('engineKey.localOnly')}</span>}
       </div>
     </div>
   );

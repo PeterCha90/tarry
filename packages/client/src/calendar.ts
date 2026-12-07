@@ -3,6 +3,8 @@ import { TarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
 import { invokeFn } from './functions.js';
 import type { ReminderOutcome, ReminderSpec, RemindersApi } from './reminders.js';
 import type { ClientContext } from './types.js';
+import type { Language } from '@tarry/shared';
+import { tr } from './messages.js';
 
 export interface EventInput {
   title: string;
@@ -58,11 +60,11 @@ export interface CalendarApi {
 
 const iso = (d: string | Date) => (d instanceof Date ? d.toISOString() : d);
 
-function checkRange(startAt: string, endAt: string) {
+function checkRange(startAt: string, endAt: string, lang: Language) {
   if (Number.isNaN(Date.parse(startAt)) || Number.isNaN(Date.parse(endAt))) {
-    throw new TarryError('validation', '날짜 형식이 올바르지 않아요');
+    throw new TarryError('validation', tr(lang, 'invalidDate'));
   }
-  if (Date.parse(endAt) < Date.parse(startAt)) throw new TarryError('validation', '끝나는 시간이 시작보다 빠를 수 없어요');
+  if (Date.parse(endAt) < Date.parse(startAt)) throw new TarryError('validation', tr(lang, 'endBeforeStart'));
 }
 
 export function createCalendarApi(ctx: ClientContext, reminders: RemindersApi): CalendarApi {
@@ -86,8 +88,8 @@ export function createCalendarApi(ctx: ClientContext, reminders: RemindersApi): 
 
     async create(input) {
       const title = input.title.trim();
-      if (!title) throw new TarryError('validation', '일정 제목을 입력해 주세요');
-      checkRange(input.startAt, input.endAt);
+      if (!title) throw new TarryError('validation', tr(ctx.language(), 'eventTitleRequired'));
+      checkRange(input.startAt, input.endAt, ctx.language());
       const userId = await ctx.userId();
       const res = await supabase
         .from('calendar_events')
@@ -115,7 +117,7 @@ export function createCalendarApi(ctx: ClientContext, reminders: RemindersApi): 
     async update(id, patch) {
       const body: TablesUpdate<'calendar_events'> = {};
       if (patch.title !== undefined) {
-        if (!patch.title.trim()) throw new TarryError('validation', '일정 제목을 입력해 주세요');
+        if (!patch.title.trim()) throw new TarryError('validation', tr(ctx.language(), 'eventTitleRequired'));
         body.title = patch.title.trim();
       }
       if (patch.startAt !== undefined) body.start_at = patch.startAt;

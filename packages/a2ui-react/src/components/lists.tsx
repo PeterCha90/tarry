@@ -5,6 +5,7 @@ import { formatDate, formatNumber, parseDate } from '../format.js';
 import { Icon } from '../icons.js';
 import { Node } from '../node.js';
 import { UiBadge } from '../ui.js';
+import { useI18n, type Language } from '../i18n.js';
 
 export function List({ c }: { c: ComponentOf<'List'> }) {
   const items = useDyn<unknown>(c.items);
@@ -34,19 +35,19 @@ function num(v: unknown): number | undefined {
  * `percent` values are percentage points (12.5 -> "12.5%"), `currency` is KRW, `date` takes ISO
  * strings. Anything that cannot be formatted falls back to its plain text.
  */
-export function formatCell(value: unknown, format: Column['format']): string {
+export function formatCell(value: unknown, format: Column['format'], lang: Language = 'ko'): string {
   if (value === undefined || value === null) return '';
   const n = num(value);
   switch (format) {
     case 'number':
-      return n === undefined ? String(value) : formatNumber(n);
+      return n === undefined ? String(value) : formatNumber(n, undefined, lang);
     case 'percent':
-      return n === undefined ? String(value) : `${formatNumber(n)}%`;
+      return n === undefined ? String(value) : `${formatNumber(n, undefined, lang)}%`;
     case 'currency':
-      return n === undefined ? String(value) : `${n.toLocaleString('ko-KR', { maximumFractionDigits: 0 })}원`;
+      return n === undefined ? String(value) : lang === 'en' ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'KRW', maximumFractionDigits: 0 }).format(n) : `${n.toLocaleString('ko-KR', { maximumFractionDigits: 0 })}원`;
     case 'date': {
       const d = parseDate(typeof value === 'string' || typeof value === 'number' ? value : undefined);
-      return d ? formatDate(d) : String(value);
+      return d ? formatDate(d, lang) : String(value);
     }
     default:
       return typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -54,6 +55,7 @@ export function formatCell(value: unknown, format: Column['format']): string {
 }
 
 export function Table({ c }: { c: ComponentOf<'Table'> }) {
+  const { tx } = useI18n();
   const allRows = useRows(c.rows);
   const limit = c.maxRows ?? allRows.length;
   const rows = allRows.slice(0, limit);
@@ -67,9 +69,9 @@ export function Table({ c }: { c: ComponentOf<'Table'> }) {
     return out;
   }, [c.columns, rows]);
 
-  if (rows.length === 0) return <p className="a2-muted a2-caption">표시할 데이터가 없어요</p>;
+  if (rows.length === 0) return <p className="a2-muted a2-caption">{tx.noData}</p>;
   return (
-    <div className="a2-table-wrap" role="region" aria-label="표" tabIndex={0}>
+    <div className="a2-table-wrap" role="region" aria-label={tx.table} tabIndex={0}>
       <table className="a2-table">
         <thead>
           <tr>
@@ -92,12 +94,13 @@ export function Table({ c }: { c: ComponentOf<'Table'> }) {
           ))}
         </tbody>
       </table>
-      {hidden > 0 && <p className="a2-caption a2-muted a2-table-more">외 {hidden}행</p>}
+      {hidden > 0 && <p className="a2-caption a2-muted a2-table-more">{tx.moreRows(hidden)}</p>}
     </div>
   );
 }
 
 function Cell({ value, col, max }: { value: unknown; col: Column; max: number }) {
+  const { lang } = useI18n();
   if (col.format === 'badge') return value === undefined || value === null ? null : <UiBadge text={String(value)} />;
   if (col.format === 'bar') {
     const n = num(value) ?? 0;
@@ -107,11 +110,11 @@ function Cell({ value, col, max }: { value: unknown; col: Column; max: number })
         <span className="a2-bar-track" aria-hidden="true">
           <span className="a2-bar-fill" style={{ width: `${pct}%` }} />
         </span>
-        <span className="a2-mono">{formatNumber(n)}</span>
+        <span className="a2-mono">{formatNumber(n, undefined, lang)}</span>
       </span>
     );
   }
-  return <>{formatCell(value, col.format)}</>;
+  return <>{formatCell(value, col.format, lang)}</>;
 }
 
 type TreeNodeData = { label: string; children?: TreeNodeData[] | undefined };
@@ -155,12 +158,13 @@ export function pageWindow(page: number, total: number): Array<number | 'gap'> {
 }
 
 export function Pagination({ c }: { c: ComponentOf<'Pagination'> }) {
+  const { tx } = useI18n();
   const [rawPage, setPage] = useDynState<number>(c.page);
   const total = Math.max(1, c.total);
   const page = Math.min(total, Math.max(1, Math.round(rawPage ?? 1)));
   return (
-    <nav className="a2-pagination" aria-label="페이지 이동">
-      <button type="button" className="a2-page-btn" aria-label="이전 페이지" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+    <nav className="a2-pagination" aria-label={tx.pageNav}>
+      <button type="button" className="a2-page-btn" aria-label={tx.prevPage} disabled={page <= 1} onClick={() => setPage(page - 1)}>
         <Icon name="chevron-left" size={16} />
       </button>
       {pageWindow(page, total).map((p, i) =>
@@ -173,7 +177,7 @@ export function Pagination({ c }: { c: ComponentOf<'Pagination'> }) {
             key={p}
             type="button"
             className={`a2-page-btn${p === page ? ' a2-page-on' : ''}`}
-            aria-label={`${p}페이지`}
+            aria-label={tx.pageN(p)}
             {...(p === page ? { 'aria-current': 'page' as const } : {})}
             onClick={() => setPage(p)}
           >
@@ -181,7 +185,7 @@ export function Pagination({ c }: { c: ComponentOf<'Pagination'> }) {
           </button>
         ),
       )}
-      <button type="button" className="a2-page-btn" aria-label="다음 페이지" disabled={page >= total} onClick={() => setPage(page + 1)}>
+      <button type="button" className="a2-page-btn" aria-label={tx.nextPage} disabled={page >= total} onClick={() => setPage(page + 1)}>
         <Icon name="chevron-right" size={16} />
       </button>
     </nav>

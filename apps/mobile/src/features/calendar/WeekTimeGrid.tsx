@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import type { CalendarEvent } from '@tarry/shared';
+import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText } from '@/ui/primitives';
-import { WEEKDAYS_KO, formatEventRange, formatTime, sameDay } from '@/lib/format';
+import { formatEventRange, formatTime, monthName, sameDay, weekdayLong, weekdayShort } from '@/lib/format';
 import { tint } from './calendarColor';
 import { allDayByDay, hourLabel, initialScrollY, layoutDay, nowOffset, weekDays } from './calendarLogic';
 
@@ -22,6 +23,7 @@ interface Props {
 
 export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props) {
   const t = useTheme();
+  const tr = useTr();
   const days = weekDays(cursor);
   const today = new Date();
   const allDay = allDayByDay(events, days);
@@ -44,7 +46,7 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props
   return (
     <View
       testID="week-strip"
-      accessibilityLabel="주간 일정"
+      accessibilityLabel={tr('calendar.weekGrid')}
       style={{ flex: 1, marginHorizontal: t.spacing.sm, marginBottom: t.spacing.sm, borderWidth: 1, borderColor: t.colors.border, borderRadius: 16, overflow: 'hidden', backgroundColor: t.colors.surface }}
     >
       <View style={{ flexDirection: 'row', backgroundColor: t.colors.surfaceSunken, borderBottomWidth: 1, borderBottomColor: t.colors.border }}>
@@ -52,9 +54,9 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props
         {days.map((d) => {
           const isToday = sameDay(d, today);
           return (
-            <View key={d.toISOString()} accessibilityLabel={`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEKDAYS_KO[d.getDay()]}요일${isToday ? ', 오늘' : ''}`} style={{ flex: 1, alignItems: 'center', paddingVertical: 6 }}>
+            <View key={d.toISOString()} accessibilityLabel={`${tr('time.dateLong', { month: monthName(d.getMonth()), day: d.getDate(), weekday: weekdayLong(d.getDay()) })}${isToday ? tr('calendar.todaySuffix') : ''}`} style={{ flex: 1, alignItems: 'center', paddingVertical: 6 }}>
               <AppText variant="caption" tone="muted" style={d.getDay() === 0 ? { color: t.tones.danger.solid } : undefined}>
-                {WEEKDAYS_KO[d.getDay()]}
+                {weekdayShort(d.getDay())}
               </AppText>
               <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: isToday ? t.colors.primary : 'transparent' }}>
                 <AppText weight={isToday ? 'bold' : 'semibold'} style={{ color: isToday ? t.colors.primaryText : t.colors.text }}>
@@ -70,7 +72,7 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props
         <View testID="week-allday" style={{ flexDirection: 'row', backgroundColor: t.colors.surfaceSunken, borderBottomWidth: 1, borderBottomColor: t.colors.border }}>
           <View style={{ width: GUTTER, alignItems: 'flex-end', paddingRight: 4, paddingTop: 6 }}>
             <AppText variant="caption" tone="muted" style={{ fontSize: 10 }}>
-              종일
+              {tr('calendar.allDayShort')}
             </AppText>
           </View>
           {allDay.map((list, i) => (
@@ -116,6 +118,7 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props
 
 const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlot, colorOf }: { colorOf?: (e: CalendarEvent) => string | null; day: Date; events: CalendarEvent[]; isToday: boolean; onEvent: (e: CalendarEvent) => void; onSlot: (d: Date, h: number) => void }) {
   const t = useTheme();
+  const tr = useTr();
   const [width, setWidth] = useState(0);
   const placed = layoutDay(events, day);
   return (
@@ -125,7 +128,7 @@ const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlo
           key={h}
           testID={`slot-${day.getMonth() + 1}-${day.getDate()}-${h}`}
           accessibilityRole="button"
-          accessibilityLabel={`${day.getMonth() + 1}월 ${day.getDate()}일 ${h}시 일정 추가`}
+          accessibilityLabel={tr('calendar.addAtHour', { when: tr('time.dayHour', { month: monthName(day.getMonth()), day: day.getDate(), h }) })}
           onPress={() => onSlot(day, h)}
           style={({ pressed }) => ({ height: HOUR_PX, borderBottomWidth: 1, borderBottomColor: t.colors.border, backgroundColor: pressed ? t.colors.primarySubtle : 'transparent' })}
         />

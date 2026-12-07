@@ -1,14 +1,86 @@
-//! Tray icon with a Core status line (read-only menu item), "열기" and "종료".
+//! Tray icon with a Core status line (read-only menu item), "열기"/"Open" and "종료"/"Quit".
+//! The labels follow the app language: the webview calls `set_tray_language` whenever it changes and the
+//! choice is persisted in the app config dir so the tray is right before the window loads.
 
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
+use crate::sidecar::RuntimeState;
+
 pub const TRAY_ID: &str = "tarry-tray";
+const LANG_FILE: &str = "tray-language";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayLang {
+    Ko,
+    En,
+}
+
+impl TrayLang {
+    pub fn from_code(code: &str) -> Self {
+        if code.trim().to_ascii_lowercase().starts_with("en") {
+            TrayLang::En
+        } else {
+            TrayLang::Ko
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            TrayLang::Ko => "ko",
+            TrayLang::En => "en",
+        }
+    }
+
+    fn open_label(self) -> &'static str {
+        match self {
+            TrayLang::Ko => "Tarry 열기",
+            TrayLang::En => "Open Tarry",
+        }
+    }
+
+    fn quit_label(self) -> &'static str {
+        match self {
+            TrayLang::Ko => "종료",
+            TrayLang::En => "Quit",
+        }
+    }
+}
+
+/// Label of the read-only Core status line.
+pub fn core_label(state: RuntimeState, lang: TrayLang) -> &'static str {
+    match (state, lang) {
+        (RuntimeState::Ready, TrayLang::Ko) => "Core: 온라인",
+        (RuntimeState::Starting, TrayLang::Ko) => "Core: 시작하는 중",
+        (RuntimeState::Error, TrayLang::Ko) => "Core: 오류",
+        (RuntimeState::Stopped, TrayLang::Ko) => "Core: 오프라인",
+        (RuntimeState::Ready, TrayLang::En) => "Core: Online",
+        (RuntimeState::Starting, TrayLang::En) => "Core: Starting",
+        (RuntimeState::Error, TrayLang::En) => "Core: Error",
+        (RuntimeState::Stopped, TrayLang::En) => "Core: Offline",
+    }
+}
 
 pub struct TrayState {
     pub core_item: Mutex<Option<MenuItem<Wry>>>,
+    open_item: Mutex<Option<MenuItem<Wry>>>,
+    quit_item: Mutex<Option<MenuItem<Wry>>>,
+    lang: Mutex<TrayLang>,
+    core_state: Mutex<RuntimeState>,
+}
+
+impl Default for TrayState {
+    fn default() -> Self {
+        TrayState {
+            core_item: Mutex::new(None),
+            open_item: Mutex::new(None),
+            quit_item: Mutex::new(None),
+            lang: Mutex::new(TrayLang::Ko),
+            core_state: Mutex::new(RuntimeState::Stopped),
+        }
+    }
 }
 
 pub fn show_main_window(app: &AppHandle) {
@@ -19,11 +91,26 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn lang_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join(LANG_FILE))
+}
+
+fn load_saved_lang(app: &AppHandle) -> TrayLang {
+    lang_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| TrayLang::from_code(&s))
+        .unwrap_or(TrayLang::Ko)
+}
+
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
-    let core = MenuItem::with_id(app, "core-status", "Core: 오프라인", false, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", "Tarry 열기", true, None::<&str>)?;
+    let lang = load_saved_lang(app);
+    if let Some(state) = app.try_state::<TrayState>() {
+        *state.lang.lock().unwrap() = lang;
+    }
+    let core = MenuItem::with_id(app, "core-status", core_label(RuntimeState::Stopped, lang), false, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", lang.open_label(), true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", lang.quit_label(), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&core, &sep, &open, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -43,17 +130,74 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
-    *app.state::<TrayState>().core_item.lock().unwrap() = Some(core);
+    let state = app.state::<TrayState>();
+    *state.core_item.lock().unwrap() = Some(core);
+    *state.open_item.lock().unwrap() = Some(open);
+    *state.quit_item.lock().unwrap() = Some(quit);
     Ok(())
 }
 
-pub fn set_core_label(app: &AppHandle, label: &str) {
-    if let Some(state) = app.try_state::<TrayState>() {
-        if let Some(item) = state.core_item.lock().unwrap().as_ref() {
-            let _ = item.set_text(label);
-        }
+fn apply_core_label(app: &AppHandle) {
+    let Some(state) = app.try_state::<TrayState>() else { return };
+    let label = core_label(*state.core_state.lock().unwrap(), *state.lang.lock().unwrap());
+    if let Some(item) = state.core_item.lock().unwrap().as_ref() {
+        let _ = item.set_text(label);
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_tooltip(Some(format!("Tarry · {label}")));
+    }
+}
+
+/// Shows the Core runtime state in the tray, in the current language.
+pub fn set_core_state(app: &AppHandle, runtime: RuntimeState) {
+    if let Some(state) = app.try_state::<TrayState>() {
+        *state.core_state.lock().unwrap() = runtime;
+    }
+    apply_core_label(app);
+}
+
+/// Called by the webview when the app language changes ("ko" | "en").
+#[tauri::command]
+pub fn set_tray_language(app: AppHandle, lang: String) {
+    let lang = TrayLang::from_code(&lang);
+    if let Some(state) = app.try_state::<TrayState>() {
+        *state.lang.lock().unwrap() = lang;
+        if let Some(item) = state.open_item.lock().unwrap().as_ref() {
+            let _ = item.set_text(lang.open_label());
+        }
+        if let Some(item) = state.quit_item.lock().unwrap().as_ref() {
+            let _ = item.set_text(lang.quit_label());
+        }
+    }
+    apply_core_label(&app);
+    if let Some(path) = lang_path(&app) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, lang.code());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_follow_the_language() {
+        assert_eq!(core_label(RuntimeState::Ready, TrayLang::Ko), "Core: 온라인");
+        assert_eq!(core_label(RuntimeState::Stopped, TrayLang::Ko), "Core: 오프라인");
+        assert_eq!(core_label(RuntimeState::Ready, TrayLang::En), "Core: Online");
+        assert_eq!(core_label(RuntimeState::Starting, TrayLang::En), "Core: Starting");
+        assert_eq!(TrayLang::En.quit_label(), "Quit");
+        assert_eq!(TrayLang::Ko.open_label(), "Tarry 열기");
+    }
+
+    #[test]
+    fn language_codes_parse() {
+        assert_eq!(TrayLang::from_code("en"), TrayLang::En);
+        assert_eq!(TrayLang::from_code("en-US\n"), TrayLang::En);
+        assert_eq!(TrayLang::from_code("ko"), TrayLang::Ko);
+        assert_eq!(TrayLang::from_code(""), TrayLang::Ko);
+        assert_eq!(TrayLang::En.code(), "en");
     }
 }
