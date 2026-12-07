@@ -1,5 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import type { Json, JobKind } from '@tarry/shared';
+import type { Json, JobKind, Language } from '@tarry/shared';
 import { errMessage, type Logger } from '../log.js';
 import type { Sb } from '../supabase.js';
 import { verifyJob, type JobRow, type VerifyResult } from './verify.js';
@@ -31,6 +31,8 @@ export interface JobQueueDeps {
   log: Logger;
   /** Overridable for tests. */
   verify?: (job: JobRow) => Promise<VerifyResult>;
+  /** The user's language (for rejection reasons stored on the job). Default Korean. */
+  language?: () => Promise<Language>;
   handle(v: VerifiedJob, signal: AbortSignal): Promise<JobHandlerResult>;
   /** Jobs that must not wait behind a running job (e.g. `confirm.approve` for a run that is waiting on it). */
   isFastLane?(job: JobRow): boolean;
@@ -151,7 +153,8 @@ export class JobQueue {
   private async process(job: JobRow): Promise<void> {
     let v: VerifiedJob;
     try {
-      const res = await (this.d.verify ?? ((j: JobRow) => verifyJob(j, this.d.sb, this.d.userId)))(job);
+      const lang = await this.d.language?.().catch(() => undefined);
+      const res = await (this.d.verify ?? ((j: JobRow) => verifyJob(j, this.d.sb, this.d.userId, lang)))(job);
       if (!res.ok) {
         this.d.log.warn('job rejected', { id: job.id, code: res.code });
         await this.finish(job.id, 'failed', null, `${res.code}: ${res.message}`, 'queued');

@@ -14,6 +14,8 @@ import {
   type TextareaHTMLAttributes,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { t as tr } from '../i18n';
 import { dogById } from '../assets/dogs';
 import { Icon, type IconName } from './Icon';
 
@@ -48,7 +50,8 @@ export function IconButton({ icon, label, size = 18, className, ...rest }: Butto
 }
 
 export function Spinner({ size = 16 }: { size?: number }) {
-  return <span className="spinner" style={{ width: size, height: size }} role="status" aria-label="불러오는 중" />;
+  const { t } = useTranslation();
+  return <span className="spinner" style={{ width: size, height: size }} role="status" aria-label={t('common.loading')} />;
 }
 
 // ---- Surfaces ---------------------------------------------------------------------------
@@ -134,11 +137,12 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   );
 }
 
-export function SearchInput({ value, onChange, placeholder = '검색', label = '검색', disabled }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; disabled?: boolean }) {
+export function SearchInput({ value, onChange, placeholder, label, disabled }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; disabled?: boolean }) {
+  const { t } = useTranslation();
   return (
     <div className="search">
       <Icon name="search" size={16} />
-      <input type="search" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} />
+      <input type="search" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder ?? t('common.search')} aria-label={label ?? t('common.search')} />
     </div>
   );
 }
@@ -194,6 +198,7 @@ export function Avatar({ presetId, imageUrl, size = 40, alt = '' }: { presetId?:
 // ---- Modal ------------------------------------------------------------------------------
 
 export function Modal({ open, title, onClose, children, footer, width = 480 }: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number }) {
+  const { t } = useTranslation();
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -224,7 +229,7 @@ export function Modal({ open, title, onClose, children, footer, width = 480 }: {
       <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ maxWidth: width }}>
         <header className="modal-head">
           <h2 id={titleId}>{title}</h2>
-          <IconButton icon="x" label="닫기" className="modal-close" onClick={onClose} />
+          <IconButton icon="x" label={t('common.close')} className="modal-close" onClick={onClose} />
         </header>
         <div className="modal-body">{children}</div>
         {footer && <footer className="modal-foot">{footer}</footer>}
@@ -234,7 +239,8 @@ export function Modal({ open, title, onClose, children, footer, width = 480 }: {
   );
 }
 
-export function ConfirmDialog({ open, title, message, confirmLabel = '확인', tone = 'danger', onConfirm, onClose }: { open: boolean; title: string; message: ReactNode; confirmLabel?: string; tone?: 'danger' | 'primary'; onConfirm: () => void | Promise<void>; onClose: () => void }) {
+export function ConfirmDialog({ open, title, message, confirmLabel, tone = 'danger', onConfirm, onClose }: { open: boolean; title: string; message: ReactNode; confirmLabel?: string; tone?: 'danger' | 'primary'; onConfirm: () => void | Promise<void>; onClose: () => void }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -245,7 +251,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel = '확인', t
       width={420}
       footer={
         <>
-          <Button variant="ghost" onClick={() => { setError(null); onClose(); }}>취소</Button>
+          <Button variant="ghost" onClick={() => { setError(null); onClose(); }}>{t('common.cancel')}</Button>
           <Button
             variant={tone}
             loading={busy}
@@ -255,7 +261,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel = '확인', t
               try { await onConfirm(); onClose(); } catch (e) { setError(errMessage(e)); } finally { setBusy(false); }
             }}
           >
-            {confirmLabel}
+            {confirmLabel ?? t('common.confirm')}
           </Button>
         </>
       }
@@ -311,6 +317,6 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
   );
 }
 
-export function errMessage(e: unknown, fallback = '문제가 생겼어요. 잠시 후 다시 시도해 주세요'): string {
-  return e instanceof Error && e.message ? e.message : fallback;
+export function errMessage(e: unknown, fallback?: string): string {
+  return e instanceof Error && e.message ? e.message : (fallback ?? tr('common.genericError'));
 }

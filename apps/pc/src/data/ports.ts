@@ -330,6 +330,14 @@ export interface SettingsPort extends Store<SettingsState> {
   setAutoStart(enabled: boolean): Promise<void>;
 }
 
+// ---- language ---------------------------------------------------------------------------
+
+/** Account-level UI language (`profiles.locale`). `get()` is `null` when it is unavailable or invalid. */
+export interface LanguagePort {
+  get(): Promise<'ko' | 'en' | null>;
+  set(lang: 'ko' | 'en'): Promise<void>;
+}
+
 // ---- the client -------------------------------------------------------------------------
 
 export interface TarryClient {
@@ -346,6 +354,7 @@ export interface TarryClient {
   memory: MemoryPort;
   subscription: SubscriptionPort;
   settings: SettingsPort;
+  language: LanguagePort;
   /** Mock-only knobs (offline simulation, ...). Undefined on a live client. */
   mockControls?: MockControls;
   dispose(): void;

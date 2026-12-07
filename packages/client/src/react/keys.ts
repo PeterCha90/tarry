@@ -39,6 +39,7 @@ export const qk = {
   reminderDefaults: ['tarry', 'reminders', 'defaults'] as const,
 
   profile: ['tarry', 'profile'] as const,
+  language: ['tarry', 'language'] as const,
   subscription: ['tarry', 'subscription'] as const,
 
   files: ['tarry', 'files'] as const,

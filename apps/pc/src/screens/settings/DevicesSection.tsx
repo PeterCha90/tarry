@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Device } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { Badge, Banner, Button, ConfirmDialog, Field, Input, Modal, StatusDot, errMessage, useToast } from '../../components/ui';
@@ -9,6 +10,7 @@ import { lastSeenText } from '../../lib/format';
 const PLATFORM_LABEL: Record<string, string> = { macos: 'macOS', windows: 'Windows', ios: 'iOS', android: 'Android' };
 
 export function DevicesSection() {
+  const { t } = useTranslation();
   const devices = useDevices();
   const toast = useToast();
   const [toRevoke, setToRevoke] = useState<Device | null>(null);
@@ -31,38 +33,38 @@ export function DevicesSection() {
                 <div className="row">
                   <strong className="truncate">{d.name}</strong>
                   {d.is_core && <Badge tone="info" icon="sparkle">Core</Badge>}
-                  {mine && <Badge tone="success">이 기기</Badge>}
+                  {mine && <Badge tone="success">{t('devices.thisDevice')}</Badge>}
                 </div>
                 <p className="muted small row">
                   <StatusDot status={online ? 'online' : 'offline'} />
-                  {online ? '온라인' : `마지막 접속 ${lastSeenText(d.last_seen_at)}`}
+                  {online ? t('devices.online') : t('devices.lastSeen', { when: lastSeenText(d.last_seen_at) })}
                   {d.platform && <span> · {PLATFORM_LABEL[d.platform] ?? d.platform}</span>}
                 </p>
               </div>
-              {!d.is_core && !mine && <Button size="sm" variant="ghost" onClick={() => setToRevoke(d)}>연동 해제</Button>}
-              {d.is_core && mine && <Button size="sm" variant="ghost" onClick={() => setReleaseOpen(true)}>Core 해제</Button>}
+              {!d.is_core && !mine && <Button size="sm" variant="ghost" onClick={() => setToRevoke(d)}>{t('devices.unlink')}</Button>}
+              {d.is_core && mine && <Button size="sm" variant="ghost" onClick={() => setReleaseOpen(true)}>{t('devices.releaseCore')}</Button>}
             </li>
           );
         })}
-        {devices.devices.length === 0 && <li className="muted small">연동된 기기가 없어요</li>}
+        {devices.devices.length === 0 && <li className="muted small">{t('devices.none')}</li>}
       </ul>
 
       {coreIsElsewhere && (
-        <Banner tone="warning" icon="alert" title="Core PC를 쓸 수 없나요?" action={<Button size="sm" onClick={() => setForceOpen(true)}>강제 해제</Button>}>
-          Core PC가 고장 났다면 비밀번호와 이메일 인증으로 이 기기에서 해제할 수 있어요.
+        <Banner tone="warning" icon="alert" title={t('devices.stuckTitle')} action={<Button size="sm" onClick={() => setForceOpen(true)}>{t('devices.forceRelease')}</Button>}>
+          {t('devices.stuckBody')}
         </Banner>
       )}
 
       <ConfirmDialog
         open={!!toRevoke}
-        title="기기 연동을 해제할까요?"
-        message={toRevoke ? `${toRevoke.name}에서는 더 이상 Tarry를 쓸 수 없어요.` : ''}
-        confirmLabel="해제"
+        title={t('devices.unlinkTitle')}
+        message={toRevoke ? t('devices.unlinkBody', { name: toRevoke.name }) : ''}
+        confirmLabel={t('devices.release')}
         onClose={() => setToRevoke(null)}
         onConfirm={async () => {
           if (!toRevoke) return;
           await devices.revoke(toRevoke.id);
-          toast.show('기기 연동을 해제했어요');
+          toast.show(t('devices.unlinked'));
         }}
       />
       <ReleaseCoreDialog open={releaseOpen} onClose={() => setReleaseOpen(false)} />
@@ -72,6 +74,7 @@ export function DevicesSection() {
 }
 
 function ReleaseCoreDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const devices = useDevices();
   const toast = useToast();
   const [deleteMemory, setDeleteMemory] = useState(false);
@@ -79,31 +82,32 @@ function ReleaseCoreDialog({ open, onClose }: { open: boolean; onClose: () => vo
   return (
     <Modal
       open={open}
-      title="이 PC의 Core 역할을 해제할까요?"
+      title={t('devices.releaseTitle')}
       onClose={onClose}
       width={460}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>취소</Button>
+          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="danger" loading={busy} onClick={async () => {
             setBusy(true);
-            try { await devices.releaseThisCore({ deleteMemory }); toast.show('Core를 해제했어요. 새 PC에서 등록해 주세요'); onClose(); }
+            try { await devices.releaseThisCore({ deleteMemory }); toast.show(t('devices.released')); onClose(); }
             finally { setBusy(false); }
-          }}>해제</Button>
+          }}>{t('devices.release')}</Button>
         </>
       }
     >
-      <p className="muted">해제하면 AI 요청을 처리할 PC가 없어져요. 새 PC에 Tarry를 설치하고 Core로 등록해 주세요.</p>
+      <p className="muted">{t('devices.releaseBody')}</p>
       <label className="check-row">
         <input type="checkbox" checked={deleteMemory} onChange={(e) => setDeleteMemory(e.target.checked)} />
-        <span>이 PC에 저장된 기억 데이터도 삭제해요</span>
+        <span>{t('devices.deleteMemory')}</span>
       </label>
-      <p className="field-hint">삭제하지 않으면 복구 키로 새 PC에서 백업을 복원할 수 있어요.</p>
+      <p className="field-hint">{t('devices.deleteMemoryHint')}</p>
     </Modal>
   );
 }
 
 function ForceReleaseDialog({ open, coreName, onClose }: { open: boolean; coreName: string; onClose: () => void }) {
+  const { t } = useTranslation();
   const devices = useDevices();
   const toast = useToast();
   const [sent, setSent] = useState(false);
@@ -129,7 +133,7 @@ function ForceReleaseDialog({ open, coreName, onClose }: { open: boolean; coreNa
     setError(null);
     try {
       await devices.forceReleaseCore({ password, code });
-      toast.show(`${coreName}을(를) 해제했어요`);
+      toast.show(t('devices.forceReleased', { name: coreName }));
       onClose();
     } catch (e) {
       setError(errMessage(e));
@@ -141,28 +145,28 @@ function ForceReleaseDialog({ open, coreName, onClose }: { open: boolean; coreNa
   return (
     <Modal
       open={open}
-      title="Core PC 강제 해제"
+      title={t('devices.forceTitle')}
       onClose={onClose}
       width={460}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>취소</Button>
-          <Button variant="danger" loading={busy} disabled={!sent || !password || code.length !== 6} onClick={() => void release()}>강제 해제</Button>
+          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="danger" loading={busy} disabled={!sent || !password || code.length !== 6} onClick={() => void release()}>{t('devices.forceRelease')}</Button>
         </>
       }
     >
-      <Banner tone="warning" icon="alert">{coreName}은(는) 다시 켜져도 요청을 받지 못하고, 토큰이 폐기돼요.</Banner>
-      <p className="muted small">안전을 위해 비밀번호와 이메일 인증 코드를 다시 확인해요.</p>
-      <Field label="비밀번호" htmlFor="reauth-pw">
+      <Banner tone="warning" icon="alert">{t('devices.forceWarn', { name: coreName })}</Banner>
+      <p className="muted small">{t('devices.reauth')}</p>
+      <Field label={t('auth.password')} htmlFor="reauth-pw">
         <Input id="reauth-pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div className="grow">
-          <Field label="이메일 인증 코드" htmlFor="reauth-code" error={error}>
-            <Input id="reauth-code" inputMode="numeric" maxLength={6} placeholder="6자리" disabled={!sent} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+          <Field label={t('devices.emailCode')} htmlFor="reauth-code" error={error}>
+            <Input id="reauth-code" inputMode="numeric" maxLength={6} placeholder={t('devices.sixDigits')} disabled={!sent} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
           </Field>
         </div>
-        <Button loading={busy && !sent} disabled={!password} onClick={() => void sendCode()}>{sent ? '다시 보내기' : '코드 받기'}</Button>
+        <Button loading={busy && !sent} disabled={!password} onClick={() => void sendCode()}>{sent ? t('devices.resend') : t('devices.getCode')}</Button>
       </div>
     </Modal>
   );

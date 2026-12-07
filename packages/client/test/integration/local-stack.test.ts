@@ -394,6 +394,21 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
     await a.realtime.stop();
   });
 
+  it('language: starts unset, persists to profiles.locale, syncs to the second device, rejects other values', async () => {
+    expect((await admin.from('profiles').select('locale').eq('id', userA).single()).data?.locale).toBeNull();
+    await a.profile.setLanguage('en');
+    expect(a.language.get()).toBe('en');
+    expect((await admin.from('profiles').select('locale').eq('id', userA).single()).data?.locale).toBe('en');
+    expect(await a2.profile.getLanguage()).toBe('en');
+    expect(a2.language.get()).toBe('en');
+    expect((await a2.profile.get()).name).toBe('코코'); // renamed earlier: a custom name is shown as-is
+    expect(await b.profile.getLanguage()).toBe(b.language.get()); // B untouched by A
+    const bad = await a.supabase.from('profiles').update({ locale: 'ja' }).eq('id', userA);
+    expect(bad.error).not.toBeNull();
+    await a.profile.setLanguage('ko');
+    expect((await admin.from('profiles').select('locale').eq('id', userA).single()).data?.locale).toBe('ko');
+  });
+
   it('a user cannot join another user\'s private channel', async () => {
     await b.supabase.realtime.setAuth();
     const ch = b.supabase.channel(`user:${userA}`, { config: { private: true } });

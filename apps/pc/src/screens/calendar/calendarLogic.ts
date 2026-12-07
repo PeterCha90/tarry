@@ -1,3 +1,4 @@
+import { currentLanguage, intlLocale } from '../../i18n';
 import { isWritableCalendar, occursOnLocalDay, type CalendarEvent, type GoogleCalendar } from '@tarry/shared';
 import { addDays, isSameDay, startOfDay, startOfWeek } from '../../lib/format';
 
@@ -67,6 +68,17 @@ export function layoutDay(events: CalendarEvent[], day: Date, minHeight = 24): P
 }
 
 export function rangeLabel(view: CalendarView, anchor: Date): string {
+  if (currentLanguage() === 'en') {
+    const fmt = (o: Intl.DateTimeFormatOptions, d: Date) => new Intl.DateTimeFormat(intlLocale('en'), o).format(d);
+    if (view === 'month') return fmt({ month: 'long', year: 'numeric' }, anchor);
+    if (view === 'day') return fmt({ month: 'long', day: 'numeric', year: 'numeric' }, anchor);
+    const days = weekDays(anchor);
+    const a = days[0]!;
+    const b = days[6]!;
+    return a.getMonth() === b.getMonth()
+      ? `${fmt({ month: 'short', day: 'numeric' }, a)} – ${b.getDate()}, ${a.getFullYear()}`
+      : `${fmt({ month: 'short', day: 'numeric' }, a)} – ${fmt({ month: 'short', day: 'numeric' }, b)}, ${b.getFullYear()}`;
+  }
   if (view === 'month') return `${anchor.getFullYear()}년 ${anchor.getMonth() + 1}월`;
   if (view === 'day') return `${anchor.getFullYear()}년 ${anchor.getMonth() + 1}월 ${anchor.getDate()}일`;
   const days = weekDays(anchor);

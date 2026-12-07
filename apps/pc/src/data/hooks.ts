@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { MAX_REMINDERS_PER_ITEM, type Reminder } from '@tarry/shared';
+import { t as tr } from '../i18n';
 import { useTarryClient } from './provider';
 import type {
   ChatState,
@@ -201,7 +202,7 @@ export function useMemory() {
       setView({ kind: 'ready' });
     } catch (e) {
       if (mine !== seq.current) return;
-      setView({ kind: 'error', message: e instanceof Error ? e.message : '기억을 불러오지 못했어요' });
+      setView({ kind: 'error', message: e instanceof Error ? e.message : tr('memory.loadFailed') });
     }
   }, [c, core.coreOnline, core.memoryStatus, query]);
 

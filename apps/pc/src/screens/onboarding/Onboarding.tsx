@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { isOnboardingInProgress, setOnboardingInProgress } from '../../app/onboardingFlag';
 import { Icon } from '../../components/Icon';
@@ -14,12 +15,12 @@ import { RegisterStep } from './steps/RegisterStep';
 import { WelcomeStep } from './steps/WelcomeStep';
 
 export const STEPS = [
-  { id: 'welcome', label: '시작' },
-  { id: 'register', label: 'Core 등록' },
-  { id: 'engines', label: 'AI 도구' },
-  { id: 'recovery', label: '복구 키' },
-  { id: 'profile', label: '프로필' },
-  { id: 'pairing', label: '모바일 연동' },
+  { id: 'welcome', label: 'onboarding.steps.welcome' },
+  { id: 'register', label: 'onboarding.steps.register' },
+  { id: 'engines', label: 'onboarding.steps.engines' },
+  { id: 'recovery', label: 'onboarding.steps.recovery' },
+  { id: 'profile', label: 'onboarding.steps.profile' },
+  { id: 'pairing', label: 'onboarding.steps.pairing' },
 ] as const;
 
 export type StepId = (typeof STEPS)[number]['id'];
@@ -32,6 +33,7 @@ export interface StepProps {
 
 /** PRD 8.1 steps 1-6. Resumes at the first unfinished step after a reload. */
 export function Onboarding() {
+  const { t } = useTranslation();
   const core = useCoreStatus();
   const native = useNative();
   const { state } = useAuth();
@@ -66,8 +68,8 @@ export function Onboarding() {
     <div className="onboard">
       {runtimeView?.phase === 'revoked' && (
         <div className="onboard-notice">
-          <Banner tone="warning" icon="alert" title="이 PC는 Core에서 해제됐어요">
-            다른 기기에서 Core를 강제로 해제했어요. 이 PC를 다시 Core로 쓰려면 아래 단계를 진행해 주세요.
+          <Banner tone="warning" icon="alert" title={t('onboarding.revokedTitle')}>
+            {t('onboarding.revokedBody')}
           </Banner>
         </div>
       )}
@@ -75,15 +77,15 @@ export function Onboarding() {
         <div className="onboard-brand">
           <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={44} />
           <div>
-            <strong>Tarry 설정</strong>
-            <p className="muted small">약 3분이면 끝나요</p>
+            <strong>{t('onboarding.railTitle')}</strong>
+            <p className="muted small">{t('onboarding.railHint')}</p>
           </div>
         </div>
-        <ol className="stepper" aria-label="진행 단계">
+        <ol className="stepper" aria-label={t('onboarding.progress')}>
           {STEPS.map((s, i) => (
             <li key={s.id} className={`step${i === index ? ' step-current' : ''}${i < index ? ' step-done' : ''}`} aria-current={i === index ? 'step' : undefined}>
               <span className="step-num">{i < index ? <Icon name="check" size={14} /> : i + 1}</span>
-              <span>{s.label}</span>
+              <span>{t(s.label)}</span>
             </li>
           ))}
         </ol>

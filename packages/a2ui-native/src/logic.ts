@@ -1,6 +1,7 @@
 /** Pure domain logic behind the Tarry cards (filters, ordering, labels). */
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
 import { addDays, formatTimeKo, isSameDay, startOfDay } from './format.js';
+import { dictionaries, type Language } from './i18n.js';
 
 export type TodoFilter = 'today' | 'overdue' | 'week' | 'all';
 
@@ -86,9 +87,9 @@ export function eventsOnDay(events: readonly CalendarEvent[], day: Date): Calend
     .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at) || (a.all_day === b.all_day ? 0 : a.all_day ? -1 : 1));
 }
 
-export function eventTimeLabel(e: Pick<CalendarEvent, 'all_day' | 'start_at' | 'end_at'>): string {
-  if (e.all_day) return '하루 종일';
-  return `${formatTimeKo(new Date(e.start_at))} – ${formatTimeKo(new Date(e.end_at))}`;
+export function eventTimeLabel(e: Pick<CalendarEvent, 'all_day' | 'start_at' | 'end_at'>, lang: Language = 'ko'): string {
+  if (e.all_day) return dictionaries[lang].allDay;
+  return `${formatTimeKo(new Date(e.start_at), lang)} – ${formatTimeKo(new Date(e.end_at), lang)}`;
 }
 
 /** True when the half-open intervals overlap. */

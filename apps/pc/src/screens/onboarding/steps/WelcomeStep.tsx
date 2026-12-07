@@ -1,16 +1,18 @@
+import { Trans, useTranslation } from 'react-i18next';
 import { DOG_PRESETS } from '../../../assets/dogs';
 import { Icon, type IconName } from '../../../components/Icon';
 import { Avatar, Button } from '../../../components/ui';
 import { useAuth } from '../../../data/hooks';
 import type { StepProps } from '../Onboarding';
 
-const POINTS: { icon: IconName; title: string; text: string }[] = [
-  { icon: 'device', title: '이 PC가 Core Device가 돼요', text: 'Claude Code, Codex, Ollama 같은 AI 도구는 이 PC에서만 실행돼요.' },
-  { icon: 'key', title: '복구 키를 한 번만 보여드려요', text: '기억 백업을 지키는 열쇠예요. 꼭 안전한 곳에 적어 두세요.' },
-  { icon: 'phone', title: '모바일은 QR로 연결해요', text: '마지막 단계에서 폰으로 QR 코드를 스캔하면 끝나요.' },
+const POINTS: { icon: IconName; title: 'onboarding.welcome.p1Title' | 'onboarding.welcome.p2Title' | 'onboarding.welcome.p3Title'; text: 'onboarding.welcome.p1Text' | 'onboarding.welcome.p2Text' | 'onboarding.welcome.p3Text' }[] = [
+  { icon: 'device', title: 'onboarding.welcome.p1Title', text: 'onboarding.welcome.p1Text' },
+  { icon: 'key', title: 'onboarding.welcome.p2Title', text: 'onboarding.welcome.p2Text' },
+  { icon: 'phone', title: 'onboarding.welcome.p3Title', text: 'onboarding.welcome.p3Text' },
 ];
 
 export function WelcomeStep({ next }: StepProps) {
+  const { t } = useTranslation();
   const { state } = useAuth();
   const email = state.status === 'signedIn' ? state.user.email : '';
   return (
@@ -18,22 +20,22 @@ export function WelcomeStep({ next }: StepProps) {
       <div className="welcome-dogs" aria-hidden="true">
         {DOG_PRESETS.slice(0, 4).map((d) => <Avatar key={d.id} presetId={d.id} size={56} />)}
       </div>
-      <h1>환영해요! 먼저 이 PC를 설정할게요</h1>
-      <p className="muted"><strong>{email}</strong> 계정으로 로그인했어요. 아래 순서로 차근차근 진행해요.</p>
+      <h1>{t('onboarding.welcome.title')}</h1>
+      <p className="muted"><Trans i18nKey="onboarding.welcome.signedInAs" values={{ email }} components={{ b: <strong /> }} /></p>
       <ul className="point-list">
         {POINTS.map((p) => (
-          <li key={p.title}>
+          <li key={p.icon}>
             <span className="point-icon"><Icon name={p.icon} size={20} /></span>
             <div>
-              <strong>{p.title}</strong>
-              <p className="muted small">{p.text}</p>
+              <strong>{t(p.title)}</strong>
+              <p className="muted small">{t(p.text)}</p>
             </div>
           </li>
         ))}
       </ul>
       <div className="step-actions">
         <span />
-        <Button variant="primary" size="lg" onClick={next}>시작하기</Button>
+        <Button variant="primary" size="lg" onClick={next}>{t('onboarding.welcome.start')}</Button>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { currentLanguage } from '../../i18n';
 import type {
   Bookmark,
   BookmarkCategory,
@@ -9,6 +10,9 @@ import type {
 } from '@tarry/shared';
 import type { MemoryItem } from '../ports';
 import { allDayRange, ymdLocal } from '@tarry/shared';
+
+/** Demo content follows the UI language (Korean stays the default for tests). */
+const L = (ko: string, en: string): string => (currentLanguage() === 'en' ? en : ko);
 
 export const MOCK_USER_ID = '00000000-0000-4000-8000-000000000001';
 export const THIS_DEVICE_ID = '00000000-0000-4000-8000-0000000000a1';
@@ -27,9 +31,9 @@ const addH = (d: Date, h: number) => new Date(d.getTime() + h * 3_600_000);
 export function seedTodoCategories(now: Date): TodoCategory[] {
   const t = iso(now);
   return [
-    { id: 'c1000000-0000-4000-8000-000000000001', user_id: MOCK_USER_ID, name: '업무', sort_order: 0, created_at: t, updated_at: t },
-    { id: 'c1000000-0000-4000-8000-000000000002', user_id: MOCK_USER_ID, name: '집안일', sort_order: 1, created_at: t, updated_at: t },
-    { id: 'c1000000-0000-4000-8000-000000000003', user_id: MOCK_USER_ID, name: '공부', sort_order: 2, created_at: t, updated_at: t },
+    { id: 'c1000000-0000-4000-8000-000000000001', user_id: MOCK_USER_ID, name: L('업무', 'Work'), sort_order: 0, created_at: t, updated_at: t },
+    { id: 'c1000000-0000-4000-8000-000000000002', user_id: MOCK_USER_ID, name: L('집안일', 'Chores'), sort_order: 1, created_at: t, updated_at: t },
+    { id: 'c1000000-0000-4000-8000-000000000003', user_id: MOCK_USER_ID, name: L('공부', 'Study'), sort_order: 2, created_at: t, updated_at: t },
   ];
 }
 
@@ -47,21 +51,21 @@ export function seedTodos(now: Date, cats: TodoCategory[]): Todo[] {
     updated_at: t,
   });
   return [
-    mk(1, '분기 보고서 초안 쓰기', 0, 5),
-    mk(2, '팀 회의 자료 정리', 0, 26),
-    mk(3, '세탁기 돌리고 건조대에 널기', 1, 2),
-    mk(4, '영어 단어 30개 외우기', 2, 50),
-    mk(5, '치과 예약 전화하기', null, null),
-    mk(6, '지난주 회고 작성', 0, -20, true),
+    mk(1, L('분기 보고서 초안 쓰기', 'Write the quarterly report draft'), 0, 5),
+    mk(2, L('팀 회의 자료 정리', 'Prepare team meeting materials'), 0, 26),
+    mk(3, L('세탁기 돌리고 건조대에 널기', 'Run the washer and hang the laundry'), 1, 2),
+    mk(4, L('영어 단어 30개 외우기', 'Memorize 30 English words'), 2, 50),
+    mk(5, L('치과 예약 전화하기', 'Call to book the dentist'), null, null),
+    mk(6, L('지난주 회고 작성', 'Write last week\'s retrospective'), 0, -20, true),
   ];
 }
 
 export function seedBookmarkCategories(now: Date): BookmarkCategory[] {
   const t = iso(now);
   return [
-    { id: 'b1000000-0000-4000-8000-000000000001', user_id: MOCK_USER_ID, name: '개발', created_at: t, updated_at: t },
-    { id: 'b1000000-0000-4000-8000-000000000002', user_id: MOCK_USER_ID, name: '디자인', created_at: t, updated_at: t },
-    { id: 'b1000000-0000-4000-8000-000000000003', user_id: MOCK_USER_ID, name: '읽을거리', created_at: t, updated_at: t },
+    { id: 'b1000000-0000-4000-8000-000000000001', user_id: MOCK_USER_ID, name: L('개발', 'Development'), created_at: t, updated_at: t },
+    { id: 'b1000000-0000-4000-8000-000000000002', user_id: MOCK_USER_ID, name: L('디자인', 'Design'), created_at: t, updated_at: t },
+    { id: 'b1000000-0000-4000-8000-000000000003', user_id: MOCK_USER_ID, name: L('읽을거리', 'Reading list'), created_at: t, updated_at: t },
   ];
 }
 
@@ -84,11 +88,11 @@ export function seedBookmarks(now: Date, cats: BookmarkCategory[]): Bookmark[] {
     updated_at: iso(now),
   });
   return [
-    mk(1, 'https://react.dev/blog', 'React 블로그', 'React 팀의 최신 소식과 릴리스 노트', 0, false, 200, 'React'),
-    mk(2, 'https://tauri.app', 'Tauri 2.0', '작고 빠른 데스크톱 앱을 Rust와 웹 기술로 만들어요', 0, true, 25, 'Tauri'),
-    mk(3, 'https://www.figma.com/blog', 'Figma 블로그', '디자인 시스템과 협업에 관한 글 모음', 1, false, 300, 'Figma'),
-    mk(4, 'https://news.hada.io', 'GeekNews', '개발과 스타트업 소식을 한국어로 정리해줘요', 2, false, 150, 'Geek'),
-    mk(5, 'https://example.com/long-read', '좋은 습관을 만드는 작은 방법', '하루 5분으로 시작하는 습관 설계', null, false, 340, '습관'),
+    mk(1, 'https://react.dev/blog', L('React 블로그', 'React Blog'), L('React 팀의 최신 소식과 릴리스 노트', 'Latest news and release notes from the React team'), 0, false, 200, 'React'),
+    mk(2, 'https://tauri.app', 'Tauri 2.0', L('작고 빠른 데스크톱 앱을 Rust와 웹 기술로 만들어요', 'Build small, fast desktop apps with Rust and web tech'), 0, true, 25, 'Tauri'),
+    mk(3, 'https://www.figma.com/blog', L('Figma 블로그', 'Figma Blog'), L('디자인 시스템과 협업에 관한 글 모음', 'Articles on design systems and collaboration'), 1, false, 300, 'Figma'),
+    mk(4, 'https://news.hada.io', 'GeekNews', L('개발과 스타트업 소식을 한국어로 정리해줘요', 'Dev and startup news, curated'), 2, false, 150, 'Geek'),
+    mk(5, 'https://example.com/long-read', L('좋은 습관을 만드는 작은 방법', 'Small ways to build good habits'), L('하루 5분으로 시작하는 습관 설계', 'Designing habits, starting with 5 minutes a day'), null, false, 340, L('습관', 'Habit')),
   ];
 }
 
@@ -119,19 +123,19 @@ export function seedEvents(now: Date): CalendarEvent[] {
     ...extra,
   });
   return [
-    mk(1, '팀 스탠드업', at(0, 10), at(0, 10, 30), { location: '회의실 B' }),
-    mk(2, '치과 예약', at(1, 15), at(1, 16), { location: '강남 스마일치과' }),
-    mk(3, '점심 약속 (지수)', at(2, 12, 30), at(2, 14)),
-    mk(4, '제품 로드맵 리뷰', at(3, 14), at(3, 15, 30), { description: 'Q1 우선순위 논의' }),
+    mk(1, L('팀 스탠드업', 'Team standup'), at(0, 10), at(0, 10, 30), { location: L('회의실 B', 'Meeting room B') }),
+    mk(2, L('치과 예약', 'Dentist appointment'), at(1, 15), at(1, 16), { location: L('강남 스마일치과', 'Smile Dental Clinic') }),
+    mk(3, L('점심 약속 (지수)', 'Lunch with Jisu'), at(2, 12, 30), at(2, 14)),
+    mk(4, L('제품 로드맵 리뷰', 'Product roadmap review'), at(3, 14), at(3, 15, 30), { description: L('Q1 우선순위 논의', 'Discuss Q1 priorities') }),
     // all-day rows are stored at 00:00 UTC of their date (end exclusive), like real synced rows
-    mk(5, '가족 모임', at(5, 0), at(6, 0), { all_day: true, ...allDayRange(ymdLocal(at(5, 0))) }),
-    mk(6, '독서 모임', at(-2, 19), at(-2, 21)),
+    mk(5, L('가족 모임', 'Family gathering'), at(5, 0), at(6, 0), { all_day: true, ...allDayRange(ymdLocal(at(5, 0))) }),
+    mk(6, L('독서 모임', 'Book club'), at(-2, 19), at(-2, 21)),
     // other calendars of the account (see seedCalendars)
-    mk(7, '디자인 싱크', at(1, 11), at(1, 12), { calendar_id: 'work@group.calendar.google.com' }),
-    mk(8, '분기 계획 워크숍', at(4, 10), at(4, 12, 30), { calendar_id: 'work@group.calendar.google.com', location: '본사 3층' }),
-    mk(9, '고객사 미팅', at(2, 16), at(2, 17), { calendar_id: 'work@group.calendar.google.com' }),
-    mk(10, '크리스마스', at(0, 0), at(1, 0), { calendar_id: 'ko.south_korea#holiday@group.v.calendar.google.com', all_day: true, ...allDayRange(ymdLocal(at(0, 0))) }),
-    mk(11, '신정 연휴', at(6, 0), at(7, 0), { calendar_id: 'ko.south_korea#holiday@group.v.calendar.google.com', all_day: true, ...allDayRange(ymdLocal(at(6, 0))) }),
+    mk(7, L('디자인 싱크', 'Design sync'), at(1, 11), at(1, 12), { calendar_id: 'work@group.calendar.google.com' }),
+    mk(8, L('분기 계획 워크숍', 'Quarterly planning workshop'), at(4, 10), at(4, 12, 30), { calendar_id: 'work@group.calendar.google.com', location: L('본사 3층', 'HQ, 3rd floor') }),
+    mk(9, L('고객사 미팅', 'Client meeting'), at(2, 16), at(2, 17), { calendar_id: 'work@group.calendar.google.com' }),
+    mk(10, L('크리스마스', 'Christmas Day'), at(0, 0), at(1, 0), { calendar_id: 'ko.south_korea#holiday@group.v.calendar.google.com', all_day: true, ...allDayRange(ymdLocal(at(0, 0))) }),
+    mk(11, L('신정 연휴', 'New Year holiday'), at(6, 0), at(7, 0), { calendar_id: 'ko.south_korea#holiday@group.v.calendar.google.com', all_day: true, ...allDayRange(ymdLocal(at(6, 0))) }),
   ];
 }
 
@@ -143,8 +147,8 @@ export function seedCalendars(now: Date): GoogleCalendar[] {
   const base = { user_id: MOCK_USER_ID, last_synced_at: t, sync_error: null, selected: true, hidden: false };
   return [
     { ...base, calendar_id: 'primary', summary: 'peter@gmail.com', color: null, access_role: 'owner', is_primary: true },
-    { ...base, calendar_id: WORK_CALENDAR_ID, summary: '회사', color: '#7986cb', access_role: 'writer', is_primary: false },
-    { ...base, calendar_id: HOLIDAY_CALENDAR_ID, summary: '대한민국의 휴일', color: '#0b8043', access_role: 'reader', is_primary: false },
+    { ...base, calendar_id: WORK_CALENDAR_ID, summary: L('회사', 'Company'), color: '#7986cb', access_role: 'writer', is_primary: false },
+    { ...base, calendar_id: HOLIDAY_CALENDAR_ID, summary: L('대한민국의 휴일', 'Holidays in South Korea'), color: '#0b8043', access_role: 'reader', is_primary: false },
   ];
 }
 
@@ -152,9 +156,9 @@ export function seedDevices(now: Date, coreIsThis: boolean): Device[] {
   const t = iso(now);
   const base = { user_id: MOCK_USER_ID, push_token: null, memory_enabled: true, memory_status: 'ready', revoked_at: null, created_at: t, updated_at: t };
   return [
-    { ...base, id: THIS_DEVICE_ID, type: 'pc', name: 'MacBook Pro (이 PC)', is_core: coreIsThis, last_seen_at: t, public_key: 'PUBKEY-THIS', platform: 'macos' },
+    { ...base, id: THIS_DEVICE_ID, type: 'pc', name: L('MacBook Pro (이 PC)', 'MacBook Pro (this PC)'), is_core: coreIsThis, last_seen_at: t, public_key: 'PUBKEY-THIS', platform: 'macos' },
     { ...base, id: MOBILE_DEVICE_ID, type: 'mobile', name: 'iPhone 16', is_core: false, last_seen_at: iso(addH(now, -3)), public_key: 'PUBKEY-IOS', platform: 'ios', memory_enabled: false, memory_status: 'off' },
-    { ...base, id: '00000000-0000-4000-8000-0000000000c1', type: 'pc', name: '사무실 Windows PC', is_core: !coreIsThis, last_seen_at: iso(addH(now, -52)), public_key: 'PUBKEY-WIN', platform: 'windows', memory_enabled: false, memory_status: 'off' },
+    { ...base, id: '00000000-0000-4000-8000-0000000000c1', type: 'pc', name: L('사무실 Windows PC', 'Office Windows PC'), is_core: !coreIsThis, last_seen_at: iso(addH(now, -52)), public_key: 'PUBKEY-WIN', platform: 'windows', memory_enabled: false, memory_status: 'off' },
   ];
 }
 
@@ -169,11 +173,11 @@ export function seedMemories(now: Date): MemoryItem[] {
     updatedAt: iso(addH(now, -hAgo)),
   });
   return [
-    mk(1, '아침 회의는 싫어해요', '사용자는 오전 10시 이전 회의를 선호하지 않는다. 일정을 잡을 때 오후를 우선 제안한다.', 'tarry/assistant', 'operator_authored', 30),
-    mk(2, '응답은 간결하게', '긴 설명보다 핵심 요약을 먼저 보여주고 필요하면 더 풀어서 설명한다.', 'tarry/assistant', 'operator_authored', 72),
-    mk(3, 'tarry 저장소 작업 메모', 'pnpm 워크스페이스. 테스트는 vitest, Rust는 cargo test. 커밋 메시지는 한글 가능.', 'tarry/tarry', 'tool_result', 8),
-    mk(4, '북마크 분류 습관', '"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'tarry/assistant', 'model_generated', 120),
-    mk(5, '선호하는 엔진', '코드 리뷰는 Claude Code, 빠른 질문은 Ollama를 즐겨 쓴다.', 'tarry/assistant', 'model_generated', 200),
-    mk(6, '내일 오전 일정 알려줘', '내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'assistant', 'operator_authored', 2, 'conversation'),
+    mk(1, L('아침 회의는 싫어해요', 'Dislikes morning meetings'), L('사용자는 오전 10시 이전 회의를 선호하지 않는다. 일정을 잡을 때 오후를 우선 제안한다.', 'The user prefers no meetings before 10 AM. When scheduling, suggest afternoons first.'), 'tarry/assistant', 'operator_authored', 30),
+    mk(2, L('응답은 간결하게', 'Keep replies concise'), L('긴 설명보다 핵심 요약을 먼저 보여주고 필요하면 더 풀어서 설명한다.', 'Show a short summary first rather than a long explanation, and elaborate only if needed.'), 'tarry/assistant', 'operator_authored', 72),
+    mk(3, L('tarry 저장소 작업 메모', 'Notes on working in the tarry repo'), L('pnpm 워크스페이스. 테스트는 vitest, Rust는 cargo test. 커밋 메시지는 한글 가능.', 'pnpm workspace. Tests use vitest, Rust uses cargo test. Commit messages may be in Korean.'), 'tarry/tarry', 'tool_result', 8),
+    mk(4, L('북마크 분류 습관', 'Bookmark sorting habit'), L('"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'Links about "React" are grouped under Development > Frontend.'), 'tarry/assistant', 'model_generated', 120),
+    mk(5, L('선호하는 엔진', 'Preferred engines'), L('코드 리뷰는 Claude Code, 빠른 질문은 Ollama를 즐겨 쓴다.', 'Uses Claude Code for code review and Ollama for quick questions.'), 'tarry/assistant', 'model_generated', 200),
+    mk(6, L('내일 오전 일정 알려줘', 'What is on tomorrow morning?'), L('내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'You have a team meeting at 10 tomorrow morning. Finish sorting the materials before it.'), 'assistant', 'operator_authored', 2, 'conversation'),
   ];
 }

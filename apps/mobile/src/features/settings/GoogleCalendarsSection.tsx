@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Switch, View } from 'react-native';
+import { useTr } from '@/i18n';
 import { useCalendar } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Card, SectionTitle, Separator } from '@/ui/primitives';
@@ -9,6 +10,7 @@ import { haptic } from '@/native/haptics';
 /** Settings > "Google 캘린더": which of the account's calendars show in Tarry. */
 export function GoogleCalendarsSection() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const cal = useCalendar();
   const [syncing, setSyncing] = useState(false);
@@ -18,9 +20,9 @@ export function GoogleCalendarsSection() {
   if (!cal.connected) {
     return (
       <>
-        <SectionTitle>Google 캘린더</SectionTitle>
+        <SectionTitle>{tr('settings.googleCalendars')}</SectionTitle>
         <AppText variant="caption" tone="muted" testID="calendars-hint" style={{ marginLeft: t.spacing.xs }}>
-          Calendar 탭에서 Google 계정을 연결하면 캘린더를 고를 수 있어요
+          {tr('settings.googleConnectHint')}
         </AppText>
       </>
     );
@@ -39,7 +41,7 @@ export function GoogleCalendarsSection() {
     setSyncing(false);
     if (res.ok) {
       haptic.success();
-      toast.show({ message: '캘린더를 동기화했어요', tone: 'success' });
+      toast.show({ message: tr('settings.synced'), tone: 'success' });
     } else toast.show({ message: res.error, tone: 'danger' });
   };
 
@@ -47,20 +49,20 @@ export function GoogleCalendarsSection() {
     setConnecting(true);
     const res = await cal.connectGoogle();
     setConnecting(false);
-    if (res.ok) toast.show({ message: 'Google 캘린더를 다시 연결했어요', tone: 'success' });
+    if (res.ok) toast.show({ message: tr('settings.reconnected'), tone: 'success' });
     else toast.show({ message: res.error, tone: 'danger' });
   };
 
   return (
     <>
-      <SectionTitle>Google 캘린더</SectionTitle>
+      <SectionTitle>{tr('settings.googleCalendars')}</SectionTitle>
       <View style={{ gap: t.spacing.sm }}>
         {!cal.canListCalendars ? (
           <Banner
             tone="info"
             icon="information-circle"
-            text="다른 Google 캘린더도 가져오려면 다시 연결해 주세요"
-            action={<Button label="다시 연결" size="sm" variant="secondary" fullWidth={false} onPress={reconnect} loading={connecting} testID="settings-reconnect-google" />}
+            text={tr('calendar.reconnectBanner')}
+            action={<Button label={tr('calendar.reconnect')} size="sm" variant="secondary" fullWidth={false} onPress={reconnect} loading={connecting} testID="settings-reconnect-google" />}
           />
         ) : null}
         <Card padded={false}>
@@ -77,7 +79,7 @@ export function GoogleCalendarsSection() {
                     </AppText>
                     {readOnly ? (
                       <AppText variant="caption" tone="muted">
-                        읽기 전용
+                        {tr('calendar.readOnly')}
                       </AppText>
                     ) : null}
                   </View>
@@ -94,7 +96,7 @@ export function GoogleCalendarsSection() {
             );
           })}
         </Card>
-        <Button label="지금 동기화" variant="secondary" icon="sync-outline" onPress={sync} loading={syncing} testID="sync-now" />
+        <Button label={tr('settings.syncNow')} variant="secondary" icon="sync-outline" onPress={sync} loading={syncing} testID="sync-now" />
       </View>
     </>
   );

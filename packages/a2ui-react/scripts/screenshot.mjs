@@ -1,5 +1,5 @@
 // Builds the playground, serves it, and screenshots it with Playwright's Chromium.
-// Usage: node scripts/screenshot.mjs [output.png] [--dark]
+// Usage: node scripts/screenshot.mjs [output.png] [--dark] [--en]
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,15 +10,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const config = resolve(here, '../playground/vite.config.ts');
 const args = process.argv.slice(2);
 const dark = args.includes('--dark');
+const en = args.includes('--en');
 const out = resolve(args.find((a) => !a.startsWith('--')) ?? resolve(here, '../playground/screenshot.png'));
 
 await build({ configFile: config, logLevel: 'warn' });
 const server = await preview({ configFile: config, preview: { port: 5198, strictPort: true } });
-const url = server.resolvedUrls?.local[0] ?? 'http://localhost:5198/';
+const url = (server.resolvedUrls?.local[0] ?? 'http://localhost:5198/') + (en ? '?lang=en' : '');
 
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: dark ? 'dark' : 'light', locale: 'ko-KR' });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: dark ? 'dark' : 'light', locale: en ? 'en-US' : 'ko-KR' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));

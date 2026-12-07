@@ -9,7 +9,7 @@ mod recovery;
 mod sidecar;
 mod tray;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
@@ -38,7 +38,7 @@ pub fn run() {
         .manage(recovery::RecoveryState::default())
         .manage(sidecar::RuntimeManager::default())
         .manage(ai_memory::MemoryManager::default())
-        .manage(tray::TrayState { core_item: Mutex::new(None) })
+        .manage(tray::TrayState::default())
         .setup(|app| {
             #[cfg(any(windows, target_os = "linux"))]
             {
@@ -90,6 +90,7 @@ pub fn run() {
             commands::set_app_icon_preset,
             commands::set_app_icon_image,
             commands::reset_app_icon,
+            tray::set_tray_language,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tarry")

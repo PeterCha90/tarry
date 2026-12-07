@@ -1,3 +1,6 @@
+import { DEFAULT_LANGUAGE, type Language } from '@tarry/shared';
+import { tr } from './messages.js';
+
 export type TarryErrorCode =
   | 'not_authenticated'
   | 'reauth_required'
@@ -105,42 +108,28 @@ export async function fromFunctionError(err: unknown): Promise<TarryError> {
   return toTarryError(err);
 }
 
-/** Korean, user-facing message for an error code. */
-export function describeError(err: unknown): string {
+/** User-facing message for an error, in `lang` (default Korean). */
+export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): string {
   const code = err instanceof TarryError ? err.code : 'unknown';
   switch (code) {
     case 'not_authenticated':
-      return '로그인이 필요해요';
     case 'reauth_required':
-      return '보안을 위해 비밀번호와 이메일 인증 코드를 다시 확인해야 해요';
     case 'core_offline':
-      return 'PC가 오프라인이에요';
     case 'core_device_exists':
-      return '이미 Core PC가 등록되어 있어요';
     case 'no_core_device':
-      return '등록된 Core PC가 없어요';
     case 'invalid_pairing_code':
-      return '연동 코드가 올바르지 않아요';
     case 'pairing_code_expired':
-      return '연동 코드가 만료됐어요. 새 코드를 만들어 주세요';
     case 'device_not_active':
-      return '해제된 기기예요';
     case 'reminder_limit_exceeded':
-      return '알림은 항목당 최대 5개까지 추가할 수 있어요';
     case 'subscription_expired':
-      return '구독이 만료됐어요. 기존 기록은 볼 수 있지만 AI 요청과 파일 공유는 구독이 필요해요';
     case 'invalid_password':
-      return '비밀번호가 올바르지 않아요';
     case 'invalid_otp':
-      return '인증 코드가 올바르지 않아요';
     case 'too_many_attempts':
-      return '시도 횟수를 초과했어요. 잠시 후 다시 시도해 주세요';
     case 'timeout':
-      return '응답이 늦어지고 있어요';
     case 'file_too_large':
-      return '파일은 100MB까지 보낼 수 있어요';
+      return tr(lang, `e_${code}`);
     default:
-      return '문제가 생겼어요. 잠시 후 다시 시도해 주세요';
+      return tr(lang, 'e_unknown');
   }
 }
 

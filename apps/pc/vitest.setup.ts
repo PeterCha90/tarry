@@ -1,6 +1,16 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
+
+// Tests run in Korean by default (the app picks the device language when nothing is cached);
+// individual tests switch with `await applyLanguage('en')`.
+Object.defineProperty(window.navigator, 'language', { value: 'ko-KR', configurable: true });
+Object.defineProperty(window.navigator, 'languages', { value: ['ko-KR', 'ko'], configurable: true });
+
+beforeEach(async () => {
+  const { applyLanguage } = await import('./src/i18n');
+  await applyLanguage('ko', false);
+});
 
 afterEach(() => cleanup());
 

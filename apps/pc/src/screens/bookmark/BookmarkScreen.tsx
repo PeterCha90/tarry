@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Bookmark } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton, Input, Modal, PageHeader, SearchInput, Segmented, Select, Tabs, errMessage, useToast } from '../../components/ui';
@@ -26,6 +27,7 @@ export function filterBookmarks(list: Bookmark[], opts: { tab: string; query: st
 }
 
 export function BookmarkScreen() {
+  const { t } = useTranslation();
   const bm = useBookmarks();
   const toast = useToast();
   const [tab, setTab] = useState('all');
@@ -40,9 +42,9 @@ export function BookmarkScreen() {
   const visible = useMemo(() => filterBookmarks(bm.bookmarks, { tab, query, read }), [bm.bookmarks, tab, query, read]);
   const uncategorized = bm.bookmarks.filter((b) => b.category_id === null).length;
   const tabs = [
-    { id: 'all', label: '전체', count: bm.bookmarks.length },
+    { id: 'all', label: t('common.all'), count: bm.bookmarks.length },
     ...bm.categories.map((c) => ({ id: c.id, label: c.name, count: bm.bookmarks.filter((b) => b.category_id === c.id).length })),
-    ...(uncategorized > 0 ? [{ id: 'none', label: '미분류', count: uncategorized }] : []),
+    ...(uncategorized > 0 ? [{ id: 'none', label: t('bookmark.uncategorized'), count: uncategorized }] : []),
   ];
 
   async function add(e: FormEvent) {
@@ -53,14 +55,14 @@ export function BookmarkScreen() {
     try {
       new URL(value);
     } catch {
-      return setAddError('올바른 링크가 아니에요');
+      return setAddError(t('bookmark.invalidUrl'));
     }
     setAdding(true);
     setAddError(null);
     try {
       await bm.create(value);
       setUrl('');
-      toast.show('북마크에 저장했어요');
+      toast.show(t('bookmark.saved'));
     } catch (err) {
       setAddError(errMessage(err));
     } finally {
@@ -70,49 +72,49 @@ export function BookmarkScreen() {
 
   return (
     <div className="page">
-      <PageHeader title="Bookmark" actions={<Button icon="folder" onClick={() => setCatsOpen(true)}>카테고리</Button>} />
+      <PageHeader title={t('nav.bookmark')} actions={<Button icon="folder" onClick={() => setCatsOpen(true)}>{t('common.categories')}</Button>} />
 
       <div className="toolbar">
-        <div className="toolbar-tabs"><Tabs label="북마크 카테고리" items={tabs} value={tab} onChange={setTab} /></div>
-        <div className="toolbar-search"><SearchInput value={query} onChange={setQuery} placeholder="제목, 설명, 링크 검색" label="북마크 검색" /></div>
-        <Segmented label="읽음 상태" value={read} onChange={setRead} items={[{ id: 'all', label: '전체' }, { id: 'unread', label: '안 읽음' }, { id: 'read', label: '읽음' }]} />
+        <div className="toolbar-tabs"><Tabs label={t('bookmark.categoriesLabel')} items={tabs} value={tab} onChange={setTab} /></div>
+        <div className="toolbar-search"><SearchInput value={query} onChange={setQuery} placeholder={t('bookmark.searchPlaceholder')} label={t('bookmark.search')} /></div>
+        <Segmented label={t('bookmark.readState')} value={read} onChange={setRead} items={[{ id: 'all', label: t('common.all') }, { id: 'unread', label: t('bookmark.unread') }, { id: 'read', label: t('bookmark.read') }]} />
       </div>
 
       <div className="page-scroll">
         <form className="quick-add" onSubmit={(e) => void add(e)}>
           <Icon name="link" size={18} />
-          <input aria-label="링크 추가" placeholder="링크를 붙여 넣고 Enter" value={url} onChange={(e) => { setUrl(e.target.value); setAddError(null); }} disabled={adding} />
+          <input aria-label={t('bookmark.addLink')} placeholder={t('bookmark.addPlaceholder')} value={url} onChange={(e) => { setUrl(e.target.value); setAddError(null); }} disabled={adding} />
           {adding && <span className="spinner" style={{ width: 16, height: 16 }} />}
         </form>
         {addError && <p className="field-error" role="alert" style={{ marginBottom: 12 }}>{addError}</p>}
 
         {visible.length === 0 ? (
-          <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? '저장한 링크가 없어요' : '조건에 맞는 북마크가 없어요'} hint="채팅에 링크를 보내면 태리가 제목과 카테고리를 알아서 정리해 줘요." />
+          <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? t('bookmark.emptyNone') : t('bookmark.emptyFiltered')} hint={t('bookmark.emptyHint')} />
         ) : (
           <ul className="bm-grid">
             {visible.map((b) => {
               const cat = bm.categories.find((c) => c.id === b.category_id);
               return (
                 <li key={b.id} className={`bm-card card${b.is_read ? ' bm-read' : ''}`}>
-                  <a className="bm-thumb" href={b.url} target="_blank" rel="noreferrer noopener" aria-label={`${b.title ?? b.url} 열기`}>
+                  <a className="bm-thumb" href={b.url} target="_blank" rel="noreferrer noopener" aria-label={t('bookmark.open', { title: b.title ?? b.url })}>
                     {b.thumbnail ? <img src={b.thumbnail} alt="" loading="lazy" /> : <span className="bm-thumb-ph"><Icon name="link" size={28} /></span>}
                   </a>
                   <div className="bm-body">
                     <div className="row">
-                      {cat ? <Badge>{cat.name}</Badge> : <Badge tone="warning">미분류</Badge>}
-                      {!b.is_read && <Badge tone="info">안 읽음</Badge>}
+                      {cat ? <Badge>{cat.name}</Badge> : <Badge tone="warning">{t('bookmark.uncategorized')}</Badge>}
+                      {!b.is_read && <Badge tone="info">{t('bookmark.unread')}</Badge>}
                     </div>
                     <h3 className="bm-title">{b.title ?? hostOf(b.url)}</h3>
                     {b.description && <p className="muted small bm-desc">{b.description}</p>}
                     <p className="muted small truncate">{hostOf(b.url)}</p>
                   </div>
                   <div className="bm-actions">
-                    <Select aria-label={`${b.title ?? b.url} 카테고리`} className="bm-move" value={b.category_id ?? ''} onChange={(e) => void bm.move(b.id, e.target.value || null)}>
-                      <option value="">미분류</option>
+                    <Select aria-label={t('bookmark.categoryOf', { title: b.title ?? b.url })} className="bm-move" value={b.category_id ?? ''} onChange={(e) => void bm.move(b.id, e.target.value || null)}>
+                      <option value="">{t('bookmark.uncategorized')}</option>
                       {bm.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </Select>
-                    <IconButton icon={b.is_read ? 'book-open' : 'eye'} label={b.is_read ? '안 읽음으로 표시' : '읽음으로 표시'} onClick={() => void bm.setRead(b.id, !b.is_read)} />
-                    <IconButton icon="trash" label={`${b.title ?? b.url} 삭제`} onClick={() => setToDelete(b)} />
+                    <IconButton icon={b.is_read ? 'book-open' : 'eye'} label={b.is_read ? t('bookmark.markUnread') : t('bookmark.markRead')} onClick={() => void bm.setRead(b.id, !b.is_read)} />
+                    <IconButton icon="trash" label={t('bookmark.deleteNamed', { title: b.title ?? b.url })} onClick={() => setToDelete(b)} />
                   </div>
                 </li>
               );
@@ -122,12 +124,13 @@ export function BookmarkScreen() {
       </div>
 
       <BookmarkCategories open={catsOpen} onClose={() => setCatsOpen(false)} />
-      <ConfirmDialog open={!!toDelete} title="북마크를 삭제할까요?" message={toDelete?.title ?? toDelete?.url ?? ''} confirmLabel="삭제" onClose={() => setToDelete(null)} onConfirm={async () => { if (toDelete) await bm.remove(toDelete.id); }} />
+      <ConfirmDialog open={!!toDelete} title={t('bookmark.deleteTitle')} message={toDelete?.title ?? toDelete?.url ?? ''} confirmLabel={t('common.delete')} onClose={() => setToDelete(null)} onConfirm={async () => { if (toDelete) await bm.remove(toDelete.id); }} />
     </div>
   );
 }
 
 function BookmarkCategories({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const bm = useBookmarks();
   const [name, setName] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
@@ -136,40 +139,40 @@ function BookmarkCategories({ open, onClose }: { open: boolean; onClose: () => v
   const [mergeInto, setMergeInto] = useState('');
 
   return (
-    <Modal open={open} title="북마크 카테고리" onClose={onClose} width={460}>
+    <Modal open={open} title={t('bookmark.categoriesTitle')} onClose={onClose} width={460}>
       <div className="row">
-        <Input aria-label="새 카테고리 이름" placeholder="새 카테고리" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} />
-        <Button icon="plus" disabled={!name.trim()} onClick={async () => { await bm.createCategory(name); setName(''); }}>추가</Button>
+        <Input aria-label={t('categories.newName')} placeholder={t('categories.new')} value={name} maxLength={20} onChange={(e) => setName(e.target.value)} />
+        <Button icon="plus" disabled={!name.trim()} onClick={async () => { await bm.createCategory(name); setName(''); }}>{t('common.add')}</Button>
       </div>
       <ul className="cat-list">
         {bm.categories.map((c) => (
           <li key={c.id} className="cat-row">
             {editId === c.id ? (
               <>
-                <Input aria-label="카테고리 이름 수정" autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} />
-                <Button size="sm" variant="primary" onClick={async () => { if (editName.trim()) await bm.renameCategory(c.id, editName); setEditId(null); }}>저장</Button>
+                <Input aria-label={t('categories.editName')} autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} />
+                <Button size="sm" variant="primary" onClick={async () => { if (editName.trim()) await bm.renameCategory(c.id, editName); setEditId(null); }}>{t('common.save')}</Button>
               </>
             ) : mergeId === c.id ? (
               <>
-                <Select aria-label={`${c.name}을(를) 합칠 카테고리`} value={mergeInto} onChange={(e) => setMergeInto(e.target.value)}>
-                  <option value="">합칠 곳 선택</option>
+                <Select aria-label={t('bookmark.mergeTarget', { name: c.name })} value={mergeInto} onChange={(e) => setMergeInto(e.target.value)}>
+                  <option value="">{t('bookmark.mergePick')}</option>
                   {bm.categories.filter((x) => x.id !== c.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </Select>
-                <Button size="sm" variant="primary" disabled={!mergeInto} onClick={async () => { await bm.mergeCategories(c.id, mergeInto); setMergeId(null); setMergeInto(''); }}>합치기</Button>
-                <Button size="sm" variant="ghost" onClick={() => setMergeId(null)}>취소</Button>
+                <Button size="sm" variant="primary" disabled={!mergeInto} onClick={async () => { await bm.mergeCategories(c.id, mergeInto); setMergeId(null); setMergeInto(''); }}>{t('bookmark.merge')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setMergeId(null)}>{t('common.cancel')}</Button>
               </>
             ) : (
               <>
-                <span className="grow">{c.name} <span className="muted small">{bm.bookmarks.filter((b) => b.category_id === c.id).length}개</span></span>
-                <IconButton icon="edit" label={`${c.name} 이름 바꾸기`} onClick={() => { setEditId(c.id); setEditName(c.name); }} />
-                <Button size="sm" variant="ghost" disabled={bm.categories.length < 2} onClick={() => setMergeId(c.id)}>합치기</Button>
-                <IconButton icon="trash" label={`${c.name} 삭제`} onClick={() => void bm.removeCategory(c.id)} />
+                <span className="grow">{c.name} <span className="muted small">{t('bookmark.countSuffix', { count: bm.bookmarks.filter((b) => b.category_id === c.id).length })}</span></span>
+                <IconButton icon="edit" label={t('categories.rename', { name: c.name })} onClick={() => { setEditId(c.id); setEditName(c.name); }} />
+                <Button size="sm" variant="ghost" disabled={bm.categories.length < 2} onClick={() => setMergeId(c.id)}>{t('bookmark.merge')}</Button>
+                <IconButton icon="trash" label={t('categories.deleteNamed', { name: c.name })} onClick={() => void bm.removeCategory(c.id)} />
               </>
             )}
           </li>
         ))}
       </ul>
-      <p className="field-hint">카테고리를 지우면 그 안의 북마크는 '미분류'가 돼요.</p>
+      <p className="field-hint">{t('bookmark.categoryDeleteHint')}</p>
     </Modal>
   );
 }

@@ -1,4 +1,5 @@
-import type { Engine } from '@tarry/shared';
+import type { Engine, Language } from '@tarry/shared';
+import { rt } from '../i18n.js';
 import type { ToolContext } from '../tools/types.js';
 
 /** What adapters need from the run's event producer (see RunEmitter). */
@@ -35,6 +36,8 @@ export interface AdapterInput {
   /** In-process tools for engines without MCP (Ollama). */
   tools: ToolContext | null;
   signal: AbortSignal;
+  /** Language of text shown to the user (errors, summaries). Default Korean. */
+  lang?: Language;
 }
 
 export interface AdapterResult {
@@ -74,8 +77,8 @@ export interface EngineAdapter {
 }
 
 /** Cut long tool output before it is streamed (the full text stays with the engine). */
-export function clip(text: string, max = 16_000): string {
-  return text.length > max ? `${text.slice(0, max)}\n…[${text.length - max}자 생략]` : text;
+export function clip(text: string, max = 16_000, lang?: Language): string {
+  return text.length > max ? `${text.slice(0, max)}${rt(lang, 'clipped', { n: text.length - max })}` : text;
 }
 
 export const TARRY_TOOL_PREFIX = 'mcp__tarry__';

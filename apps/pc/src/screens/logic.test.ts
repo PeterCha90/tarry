@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { filterBookmarks, hostOf } from './bookmark/BookmarkScreen';
 import { eventsOnDay, layoutDay, monthMatrix, rangeLabel, weekDays } from './calendar/calendarLogic';
 import { ALL_TAB, PAGE_SIZE, countByCategory, dueTone, paginate, selectTodos } from './todo/todoLogic';
-import { formatWhenKo } from '../lib/format';
+import { formatWhen } from '../lib/format';
+import { i18n } from '../i18n';
 
 const todo = (id: string, o: Partial<Todo> = {}): Todo => ({
   id, user_id: 'u', category_id: null, title: id, due_at: null, done: false, done_at: null,
@@ -144,10 +145,19 @@ describe('todo pagination', () => {
 describe('memory dates', () => {
   const now = new Date(2026, 11, 7, 22, 0);
   it('says today / yesterday with the time, and the year only for another year', () => {
-    expect(formatWhenKo(new Date(2026, 11, 7, 16, 45).toISOString(), now)).toBe('오늘 오후 4:45');
-    expect(formatWhenKo(new Date(2026, 11, 6, 9, 5).toISOString(), now)).toBe('어제 오전 9:05');
-    expect(formatWhenKo(new Date(2026, 11, 5, 12, 0).toISOString(), now)).toBe('12월 5일 (토) 오후 12:00');
-    expect(formatWhenKo(new Date(2025, 11, 31, 23, 0).toISOString(), new Date(2026, 0, 1, 1, 0))).toBe('2025년 12월 31일 (수)');
-    expect(formatWhenKo('nope', now)).toBeNull();
+    expect(formatWhen(new Date(2026, 11, 7, 16, 45).toISOString(), now)).toBe('오늘 오후 4:45');
+    expect(formatWhen(new Date(2026, 11, 6, 9, 5).toISOString(), now)).toBe('어제 오전 9:05');
+    expect(formatWhen(new Date(2026, 11, 5, 12, 0).toISOString(), now)).toBe('12월 5일 (토) 오후 12:00');
+    expect(formatWhen(new Date(2025, 11, 31, 23, 0).toISOString(), new Date(2026, 0, 1, 1, 0))).toBe('2025년 12월 31일 (수)');
+    expect(formatWhen('nope', now)).toBeNull();
+  });
+  it('follows the UI language', async () => {
+    await i18n.changeLanguage('en');
+    try {
+      expect(formatWhen(new Date(2026, 11, 7, 16, 45).toISOString(), now)).toBe('Today 4:45 PM');
+      expect(formatWhen(new Date(2025, 11, 31, 23, 0).toISOString(), now)).toBe('Wed, Dec 31, 2025');
+    } finally {
+      await i18n.changeLanguage('ko');
+    }
   });
 });

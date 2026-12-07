@@ -5,6 +5,7 @@ import { formatBytes } from '../format.js';
 import { Icon } from '../icons.js';
 import { Children, Node } from '../node.js';
 import { UiButton, UiSwitch } from '../ui.js';
+import { useI18n } from '../i18n.js';
 
 // ---------------------------------------------------------------- buttons
 
@@ -39,11 +40,12 @@ export function IconButton({ c }: { c: ComponentOf<'IconButton'> }) {
 // ---------------------------------------------------------------- field plumbing
 
 function Field({ id, label, required, children }: { id: string; label: string; required?: boolean | undefined; children: ReactNode }) {
+  const { tx } = useI18n();
   return (
     <div className="a2-field">
       <label htmlFor={id} className="a2-label">
         {label}
-        {required && <span className="a2-required"> (필수)</span>}
+        {required && <span className="a2-required">{tx.required}</span>}
       </label>
       {children}
     </div>
@@ -217,10 +219,11 @@ export function RadioList({ c }: { c: ComponentOf<'RadioList'> }) {
 }
 
 export function SegmentedControl({ c }: { c: ComponentOf<'SegmentedControl'> }) {
+  const { tx } = useI18n();
   const name = useId();
   const [value, set] = useBinding<string>(c.bind);
   return (
-    <div className="a2-segmented" role="radiogroup" aria-label="선택">
+    <div className="a2-segmented" role="radiogroup" aria-label={tx.select}>
       {c.options.map((o) => (
         <label key={o.value} className={`a2-segment${value === o.value ? ' a2-segment-on' : ''}`}>
           <input type="radio" className="a2-sr-only" name={name} checked={value === o.value} onChange={() => set(o.value)} />
@@ -232,13 +235,14 @@ export function SegmentedControl({ c }: { c: ComponentOf<'SegmentedControl'> }) 
 }
 
 export function Select({ c }: { c: ComponentOf<'Select'> }) {
+  const { tx } = useI18n();
   const id = useId();
   const [value, set] = useBinding<string>(c.bind);
   return (
     <Field id={id} label={c.label}>
       <select id={id} className="a2-input" value={value ?? ''} onChange={(e) => set(e.target.value)}>
         <option value="" disabled>
-          선택하세요
+          {tx.selectPlaceholder}
         </option>
         {c.options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -330,6 +334,7 @@ export function DateTimeInput({ c }: { c: ComponentOf<'DateTimeInput'> }) {
 
 /** Stored as `{ start: 'YYYY-MM-DD', end: 'YYYY-MM-DD' }`. */
 export function DateRangeInput({ c }: { c: ComponentOf<'DateRangeInput'> }) {
+  const { tx } = useI18n();
   const startId = useId();
   const endId = useId();
   const [value, set] = useBinding<{ start?: string; end?: string }>(c.bind);
@@ -346,14 +351,14 @@ export function DateRangeInput({ c }: { c: ComponentOf<'DateRangeInput'> }) {
       <div className="a2-row a2-gap-sm a2-align-center a2-wrap">
         <div className="a2-field">
           <label htmlFor={startId} className="a2-caption a2-muted">
-            시작
+            {tx.start}
           </label>
           <input id={startId} className="a2-input" type="date" value={start} max={end || undefined} onChange={(e) => update({ start: e.target.value, end })} />
         </div>
         <span aria-hidden="true">~</span>
         <div className="a2-field">
           <label htmlFor={endId} className="a2-caption a2-muted">
-            종료
+            {tx.end}
           </label>
           <input id={endId} className="a2-input" type="date" value={end} min={start || undefined} onChange={(e) => update({ start, end: e.target.value })} />
         </div>

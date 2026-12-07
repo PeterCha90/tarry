@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, View, type GestureResponderEvent } from 'react-native';
 import { router } from 'expo-router';
+import { agentName, useTr } from '@/i18n';
 import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
 import { useActiveConversationId } from '@/state/app';
 import { useTheme } from '@/theme';
@@ -15,8 +16,6 @@ import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { engineLabel } from '@/lib/engines';
 import { useToast } from '@/ui/Toast';
 
-const SUGGESTIONS = ['내일 오후 3시에 치과 일정 잡아줘', '금요일까지 보고서 쓰기', 'https://react.dev/blog 나중에 읽을래'];
-
 export default function ChatTab() {
   const conversationId = useActiveConversationId();
   return (
@@ -28,6 +27,8 @@ export default function ChatTab() {
 
 function ChatView({ conversationId }: { conversationId: string }) {
   const t = useTheme();
+  const tr = useTr();
+  const suggestions = [tr('chat.suggestion1'), tr('chat.suggestion2'), tr('chat.suggestion3')];
   const toast = useToast();
   const chat = useChat(conversationId);
   const core = useCoreStatus();
@@ -41,7 +42,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const gaze = useRef(createGazeSource()).current;
   const onTouch = (e: GestureResponderEvent) => gaze.set({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
 
-  const identity: AgentIdentity = useMemo(() => ({ name: agent.name, presetId: agent.preset_id, imageUrl: agent.image_url }), [agent]);
+  const agentLabel = agentName(agent.name);
+  const identity: AgentIdentity = useMemo(() => ({ name: agentLabel, presetId: agent.preset_id, imageUrl: agent.image_url }), [agent, agentLabel]);
   // Inverted list: newest first.
   const data = useMemo(() => [...chat.messages].reverse(), [chat.messages]);
   const offline = !core.online && !isNotes;
@@ -57,17 +59,17 @@ function ChatView({ conversationId }: { conversationId: string }) {
         ) : null}
         <View style={{ flex: 1 }}>
           <AppText variant="h4" numberOfLines={1}>
-            {isNotes ? '메모장' : agent.name}
+            {isNotes ? tr('chat.notes') : agentLabel}
           </AppText>
           {isNotes ? (
             <AppText variant="caption" tone="muted" testID="notes-subtitle">
-              나만 보는 메모장이에요. 태리는 여기서 답하지 않아요.
+              {tr('chat.notesSubtitle')}
             </AppText>
           ) : (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             <View testID="core-dot" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: offline ? t.status.offline : t.status.online }} />
             <AppText variant="caption" tone="muted" testID="core-status-text">
-              {!core.hasCore ? '연결된 PC 없음' : offline ? 'PC 오프라인' : 'PC 온라인'}
+              {!core.hasCore ? tr('chat.noPc') : offline ? tr('chat.pcOffline') : tr('chat.pcOnline')}
             </AppText>
           </View>
           )}
@@ -76,7 +78,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
         <PressableScale
           testID="engine-button"
           accessibilityRole="button"
-          accessibilityLabel={`AI 엔진 선택, 현재 ${engineLabel(core.engine)}`}
+          accessibilityLabel={tr('chat.engineButton', { engine: engineLabel(core.engine) })}
           onPress={() => setEngineOpen(true)}
           haptics
           style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: t.radius.full, backgroundColor: t.colors.surface, borderWidth: 1, borderColor: t.colors.border }}
@@ -88,7 +90,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
           <Icon name="chevron-down" size={14} color={t.colors.textMuted} />
         </PressableScale>
         )}
-        <IconButton name="albums-outline" label="대화 목록" onPress={() => router.push('/conversations')} testID="conversations-button" />
+        <IconButton name="albums-outline" label={tr('chat.conversations')} onPress={() => router.push('/conversations')} testID="conversations-button" />
       </View>
 
       {offline ? (
@@ -98,8 +100,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
             icon="cloud-offline-outline"
             text={
               !core.hasCore
-                ? '연결된 PC가 없어요. 설정에서 PC와 연결해 주세요'
-                : `PC가 오프라인이에요${core.queueLength > 0 ? ` · 대기 중 ${core.queueLength}건` : ''}. 요청은 PC가 켜지면 순서대로 처리돼요`
+                ? tr('chat.bannerNoPc')
+                : tr('chat.bannerOffline', { queue: core.queueLength > 0 ? tr('chat.bannerQueue', { count: core.queueLength }) : '' })
             }
           />
         </View>
@@ -120,16 +122,16 @@ function ChatView({ conversationId }: { conversationId: string }) {
             {isNotes ? (
               <>
                 <Icon name="pin" size={48} color={t.colors.primary} />
-                <AppText variant="h3">나에게 남기는 메모</AppText>
+                <AppText variant="h3">{tr('chat.notesEmptyTitle')}</AppText>
                 <AppText tone="muted" style={{ textAlign: 'center' }}>
-                  글이나 파일을 올려 두면 내 모든 기기에서 볼 수 있어요.
+                  {tr('chat.notesEmptyBody')}
                 </AppText>
               </>
             ) : (
               <>
-                <AppText variant="h3">무엇을 도와드릴까요?</AppText>
+                <AppText variant="h3">{tr('chat.emptyTitle')}</AppText>
                 <View style={{ gap: t.spacing.sm, alignItems: 'center' }}>
-                  {SUGGESTIONS.map((s) => (
+                  {suggestions.map((s) => (
                     <Chip key={s} label={s} onPress={() => void chat.send(s)} />
                   ))}
                 </View>
@@ -138,11 +140,11 @@ function ChatView({ conversationId }: { conversationId: string }) {
           </View>
         }
       />
-      {isNotes ? null : <FloatingAgent name={agent.name} presetId={agent.preset_id} imageUrl={agent.image_url} gaze={gaze} />}
+      {isNotes ? null : <FloatingAgent name={agentLabel} presetId={agent.preset_id} imageUrl={agent.image_url} gaze={gaze} />}
       </View>
 
       <Composer
-        {...(isNotes ? { placeholder: '나에게 메모 남기기' } : {})}
+        {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
         onSend={async (text, attachments) => {
           const res = await chat.send(text, { attachments, ...(isNotes ? {} : { engine: core.engine ?? undefined }) });
           if (!res.ok) toast.show({ message: res.error, tone: 'danger' });

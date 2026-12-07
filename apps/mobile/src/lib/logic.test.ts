@@ -37,7 +37,7 @@ describe('format', () => {
 
 describe('plan message (NOTI-9)', () => {
   it('shows remaining time when reminders were skipped', () => {
-    const plan = { schedule: [], skippedCount: 1, remainingText: '1시간 뒤 마감이에요', targetPassed: false };
+    const plan = { schedule: [], skippedCount: 1, remainingText: '1시간 뒤 마감이에요', remainingMs: 3_600_000, targetPassed: false };
     expect(planMessage('할 일을 추가했어요', plan)).toBe('1시간 뒤 마감이에요 · 이미 지난 알림 1개는 건너뛰었어요.');
     expect(planMessage('할 일을 추가했어요', { ...plan, skippedCount: 0, schedule: [{ offset_min: 120, fire_at: 'x' }] })).toBe('할 일을 추가했어요 · 알림 1개를 예약했어요');
     expect(planMessage('끝', null)).toBe('끝');

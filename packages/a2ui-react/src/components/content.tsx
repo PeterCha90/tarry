@@ -16,6 +16,7 @@ import {
   UiHeading,
   UiQuote,
 } from '../ui.js';
+import { dictionaries, useI18n, useLanguage, type Language } from '../i18n.js';
 
 const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
 
@@ -37,7 +38,9 @@ const MD_DISALLOWED = ['img', 'iframe', 'script', 'style', 'object', 'embed'];
  * http(s) links only. `onOpenUrl` opens links outside a surface (e.g. the desktop shell's browser);
  * inside a surface links go through the surface's `open.url` action instead.
  */
-export function MarkdownText({ content, onOpenUrl, theme }: { content: string; onOpenUrl?: (url: string) => void; theme?: ThemeSetting }) {
+export function MarkdownText({ content, onOpenUrl, theme, language }: { content: string; onOpenUrl?: (url: string) => void; theme?: ThemeSetting; language?: Language }) {
+  const ctxLang = useLanguage();
+  const tx = dictionaries[language ?? ctxLang];
   // outside a surface nothing sets the --a2-* variables: pass `theme` to bring them along
   const resolved = useResolvedTheme(theme ?? 'system');
   return (
@@ -65,7 +68,7 @@ export function MarkdownText({ content, onOpenUrl, theme }: { content: string; o
             );
           },
           table: ({ children }) => (
-            <div className="a2-table-wrap" tabIndex={0} role="region" aria-label="표">
+            <div className="a2-table-wrap" tabIndex={0} role="region" aria-label={tx.table}>
               <table className="a2-table">{children}</table>
             </div>
           ),
@@ -86,6 +89,7 @@ export function Code({ c }: { c: ComponentOf<'Code'> }) {
 }
 
 export function CodeBlock({ c }: { c: ComponentOf<'CodeBlock'> }) {
+  const { tx } = useI18n();
   const code = str(useDyn(c.code));
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -100,9 +104,9 @@ export function CodeBlock({ c }: { c: ComponentOf<'CodeBlock'> }) {
   return (
     <figure className="a2-codeblock">
       <figcaption className="a2-codeblock-head">
-        <span className="a2-mono a2-caption">{c.filename ?? c.language ?? '코드'}</span>
-        <button type="button" className="a2-link-btn" onClick={copy} aria-label="코드 복사">
-          {copied ? '복사됨' : '복사'}
+        <span className="a2-mono a2-caption">{c.filename ?? c.language ?? tx.code}</span>
+        <button type="button" className="a2-link-btn" onClick={copy} aria-label={tx.copyCode}>
+          {copied ? tx.copied : tx.copy}
         </button>
       </figcaption>
       <pre tabIndex={0}>
@@ -113,12 +117,13 @@ export function CodeBlock({ c }: { c: ComponentOf<'CodeBlock'> }) {
 }
 
 export function Image({ c }: { c: ComponentOf<'Image'> }) {
+  const { tx } = useI18n();
   const [failed, setFailed] = useState(false);
   const aspect = (c.aspect ?? '16:9').replace(':', ' / ');
   if (failed) {
     return (
       <span className="a2-fallback" role="img" aria-label={c.alt}>
-        이미지를 불러오지 못했어요: {c.alt}
+        {tx.imageFailed}: {c.alt}
       </span>
     );
   }
@@ -134,10 +139,11 @@ export function Avatar({ c }: { c: ComponentOf<'Avatar'> }) {
 }
 
 export function AvatarGroup({ c }: { c: ComponentOf<'AvatarGroup'> }) {
+  const { tx } = useI18n();
   const max = c.max ?? 4;
   const extra = c.people.length - max;
   return (
-    <div className="a2-row a2-gap-sm a2-align-center" role="group" aria-label={`${c.people.length}명`}>
+    <div className="a2-row a2-gap-sm a2-align-center" role="group" aria-label={tx.peopleCount(c.people.length)}>
       <UiAvatarGroup people={c.people} max={max} />
       {extra > 0 && <span className="a2-caption a2-muted">+{extra}</span>}
     </div>
@@ -149,6 +155,7 @@ export function Badge({ c }: { c: ComponentOf<'Badge'> }) {
 }
 
 export function Chip({ c }: { c: ComponentOf<'Chip'> }) {
+  const { tx } = useI18n();
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
   return (
@@ -156,7 +163,7 @@ export function Chip({ c }: { c: ComponentOf<'Chip'> }) {
       {c.icon && <SvgIcon name={c.icon} size={14} />}
       <span>{c.text}</span>
       {c.removable && (
-        <button type="button" className="a2-chip-x" aria-label={`${c.text} 제거`} onClick={() => setHidden(true)}>
+        <button type="button" className="a2-chip-x" aria-label={tx.removeItem(c.text)} onClick={() => setHidden(true)}>
           <SvgIcon name="close" size={12} />
         </button>
       )}
@@ -177,13 +184,14 @@ export function Link({ c }: { c: ComponentOf<'Link'> }) {
 }
 
 export function Timestamp({ c }: { c: ComponentOf<'Timestamp'> }) {
+  const { lang } = useI18n();
   const now = useNow(30_000);
   const d = parseDate(c.value);
   if (!d) return <span className="a2-muted">{c.value}</span>;
   const format = c.format ?? 'relative';
-  const text = format === 'relative' ? formatRelative(d, now) : format === 'date' ? formatDate(d) : formatDateTime(d);
+  const text = format === 'relative' ? formatRelative(d, now, lang) : format === 'date' ? formatDate(d, lang) : formatDateTime(d, lang);
   return (
-    <time className="a2-text a2-text-caption a2-muted" dateTime={d.toISOString()} title={formatDateTime(d)}>
+    <time className="a2-text a2-text-caption a2-muted" dateTime={d.toISOString()} title={formatDateTime(d, lang)}>
       {text}
     </time>
   );

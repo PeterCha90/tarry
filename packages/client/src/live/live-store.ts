@@ -10,6 +10,7 @@ import { isPlainObject } from '../util.js';
 import { applyPatch, type PatchOp } from './json-patch.js';
 import { newLiveRun, reduceRun, type LiveRun } from './run-state.js';
 import { RunSequencer } from './sequencer.js';
+import type { Language } from '@tarry/shared';
 
 type RawEvent = Record<string, unknown> & { type: string };
 
@@ -34,6 +35,8 @@ export interface LiveStoreOptions {
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   onProblem?: (message: string, detail?: unknown) => void;
+  /** Language of fallback texts (run errors without a message). Default Korean. */
+  language?: () => Language;
 }
 
 interface Item {
@@ -172,7 +175,7 @@ export class LiveChatStore {
     }
 
     const prev = this.snapshot.runs[runId];
-    const run = reduceRun(prev ?? newLiveRun(runId), event, seq);
+    const run = reduceRun(prev ?? newLiveRun(runId), event, seq, this.opts.language?.());
     let runs: Record<string, LiveRun> = { ...this.snapshot.runs, [runId]: run };
     let order = prev ? this.snapshot.order : [...this.snapshot.order, runId];
     if (order.length > this.maxRuns) {

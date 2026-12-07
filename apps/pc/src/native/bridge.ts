@@ -4,6 +4,7 @@
  * - `createBrowserNative()` is a pure-JS stand-in so the app (and tests/screenshots) run in a
  *   plain browser. It never persists secrets.
  */
+import { t as tr } from '../i18n';
 import { generateKeyPair, publicKeyFromSecret, type Engine, type MemoryStatus } from '@tarry/shared';
 
 export interface EngineInfo {
@@ -105,6 +106,8 @@ export interface NativeApi {
   setAppIcon(spec: AppIconSpec): Promise<void>;
   /** Restore the default app icon. */
   resetAppIcon(): Promise<void>;
+  /** Tray menu language ('ko' | 'en'); remembered by Rust so the tray is right at the next start. */
+  setTrayLanguage(lang: 'ko' | 'en'): Promise<void>;
 }
 
 /** Map ai-memory snapshot to the shared MemoryStatus enum. */
@@ -141,7 +144,15 @@ export async function createTauriNative(): Promise<NativeApi> {
     recoveryVerify: (indices, words) => invoke('recovery_verify', { indices, words }),
     recoveryCommit: () => invoke('recovery_commit'),
     recoveryDiscard: () => invoke('recovery_discard'),
-    recoveryRestore: (typed) => invoke('recovery_restore', { typed }),
+    recoveryRestore: async (typed) => {
+      try {
+        await invoke('recovery_restore', { typed });
+      } catch (e) {
+        // Rust reports these in Korean; show them in the UI language
+        const raw = e instanceof Error ? e.message : String(e);
+        throw new Error(raw.includes('길이') ? tr('native.recoveryLength') : raw.includes('형식') ? tr('native.recoveryFormat') : raw);
+      }
+    },
 
     detectEngines: () => invoke('engines_detect'),
 
@@ -182,6 +193,7 @@ export async function createTauriNative(): Promise<NativeApi> {
         ? invoke('set_app_icon_preset', { presetId: spec.presetId })
         : invoke('set_app_icon_image', spec.imageBytes),
     resetAppIcon: () => invoke('reset_app_icon'),
+    setTrayLanguage: (lang) => invoke('set_tray_language', { lang }),
   };
 }
 
@@ -274,7 +286,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     platform: async () => 'macos',
     engineKeyExists: async (e) => keys.has(e),
     setEngineKey: async (e, v) => {
-      if (!v.trim()) throw new Error('빈 키는 저장할 수 없어요');
+      if (!v.trim()) throw new Error(tr('native.emptyKey'));
       keys.add(e);
     },
     deleteEngineKey: async (e) => void keys.delete(e),
@@ -292,12 +304,12 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       return { groups: pendingGroups, challenge: pickTwoDistinct(pendingGroups.length) };
     },
     recoveryVerify: async (indices, words) => {
-      if (!pending) throw new Error('확인할 복구 키가 없어요');
+      if (!pending) throw new Error(tr('native.noPendingRecovery'));
       if (indices.length !== words.length || indices.length === 0) throw new Error('indices and words must match');
       return indices.every((i, n) => pendingGroups[i]?.toLowerCase() === (words[n] ?? '').trim().toLowerCase());
     },
     recoveryCommit: async () => {
-      if (!pending) throw new Error('확인할 복구 키가 없어요');
+      if (!pending) throw new Error(tr('native.noPendingRecovery'));
       pending = null;
       pendingGroups = [];
     },
@@ -307,7 +319,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     },
     recoveryRestore: async (typed) => {
       const cleaned = typed.replace(/[\s-]/g, '');
-      if (cleaned.length !== 52) throw new Error('복구 키 길이가 올바르지 않아요');
+      if (cleaned.length !== 52) throw new Error(tr('native.recoveryLength'));
     },
 
     detectEngines: async () => engines,
@@ -334,7 +346,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     },
 
     memoryStart: async () => {
-      setMemory({ status: 'unavailable', port: null, mcpUrl: null, binary: null, message: '브라우저 미리보기에서는 ai-memory를 쓸 수 없어요' });
+      setMemory({ status: 'unavailable', port: null, mcpUrl: null, binary: null, message: tr('native.memoryPreview') });
       return memory;
     },
     memoryStop: async () => {
@@ -369,6 +381,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     resetAppIcon: async () => {
       opts.onAppIcon?.(null);
     },
+    setTrayLanguage: async () => {},
   };
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Badge, Banner, Button, Spinner, StatusDot, Switch, errMessage, useToast } from '../../components/ui';
 import { useCoreStatus, useSettings, useAuth } from '../../data/hooks';
 import { useRuntimeView } from '../../data/live/LiveContext';
@@ -6,24 +7,25 @@ import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import type { EngineInfo, MemorySnapshot, RuntimeSnapshot } from '../../native/bridge';
 
-const RUNTIME_LABEL: Record<RuntimeSnapshot['state'], { text: string; status: 'online' | 'offline' | 'busy' | 'error' }> = {
-  revoked: { text: '해제됨', status: 'error' },
-  ready: { text: '실행 중', status: 'online' },
-  starting: { text: '시작하는 중', status: 'busy' },
-  stopped: { text: '멈춤', status: 'offline' },
-  error: { text: '오류', status: 'error' },
-};
+const RUNTIME_LABEL = {
+  revoked: { text: 'runtimeState.revoked', status: 'error' },
+  ready: { text: 'runtimeState.ready', status: 'online' },
+  starting: { text: 'memoryStatus.starting', status: 'busy' },
+  stopped: { text: 'runtimeState.stopped', status: 'offline' },
+  error: { text: 'memoryStatus.error', status: 'error' },
+} as const satisfies Record<RuntimeSnapshot['state'], { text: string; status: 'online' | 'offline' | 'busy' | 'error' }>;
 
-const MEMORY_LABEL: Record<MemorySnapshot['status'], string> = {
-  ready: '켜짐',
-  starting: '시작하는 중',
-  off: '꺼짐',
-  unavailable: '사용할 수 없음',
-  error: '오류',
-};
+const MEMORY_LABEL = {
+  ready: 'memoryStatus.on',
+  starting: 'memoryStatus.starting',
+  off: 'memoryStatus.off',
+  unavailable: 'memoryStatus.unavailable',
+  error: 'memoryStatus.error',
+} as const satisfies Record<MemorySnapshot['status'], string>;
 
 /** Runtime sidecar + engine + ai-memory + autostart controls for the Core PC. */
 export function CoreSection() {
+  const { t } = useTranslation();
   const native = useNative();
   const core = useCoreStatus();
   const settings = useSettings();
@@ -86,37 +88,37 @@ export function CoreSection() {
   return (
     <div className="stack">
       {error && <Banner tone="danger" icon="alert">{error}</Banner>}
-      {view?.phase === 'revoked' && <Banner tone="warning" icon="alert" title="이 PC는 Core에서 해제됐어요">다른 기기에서 Core를 강제로 해제해서 런타임이 멈췄어요. 이 PC를 다시 Core로 쓰려면 설정을 처음부터 진행해 주세요.</Banner>}
-      {view?.phase === 'error' && view.error && <Banner tone="danger" icon="alert" title="런타임에 문제가 생겼어요">{view.error}</Banner>}
+      {view?.phase === 'revoked' && <Banner tone="warning" icon="alert" title={t('onboarding.revokedTitle')}>{t('core.revokedBody')}</Banner>}
+      {view?.phase === 'error' && view.error && <Banner tone="danger" icon="alert" title={t('core.runtimeProblem')}>{view.error}</Banner>}
 
       <div className="setting-row">
         <div className="grow">
-          <div className="row"><strong>에이전트 런타임</strong>{rt && <span className="row small"><StatusDot status={rt.status} />{rt.text}</span>}</div>
-          <p className="muted small">AI 요청을 받아 엔진을 실행하는 프로그램이에요. Core PC에서만 돌아가요.</p>
+          <div className="row"><strong>{t('core.runtime')}</strong>{rt && <span className="row small"><StatusDot status={rt.status} />{t(rt.text)}</span>}</div>
+          <p className="muted small">{t('core.runtimeHint')}</p>
         </div>
         <div className="row">
           {runtime?.running ? (
             <>
-              <Button size="sm" loading={busy === 'restart'} onClick={() => void act('restart', () => native.runtimeRestart(), '런타임을 다시 시작했어요')}>다시 시작</Button>
-              <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void act('stop', () => native.runtimeStop(), '런타임을 멈췄어요')}>멈추기</Button>
+              <Button size="sm" loading={busy === 'restart'} onClick={() => void act('restart', () => native.runtimeRestart(), t('core.restarted'))}>{t('core.restart')}</Button>
+              <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void act('stop', () => native.runtimeStop(), t('core.stopped'))}>{t('core.stop')}</Button>
             </>
           ) : (
-            <Button size="sm" variant="primary" loading={busy === 'start'} onClick={() => void act('start', () => native.runtimeStart({ userId, engine: core.engine }), '런타임을 시작했어요')}>시작</Button>
+            <Button size="sm" variant="primary" loading={busy === 'start'} onClick={() => void act('start', () => native.runtimeStart({ userId, engine: core.engine }), t('core.started'))}>{t('core.start')}</Button>
           )}
         </div>
       </div>
 
       <div className="setting-col">
         <div className="row-between">
-          <strong>감지된 AI 도구</strong>
-          <Button size="sm" variant="ghost" icon="refresh" onClick={() => void detect()}>다시 찾기</Button>
+          <strong>{t('core.detected')}</strong>
+          <Button size="sm" variant="ghost" icon="refresh" onClick={() => void detect()}>{t('onboarding.engines.rescan')}</Button>
         </div>
-        {engines === null ? <div className="row muted"><Spinner /> 찾는 중...</div> : (
+        {engines === null ? <div className="row muted"><Spinner /> {t('core.searching')}</div> : (
           <ul className="engine-mini">
             {engines.map((e) => (
               <li key={e.id} className="row">
                 <span className="grow">{ENGINE_LABEL[e.id]} <span className="muted small">{e.version ?? ''}</span></span>
-                <Badge tone={e.installed ? 'success' : 'neutral'}>{e.installed ? '설치됨' : '없음'}</Badge>
+                <Badge tone={e.installed ? 'success' : 'neutral'}>{e.installed ? t('onboarding.engines.installed') : t('core.absent')}</Badge>
               </li>
             ))}
           </ul>
@@ -125,11 +127,11 @@ export function CoreSection() {
 
       <div className="setting-row">
         <div className="grow">
-          <div className="row"><strong>기억 (ai-memory)</strong><Badge tone={memory?.status === 'ready' ? 'success' : memory?.status === 'error' ? 'danger' : 'neutral'}>{memory ? MEMORY_LABEL[memory.status] : '확인 중'}</Badge></div>
-          <p className="muted small">{memory?.message ?? '127.0.0.1에서만 열리고, 토큰으로 보호돼요.'}</p>
+          <div className="row"><strong>{t('onboarding.engines.memory')}</strong><Badge tone={memory?.status === 'ready' ? 'success' : memory?.status === 'error' ? 'danger' : 'neutral'}>{memory ? t(MEMORY_LABEL[memory.status]) : t('core.checking')}</Badge></div>
+          <p className="muted small">{memory?.message ?? t('core.memoryHint')}</p>
         </div>
         <Switch
-          label="기억 켜기"
+          label={t('memory.enable')}
           checked={memOn}
           disabled={busy === 'memory'}
           onChange={(v) => void act('memory', async () => {
@@ -142,10 +144,10 @@ export function CoreSection() {
 
       <div className="setting-row">
         <div className="grow">
-          <strong>로그인할 때 자동으로 시작</strong>
-          <p className="muted small">PC를 켜면 Tarry가 트레이에서 조용히 시작돼요. Core가 꺼져 있지 않게 해 줘요.</p>
+          <strong>{t('core.autostart')}</strong>
+          <p className="muted small">{t('core.autostartHint')}</p>
         </div>
-        <Switch label="자동 시작" checked={settings.autoStartOnLogin} onChange={(v) => void native.setAutostart(v).then(() => settings.setAutoStart(v)).catch((e) => setError(errMessage(e)))} />
+        <Switch label={t('core.autostartLabel')} checked={settings.autoStartOnLogin} onChange={(v) => void native.setAutostart(v).then(() => settings.setAutoStart(v)).catch((e) => setError(errMessage(e)))} />
       </div>
     </div>
   );

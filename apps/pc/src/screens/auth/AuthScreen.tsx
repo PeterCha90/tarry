@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DOG_PRESETS } from '../../assets/dogs';
 import { Icon } from '../../components/Icon';
 import { Avatar, Button, Field, Input, Segmented, errMessage } from '../../components/ui';
@@ -11,6 +12,7 @@ type Method = 'password' | 'otp';
 const RESEND_SECONDS = 30;
 
 export function AuthScreen() {
+  const { t } = useTranslation();
   const auth = useAuth();
   const client = useTarryClient();
   const [mode, setMode] = useState<Mode>('signIn');
@@ -26,8 +28,8 @@ export function AuthScreen() {
 
   useEffect(() => {
     if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
   }, [cooldown]);
 
   const reset = () => {
@@ -52,7 +54,7 @@ export function AuthScreen() {
       await auth.requestOtp(email.trim());
       setOtpSent(true);
       setCooldown(RESEND_SECONDS);
-      setNotice(`${email.trim()}로 6자리 코드를 보냈어요`);
+      setNotice(t('auth.codeSent', { email: email.trim() }));
     });
 
   function onSubmit(e: FormEvent) {
@@ -67,7 +69,7 @@ export function AuthScreen() {
           setOtpSent(true);
           setCode('');
           setCooldown(RESEND_SECONDS);
-          setNotice(`${email.trim()}로 보낸 메일의 6자리 코드를 입력해 가입을 마쳐 주세요`);
+          setNotice(t('auth.finishSignUp', { email: email.trim() }));
         }
       });
     } else if (method === 'password') {
@@ -79,7 +81,7 @@ export function AuthScreen() {
     }
   }
 
-  const submitLabel = mode === 'signUp' ? '가입하기' : method === 'password' ? '로그인' : otpSent ? '코드 확인' : '인증 코드 받기';
+  const submitLabel = mode === 'signUp' ? t('auth.signUpSubmit') : method === 'password' ? t('auth.signIn') : otpSent ? t('auth.verifyCode') : t('auth.getCode');
 
   return (
     <div className="auth">
@@ -89,42 +91,42 @@ export function AuthScreen() {
             <Avatar key={d.id} presetId={d.id} size={i === 2 ? 96 : 68} />
           ))}
         </div>
-        <h2>안녕하세요, 태리예요</h2>
-        <p>할 일, 북마크, 일정을 대신 챙기고<br />내 PC의 AI에게 일을 맡겨 주는 나만의 비서예요.</p>
+        <h2>{t('auth.heroTitle')}</h2>
+        <p>{t('auth.heroLine1')}<br />{t('auth.heroLine2')}</p>
         <ul className="auth-points">
-          <li><Icon name="check" size={16} /> 모든 기기에서 같은 대화를 이어가요</li>
-          <li><Icon name="check" size={16} /> 기억은 내 PC에만 저장돼요</li>
-          <li><Icon name="check" size={16} /> PC가 꺼져 있어도 요청은 쌓아 둬요</li>
+          <li><Icon name="check" size={16} /> {t('auth.point1')}</li>
+          <li><Icon name="check" size={16} /> {t('auth.point2')}</li>
+          <li><Icon name="check" size={16} /> {t('auth.point3')}</li>
         </ul>
       </section>
 
       <section className="auth-panel">
         <form className="auth-card" onSubmit={onSubmit} noValidate>
           <div className="auth-title">
-            <h1>{mode === 'signIn' ? '다시 만나서 반가워요' : '태리와 시작해요'}</h1>
-            <p className="muted">{mode === 'signIn' ? '계정으로 로그인해 주세요' : '이메일로 계정을 만들어요'}</p>
+            <h1>{mode === 'signIn' ? t('auth.welcomeBack') : t('auth.getStarted')}</h1>
+            <p className="muted">{mode === 'signIn' ? t('auth.signInHint') : t('auth.signUpHint')}</p>
           </div>
 
           <Segmented
-            label="로그인 또는 가입"
+            label={t('auth.modeLabel')}
             value={mode}
             onChange={(m) => { setMode(m); setMethod('password'); setOtpSent(false); reset(); }}
-            items={[{ id: 'signIn', label: '로그인' }, { id: 'signUp', label: '회원가입' }]}
+            items={[{ id: 'signIn', label: t('auth.signIn') }, { id: 'signUp', label: t('auth.signUp') }]}
           />
 
-          <Field label="이메일" htmlFor="auth-email">
+          <Field label={t('auth.email')} htmlFor="auth-email">
             <Input id="auth-email" type="email" autoComplete="email" inputMode="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </Field>
 
           {(mode === 'signUp' || method === 'password') && (
-            <Field label="비밀번호" htmlFor="auth-password" hint={mode === 'signUp' ? '8자 이상으로 만들어 주세요' : undefined}>
+            <Field label={t('auth.password')} htmlFor="auth-password" hint={mode === 'signUp' ? t('auth.passwordHint') : undefined}>
               <Input id="auth-password" type="password" autoComplete={mode === 'signUp' ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required />
             </Field>
           )}
 
           {mode === 'signIn' && method === 'otp' && otpSent && (
-            <Field label="인증 코드" htmlFor="auth-code" hint={client.mode === 'mock' ? '미리보기 모드에서는 123456을 입력하세요' : undefined}>
-              <Input id="auth-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리 숫자" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="otp-input" />
+            <Field label={t('auth.code')} htmlFor="auth-code" hint={client.mode === 'mock' ? t('auth.mockCodeHint') : undefined}>
+              <Input id="auth-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder={t('auth.codePlaceholder')} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="otp-input" />
             </Field>
           )}
 
@@ -138,13 +140,13 @@ export function AuthScreen() {
           {mode === 'signIn' && (
             <div className="auth-alt">
               {method === 'password' ? (
-                <button type="button" className="link-btn" onClick={() => { setMethod('otp'); setOtpSent(false); reset(); }}>이메일 코드로 로그인</button>
+                <button type="button" className="link-btn" onClick={() => { setMethod('otp'); setOtpSent(false); reset(); }}>{t('auth.useEmailCode')}</button>
               ) : (
                 <>
-                  <button type="button" className="link-btn" onClick={() => { setMethod('password'); reset(); }}>비밀번호로 로그인</button>
+                  <button type="button" className="link-btn" onClick={() => { setMethod('password'); reset(); }}>{t('auth.usePassword')}</button>
                   {otpSent && (
                     <button type="button" className="link-btn" disabled={cooldown > 0 || busy} onClick={() => void sendOtp()}>
-                      {cooldown > 0 ? `${cooldown}초 뒤 다시 받기` : '코드 다시 받기'}
+                      {cooldown > 0 ? t('auth.resendIn', { seconds: cooldown }) : t('auth.resend')}
                     </button>
                   )}
                 </>

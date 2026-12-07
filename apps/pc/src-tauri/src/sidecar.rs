@@ -87,16 +87,6 @@ pub fn state_from_status(status: &Value) -> RuntimeState {
     }
 }
 
-/// Korean label for the tray.
-pub fn tray_label(state: RuntimeState) -> &'static str {
-    match state {
-        RuntimeState::Ready => "Core: 온라인",
-        RuntimeState::Starting => "Core: 시작하는 중",
-        RuntimeState::Error => "Core: 오류",
-        RuntimeState::Stopped => "Core: 오프라인",
-    }
-}
-
 #[derive(Default)]
 struct Inner {
     child: Option<CommandChild>,
@@ -148,7 +138,7 @@ impl RuntimeManager {
                 g.last_status = status;
             }
         }
-        crate::tray::set_core_label(app, tray_label(state));
+        crate::tray::set_core_state(app, state);
     }
 
     /// Starts the sidecar and writes `config` (one JSON line) to its stdin.
@@ -165,7 +155,7 @@ impl RuntimeManager {
             g.last_config = Some(config.clone());
             g.generation
         };
-        crate::tray::set_core_label(app, tray_label(RuntimeState::Starting));
+        crate::tray::set_core_state(app, RuntimeState::Starting);
 
         let spawned = app
             .shell()
@@ -386,11 +376,5 @@ mod tests {
         let v = serde_json::to_value(RuntimeEvent::Status { status: json!({"state":"ready"}) }).unwrap();
         assert_eq!(v["kind"], "status");
         assert_eq!(v["status"]["state"], "ready");
-    }
-
-    #[test]
-    fn tray_labels_are_korean() {
-        assert_eq!(tray_label(RuntimeState::Ready), "Core: 온라인");
-        assert_eq!(tray_label(RuntimeState::Stopped), "Core: 오프라인");
     }
 }

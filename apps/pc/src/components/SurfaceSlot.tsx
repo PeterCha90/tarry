@@ -1,5 +1,6 @@
 import type { SurfaceStore } from '@tarry/a2ui';
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Icon } from './Icon';
 
 export interface SurfaceRendererProps {
@@ -12,11 +13,12 @@ export interface SurfaceRendererProps {
 
 /** Shown on mock data; the live app provides `@tarry/a2ui-react` through `SurfaceRendererProvider`. */
 function PlaceholderSurface({ surfaceId }: SurfaceRendererProps) {
+  const { t } = useTranslation();
   return (
     <div className="surface-placeholder" data-testid="a2ui-surface-slot">
       <Icon name="sparkle" size={16} />
       <div>
-        <strong>A2UI 화면 자리</strong>
+        <strong>{t('surface.placeholder')}</strong>
         <span className="muted small"> surface: {surfaceId}</span>
       </div>
     </div>

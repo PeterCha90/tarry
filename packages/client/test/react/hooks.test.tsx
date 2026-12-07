@@ -17,6 +17,7 @@ import {
   useTodos,
   useToggleTodo,
   type TarryDataProvider,
+  useLanguage,
 } from '../../src/react/index.js';
 import { fakeSupabase, op, registeredKeyStore, type Call, type FakeSupabase, type Handler } from '../helpers/fake-supabase.js';
 
@@ -44,6 +45,7 @@ function setup(handler: Handler) {
     relayUrl: '',
     supabase: fake.client,
     now: () => NOW,
+    language: 'ko',
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) =>
@@ -369,5 +371,30 @@ describe('TarryClient', () => {
     for (const k of ['auth', 'devices', 'jobs', 'chat', 'todos', 'bookmarks', 'calendar', 'reminders', 'profile', 'memory', 'subscription', 'files', 'realtime', 'live'] as const) {
       expect(client[k]).toBeDefined();
     }
+  });
+});
+
+describe('useLanguage', () => {
+  it('shows the language, switches optimistically and writes profiles.locale', async () => {
+    const writes: unknown[] = [];
+    let stored = 'ko'; // the fake server keeps what was written
+    const { client, wrapper } = setup((c) => {
+      const upd = c.ops.find((o) => o.m === 'update');
+      if (c.name === 'profiles' && upd) {
+        writes.push(upd.a[0]);
+        stored = (upd.a[0] as { locale: string }).locale;
+        return { data: null };
+      }
+      if (c.name === 'profiles') return { data: { locale: stored } };
+      return undefined;
+    }) as { client: TarryClient; wrapper: (p: { children: ReactNode }) => ReactNode };
+    const { result } = renderHook(() => useLanguage(), { wrapper });
+    expect(result.current.language).toBe('ko');
+    await act(async () => {
+      await result.current.setLanguage('en');
+    });
+    expect(result.current.language).toBe('en');
+    expect(client.language.get()).toBe('en');
+    expect(writes).toEqual([{ locale: 'en' }]);
   });
 });

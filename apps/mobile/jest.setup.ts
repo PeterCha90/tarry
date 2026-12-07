@@ -1,5 +1,13 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import 'react-native-gesture-handler/jestSetup';
+import { act } from '@testing-library/react-native';
+import { i18n } from '@/i18n';
+
+// Tests run in Korean unless a test switches the language (reset after every test).
+void i18n.changeLanguage('ko');
+afterEach(async () => {
+  if (i18n.language !== 'ko') await act(() => i18n.changeLanguage('ko'));
+});
 
 // Reanimated is replaced by a light mock (layout animations are inert in tests).
 jest.mock('react-native-reanimated', () => {

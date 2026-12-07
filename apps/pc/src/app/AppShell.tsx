@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { usePersistentFlag } from '../lib/usePersistentFlag';
 import { useColumnWidth } from '../lib/useColumnWidth';
@@ -6,16 +7,17 @@ import { ResizeHandle } from '../components/ResizeHandle';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, IconButton } from '../components/ui';
 import { useAuth, useProfile } from '../data/hooks';
+import { defaultAgentName } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 
-const NAV: { to: string; label: string; icon: IconName }[] = [
-  { to: '/chat', label: '채팅', icon: 'chat' },
-  { to: '/todo', label: 'Todo', icon: 'todo' },
-  { to: '/bookmark', label: 'Bookmark', icon: 'bookmark' },
-  { to: '/calendar', label: 'Calendar', icon: 'calendar' },
-  { to: '/memory', label: '기억', icon: 'memory' },
-  { to: '/settings', label: '설정', icon: 'settings' },
-];
+const NAV = [
+  { to: '/chat', label: 'nav.chat', icon: 'chat' },
+  { to: '/todo', label: 'nav.todo', icon: 'todo' },
+  { to: '/bookmark', label: 'nav.bookmark', icon: 'bookmark' },
+  { to: '/calendar', label: 'nav.calendar', icon: 'calendar' },
+  { to: '/memory', label: 'nav.memory', icon: 'memory' },
+  { to: '/settings', label: 'nav.settings', icon: 'settings' },
+] as const satisfies readonly { to: string; label: string; icon: IconName }[];
 
 export const SIDEBAR_COLLAPSED_KEY = 'tarry.pc.sidebarCollapsed';
 export const SIDEBAR_WIDTH_KEY = 'tarry.pc.sidebarWidth';
@@ -23,6 +25,7 @@ const SIDEBAR_DEFAULT_W = 232;
 const SIDEBAR_LIMITS = { min: 200, max: 320 };
 
 export function AppShell() {
+  const { t } = useTranslation();
   const { profile } = useProfile();
   const { state, signOut } = useAuth();
   const { theme, setPref } = useTheme();
@@ -31,16 +34,16 @@ export function AppShell() {
   const email = state.status === 'signedIn' ? state.user.email : '';
   return (
     <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'} style={{ '--sidebar-w': `${sidebarW}px` } as CSSProperties}>
-      <aside className="sidebar" aria-label="주 메뉴" id="app-sidebar">
+      <aside className="sidebar" aria-label={t('shell.mainMenu')} id="app-sidebar">
         <div className="brand">
           <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={36} alt="" />
           <div className="brand-text">
-            <strong>{profile?.agent.name ?? '태리'}</strong>
-            <span className="muted small">내 비서</span>
+            <strong>{profile?.agent.name ?? defaultAgentName()}</strong>
+            <span className="muted small">{t('shell.myAssistant')}</span>
           </div>
           <IconButton
             icon={collapsed ? 'chevron-right' : 'chevron-left'}
-            label={collapsed ? '사이드바 펼치기' : '사이드바 접기'}
+            label={collapsed ? t('shell.sidebarExpand') : t('shell.sidebarCollapse')}
             aria-expanded={!collapsed}
             aria-controls="app-sidebar"
             className="sidebar-toggle"
@@ -49,19 +52,19 @@ export function AppShell() {
         </div>
         <nav className="nav">
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} aria-label={collapsed ? n.label : undefined} title={collapsed ? n.label : undefined} className={({ isActive }) => `nav-item${isActive ? ' nav-active' : ''}`}>
+            <NavLink key={n.to} to={n.to} aria-label={collapsed ? t(n.label) : undefined} title={collapsed ? t(n.label) : undefined} className={({ isActive }) => `nav-item${isActive ? ' nav-active' : ''}`}>
               <Icon name={n.icon} size={19} />
-              <span>{n.label}</span>
+              <span>{t(n.label)}</span>
             </NavLink>
           ))}
         </nav>
         <div className="sidebar-foot">
           <div className="user-row">
             <div className="grow truncate small muted" title={email}>{email}</div>
-            <button type="button" className="icon-btn" aria-label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'} title="테마 전환" onClick={() => setPref(theme === 'dark' ? 'light' : 'dark')}>
+            <button type="button" className="icon-btn" aria-label={theme === 'dark' ? t('shell.toLight') : t('shell.toDark')} title={t('shell.themeToggle')} onClick={() => setPref(theme === 'dark' ? 'light' : 'dark')}>
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
             </button>
-            <button type="button" className="icon-btn" aria-label="로그아웃" title="로그아웃" onClick={() => void signOut()}>
+            <button type="button" className="icon-btn" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}>
               <Icon name="logout" size={16} />
             </button>
           </div>
@@ -70,7 +73,7 @@ export function AppShell() {
       {!collapsed && (
         <ResizeHandle
           edge="right-of-left-column"
-          label="사이드바 너비"
+          label={t('shell.sidebarWidth')}
           value={sidebarW}
           fallback={SIDEBAR_DEFAULT_W}
           min={SIDEBAR_LIMITS.min}

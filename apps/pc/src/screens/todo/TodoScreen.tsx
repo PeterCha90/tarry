@@ -1,13 +1,16 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { MAX_REMINDERS_PER_ITEM, type Todo } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, errMessage, useToast } from '../../components/ui';
 import { useReminders, useTodos } from '../../data/hooks';
-import { formatDateKo, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
+import { remainingText } from '../../i18n/sharedText';
+import { formatDate, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
 import { ALL_TAB, countByCategory, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
 
 export function TodoScreen() {
+  const { t } = useTranslation();
   const todos = useTodos();
   const reminders = useReminders();
   const toast = useToast();
@@ -27,12 +30,12 @@ export function TodoScreen() {
   const [pageState, setPageState] = useState({ key: viewKey, page: 0 });
   const paged = paginate(visible, pageState.key === viewKey ? pageState.page : 0);
   const goPage = (page: number) => setPageState({ key: viewKey, page });
-  const hasUncategorized = todos.todos.some((t) => t.category_id === null);
+  const hasUncategorized = todos.todos.some((x) => x.category_id === null);
 
   const tabs = [
-    { id: ALL_TAB, label: '전체', count: counts.get(ALL_TAB) ?? 0 },
+    { id: ALL_TAB, label: t('common.all'), count: counts.get(ALL_TAB) ?? 0 },
     ...todos.categories.map((c) => ({ id: c.id, label: c.name, count: counts.get(c.id) ?? 0 })),
-    ...(hasUncategorized ? [{ id: 'none', label: '분류 없음', count: counts.get('none') ?? 0 }] : []),
+    ...(hasUncategorized ? [{ id: 'none', label: t('todo.uncategorized'), count: counts.get('none') ?? 0 }] : []),
   ];
 
   async function quickAdd(e: FormEvent) {
@@ -56,19 +59,19 @@ export function TodoScreen() {
   return (
     <div className="page">
       <PageHeader
-        title="Todo"
+        title={t('nav.todo')}
         actions={
           <>
-            <Button icon="folder" onClick={() => setCatsOpen(true)}>카테고리</Button>
-            <Button variant="primary" icon="plus" onClick={() => setEditing('new')}>새 할 일</Button>
+            <Button icon="folder" onClick={() => setCatsOpen(true)}>{t('common.categories')}</Button>
+            <Button variant="primary" icon="plus" onClick={() => setEditing('new')}>{t('todo.new')}</Button>
           </>
         }
       />
 
       <div className="toolbar">
-        <div className="grow"><Tabs label="카테고리" items={tabs} value={tab} onChange={setTab} /></div>
-        <Segmented label="정렬" value={sort} onChange={setSort} items={[{ id: 'due', label: '마감일순' }, { id: 'created', label: '생성순' }]} />
-        <label className="row small"><Switch checked={hideDone} onChange={setHideDone} label="완료 숨기기" /> 완료 숨기기</label>
+        <div className="grow"><Tabs label={t('common.category')} items={tabs} value={tab} onChange={setTab} /></div>
+        <Segmented label={t('todo.sort')} value={sort} onChange={setSort} items={[{ id: 'due', label: t('todo.sortDue') }, { id: 'created', label: t('todo.sortCreated') }]} />
+        <label className="row small"><Switch checked={hideDone} onChange={setHideDone} label={t('todo.hideDone')} /> {t('todo.hideDone')}</label>
       </div>
 
       <div className="page-scroll">
@@ -80,26 +83,26 @@ export function TodoScreen() {
           <div className="paper-sheet">
             <form className="quick-add" onSubmit={(e) => void quickAdd(e)}>
               <span className="quick-add-mark"><Icon name="plus" size={18} /></span>
-              <input aria-label="할 일 빠르게 추가" placeholder="할 일을 입력하고 Enter" value={quick} onChange={(e) => setQuick(e.target.value)} />
+              <input aria-label={t('todo.quickAdd')} placeholder={t('todo.quickAddPlaceholder')} value={quick} onChange={(e) => setQuick(e.target.value)} />
             </form>
 
             {visible.length === 0 ? (
               <div className="paper-empty">
-                <EmptyState icon="todo" title={todos.todos.length === 0 ? '아직 할 일이 없어요' : '보여줄 할 일이 없어요'} hint={hideDone ? '완료한 항목은 숨겨져 있어요.' : '위 입력창이나 채팅으로 할 일을 추가해 보세요.'} />
+                <EmptyState icon="todo" title={todos.todos.length === 0 ? t('todo.emptyNone') : t('todo.emptyFiltered')} hint={hideDone ? t('todo.emptyHidden') : t('todo.emptyHint')} />
               </div>
             ) : (
               <ul className={`todo-list${paged.pageCount > 1 ? ' is-paged' : ''}`}>
-                {paged.items.map((t) => {
-                  const tone = dueTone(t, now);
-                  const due = t.due_at ? new Date(t.due_at) : null;
-                  const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === t.id).length;
+                {paged.items.map((item) => {
+                  const tone = dueTone(item, now);
+                  const due = item.due_at ? new Date(item.due_at) : null;
+                  const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === item.id).length;
                   return (
-                    <li key={t.id} className={`todo${t.done ? ' todo-done' : ''}`}>
-                      <button type="button" role="checkbox" aria-checked={t.done} aria-label={`${t.title} 완료`} className={`check${t.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(t.id, !t.done)}>
-                        {t.done && <Icon name="check" size={14} strokeWidth={3} />}
+                    <li key={item.id} className={`todo${item.done ? ' todo-done' : ''}`}>
+                      <button type="button" role="checkbox" aria-checked={item.done} aria-label={t('todo.complete', { title: item.title })} className={`check${item.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(item.id, !item.done)}>
+                        {item.done && <Icon name="check" size={14} strokeWidth={3} />}
                       </button>
-                      <button type="button" className="todo-main" onClick={() => setEditing(t)}>
-                        <span className="todo-title">{t.title}</span>
+                      <button type="button" className="todo-main" onClick={() => setEditing(item)}>
+                        <span className="todo-title">{item.title}</span>
                         <span className="todo-meta">
                           {due && <Badge tone={tone} icon="clock">{relativeDay(due, now)} {formatTime(due)}</Badge>}
                           {rem > 0 && <Badge icon="bell">{rem}</Badge>}
@@ -107,15 +110,15 @@ export function TodoScreen() {
                       </button>
                       {todos.categories.length > 0 && (
                         // a native select so the category is one click away, without opening the editor
-                        <span className={`todo-cat${t.category_id ? '' : ' is-empty'}`}>
-                          <select aria-label={`${t.title} 카테고리`} value={t.category_id ?? ''} onChange={(e) => void setCategory(t, e.target.value || null)}>
-                            <option value="">분류 없음</option>
+                        <span className={`todo-cat${item.category_id ? '' : ' is-empty'}`}>
+                          <select aria-label={t('todo.categoryOf', { title: item.title })} value={item.category_id ?? ''} onChange={(e) => void setCategory(item, e.target.value || null)}>
+                            <option value="">{t('todo.uncategorized')}</option>
                             {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                           </select>
                           <Icon name="chevron-down" size={12} />
                         </span>
                       )}
-                      <IconButton className="todo-trash" icon="trash" label={`${t.title} 삭제`} onClick={() => setToDelete(t)} />
+                      <IconButton className="todo-trash" icon="trash" label={t('todo.deleteNamed', { title: item.title })} onClick={() => setToDelete(item)} />
                     </li>
                   );
                 })}
@@ -123,10 +126,10 @@ export function TodoScreen() {
             )}
 
             {paged.pageCount > 1 && (
-              <nav className="paper-pager" aria-label="페이지">
-                <IconButton icon="chevron-left" label="이전 페이지" size={16} disabled={paged.page === 0} onClick={() => goPage(paged.page - 1)} />
+              <nav className="paper-pager" aria-label={t('todo.pages')}>
+                <IconButton icon="chevron-left" label={t('todo.pagePrev')} size={16} disabled={paged.page === 0} onClick={() => goPage(paged.page - 1)} />
                 <span className="paper-pager-count" aria-live="polite">{paged.page + 1} / {paged.pageCount}</span>
-                <IconButton icon="chevron-right" label="다음 페이지" size={16} disabled={paged.page >= paged.pageCount - 1} onClick={() => goPage(paged.page + 1)} />
+                <IconButton icon="chevron-right" label={t('todo.pageNext')} size={16} disabled={paged.page >= paged.pageCount - 1} onClick={() => goPage(paged.page + 1)} />
               </nav>
             )}
           </div>
@@ -145,9 +148,9 @@ export function TodoScreen() {
       <CategoryManager open={catsOpen} onClose={() => setCatsOpen(false)} />
       <ConfirmDialog
         open={!!toDelete}
-        title="할 일을 삭제할까요?"
-        message={toDelete ? `'${toDelete.title}'을(를) 삭제해요.` : ''}
-        confirmLabel="삭제"
+        title={t('todo.deleteTitle')}
+        message={toDelete ? t('todo.deleteBody', { title: toDelete.title }) : ''}
+        confirmLabel={t('common.delete')}
         onClose={() => setToDelete(null)}
         onConfirm={async () => { if (toDelete) await todos.remove(toDelete.id); }}
       />
@@ -155,7 +158,8 @@ export function TodoScreen() {
   );
 }
 
-function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo | null; defaultCategory: string | null; onClose: () => void; onNotice: (t: string) => void }) {
+function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo | null; defaultCategory: string | null; onClose: () => void; onNotice: (text: string) => void }) {
+  const { t } = useTranslation();
   const todos = useTodos();
   const rem = useReminders('todo', todo?.id);
   const [title, setTitle] = useState(todo?.title ?? '');
@@ -167,7 +171,7 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
   const dueIso = fromLocalInput(due);
 
   async function save() {
-    if (!title.trim()) return setError('제목을 입력해 주세요');
+    if (!title.trim()) return setError(t('todo.titleRequired'));
     setBusy(true);
     setError(null);
     try {
@@ -176,7 +180,7 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
         await rem.setForTarget('todo', todo.id, dueIso ? offsets : []);
       } else {
         const r = await todos.create({ title: title.trim(), categoryId: categoryId || null, dueAt: dueIso, reminderOffsets: dueIso ? offsets : [] });
-        if (r.remainingText) onNotice(`${r.remainingText}. 이미 지난 알림은 건너뛰었어요`);
+        if (r.remainingText && dueIso) onNotice(t('todo.pastSkippedNotice', { remaining: remainingText(Date.parse(dueIso) - Date.now(), 'due') }));
       }
       onClose();
     } catch (e) {
@@ -189,40 +193,41 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
   return (
     <Modal
       open
-      title={todo ? '할 일 수정' : '새 할 일'}
+      title={todo ? t('todo.edit') : t('todo.new')}
       onClose={onClose}
       width={520}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>취소</Button>
-          <Button variant="primary" loading={busy} onClick={() => void save()}>{todo ? '저장' : '추가'}</Button>
+          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="primary" loading={busy} onClick={() => void save()}>{todo ? t('common.save') : t('common.add')}</Button>
         </>
       }
     >
-      <Field label="제목" htmlFor="todo-title" error={error}>
-        <Input id="todo-title" autoFocus value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="무엇을 해야 하나요?" />
+      <Field label={t('todo.title')} htmlFor="todo-title" error={error}>
+        <Input id="todo-title" autoFocus value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder={t('todo.titlePlaceholder')} />
       </Field>
       <div className="grid-2">
-        <Field label="카테고리" htmlFor="todo-cat">
+        <Field label={t('common.category')} htmlFor="todo-cat">
           <Select id="todo-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">분류 없음</option>
+            <option value="">{t('todo.uncategorized')}</option>
             {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
         </Field>
-        <Field label="마감일 (시간 포함)" htmlFor="todo-due">
+        <Field label={t('todo.dueLabel')} htmlFor="todo-due">
           <Input id="todo-due" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
         </Field>
       </div>
       {dueIso ? (
         <RemindersEditor offsets={offsets} onChange={setOffsets} targetAt={dueIso} max={MAX_REMINDERS_PER_ITEM} />
       ) : (
-        <p className="muted small">마감일을 정하면 알림을 설정할 수 있어요{due === '' ? '' : ` (${formatDateKo(new Date(due))})`}.</p>
+        <p className="muted small">{t('todo.dueHint')}{due === '' ? '' : ` (${formatDate(new Date(due))})`}.</p>
       )}
     </Modal>
   );
 }
 
 function CategoryManager({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const todos = useTodos();
   const [name, setName] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
@@ -232,17 +237,17 @@ function CategoryManager({ open, onClose }: { open: boolean; onClose: () => void
   async function add() {
     const n = name.trim();
     if (!n) return;
-    if (todos.categories.some((c) => c.name === n)) return setError('같은 이름의 카테고리가 있어요');
+    if (todos.categories.some((c) => c.name === n)) return setError(t('categories.duplicate'));
     setError(null);
     await todos.createCategory(n);
     setName('');
   }
 
   return (
-    <Modal open={open} title="카테고리 관리" onClose={onClose} width={440}>
+    <Modal open={open} title={t('categories.manage')} onClose={onClose} width={440}>
       <div className="row">
-        <Input aria-label="새 카테고리 이름" placeholder="새 카테고리" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void add(); }} />
-        <Button icon="plus" onClick={() => void add()} disabled={!name.trim()}>추가</Button>
+        <Input aria-label={t('categories.newName')} placeholder={t('categories.new')} value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void add(); }} />
+        <Button icon="plus" onClick={() => void add()} disabled={!name.trim()}>{t('common.add')}</Button>
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
       <ul className="cat-list">
@@ -250,21 +255,21 @@ function CategoryManager({ open, onClose }: { open: boolean; onClose: () => void
           <li key={c.id} className="cat-row">
             {editId === c.id ? (
               <>
-                <Input aria-label="카테고리 이름 수정" value={editName} autoFocus onChange={(e) => setEditName(e.target.value)} />
-                <Button size="sm" variant="primary" onClick={async () => { if (editName.trim()) await todos.renameCategory(c.id, editName); setEditId(null); }}>저장</Button>
+                <Input aria-label={t('categories.editName')} value={editName} autoFocus onChange={(e) => setEditName(e.target.value)} />
+                <Button size="sm" variant="primary" onClick={async () => { if (editName.trim()) await todos.renameCategory(c.id, editName); setEditId(null); }}>{t('common.save')}</Button>
               </>
             ) : (
               <>
                 <span className="grow">{c.name}</span>
-                <IconButton icon="edit" label={`${c.name} 이름 바꾸기`} onClick={() => { setEditId(c.id); setEditName(c.name); }} />
-                <IconButton icon="trash" label={`${c.name} 삭제`} onClick={() => void todos.removeCategory(c.id)} />
+                <IconButton icon="edit" label={t('categories.rename', { name: c.name })} onClick={() => { setEditId(c.id); setEditName(c.name); }} />
+                <IconButton icon="trash" label={t('categories.deleteNamed', { name: c.name })} onClick={() => void todos.removeCategory(c.id)} />
               </>
             )}
           </li>
         ))}
-        {todos.categories.length === 0 && <li className="muted small">카테고리가 없어요</li>}
+        {todos.categories.length === 0 && <li className="muted small">{t('categories.none')}</li>}
       </ul>
-      <p className="field-hint">카테고리를 지워도 할 일은 '분류 없음'으로 남아요.</p>
+      <p className="field-hint">{t('todo.categoryDeleteHint')}</p>
     </Modal>
   );
 }

@@ -1,5 +1,6 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Banner, Button, Spinner, errMessage } from '../../../components/ui';
 import { useCoreStatus } from '../../../data/hooks';
 import type { PairingCode } from '../../../data/ports';
@@ -15,6 +16,7 @@ const defaultNow = () => Date.now();
 const REQUEST_TIMEOUT_MS = 15_000;
 
 export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
+  const { t } = useTranslation();
   const core = useCoreStatus();
   const [pairing, setPairing] = useState<PairingCode | null>(null);
   const [remaining, setRemaining] = useState(0);
@@ -36,17 +38,17 @@ export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
         // a request that never answers must not hold up every later one
         const p = await Promise.race([
           core.createPairingCode(),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('연동 코드를 만드는 데 너무 오래 걸려요. 다시 시도해 주세요')), REQUEST_TIMEOUT_MS)),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error(t('pairing.timeout'))), REQUEST_TIMEOUT_MS)),
         ]);
         if (id !== latest.current) return;
         setPairing(p);
         setRemaining(Date.parse(p.expiresAt) - now());
       } catch (e) {
-        if (id === latest.current) setError(errMessage(e, '연동 코드를 만들지 못했어요'));
+        if (id === latest.current) setError(errMessage(e, t('pairing.failed')));
       }
     });
     return queue.current;
-  }, [core.createPairingCode, now]);
+  }, [core.createPairingCode, now, t]);
 
   useEffect(() => {
     void issue();
@@ -54,8 +56,8 @@ export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
 
   useEffect(() => {
     if (!pairing) return;
-    const t = setInterval(() => setRemaining(Date.parse(pairing.expiresAt) - now()), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setRemaining(Date.parse(pairing.expiresAt) - now()), 1000);
+    return () => clearInterval(timer);
   }, [pairing, now]);
 
   const expired = !!pairing && remaining <= 0;
@@ -63,17 +65,17 @@ export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
   return (
     <div className="pairing">
       <div className={`qr-box${expired ? ' qr-expired' : ''}`}>
-        {pairing ? <QRCodeSVG value={pairing.qrPayload} size={188} marginSize={1} bgColor="#ffffff" fgColor="#2a2622" level="M" title="연동 QR 코드" /> : <Spinner size={28} />}
-        {expired && <div className="qr-overlay">만료됐어요</div>}
+        {pairing ? <QRCodeSVG value={pairing.qrPayload} size={188} marginSize={1} bgColor="#ffffff" fgColor="#2a2622" level="M" title={t('pairing.qrTitle')} /> : <Spinner size={28} />}
+        {expired && <div className="qr-overlay">{t('pairing.expired')}</div>}
       </div>
       <div className="pairing-side">
-        <p className="muted small">또는 모바일 앱에서 코드를 직접 입력하세요</p>
-        <div className="pairing-code" aria-label="연동 코드" data-testid="pairing-code">
+        <p className="muted small">{t('pairing.orEnter')}</p>
+        <div className="pairing-code" aria-label={t('pairing.code')} data-testid="pairing-code">
           {pairing ? `${pairing.code.slice(0, 3)} ${pairing.code.slice(3)}` : '--- ---'}
         </div>
         <div className="row">
-          {expired ? <span className="field-error">코드가 만료됐어요</span> : <span className="muted" data-testid="pairing-countdown">{pairing ? `${formatCountdown(remaining)} 뒤 만료` : ' '}</span>}
-          <Button size="sm" variant={expired ? 'primary' : 'ghost'} icon="refresh" onClick={() => void issue()}>새 코드</Button>
+          {expired ? <span className="field-error">{t('pairing.codeExpired')}</span> : <span className="muted" data-testid="pairing-countdown">{pairing ? t('pairing.expiresIn', { time: formatCountdown(remaining) }) : ' '}</span>}
+          <Button size="sm" variant={expired ? 'primary' : 'ghost'} icon="refresh" onClick={() => void issue()}>{t('pairing.newCode')}</Button>
         </div>
         {error && <Banner tone="danger" icon="alert">{error}</Banner>}
       </div>
@@ -82,19 +84,20 @@ export function PairingPanel({ now = defaultNow }: { now?: () => number }) {
 }
 
 export function PairingStep({ finish, finishing }: StepProps & { finish: () => void; finishing: boolean }) {
+  const { t } = useTranslation();
   return (
     <div className="step-body">
-      <h1>모바일 앱을 연결해요</h1>
-      <p className="muted">폰에 Tarry 앱을 설치하고 같은 계정으로 로그인한 뒤, 이 QR 코드를 스캔해 주세요.</p>
+      <h1>{t('pairing.title')}</h1>
+      <p className="muted">{t('pairing.intro')}</p>
       <PairingPanel />
       <ol className="how-to small muted">
-        <li>모바일 앱에서 <strong>로그인</strong></li>
-        <li><strong>기기 연동</strong>에서 QR 스캔 또는 코드 입력</li>
-        <li>연동이 끝나면 같은 대화와 할 일을 어디서든 볼 수 있어요</li>
+        <li><Trans i18nKey="pairing.how1" components={{ b: <strong /> }} /></li>
+        <li><Trans i18nKey="pairing.how2" components={{ b: <strong /> }} /></li>
+        <li>{t('pairing.how3')}</li>
       </ol>
       <div className="step-actions">
         <span />
-        <Button variant="primary" size="lg" loading={finishing} onClick={finish}>설정 마치기</Button>
+        <Button variant="primary" size="lg" loading={finishing} onClick={finish}>{t('pairing.finish')}</Button>
       </div>
     </div>
   );

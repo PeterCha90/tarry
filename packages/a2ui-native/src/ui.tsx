@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { textStyle, themedStyles, type Theme } from './theme.js';
+import { ICON_LABELS_BY_LANG, useI18n } from './i18n.js';
 
 /** Icon allow-list (docs/UI-CATALOG.md `Icon`) mapped to glyphs. Text glyphs keep the bundle free of icon fonts. */
 export const ICON_GLYPHS: Record<string, string> = {
@@ -71,54 +72,8 @@ export const ICON_GLYPHS: Record<string, string> = {
   paw: '🐾',
 };
 
-/** Korean spoken names (accessibility) for icon-only elements. */
-export const ICON_LABELS: Record<string, string> = {
-  check: '확인',
-  close: '닫기',
-  plus: '추가',
-  minus: '빼기',
-  search: '검색',
-  calendar: '달력',
-  clock: '시계',
-  bell: '알림',
-  star: '별',
-  heart: '하트',
-  home: '홈',
-  user: '사용자',
-  users: '사용자들',
-  settings: '설정',
-  mail: '메일',
-  phone: '전화',
-  link: '링크',
-  file: '파일',
-  folder: '폴더',
-  image: '이미지',
-  trash: '삭제',
-  edit: '수정',
-  copy: '복사',
-  download: '내려받기',
-  upload: '올리기',
-  share: '공유',
-  warning: '경고',
-  info: '정보',
-  error: '오류',
-  success: '성공',
-  help: '도움말',
-  refresh: '새로고침',
-  bookmark: '북마크',
-  todo: '할 일',
-  'map-pin': '위치',
-  tag: '태그',
-  flag: '깃발',
-  lock: '잠금',
-  eye: '보기',
-  send: '보내기',
-  sparkles: '반짝임',
-  bolt: '번개',
-  sun: '해',
-  moon: '달',
-  paw: '발바닥',
-};
+/** Korean spoken names (accessibility) for icon-only elements; see `ICON_LABELS_BY_LANG` for English. */
+export const ICON_LABELS: Record<string, string> = ICON_LABELS_BY_LANG.ko;
 
 export function iconGlyph(name: string | undefined): string {
   return (name && ICON_GLYPHS[name]) || '•';
@@ -179,10 +134,11 @@ export function Sheet({
   children: ReactNode;
 }) {
   const { s } = useSheetStyles();
+  const { tx } = useI18n();
   if (!visible) return null;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="닫기" accessibilityRole="button">
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={tx.close} accessibilityRole="button">
         {/* inner Pressable swallows taps so touching the sheet does not close it */}
         <Pressable style={s.sheet} onPress={noop} accessible={false}>
           <View style={s.grabber} />

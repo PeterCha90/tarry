@@ -35,6 +35,7 @@ import { textStyle, themedStyles, toneColors } from '../theme.js';
 import type { NodeProps, PickedFile } from '../types.js';
 import { IconGlyph, Sheet, Touch, labelStyle } from '../ui.js';
 import { DatePickerSheet } from './DatePickerSheet.js';
+import { useI18n } from '../i18n.js';
 
 const useStyles = themedStyles((t) => ({
   field: { gap: spacing.xs },
@@ -125,6 +126,7 @@ function isEmpty(v: unknown): boolean {
 }
 
 export const Form = memo(function Form({ c, depth }: NodeProps<'Form'>) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   const components = useContext(ComponentsContext);
   const dm = useContext(DataModelContext);
@@ -169,7 +171,7 @@ export const Form = memo(function Form({ c, depth }: NodeProps<'Form'>) {
         <RenderChildren ids={c.children} depth={depth} />
         {invalid.size > 0 ? (
           <View style={s.formError} accessibilityRole="alert" accessibilityLiveRegion="polite">
-            <Text style={s.error}>{`필수 항목을 입력해 주세요: ${missing.map((m) => m.label).join(', ')}`}</Text>
+            <Text style={s.error}>{tx.missingFields(missing.map((m) => m.label).join(', '))}</Text>
           </View>
         ) : null}
         <RenderChildren ids={[c.submit]} depth={depth} />
@@ -295,7 +297,8 @@ function Field({
 
 function useFieldError(bind: string): string | undefined {
   const form = useContext(FormContext);
-  return form?.invalid.has(bind) ? '필수 항목이에요' : undefined;
+  const { tx } = useI18n();
+  return form?.invalid.has(bind) ? tx.fieldRequired : undefined;
 }
 
 type Option = { label: string; value: string };
@@ -357,6 +360,7 @@ export function snapToStep(value: number, min: number, step: number): number {
 }
 
 export const NumberInput = memo(function NumberInput({ c }: NodeProps<'NumberInput'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const [value, setValue] = useBind<number>(c.bind);
   const step = c.step ?? 1;
@@ -394,7 +398,7 @@ export const NumberInput = memo(function NumberInput({ c }: NodeProps<'NumberInp
   return (
     <Field label={c.label}>
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-        <Touch onPress={() => bump(-1)} label={`${c.label} 줄이기`} style={s.stepBtn}>
+        <Touch onPress={() => bump(-1)} label={tx.decrease(c.label)} style={s.stepBtn}>
           <IconGlyph name="minus" size={16} color={t.colors.text} />
         </Touch>
         <RNTextInput
@@ -406,7 +410,7 @@ export const NumberInput = memo(function NumberInput({ c }: NodeProps<'NumberInp
           accessibilityLabel={c.label}
           accessibilityValue={{ min: c.min, max: c.max, now: typeof value === 'number' ? value : undefined }}
         />
-        <Touch onPress={() => bump(1)} label={`${c.label} 늘리기`} style={s.stepBtn}>
+        <Touch onPress={() => bump(1)} label={tx.increase(c.label)} style={s.stepBtn}>
           <IconGlyph name="plus" size={16} color={t.colors.text} />
         </Touch>
       </View>
@@ -535,11 +539,12 @@ export const SegmentedControl = memo(function SegmentedControl({ c }: NodeProps<
 });
 
 function SelectTrigger({ label, display, onPress }: { label: string; display: string | undefined; onPress: () => void }) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   return (
-    <Touch onPress={onPress} label={`${label}, ${display ?? '선택 안 함'}`} hint="목록에서 고르기" style={[s.input, { flexDirection: 'row', alignItems: 'center', gap: spacing.sm }]}>
+    <Touch onPress={onPress} label={tx.selectLabel(label, display ?? tx.notSelected)} hint={tx.pickFromList} style={[s.input, { flexDirection: 'row', alignItems: 'center', gap: spacing.sm }]}>
       <Text style={[s.selectText, display === undefined ? s.placeholder : null]} numberOfLines={1}>
-        {display ?? '선택해 주세요'}
+        {display ?? tx.pleaseSelect}
       </Text>
       <IconGlyph name="chevron-down" size={16} color={t.colors.textMuted} />
     </Touch>
@@ -582,6 +587,7 @@ export const Select = memo(function Select({ c }: NodeProps<'Select'>) {
 });
 
 export const MultiSelect = memo(function MultiSelect({ c }: NodeProps<'MultiSelect'>) {
+  const { tx } = useI18n();
   const [value, setValue] = useBind<string[]>(c.bind);
   const [open, setOpen] = useState(false);
   const selected = asStringArray(value);
@@ -606,8 +612,8 @@ export const MultiSelect = memo(function MultiSelect({ c }: NodeProps<'MultiSele
         {c.options.map((o) => (
           <OptionRow key={o.value} option={o} checked={selected.includes(o.value)} onPress={() => toggle(o.value)} />
         ))}
-        <Touch onPress={() => setOpen(false)} label="완료" style={[s.button, { marginTop: spacing.md, backgroundColor: 'transparent', borderColor: 'transparent' }]}>
-          <Text style={s.buttonText}>완료</Text>
+        <Touch onPress={() => setOpen(false)} label={tx.done} style={[s.button, { marginTop: spacing.md, backgroundColor: 'transparent', borderColor: 'transparent' }]}>
+          <Text style={s.buttonText}>{tx.done}</Text>
         </Touch>
       </Sheet>
     </Field>
@@ -690,8 +696,9 @@ export const Slider = memo(function Slider({ c }: NodeProps<'Slider'>) {
 // ---------------------------------------------------------------------------
 
 function DateTrigger({ label, iso, onPress }: { label: string; iso: string | undefined; onPress: () => void }) {
+  const { lang } = useI18n();
   const d = parseIsoDate(iso);
-  return <SelectTrigger label={label} display={d ? formatDateKo(d) : undefined} onPress={onPress} />;
+  return <SelectTrigger label={label} display={d ? formatDateKo(d, undefined, lang) : undefined} onPress={onPress} />;
 }
 
 export const DateInput = memo(function DateInput({ c }: NodeProps<'DateInput'>) {
@@ -730,6 +737,7 @@ export function normalizeTime(raw: string): string | null {
 }
 
 function TimeField({ label, value, onChange }: { label: string; value: string | undefined; onChange: (v: string | undefined) => void }) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const [text, setText] = useState(value ?? '');
   useEffect(() => {
@@ -742,7 +750,7 @@ function TimeField({ label, value, onChange }: { label: string; value: string | 
         style={[s.input, bad ? s.inputError : null]}
         value={text}
         keyboardType="number-pad"
-        placeholder="시:분 (예: 09:30)"
+        placeholder={tx.timePlaceholder}
         placeholderTextColor={t.colors.textMuted}
         maxLength={5}
         accessibilityLabel={label}
@@ -757,7 +765,7 @@ function TimeField({ label, value, onChange }: { label: string; value: string | 
           if (n) setText(n);
         }}
       />
-      {bad ? <Text style={s.error}>24시간 형식으로 입력해 주세요 (예: 09:30)</Text> : null}
+      {bad ? <Text style={s.error}>{tx.timeInvalid}</Text> : null}
     </View>
   );
 }
@@ -772,6 +780,7 @@ export const TimeInput = memo(function TimeInput({ c }: NodeProps<'TimeInput'>) 
 });
 
 export const DateTimeInput = memo(function DateTimeInput({ c }: NodeProps<'DateTimeInput'>) {
+  const { tx } = useI18n();
   const [value, setValue] = useBind<string>(c.bind);
   const [open, setOpen] = useState(false);
   const parsed = typeof value === 'string' ? parseDateLike(value) : null;
@@ -789,9 +798,9 @@ export const DateTimeInput = memo(function DateTimeInput({ c }: NodeProps<'DateT
   };
   return (
     <Field label={c.label}>
-      <DateTrigger label={`${c.label} 날짜`} iso={dateIso} onPress={() => setOpen(true)} />
+      <DateTrigger label={tx.dateOf(c.label)} iso={dateIso} onPress={() => setOpen(true)} />
       <TimeField
-        label={`${c.label} 시간`}
+        label={tx.timeOf(c.label)}
         value={time}
         onChange={(tm) => {
           setTime(tm);
@@ -825,6 +834,7 @@ export interface DateRangeValue {
 }
 
 export const DateRangeInput = memo(function DateRangeInput({ c }: NodeProps<'DateRangeInput'>) {
+  const { tx } = useI18n();
   const [value, setValue] = useBind<DateRangeValue>(c.bind);
   const [editing, setEditing] = useState<'start' | 'end' | null>(null);
   const range: DateRangeValue = value && typeof value === 'object' ? value : {};
@@ -842,16 +852,16 @@ export const DateRangeInput = memo(function DateRangeInput({ c }: NodeProps<'Dat
     <Field label={c.label}>
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <View style={{ flex: 1 }}>
-          <DateTrigger label={`${c.label} 시작`} iso={range.start} onPress={() => setEditing('start')} />
+          <DateTrigger label={tx.startOf(c.label)} iso={range.start} onPress={() => setEditing('start')} />
         </View>
         <View style={{ flex: 1 }}>
-          <DateTrigger label={`${c.label} 끝`} iso={range.end} onPress={() => setEditing('end')} />
+          <DateTrigger label={tx.endOf(c.label)} iso={range.end} onPress={() => setEditing('end')} />
         </View>
       </View>
       <DatePickerSheet
         visible={editing !== null}
         value={editing ? range[editing] : undefined}
-        title={editing === 'end' ? `${c.label} 끝` : `${c.label} 시작`}
+        title={editing === 'end' ? tx.endOf(c.label) : tx.startOf(c.label)}
         onClose={() => setEditing(null)}
         onPick={(d) => editing && pick(editing, d)}
         {...(editing
@@ -874,6 +884,7 @@ export const DateRangeInput = memo(function DateRangeInput({ c }: NodeProps<'Dat
 // ---------------------------------------------------------------------------
 
 export const FileInput = memo(function FileInput({ c }: NodeProps<'FileInput'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const { pickFile } = useRenderer();
   const [value, setValue] = useBind<PickedFile>(c.bind);
@@ -885,28 +896,28 @@ export const FileInput = memo(function FileInput({ c }: NodeProps<'FileInput'>) 
       const f = await pickFile(c.accept ? { accept: c.accept } : {});
       if (f) setValue(f);
     } catch {
-      setError('파일을 가져오지 못했어요');
+      setError(tx.fileFetchFailed);
     }
   };
   const tone = toneColors(t, 'neutral');
   return (
-    <Field label={c.label} error={error ?? (pickFile ? undefined : '이 화면에서는 파일을 고를 수 없어요')}>
+    <Field label={c.label} error={error ?? (pickFile ? undefined : tx.filePickUnavailable)}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
         <Touch
           onPress={() => void pick()}
           disabled={!pickFile}
-          label={value ? `${c.label}, ${value.name}` : `${c.label} 파일 고르기`}
+          label={value ? tx.fileWithName(c.label, value.name) : tx.pickFileLabel(c.label)}
           style={[s.button, { backgroundColor: tone.bg, borderColor: tone.border }]}
         >
           <IconGlyph name="upload" size={16} color={tone.fg} />
-          <Text style={[s.buttonText, { color: tone.fg }]}>{value ? '다시 고르기' : '파일 고르기'}</Text>
+          <Text style={[s.buttonText, { color: tone.fg }]}>{value ? tx.pickAgain : tx.pickFile}</Text>
         </Touch>
         {value ? (
           <>
             <Text style={[s.optionText, { flex: 1 }]} numberOfLines={1}>
               {value.name}
             </Text>
-            <Touch onPress={() => setValue(undefined)} label="파일 빼기" hitSlop={12}>
+            <Touch onPress={() => setValue(undefined)} label={tx.removeFile} hitSlop={12}>
               <IconGlyph name="close" size={16} color={t.colors.textMuted} />
             </Touch>
           </>

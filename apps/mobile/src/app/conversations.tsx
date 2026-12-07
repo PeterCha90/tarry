@@ -1,5 +1,6 @@
 import { Alert, FlatList, View } from 'react-native';
 import { router } from 'expo-router';
+import { useTr } from '@/i18n';
 import { usePorts } from '@/data/provider';
 import { useConversations } from '@/data/hooks';
 import { setActiveConversation, useAppState } from '@/state/app';
@@ -12,6 +13,7 @@ import { haptic } from '@/native/haptics';
 /** CHAT-8: switch, start and delete conversations (deletion syncs to every device). */
 export default function Conversations() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const { chat } = usePorts();
   const { conversations, createConversation } = useConversations();
@@ -19,16 +21,16 @@ export default function Conversations() {
   const currentId = activeConversationId ?? conversations.find((c) => c.kind !== 'notes')?.id;
 
   const remove = (id: string, title: string | null) => {
-    Alert.alert('대화를 삭제할까요?', `"${title ?? '새 대화'}"의 모든 메시지가 모든 기기에서 지워져요.`, [
-      { text: '취소', style: 'cancel' },
+    Alert.alert(tr('conversations.deleteConfirm'), tr('conversations.deleteBody', { title: title ?? tr('conversations.newConversation') }), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: '삭제',
+        text: tr('common.delete'),
         style: 'destructive',
         onPress: async () => {
           haptic.warning();
           await chat.deleteConversation(id);
           if (id === currentId) setActiveConversation(null);
-          toast.show({ message: '대화를 삭제했어요' });
+          toast.show({ message: tr('conversations.deleted') });
         },
       },
     ]);
@@ -37,12 +39,12 @@ export default function Conversations() {
   return (
     <Screen edges={['top', 'bottom']}>
       <ScreenHeader
-        title="대화"
-        left={<IconButton name="chevron-back" label="뒤로" onPress={() => router.back()} />}
+        title={tr('conversations.title')}
+        left={<IconButton name="chevron-back" label={tr('common.back')} onPress={() => router.back()} />}
         right={
           <IconButton
             name="add"
-            label="새 대화"
+            label={tr('conversations.newConversation')}
             tone="primary"
             testID="new-conversation"
             onPress={async () => {
@@ -57,15 +59,15 @@ export default function Conversations() {
         data={conversations}
         keyExtractor={(c) => c.id}
         contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.sm }}
-        ListEmptyComponent={<EmptyState icon="chatbubbles-outline" title="대화가 없어요" description="새 대화를 시작해 보세요" />}
+        ListEmptyComponent={<EmptyState icon="chatbubbles-outline" title={tr('conversations.emptyTitle')} description={tr('conversations.emptyDesc')} />}
         // only 메모장 left: still invite the user to start a chat
-        ListFooterComponent={conversations.length > 0 && conversations.every((c) => c.kind === 'notes') ? <EmptyState icon="chatbubbles-outline" title="아직 대화가 없어요" description="새 대화를 시작해 보세요" /> : undefined}
+        ListFooterComponent={conversations.length > 0 && conversations.every((c) => c.kind === 'notes') ? <EmptyState icon="chatbubbles-outline" title={tr('conversations.noneYet')} description={tr('conversations.emptyDesc')} /> : undefined}
         renderItem={({ item }) => item.kind === 'notes' ? (
           // 메모장: pinned first, notes-to-self, cannot be deleted
           <Card padded={false}>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="메모장, 나만 보는 메모"
+              accessibilityLabel={tr('conversations.notesLabel')}
               testID="notes-conversation"
               onPress={() => {
                 setActiveConversation(item.id);
@@ -74,9 +76,9 @@ export default function Conversations() {
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: t.spacing.lg }}
             >
               <View style={{ flex: 1 }}>
-                <AppText weight="semibold">메모장</AppText>
+                <AppText weight="semibold">{tr('chat.notes')}</AppText>
                 <AppText variant="caption" tone="muted">
-                  나만 보는 메모
+                  {tr('chat.notesPrivate')}
                 </AppText>
               </View>
               {/* pin at the right end, like the PC list */}
@@ -95,12 +97,12 @@ export default function Conversations() {
             >
               <Icon name={item.id === currentId ? 'chatbubble-ellipses' : 'chatbubble-outline'} size={22} color={item.id === currentId ? t.colors.primary : t.colors.textMuted} />
               <View style={{ flex: 1 }}>
-                <AppText weight="semibold">{item.title ?? '새 대화'}</AppText>
+                <AppText weight="semibold">{item.title ?? tr('conversations.newConversation')}</AppText>
                 <AppText variant="caption" tone="muted">
-                  {formatAgo(item.created_at)} 시작
+                  {tr('conversations.startedAgo', { when: formatAgo(item.created_at) })}
                 </AppText>
               </View>
-              <IconButton name="trash-outline" label="대화 삭제" color={t.tones.danger.solid} size={20} onPress={() => remove(item.id, item.title)} />
+              <IconButton name="trash-outline" label={tr('conversations.deleteLabel')} color={t.tones.danger.solid} size={20} onPress={() => remove(item.id, item.title)} />
             </PressableScale>
           </Card>
         )}

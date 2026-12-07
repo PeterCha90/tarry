@@ -11,7 +11,8 @@
       "bundleIdentifier": "app.tarry.mobile",
       "supportsTablet": false,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleLocalizations": ["ko", "en"]
       }
     },
     "android": {

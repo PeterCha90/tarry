@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { GoogleCalendar } from '@tarry/shared';
 import { Button, errMessage, useToast } from '../../components/ui';
 import { isCalendarShown } from './calendarLogic';
@@ -12,6 +13,7 @@ type Setter = (calendarId: string, value: boolean) => Promise<void>;
  * The primary calendar always stays visible.
  */
 export function CalendarFilter({ calendars, setHidden, setSelected }: { calendars: GoogleCalendar[]; setHidden: Setter; setSelected: Setter }) {
+  const { t } = useTranslation();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -52,14 +54,14 @@ export function CalendarFilter({ calendars, setHidden, setSelected }: { calendar
   return (
     <div className="cal-filter" ref={boxRef}>
       <Button ref={buttonRef} size="sm" icon="filter" aria-expanded={open} aria-controls="cal-filter-panel" onClick={() => setOpen((v) => !v)}>
-        캘린더{hiddenCount > 0 ? ` · ${hiddenCount}개 숨김` : ''}
+        {t('calendar.calendar')}{hiddenCount > 0 ? ` · ${t('calendar.hiddenCount', { count: hiddenCount })}` : ''}
       </Button>
       {open && (
-        <div className="cal-filter-panel" id="cal-filter-panel" role="group" aria-label="보이는 캘린더">
+        <div className="cal-filter-panel" id="cal-filter-panel" role="group" aria-label={t('calendar.visible')}>
           <ul>
             {calendars.map((c) => (
               <li key={c.calendar_id}>
-                <label className="cal-filter-row" title={c.is_primary ? '기본 캘린더는 숨길 수 없어요' : undefined}>
+                <label className="cal-filter-row" title={c.is_primary ? t('calendar.primaryAlways') : undefined}>
                   <input
                     type="checkbox"
                     checked={isCalendarShown(c)}
@@ -67,7 +69,7 @@ export function CalendarFilter({ calendars, setHidden, setSelected }: { calendar
                     onChange={(e) => toggle(c, e.target.checked)}
                     style={{ '--cal-color': c.color ?? 'var(--c-primary)' } as CSSProperties}
                   />
-                  <span className="truncate">{c.is_primary ? '내 캘린더' : c.summary}</span>
+                  <span className="truncate">{c.is_primary ? t('calendar.myCalendar') : c.summary}</span>
                 </label>
               </li>
             ))}

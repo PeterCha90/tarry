@@ -3,6 +3,8 @@ import { constants as fsConstants } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Language } from '@tarry/shared';
+import { rt } from '../i18n.js';
 import { EngineError } from './types.js';
 
 /**
@@ -61,6 +63,7 @@ export interface RunProcessOptions {
   signal: AbortSignal;
   timeoutMs?: number;
   onLine(line: string): void;
+  lang?: Language;
 }
 
 export interface RunProcessResult {
@@ -79,7 +82,7 @@ export function runProcess(o: RunProcessOptions): Promise<RunProcessResult> {
     try {
       child = spawn(o.cmd, o.args, { cwd: o.cwd, env: o.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (e) {
-      return reject(new EngineError(`실행하지 못했어요: ${(e as Error).message}`, 'unavailable'));
+      return reject(new EngineError(rt(o.lang, 'spawnFailed', { error: (e as Error).message }), 'unavailable'));
     }
     let stderr = '';
     let killedBy: 'abort' | 'timeout' | null = null;
@@ -106,13 +109,13 @@ export function runProcess(o: RunProcessOptions): Promise<RunProcessResult> {
     child.stdin.on('error', () => undefined); // EPIPE when the CLI exits early
     child.once('error', (e: NodeJS.ErrnoException) => {
       cleanup();
-      reject(new EngineError(e.code === 'ENOENT' ? `실행 파일을 찾을 수 없어요: ${o.cmd}` : e.message, 'unavailable'));
+      reject(new EngineError(e.code === 'ENOENT' ? rt(o.lang, 'binaryNotFound', { cmd: o.cmd }) : e.message, 'unavailable'));
     });
     child.once('close', (code, sig) => {
       rl.close();
       cleanup();
-      if (killedBy === 'abort') return reject(new EngineError('중단됐어요', 'aborted'));
-      if (killedBy === 'timeout') return reject(new EngineError('시간 제한을 넘겼어요', 'timeout'));
+      if (killedBy === 'abort') return reject(new EngineError(rt(o.lang, 'aborted'), 'aborted'));
+      if (killedBy === 'timeout') return reject(new EngineError(rt(o.lang, 'timedOut'), 'timeout'));
       resolve({ code, signal: sig, stderrTail: stderr.trim() });
     });
     function cleanup() {

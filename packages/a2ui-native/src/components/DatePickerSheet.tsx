@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { monthGrid } from '../calendar.js';
-import { WEEKDAY_LABELS, isSameDay, parseIsoDate, toIsoDate } from '../format.js';
+import { weekdayLabels, isSameDay, parseIsoDate, toIsoDate } from '../format.js';
 import { textStyle, themedStyles } from '../theme.js';
 import { IconGlyph, Sheet, Touch } from '../ui.js';
+import { useI18n } from '../i18n.js';
 
 const useStyles = themedStyles((t) => ({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: spacing.sm },
@@ -35,6 +36,7 @@ export function DatePickerSheet({
   onClear?: () => void;
 }) {
   const { t, s } = useStyles();
+  const { tx, lang } = useI18n();
   const selected = parseIsoDate(value);
   const base = selected ?? new Date();
   const [cursor, setCursor] = useState({ year: base.getFullYear(), month: base.getMonth() });
@@ -49,16 +51,16 @@ export function DatePickerSheet({
   return (
     <Sheet visible={visible} onClose={onClose} title={title}>
       <View style={s.head}>
-        <Touch onPress={() => shift(-1)} label="이전 달" style={{ padding: spacing.sm }}>
+        <Touch onPress={() => shift(-1)} label={tx.prevMonth} style={{ padding: spacing.sm }}>
           <IconGlyph name="chevron-left" size={22} color={t.colors.text} />
         </Touch>
-        <Text style={s.title} accessibilityLiveRegion="polite">{`${cursor.year}년 ${cursor.month + 1}월`}</Text>
-        <Touch onPress={() => shift(1)} label="다음 달" style={{ padding: spacing.sm }}>
+        <Text style={s.title} accessibilityLiveRegion="polite">{tx.monthTitle(cursor.year, cursor.month)}</Text>
+        <Touch onPress={() => shift(1)} label={tx.nextMonth} style={{ padding: spacing.sm }}>
           <IconGlyph name="chevron-right" size={22} color={t.colors.text} />
         </Touch>
       </View>
       <View style={s.week}>
-        {WEEKDAY_LABELS.map((w) => (
+        {weekdayLabels(lang).map((w) => (
           <Text key={w} style={s.weekday}>
             {w}
           </Text>
@@ -73,7 +75,7 @@ export function DatePickerSheet({
               <Touch
                 key={cell.date.getTime()}
                 onPress={() => onPick(toIsoDate(cell.date))}
-                label={`${cell.date.getMonth() + 1}월 ${cell.date.getDate()}일`}
+                label={tx.dayLabel(cell.date.getMonth(), cell.date.getDate())}
                 selected={isSel}
                 style={[
                   s.cell,
@@ -96,14 +98,14 @@ export function DatePickerSheet({
       ))}
       <View style={s.footer}>
         {onClear ? (
-          <Touch onPress={onClear} label="날짜 지우기">
-            <Text style={[s.footerText, { color: t.colors.textMuted }]}>지우기</Text>
+          <Touch onPress={onClear} label={tx.clearDate}>
+            <Text style={[s.footerText, { color: t.colors.textMuted }]}>{tx.clear}</Text>
           </Touch>
         ) : (
           <View />
         )}
-        <Touch onPress={() => onPick(toIsoDate(today))} label="오늘 선택">
-          <Text style={s.footerText}>오늘</Text>
+        <Touch onPress={() => onPick(toIsoDate(today))} label={tx.pickToday}>
+          <Text style={s.footerText}>{tx.today}</Text>
         </Touch>
       </View>
     </Sheet>
