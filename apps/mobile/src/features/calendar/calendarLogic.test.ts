@@ -131,3 +131,16 @@ describe('4-day sliding strip', () => {
     expect(dayAtIndex(s, stripIndexOf(s, today)).getDate()).toBe(6);
   });
 });
+
+describe('UI-thread helpers', () => {
+  // WeekTimeGrid's useAnimatedScrollHandler calls these on the UI runtime. Without the
+  // 'worklet' directive the Release app aborts on the first scroll (jest mocks hide it).
+  it('are worklets', () => {
+    const { readFileSync } = jest.requireActual<typeof import('fs')>('fs');
+    const src: string = readFileSync(require.resolve('./calendarLogic'), 'utf8');
+    for (const name of ['indexAtOffset', 'clampStripIndex']) {
+      const body = src.split(`export function ${name}(`)[1]?.split('\n}')[0] ?? '';
+      expect({ name, worklet: /^\s*['"]worklet['"];/m.test(body) }).toEqual({ name, worklet: true });
+    }
+  });
+});

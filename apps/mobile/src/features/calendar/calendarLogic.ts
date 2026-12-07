@@ -101,6 +101,7 @@ export function stripStart(anchor: Date): Date {
 export const MAX_FIRST_INDEX = STRIP_DAYS - PAGE_DAYS;
 
 export function clampStripIndex(i: number): number {
+  'worklet';
   return Math.min(Math.max(0, Math.round(i)), MAX_FIRST_INDEX);
 }
 
@@ -115,6 +116,7 @@ export function dayAtIndex(start: Date, i: number): Date {
 
 /** First visible column for a horizontal scroll offset (nearest day). */
 export function indexAtOffset(x: number, colWidth: number): number {
+  'worklet';
   return colWidth > 0 ? clampStripIndex(x / colWidth) : 0;
 }
 
