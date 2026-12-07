@@ -1,9 +1,10 @@
-import { chmodSync, mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import type { Options as SdkOptions } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
-import { ClaudeAdapter, ClaudeStreamParser, claudeArgs } from '../src/engines/claude.js';
+import { ClaudeAdapter, ClaudeStreamParser, claudeQueryOptions, type ClaudeQuery } from '../src/engines/claude.js';
 import { EngineError } from '../src/engines/types.js';
+import { childEnv } from '../src/engines/process.js';
 import { testConfig } from './helpers/config.js';
 import { expectValidAgui, lines, RecordingSink, recordingEmitter } from './helpers/recording.js';
 
@@ -79,92 +80,133 @@ describe('ClaudeStreamParser', () => {
   });
 });
 
-describe('claudeArgs', () => {
+describe('claudeQueryOptions', () => {
   const base = { prompt: 'p', systemPrompt: 'SYS', cwd: '/w', tools: null, signal: new AbortController().signal };
 
-  it('injects the MCP config, allowlist and resume id', () => {
-    const args = claudeArgs(testConfig({ engines: { anthropicApiKey: 'k', claudeModel: 'sonnet' } }), {
-      ...base,
-      mcp: { url: 'http://127.0.0.1:9/mcp', token: 'tok' },
-      sessionId: 'sess-1',
-    });
-    expect(args).toEqual(expect.arrayContaining(['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']));
-    const mcp = JSON.parse(args[args.indexOf('--mcp-config') + 1] as string);
-    expect(mcp.mcpServers.tarry).toEqual({ type: 'http', url: 'http://127.0.0.1:9/mcp', headers: { Authorization: 'Bearer tok' } });
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-1');
-    expect(args).toContain('mcp__tarry');
-    expect(args[args.indexOf('--model') + 1]).toBe('sonnet');
-    expect(args[args.indexOf('--append-system-prompt') + 1]).toBe('SYS');
+  it('injects the MCP server, allowlist, preset prompt and resume id', () => {
+    const ac = new AbortController();
+    const o = claudeQueryOptions(
+      testConfig({ engines: { anthropicApiKey: 'k', claudeModel: 'sonnet' } }),
+      { ...base, mcp: { url: 'http://127.0.0.1:9/mcp', token: 'tok' }, sessionId: 'sess-1' },
+      '/bin/claude',
+      ac,
+    );
+    expect(o.pathToClaudeCodeExecutable).toBe('/bin/claude');
+    expect(o.abortController).toBe(ac);
+    expect(o.includePartialMessages).toBe(true);
+    expect(o.mcpServers?.tarry).toEqual({ type: 'http', url: 'http://127.0.0.1:9/mcp', headers: { Authorization: 'Bearer tok' } });
+    expect(o.resume).toBe('sess-1');
+    expect(o.allowedTools).toContain('mcp__tarry');
+    expect(o.model).toBe('sonnet');
+    expect(o.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: 'SYS' });
+    expect(o.env?.ANTHROPIC_API_KEY).toBe('k');
+    // no user/project settings: the user's ~/.claude plugins (claude-mem), hooks and styles stay out
+    expect(o.settingSources).toEqual([]);
   });
 
-  it('omits MCP and resume for one-shot calls', () => {
-    const args = claudeArgs(testConfig(), { ...base, mcp: null });
-    expect(args).not.toContain('--mcp-config');
-    expect(args).not.toContain('--resume');
-    expect(args).not.toContain('mcp__tarry');
+  it('omits MCP and resume for one-shot calls, and never passes plan credentials', () => {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'must-not-leak';
+    const o = claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    expect(o.mcpServers).toBeUndefined();
+    expect(o.resume).toBeUndefined();
+    expect(o.allowedTools).not.toContain('mcp__tarry');
+    expect(o.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+  });
+
+  it("maps the 'manual' permission mode to the SDK's 'default'", () => {
+    const o = claudeQueryOptions(testConfig({ engines: { claudePermissionMode: 'manual' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());
+    expect(o.permissionMode).toBe('default');
   });
 });
 
-function fakeClaude(fixture: string, exit = 0) {
-  const dir = mkdtempSync(join(tmpdir(), 'tarry-claude-'));
-  chmodSync(FAKE, 0o755);
-  const out = join(dir, 'out.json');
-  process.env.FAKE_OUT = out;
-  process.env.FAKE_FIXTURE = new URL(`./fixtures/${fixture}`, import.meta.url).pathname;
-  process.env.FAKE_EXIT = String(exit);
-  return { dir, out: () => JSON.parse(readFileSync(out, 'utf8')) };
+/** A stand-in for the SDK's query(): replays a fixture and records the options it got. */
+function fakeQuery(fixture: string, opts: { throwAfter?: Error; waitForAbort?: boolean } = {}) {
+  const calls: { prompt: string; options?: SdkOptions }[] = [];
+  const impl: ClaudeQuery = async function* (args) {
+    calls.push(args);
+    if (opts.waitForAbort) {
+      await new Promise<void>((resolve) => args.options?.abortController?.signal.addEventListener('abort', () => resolve(), { once: true }));
+      throw new Error('aborted by controller');
+    }
+    for (const l of lines(fx(fixture))) yield JSON.parse(l);
+    if (opts.throwAfter) throw opts.throwAfter;
+  };
+  return { impl, calls };
 }
 
-describe('ClaudeAdapter.run (fake CLI process)', () => {
+describe('ClaudeAdapter.run (Agent SDK)', () => {
   const cfg = () => testConfig({ engines: { claudePath: FAKE, anthropicApiKey: 'sk-ant-test' } });
+  const input = (signal = new AbortController().signal) => ({ prompt: '내일 3시 치과', systemPrompt: 'SYS', cwd: tmpdir(), mcp: null, tools: null, signal });
 
-  it('spawns the CLI with stdin prompt, API-key env only, and returns the session id', async () => {
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'must-not-leak';
-    const f = fakeClaude('claude-event-tool.jsonl');
+  it('runs the SDK with the installed binary and returns the session id', async () => {
+    const q = fakeQuery('claude-event-tool.jsonl');
     const sink = new RecordingSink();
-    const res = await new ClaudeAdapter(cfg).run(
-      { prompt: '내일 3시 치과', systemPrompt: 'SYS', cwd: f.dir, mcp: { url: 'http://127.0.0.1:1/mcp', token: 't' }, tools: null, signal: new AbortController().signal },
-      sink,
-    );
-    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    const res = await new ClaudeAdapter(cfg, q.impl).run(input(), sink);
     expect(res.sessionId).toBe('6f1d1c2e-0a52-4f5b-9a37-1c7c2f0f8d11');
-    const rec = f.out();
-    expect(rec.stdin).toBe('내일 3시 치과');
-    expect(rec.env.ANTHROPIC_API_KEY).toBe('sk-ant-test');
-    expect(rec.env.LEAKED).toBeUndefined();
-    expect(rec.cwd).toContain('tarry-claude-');
+    expect(q.calls[0]?.prompt).toBe('내일 3시 치과');
+    expect(q.calls[0]?.options?.pathToClaudeCodeExecutable).toBe(FAKE);
+    expect(q.calls[0]?.options?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-test');
     expect(sink.text).toContain('치과 일정을 만들었어요');
   });
 
   it('maps an auth error result to EngineError(auth)', async () => {
-    const f = fakeClaude('claude-auth-error.jsonl');
-    await expect(
-      new ClaudeAdapter(cfg).run({ prompt: 'x', systemPrompt: '', cwd: f.dir, mcp: null, tools: null, signal: new AbortController().signal }, new RecordingSink()),
-    ).rejects.toMatchObject({ name: 'EngineError', code: 'auth' });
+    const q = fakeQuery('claude-auth-error.jsonl');
+    await expect(new ClaudeAdapter(cfg, q.impl).run(input(), new RecordingSink())).rejects.toMatchObject({ name: 'EngineError', code: 'auth' });
   });
 
-  it('flags a failed resume so the manager can replay history', async () => {
-    const f = fakeClaude('claude-auth-error.jsonl');
-    // same fixture shape, but the message says the session is gone
+  it('reports an SDK failure with the result error when there is one', async () => {
+    const q = fakeQuery('claude-auth-error.jsonl', { throwAfter: new Error('Claude Code process exited with code 1') });
+    await expect(new ClaudeAdapter(cfg, q.impl).run(input(), new RecordingSink())).rejects.toMatchObject({ code: 'auth' });
+  });
+
+  it('flags a failed resume so the manager can replay history', () => {
     const noSession = new ClaudeStreamParser(new RecordingSink());
     noSession.feed(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'No conversation found with session ID: abc' }));
     expect(noSession.error).toContain('No conversation found');
-    void f;
   });
 
   it('refuses to run without an API key (API-key mode only)', async () => {
-    const f = fakeClaude('claude-event-tool.jsonl');
-    const a = new ClaudeAdapter(() => testConfig({ engines: { claudePath: FAKE } }));
-    await expect(a.run({ prompt: 'x', systemPrompt: '', cwd: f.dir, mcp: null, tools: null, signal: new AbortController().signal }, new RecordingSink())).rejects.toBeInstanceOf(EngineError);
+    const q = fakeQuery('claude-event-tool.jsonl');
+    const a = new ClaudeAdapter(() => testConfig({ engines: { claudePath: FAKE } }), q.impl);
+    await expect(a.run(input(), new RecordingSink())).rejects.toBeInstanceOf(EngineError);
+    expect(q.calls).toHaveLength(0);
     expect(await a.detect()).toMatchObject({ installed: true, available: false, reason: 'missing_api_key' });
   });
 
-  it('kills the process on abort', async () => {
-    const f = fakeClaude('claude-event-tool.jsonl');
+  it('aborts the SDK run when the job is cancelled', async () => {
+    const q = fakeQuery('claude-event-tool.jsonl', { waitForAbort: true });
+    const ac = new AbortController();
+    const run = new ClaudeAdapter(cfg, q.impl).run(input(ac.signal), new RecordingSink());
+    setTimeout(() => ac.abort(), 10);
+    await expect(run).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('does not start when already cancelled', async () => {
+    const q = fakeQuery('claude-event-tool.jsonl');
     const ac = new AbortController();
     ac.abort();
-    await expect(
-      new ClaudeAdapter(cfg).run({ prompt: 'x', systemPrompt: '', cwd: f.dir, mcp: null, tools: null, signal: ac.signal }, new RecordingSink()),
-    ).rejects.toMatchObject({ code: 'aborted' });
+    await expect(new ClaudeAdapter(cfg, q.impl).run(input(ac.signal), new RecordingSink())).rejects.toMatchObject({ code: 'aborted' });
+    expect(q.calls).toHaveLength(0);
+  });
+});
+
+describe('childEnv (engine subprocess env)', () => {
+  it("drops a parent Claude Code session's config, routing and credentials", () => {
+    const env = childEnv(
+      { ANTHROPIC_API_KEY: 'mine' },
+      {
+        PATH: '/usr/bin',
+        HOME: '/Users/x',
+        CLAUDE_CONFIG_DIR: '/other/profile',
+        CLAUDE_CODE_ENTRYPOINT: 'orca',
+        CLAUDE_CODE_SESSION_ID: 's',
+        CLAUDE_EFFORT: 'max',
+        CLAUDECODE: '1',
+        ANTHROPIC_BASE_URL: 'https://gateway',
+        ANTHROPIC_AUTH_TOKEN: 't',
+      },
+    );
+    expect(env).toEqual({ PATH: '/usr/bin', HOME: '/Users/x', ANTHROPIC_API_KEY: 'mine' });
   });
 });

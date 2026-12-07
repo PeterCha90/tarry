@@ -5,8 +5,14 @@ import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { EngineError } from './types.js';
 
-/** Variables that could switch an engine to a different auth mode; we set exactly what we need. */
-const STRIPPED_ENV = /^(ANTHROPIC_|OPENAI_|CODEX_|CLAUDE_CODE_OAUTH|CLAUDE_CODE_USE_|AWS_BEARER|SUPABASE_|TARRY_)/;
+/**
+ * Variables that could switch an engine to a different auth mode, account, config dir, model or
+ * billing route; we set exactly what we need. All of CLAUDE_* goes: when Tarry is started from a
+ * shell that runs inside another Claude Code session, that session's CLAUDE_CONFIG_DIR,
+ * CLAUDE_CODE_ENTRYPOINT, session ids etc. would otherwise make the engine use another profile
+ * (its default model, its settings) instead of the user's API key setup.
+ */
+const STRIPPED_ENV = /^(ANTHROPIC_|OPENAI_|CODEX_|CLAUDE_|CLAUDECODE$|AWS_BEARER|SUPABASE_|TARRY_)/;
 
 export function childEnv(extra: Record<string, string | undefined>, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
