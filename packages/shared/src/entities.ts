@@ -133,6 +133,8 @@ export const MessageSchema = z.object({
   surface_ids: z.array(z.string()),
   /** File transfers attached to a message that has no job (메모장). Chat attachments live in the job payload. */
   attachment_transfer_ids: z.array(UuidSchema),
+  /** Set by the server when the user edits the text of their own message (chat or 메모장); null = never edited. */
+  edited_at: TimestampSchema.nullable().optional(),
   ...timestamps,
 });
 export type Message = z.infer<typeof MessageSchema>;
@@ -218,6 +220,8 @@ export const CalendarEventSchema = z.object({
   id: UuidSchema,
   user_id: UuidSchema,
   google_event_id: z.string().nullable(),
+  /** Google calendar the event lives in; the account's primary calendar is always 'primary'. */
+  calendar_id: z.string().default('primary'),
   title: z.string(),
   description: z.string().nullable(),
   location: z.string().nullable(),
@@ -259,6 +263,8 @@ export const GoogleAccountSchema = z.object({
   channel_resource_id: z.string().nullable(),
   last_synced_at: TimestampSchema.nullable(),
   sync_error: z.string().nullable(),
+  /** OAuth scopes Google granted (space separated), recorded on connect and token refresh. */
+  granted_scopes: z.string().nullable(),
   connected_at: TimestampSchema,
   updated_at: TimestampSchema,
 });
@@ -274,8 +280,43 @@ export const GoogleAccountPublicSchema = GoogleAccountSchema.pick({
   sync_error: true,
   connected_at: true,
   updated_at: true,
+}).extend({
+  /** false: the connection predates the calendar-list scope, so only 'primary' syncs until the user reconnects. */
+  can_list_calendars: z.boolean().nullable().optional(),
 });
 export type GoogleAccountPublic = z.infer<typeof GoogleAccountPublicSchema>;
+
+export const GoogleCalendarAccessRoleSchema = z.enum(['owner', 'writer', 'reader', 'freeBusyReader']);
+export type GoogleCalendarAccessRole = z.infer<typeof GoogleCalendarAccessRoleSchema>;
+
+/**
+ * A Google calendar of the connected account (table `google_calendars`, client-visible columns only).
+ * `selected` = shown and synced (the user toggles it). Events of reader calendars are read-only.
+ */
+export const GoogleCalendarSchema = z.object({
+  user_id: UuidSchema,
+  calendar_id: z.string(),
+  summary: z.string(),
+  /** '#rrggbb' from Google, null = use the app default */
+  color: z.string().nullable(),
+  access_role: GoogleCalendarAccessRoleSchema,
+  is_primary: z.boolean(),
+  /** Synced into Tarry (server pulls it). Turning it off drops its events locally. */
+  selected: z.boolean(),
+  /** View-only: synced but not shown in the calendar views (instant, no re-download when shown again). */
+  hidden: z.boolean().default(false),
+  last_synced_at: TimestampSchema.nullable(),
+  sync_error: z.string().nullable(),
+});
+export type GoogleCalendar = z.infer<typeof GoogleCalendarSchema>;
+
+/** Columns clients may select from `google_calendars` (column grants: `select *` is refused). */
+export const GOOGLE_CALENDAR_COLUMNS = 'user_id,calendar_id,summary,color,access_role,is_primary,selected,hidden,last_synced_at,sync_error';
+
+/** Can the user edit events of this calendar in Tarry (pushes go back to Google)? */
+export function isWritableCalendar(c: Pick<GoogleCalendar, 'access_role'> | null | undefined): boolean {
+  return !c || c.access_role === 'owner' || c.access_role === 'writer';
+}
 
 export const FileTransferSchema = z.object({
   id: UuidSchema,

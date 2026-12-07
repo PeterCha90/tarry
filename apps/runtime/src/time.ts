@@ -51,6 +51,12 @@ export function normalizeDateTime(input: string, tz: string): string | null {
   return new Date(utc).toISOString();
 }
 
+/** Calendar date (YYYY-MM-DD) of an instant in time zone `tz`. */
+export function ymdInTz(iso: string, tz: string): string {
+  // en-CA formats as YYYY-MM-DD
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+}
+
 /** "2026년 12월 5일 토요일 14:30 (Asia/Seoul, UTC+09:00)" line for the engine system prompt. */
 export function describeNow(now: Date, tz: string): string {
   const fmt = new Intl.DateTimeFormat('ko-KR', { timeZone: tz, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' });

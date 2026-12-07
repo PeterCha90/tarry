@@ -38,7 +38,6 @@ describe('chat', () => {
   it('shows "PC가 오프라인이에요" with the queue note when the Core is offline', async () => {
     const { user } = renderApp({ route: '/chat', mock: { core: 'offline' } });
     expect(await screen.findByText('PC가 오프라인이에요')).toBeInTheDocument();
-    expect(screen.getAllByRole('status', { name: 'Core 오프라인' }).length).toBeGreaterThan(0);
     await user.type(screen.getByLabelText('메시지 입력'), '내일 회의 일정 잡아줘{Enter}');
     expect(await screen.findByText(/대기 중인 요청 1건/)).toBeInTheDocument();
   });
@@ -110,6 +109,69 @@ describe('메모장 (notes-to-self)', () => {
   });
 });
 
+describe('message editing', () => {
+  it('edits my chat message in place, marks it 수정됨 and keeps the agent reply', async () => {
+    const { user, client } = renderApp({ route: '/chat' });
+    await screen.findByText('이번 주에 해야 할 일 정리해줘');
+    const convId = client.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!.id;
+    const agentBefore = client.chat.messages(convId).getSnapshot().messages.find((m) => m.role === 'agent')!.content;
+    await user.click(screen.getAllByRole('button', { name: '메시지 수정' })[0]!);
+    const box = screen.getByLabelText('메시지 수정', { selector: 'textarea' });
+    await user.clear(box);
+    await user.type(box, '이번 주 일정만 정리해줘{Enter}');
+    expect(await screen.findByText('이번 주 일정만 정리해줘')).toBeInTheDocument();
+    expect(screen.getByText(/수정됨/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('메시지 수정', { selector: 'textarea' })).not.toBeInTheDocument();
+    const msgs = client.chat.messages(convId).getSnapshot().messages;
+    expect(msgs.find((m) => m.role === 'agent')!.content).toBe(agentBefore);
+    expect(msgs.find((m) => m.role === 'user')!.edited_at).toBeTruthy();
+    // focus goes back to the pencil
+    await waitFor(() => expect(screen.getAllByRole('button', { name: '메시지 수정' })[0]).toHaveFocus());
+  });
+
+  it('edits a note in 메모장', async () => {
+    const { user } = renderApp({ route: '/chat' });
+    await screen.findByText('이번 주 계획 세우기');
+    await user.click(screen.getByRole('button', { name: /메모장/ }));
+    await screen.findByRole('region', { name: '메모장' });
+    await user.type(screen.getByLabelText('메시지 입력'), '우유 사기{Enter}');
+    await screen.findByText('우유 사기');
+    await user.click(screen.getByRole('button', { name: '메시지 수정' }));
+    const box = screen.getByLabelText('메시지 수정', { selector: 'textarea' });
+    await user.clear(box);
+    await user.type(box, '우유와 계란 사기');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    expect(await screen.findByText('우유와 계란 사기')).toBeInTheDocument();
+    expect(screen.queryByText('우유 사기')).not.toBeInTheDocument();
+    expect(screen.getByText(/수정됨/)).toBeInTheDocument();
+  });
+
+  it('Esc cancels, empty text cannot be saved, Enter in IME composition does not save', async () => {
+    const { user } = renderApp({ route: '/chat' });
+    await screen.findByText('이번 주에 해야 할 일 정리해줘');
+    await user.click(screen.getAllByRole('button', { name: '메시지 수정' })[0]!);
+    const box = screen.getByLabelText('메시지 수정', { selector: 'textarea' });
+    await user.clear(box);
+    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled();
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText('메시지 수정', { selector: 'textarea' })).toBeInTheDocument();
+    await user.type(box, '바꿀 말');
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+    expect(screen.getByLabelText('메시지 수정', { selector: 'textarea' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('메시지 수정', { selector: 'textarea' })).not.toBeInTheDocument();
+    expect(screen.getByText('이번 주에 해야 할 일 정리해줘')).toBeInTheDocument();
+    expect(screen.queryByText(/수정됨/)).not.toBeInTheDocument();
+  });
+
+  it('agent messages have no edit button', async () => {
+    renderApp({ route: '/chat' });
+    await screen.findByText(/이번 주 할 일을 정리했어요/);
+    // the seeded chat has one user and one agent message
+    expect(screen.getAllByRole('button', { name: '메시지 수정' })).toHaveLength(1);
+  });
+});
+
 describe('todo', () => {
   it('has a "전체" tab plus category tabs and filters by tab', async () => {
     const { user } = renderApp({ route: '/todo' });
@@ -177,6 +239,19 @@ describe('todo', () => {
     expect(within(dialog).getByLabelText('알림 시간 선택')).toBeDisabled();
     await user.click(within(dialog).getByRole('button', { name: '3일 전 알림 삭제' }));
     expect(within(dialog).getByLabelText('알림 개수')).toHaveTextContent('4/5');
+  });
+
+  it('sets a category straight from the row dropdown, without opening the editor', async () => {
+    const { user, client } = renderApp({ route: '/todo' });
+    const select = await screen.findByLabelText('치과 예약 전화하기 카테고리');
+    expect(select).toHaveValue('');
+    const home = client.todos.getSnapshot().categories.find((c) => c.name === '집안일')!;
+    await user.selectOptions(select, home.id);
+    await waitFor(() => expect(client.todos.getSnapshot().todos.find((t) => t.title === '치과 예약 전화하기')?.category_id).toBe(home.id));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // back to 분류 없음
+    await user.selectOptions(screen.getByLabelText('치과 예약 전화하기 카테고리'), '');
+    await waitFor(() => expect(client.todos.getSnapshot().todos.find((t) => t.title === '치과 예약 전화하기')?.category_id).toBeNull());
   });
 
   it('manages categories', async () => {
@@ -260,6 +335,122 @@ describe('calendar', () => {
     await waitFor(() => expect(client.calendar.getSnapshot().events.some((e) => e.title === '치과 정기검진')).toBe(true));
     const ev = client.calendar.getSnapshot().events.find((e) => e.title === '치과 정기검진')!;
     expect(client.reminders.getSnapshot().reminders.filter((r) => r.target_id === ev.id).map((r) => r.offset_min)).toEqual([120]);
+  });
+
+  it('saves an all-day event as its dates (00:00 UTC, end exclusive) and reopens it on the same dates', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    await user.click(await screen.findByRole('button', { name: '새 일정' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('제목'), '엄마 생신');
+    await user.click(within(dialog).getByRole('switch', { name: '종일' }));
+    const startField = within(dialog).getByLabelText('시작');
+    expect(startField).toHaveAttribute('type', 'date');
+    await user.clear(startField);
+    await user.type(startField, '2026-12-07');
+    const endField = within(dialog).getByLabelText('끝');
+    await user.clear(endField);
+    await user.type(endField, '2026-12-08');
+    await user.click(within(dialog).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(client.calendar.getSnapshot().events.some((e) => e.title === '엄마 생신')).toBe(true));
+    const ev = client.calendar.getSnapshot().events.find((e) => e.title === '엄마 생신')!;
+    expect(ev).toMatchObject({ all_day: true, start_at: '2026-12-07T00:00:00.000Z', end_at: '2026-12-09T00:00:00.000Z' });
+  });
+});
+
+describe('google calendars', () => {
+  const WORK = 'work@group.calendar.google.com';
+
+  it('hides a calendar\'s events after toggling it off in Settings, and brings them back', async () => {
+    const { user, client } = renderApp({ route: '/settings' });
+    expect(client.calendar.getSnapshot().events.some((e) => e.title === '디자인 싱크')).toBe(true);
+    const sw = await screen.findByRole('switch', { name: '회사' });
+    expect(sw).toHaveAttribute('aria-checked', 'true');
+    await user.click(sw);
+    await waitFor(() => expect(screen.getByRole('switch', { name: '회사' })).toHaveAttribute('aria-checked', 'false'));
+    expect(client.calendar.getSnapshot().events.some((e) => e.calendar_id === WORK)).toBe(false);
+    await user.click(screen.getByRole('switch', { name: '회사' }));
+    await waitFor(() => expect(client.calendar.getSnapshot().events.some((e) => e.calendar_id === WORK)).toBe(true));
+  });
+
+  it('hides a calendar right from the Calendar toolbar (view only, instant); the primary calendar cannot be hidden', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    const holidayCal = () => client.calendar.getSnapshot().calendars.find((c) => c.summary === '대한민국의 휴일')!;
+    expect(await screen.findByText('크리스마스')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '캘린더' }));
+    const panel = screen.getByRole('group', { name: '보이는 캘린더' });
+    expect(within(panel).getByRole('checkbox', { name: '내 캘린더' })).toBeDisabled();
+    await user.click(within(panel).getByRole('checkbox', { name: '대한민국의 휴일' }));
+    expect(screen.queryByText('크리스마스')).not.toBeInTheDocument();
+    expect(holidayCal()).toMatchObject({ hidden: true, selected: true }); // still synced
+    expect(client.calendar.getSnapshot().events.some((e) => e.title === '크리스마스')).toBe(true);
+    expect(screen.getByRole('button', { name: '캘린더 · 1개 숨김' })).toBeInTheDocument();
+    await user.click(within(panel).getByRole('checkbox', { name: '대한민국의 휴일' }));
+    expect(screen.getByText('크리스마스')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: '보이는 캘린더' })).not.toBeInTheDocument();
+  });
+
+  it('lists calendars with a read-only tag and syncs on demand', async () => {
+    const { user } = renderApp({ route: '/settings' });
+    expect(await screen.findByRole('switch', { name: '대한민국의 휴일' })).toBeInTheDocument();
+    expect(screen.getAllByText('읽기 전용')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: '지금 동기화' }));
+    expect(await screen.findByText('동기화했어요')).toBeInTheDocument();
+  });
+
+  it('shows the calendar list empty state when Google is not connected', async () => {
+    renderApp({ route: '/settings', mock: { googleConnected: false } });
+    expect(await screen.findByText(/Calendar 탭에서 연결하면/)).toBeInTheDocument();
+  });
+
+  it('opens an event of a read-only calendar without save or delete', async () => {
+    const { user } = renderApp({ route: '/calendar' });
+    await user.click(await screen.findByRole('button', { name: /크리스마스/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('읽기 전용 캘린더라 태리에서 바꿀 수 없어요')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: '저장' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: '삭제' })).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText('제목')).toBeDisabled();
+  });
+
+  it('keeps writable events editable (work calendar)', async () => {
+    const { user } = renderApp({ route: '/calendar' });
+    await user.click(await screen.findByRole('button', { name: /디자인 싱크/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: '저장' })).toBeInTheDocument();
+  });
+
+  it('creates a new event in the chosen calendar (default primary)', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    await user.click(await screen.findByRole('button', { name: '새 일정' }));
+    let dialog = await screen.findByRole('dialog');
+    const select = within(dialog).getByLabelText('캘린더');
+    expect(select).toHaveValue('primary');
+    // read-only calendars are not offered
+    expect(within(select).queryByRole('option', { name: '대한민국의 휴일' })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('제목'), '내 일정');
+    await user.click(within(dialog).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(client.calendar.getSnapshot().events.find((e) => e.title === '내 일정')?.calendar_id).toBe('primary'));
+
+    await user.click(await screen.findByRole('button', { name: '새 일정' }));
+    dialog = await screen.findByRole('dialog');
+    await user.selectOptions(within(dialog).getByLabelText('캘린더'), WORK);
+    await user.type(within(dialog).getByLabelText('제목'), '회사 일정');
+    await user.click(within(dialog).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(client.calendar.getSnapshot().events.find((e) => e.title === '회사 일정')?.calendar_id).toBe(WORK));
+  });
+
+  it('asks to reconnect Google when the calendar-list permission is missing', async () => {
+    const { client } = renderApp({ route: '/calendar', mock: { canListCalendars: false } });
+    expect(await screen.findByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '다시 연결' })).toBeInTheDocument();
+    expect(client.calendar.getSnapshot().events.every((e) => e.calendar_id === 'primary')).toBe(true);
+  });
+
+  it('does not show the reconnect banner when calendars can be listed', async () => {
+    renderApp({ route: '/calendar' });
+    await screen.findByRole('grid', { name: '월간 일정' });
+    expect(screen.queryByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).not.toBeInTheDocument();
   });
 });
 

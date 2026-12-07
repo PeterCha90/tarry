@@ -1,14 +1,15 @@
-import { useState, type ReactNode } from 'react';
-import type { Engine } from '@tarry/shared';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { isWritableCalendar, type Engine } from '@tarry/shared';
 import { EngineKeyField } from '../../components/EngineKeyField';
 import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
-import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, useToast } from '../../components/ui';
+import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
 import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings, useSubscription } from '../../data/hooks';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { formatDateKo } from '../../lib/format';
 import { useTheme, type ThemePref } from '../../theme/ThemeProvider';
+import { ReconnectBanner } from '../calendar/CalendarScreen';
 import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
@@ -33,6 +34,7 @@ const NAV: { id: string; label: string }[] = [
   { id: 's-devices', label: '기기' },
   { id: 's-engine', label: 'AI 엔진' },
   { id: 's-core', label: 'Core PC' },
+  { id: 's-gcal', label: 'Google 캘린더' },
   { id: 's-notify', label: '알림' },
   { id: 's-keys', label: 'API 키' },
   { id: 's-folders', label: '작업 폴더' },
@@ -58,6 +60,7 @@ export function SettingsScreen() {
           <Section id="s-devices" icon="device" title="연동된 기기" desc="Core Device는 계정마다 한 대예요"><DevicesSection /></Section>
           <Section id="s-engine" icon="sparkle" title="AI 엔진" desc="태리가 답할 때 쓰는 엔진이에요"><EngineSection /></Section>
           {core.isThisDeviceCore && <Section id="s-core" icon="power" title="Core PC" desc="이 PC에서 AI 에이전트가 일하는 방식이에요"><CoreSection /></Section>}
+          <Section id="s-gcal" icon="calendar" title="Google 캘린더" desc="태리에 보여줄 캘린더를 골라요"><GoogleCalendars /></Section>
           <Section id="s-notify" icon="bell" title="알림 기본값" desc="마감이나 일정 앞에 이 시간만큼 먼저 알려드려요"><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title="엔진 API 키" desc="이 PC의 키체인에만 저장돼요"><ApiKeys /></Section>
           <Section id="s-folders" icon="folder" title="작업 폴더 허용 목록" desc="AI가 파일을 읽고 쓸 수 있는 폴더를 제한해요"><Workspace /></Section>
@@ -78,6 +81,52 @@ export function SettingsScreen() {
           )}
           <Section id="s-account" icon="shield" title="계정"><AccountSection /></Section>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function GoogleCalendars() {
+  const cal = useCalendar();
+  const toast = useToast();
+  const [syncing, setSyncing] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  if (!cal.googleConnected) {
+    return <p className="muted small">Google 계정이 아직 연결되지 않았어요. Calendar 탭에서 연결하면 여기서 캘린더를 고를 수 있어요.</p>;
+  }
+  async function toggle(id: string, v: boolean) {
+    setBusyId(id);
+    try { await cal.setCalendarSelected(id, v); }
+    catch (e) { toast.show(errMessage(e)); }
+    finally { setBusyId(null); }
+  }
+  return (
+    <div className="stack">
+      <ReconnectBanner />
+      {cal.googleEmail && <p className="muted small">{cal.googleEmail} 계정에 연결돼 있어요</p>}
+      <ul className="cal-list">
+        {cal.calendars.map((c) => (
+          <li key={c.calendar_id} className="cal-row">
+            <span className="cal-dot" style={c.color ? ({ '--cal-color': c.color } as CSSProperties) : undefined} aria-hidden="true" />
+            <span className="cal-name grow truncate" title={c.summary}>{c.is_primary ? '내 캘린더' : c.summary}</span>
+            {!isWritableCalendar(c) && <span className="cal-tag">읽기 전용</span>}
+            <Switch label={c.summary} checked={c.selected} disabled={c.is_primary || busyId === c.calendar_id} onChange={(v) => void toggle(c.calendar_id, v)} />
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <Button
+          icon="refresh"
+          loading={syncing}
+          onClick={async () => {
+            setSyncing(true);
+            try { await cal.syncNow(); toast.show('동기화했어요'); }
+            catch (e) { toast.show(errMessage(e)); }
+            finally { setSyncing(false); }
+          }}
+        >
+          지금 동기화
+        </Button>
       </div>
     </div>
   );

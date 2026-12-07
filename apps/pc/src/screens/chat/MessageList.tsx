@@ -1,7 +1,9 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
+import { Button, IconButton, errMessage, useToast } from '../../components/ui';
+import { OverlayScrollbar } from '../../components/OverlayScrollbar';
 import type { ChatMessage, ToolCallSummary } from '../../data/ports';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { toolStepsView } from '../../lib/toolSteps';
@@ -65,12 +67,79 @@ function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]
   );
 }
 
-const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentName: string }) {
+/** The bubble turned into a small editor: Enter saves, Shift+Enter newline, Esc cancels. */
+function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; width: number; onSave: (text: string) => Promise<void>; onCancel: () => void }) {
+  const [text, setText] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const empty = text.trim().length === 0;
+  const grow = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  };
+  useLayoutEffect(grow, [text]);
+  useEffect(() => {
+    const el = ref.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const save = async () => {
+    if (empty || busy) return;
+    if (text.trim() === initial.trim()) return onCancel();
+    setBusy(true);
+    try {
+      await onSave(text);
+    } catch {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bubble bubble-user bubble-edit" style={{ width }}>
+      <textarea
+        ref={ref}
+        className="bubble-edit-input"
+        aria-label="메시지 수정"
+        rows={1}
+        value={text}
+        disabled={busy}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          } else if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            void save();
+          }
+        }}
+      />
+      <div className="bubble-edit-actions">
+        <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>취소</Button>
+        <Button size="sm" variant="primary" onClick={() => void save()} disabled={empty || busy} loading={busy}>저장</Button>
+      </div>
+    </div>
+  );
+}
+
+const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; agentName: string; onEdit?: (id: string, text: string) => Promise<void> }) {
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
   const native = useNative();
   const { theme } = useTheme();
   const steps = isUser ? null : toolStepsView(m);
+  const [editing, setEditing] = useState(false);
+  const [editWidth, setEditWidth] = useState(280);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const pencilRef = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  const canEdit = isUser && !!onEdit && !!m.content && !m.delivery?.startsWith('fail') && m.status !== 'error';
+  useEffect(() => {
+    if (wasEditing.current && !editing) pencilRef.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   return (
     <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}`} data-status={m.status}>
       <div className="msg-col">
@@ -81,8 +150,32 @@ const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentNam
           </div>
         )}
         {steps?.mode === 'live' && <WorkingLine latest={steps.latest} />}
-        {(m.content || streaming || isUser) && (
-          <div className={`bubble ${isUser ? 'bubble-user' : 'bubble-agent'}${streaming ? ' bubble-streaming' : ''}`}>
+        {editing && canEdit ? (
+          <BubbleEditor
+            initial={m.content}
+            width={editWidth}
+            onCancel={() => setEditing(false)}
+            onSave={async (t) => {
+              await onEdit!(m.id, t);
+              setEditing(false);
+            }}
+          />
+        ) : (m.content || streaming || isUser) && (
+          <div className={isUser ? 'bubble-row' : undefined}>
+          {canEdit && (
+            <IconButton
+              ref={pencilRef}
+              icon="edit"
+              size={14}
+              label="메시지 수정"
+              className="bubble-edit-btn"
+              onClick={() => {
+                setEditWidth(Math.max(260, bubbleRef.current?.offsetWidth ?? 0));
+                setEditing(true);
+              }}
+            />
+          )}
+          <div ref={bubbleRef} className={`bubble ${isUser ? 'bubble-user' : 'bubble-agent'}${streaming ? ' bubble-streaming' : ''}`}>
             {m.content
               ? isUser
                 ? m.content
@@ -91,6 +184,7 @@ const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentNam
                 ? <span className="typing" aria-label="입력 중"><i /><i /><i /></span>
                 : null}
             {streaming && m.content && <span className="caret" aria-hidden="true" />}
+          </div>
           </div>
         )}
         {steps?.mode === 'accordion' && <WorkSteps calls={m.toolCalls} label={steps.label} defaultOpen={steps.defaultOpen} id={m.id} />}
@@ -106,13 +200,28 @@ const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentNam
         ))}
         {m.status === 'error' && <p className="field-error">{m.error || '응답을 가져오지 못했어요. 다시 시도해 주세요.'}</p>}
         {isUser && m.delivery === 'failed' && <p className="field-error">전달하지 못했어요{m.error ? `: ${m.error}` : ''}</p>}
-        <span className="msg-time muted">{formatTime(new Date(m.created_at))}</span>
+        <span className="msg-time muted">
+          {formatTime(new Date(m.created_at))}
+          {isUser && m.edited_at && <span className="msg-edited"> · 수정됨</span>}
+        </span>
       </div>
     </div>
   );
 });
 
-export function MessageList({ messages, agentName }: { messages: ChatMessage[]; agentName: string }) {
+export function MessageList({ messages, agentName, onEdit }: { messages: ChatMessage[]; agentName: string; onEdit?: (id: string, text: string) => Promise<void> }) {
+  const toast = useToast();
+  const edit = useCallback(
+    async (id: string, text: string) => {
+      try {
+        await onEdit?.(id, text);
+      } catch (e) {
+        toast.show(errMessage(e, '메시지를 고치지 못했어요'), 'danger');
+        throw e;
+      }
+    },
+    [onEdit, toast],
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -144,18 +253,21 @@ export function MessageList({ messages, agentName }: { messages: ChatMessage[]; 
   }, []);
 
   return (
-    <div ref={scrollRef} className="messages" role="log" aria-live="polite" aria-label="대화 내용">
-      <div style={{ height: virt.getTotalSize(), position: 'relative', width: '100%' }}>
-        {virt.getVirtualItems().map((v) => {
-          const m = messages[v.index];
-          if (!m) return null;
-          return (
-            <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
-              <Bubble m={m} agentName={agentName} />
-            </div>
-          );
-        })}
+    <>
+      <div ref={scrollRef} className="messages" role="log" aria-live="polite" aria-label="대화 내용">
+        <div style={{ height: virt.getTotalSize(), position: 'relative', width: '100%' }}>
+          {virt.getVirtualItems().map((v) => {
+            const m = messages[v.index];
+            if (!m) return null;
+            return (
+              <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
+                <Bubble m={m} agentName={agentName} onEdit={onEdit ? edit : undefined} />
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+      <OverlayScrollbar scrollRef={scrollRef} />
+    </>
   );
 }

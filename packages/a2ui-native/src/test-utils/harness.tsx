@@ -89,6 +89,7 @@ export function event(n: number, p: Partial<CalendarEvent> = {}): CalendarEvent 
   return {
     id: UUID(100 + n),
     google_event_id: null,
+    calendar_id: 'primary',
     title: `일정 ${n}`,
     description: null,
     location: null,

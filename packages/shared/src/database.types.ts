@@ -235,6 +235,7 @@ export type Database = {
       calendar_events: {
         Row: {
           all_day: boolean
+          calendar_id: string
           created_at: string
           description: string | null
           end_at: string
@@ -249,6 +250,7 @@ export type Database = {
         }
         Insert: {
           all_day?: boolean
+          calendar_id?: string
           created_at?: string
           description?: string | null
           end_at: string
@@ -263,6 +265,7 @@ export type Database = {
         }
         Update: {
           all_day?: boolean
+          calendar_id?: string
           created_at?: string
           description?: string | null
           end_at?: string
@@ -444,6 +447,63 @@ export type Database = {
           },
         ]
       }
+      google_calendars: {
+        Row: {
+          access_role: string
+          calendar_id: string
+          channel_expires_at: string | null
+          channel_id: string | null
+          channel_resource_id: string | null
+          color: string | null
+          created_at: string
+          hidden: boolean
+          is_primary: boolean
+          last_synced_at: string | null
+          selected: boolean
+          summary: string
+          sync_error: string | null
+          sync_token: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          access_role?: string
+          calendar_id: string
+          channel_expires_at?: string | null
+          channel_id?: string | null
+          channel_resource_id?: string | null
+          color?: string | null
+          created_at?: string
+          hidden?: boolean
+          is_primary?: boolean
+          last_synced_at?: string | null
+          selected?: boolean
+          summary?: string
+          sync_error?: string | null
+          sync_token?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          access_role?: string
+          calendar_id?: string
+          channel_expires_at?: string | null
+          channel_id?: string | null
+          channel_resource_id?: string | null
+          color?: string | null
+          created_at?: string
+          hidden?: boolean
+          is_primary?: boolean
+          last_synced_at?: string | null
+          selected?: boolean
+          summary?: string
+          sync_error?: string | null
+          sync_token?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       google_accounts: {
         Row: {
           calendar_id: string
@@ -452,6 +512,7 @@ export type Database = {
           channel_resource_id: string | null
           connected_at: string
           google_email: string | null
+          granted_scopes: string | null
           last_synced_at: string | null
           refresh_token: string
           sync_error: string | null
@@ -466,6 +527,7 @@ export type Database = {
           channel_resource_id?: string | null
           connected_at?: string
           google_email?: string | null
+          granted_scopes?: string | null
           last_synced_at?: string | null
           refresh_token: string
           sync_error?: string | null
@@ -480,6 +542,7 @@ export type Database = {
           channel_resource_id?: string | null
           connected_at?: string
           google_email?: string | null
+          granted_scopes?: string | null
           last_synced_at?: string | null
           refresh_token?: string
           sync_error?: string | null
@@ -520,6 +583,7 @@ export type Database = {
           conversation_id: string | null
           created_at: string
           device_id: string | null
+          edited_at: string | null
           engine: string | null
           id: string
           role: string
@@ -535,6 +599,7 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string
           device_id?: string | null
+          edited_at?: string | null
           engine?: string | null
           id?: string
           role: string
@@ -550,6 +615,7 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string
           device_id?: string | null
+          edited_at?: string | null
           engine?: string | null
           id?: string
           role?: string
@@ -935,6 +1001,7 @@ export type Database = {
       google_accounts_public: {
         Row: {
           calendar_id: string | null
+          can_list_calendars: boolean | null
           channel_expires_at: string | null
           connected_at: string | null
           google_email: string | null
@@ -945,6 +1012,7 @@ export type Database = {
         }
         Insert: {
           calendar_id?: string | null
+          can_list_calendars?: boolean | null
           channel_expires_at?: string | null
           connected_at?: string | null
           google_email?: string | null
@@ -955,6 +1023,7 @@ export type Database = {
         }
         Update: {
           calendar_id?: string | null
+          can_list_calendars?: boolean | null
           channel_expires_at?: string | null
           connected_at?: string | null
           google_email?: string | null

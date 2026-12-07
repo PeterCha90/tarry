@@ -1,4 +1,4 @@
-import type { CalendarEvent, GoogleAccountPublic, TablesUpdate } from '@tarry/shared';
+import { GOOGLE_CALENDAR_COLUMNS, type CalendarEvent, type GoogleAccountPublic, type GoogleCalendar, type TablesUpdate } from '@tarry/shared';
 import { TarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
 import { invokeFn } from './functions.js';
 import type { ReminderOutcome, ReminderSpec, RemindersApi } from './reminders.js';
@@ -11,6 +11,8 @@ export interface EventInput {
   allDay?: boolean;
   description?: string | null;
   location?: string | null;
+  /** Google calendar to create the event in (a writable one). Default `'primary'`. */
+  calendarId?: string;
   /** Default `'default'` (the user's default offsets). */
   reminders?: ReminderSpec;
 }
@@ -23,6 +25,8 @@ export interface CreateEventResult {
 export interface GoogleStatus {
   connected: boolean;
   account: GoogleAccountPublic | null;
+  /** false when the connection predates the calendar-list permission: only the primary calendar syncs until reconnect. */
+  canListCalendars: boolean;
 }
 
 export interface CalendarApi {
@@ -42,6 +46,14 @@ export interface CalendarApi {
   startGoogleOAuth(redirectTo: string): Promise<string>;
   /** Removes the Google connection (edge function `google-oauth/disconnect`). */
   disconnectGoogle(): Promise<void>;
+  /** The account's Google calendars (primary first). Empty until Google is connected and synced once. */
+  calendars(): Promise<GoogleCalendar[]>;
+  /** Show/sync a calendar or hide it (its events leave Tarry, Google is untouched), then sync. */
+  setCalendarSelected(calendarId: string, selected: boolean): Promise<void>;
+  /** View-only show / hide: the calendar keeps syncing, so showing it again is instant. */
+  setCalendarHidden(calendarId: string, hidden: boolean): Promise<void>;
+  /** Pull from Google now (edge function `calendar-sync/sync`): also refreshes the calendar list. */
+  syncNow(): Promise<void>;
 }
 
 const iso = (d: string | Date) => (d instanceof Date ? d.toISOString() : d);
@@ -88,6 +100,7 @@ export function createCalendarApi(ctx: ClientContext, reminders: RemindersApi): 
           all_day: input.allDay ?? false,
           description: input.description ?? null,
           location: input.location ?? null,
+          ...(input.calendarId ? { calendar_id: input.calendarId } : {}),
         })
         .select('*')
         .single();
@@ -121,7 +134,7 @@ export function createCalendarApi(ctx: ClientContext, reminders: RemindersApi): 
     async googleStatus() {
       const res = await supabase.from('google_accounts_public').select('*').maybeSingle();
       const account = unwrapMaybe(res) as unknown as GoogleAccountPublic | null;
-      return { connected: account !== null, account };
+      return { connected: account !== null, account, canListCalendars: account?.can_list_calendars === true };
     },
 
     async startGoogleOAuth(redirectTo) {
@@ -135,6 +148,29 @@ export function createCalendarApi(ctx: ClientContext, reminders: RemindersApi): 
 
     async disconnectGoogle() {
       await invokeFn(supabase, 'google-oauth/disconnect');
+    },
+
+    async calendars() {
+      const res = await supabase
+        .from('google_calendars')
+        .select(GOOGLE_CALENDAR_COLUMNS)
+        .order('is_primary', { ascending: false })
+        .order('summary', { ascending: true });
+      return unwrap(res) as unknown as GoogleCalendar[];
+    },
+
+    async setCalendarSelected(calendarId, selected) {
+      // the row's trigger calls calendar-sync/selection, which pulls (or drops) just this calendar: no need to
+      // wait for a full sync of every calendar here
+      unwrapVoid(await supabase.from('google_calendars').update({ selected }).eq('calendar_id', calendarId));
+    },
+
+    async setCalendarHidden(calendarId, hidden) {
+      unwrapVoid(await supabase.from('google_calendars').update({ hidden }).eq('calendar_id', calendarId));
+    },
+
+    async syncNow() {
+      await invokeFn(supabase, 'calendar-sync/sync');
     },
   };
 }

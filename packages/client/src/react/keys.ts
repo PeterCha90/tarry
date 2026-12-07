@@ -31,6 +31,8 @@ export const qk = {
   events: (from: string, to: string) => ['tarry', 'calendar', 'range', from, to] as const,
   event: (id: string) => ['tarry', 'calendar', 'item', id] as const,
   google: ['tarry', 'google'] as const,
+  /** under qk.calendar: an event change refreshes the calendar list too */
+  calendars: ['tarry', 'calendar', 'calendars'] as const,
 
   reminders: ['tarry', 'reminders'] as const,
   remindersFor: (type: string, id: string) => ['tarry', 'reminders', type, id] as const,

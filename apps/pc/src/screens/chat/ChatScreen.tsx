@@ -117,7 +117,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} />
+          <MessageList messages={chat.messages} agentName={agentName} onEdit={chat.editMessage} />
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (

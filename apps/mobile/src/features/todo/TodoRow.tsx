@@ -17,6 +17,8 @@ export interface TodoRowProps {
   onToggle: (todo: Todo) => void;
   onDelete: (todo: Todo) => void;
   onOpen: (todo: Todo) => void;
+  /** Shows a category chip on the row that picks the category in place (no editor round trip). */
+  onPickCategory?: (todo: Todo) => void;
 }
 
 function Action({ side, icon, label, color }: { side: 'left' | 'right'; icon: 'checkmark' | 'trash'; label: string; color: string }) {
@@ -32,11 +34,13 @@ function Action({ side, icon, label, color }: { side: 'left' | 'right'; icon: 'c
   );
 }
 
-export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, now, onToggle, onDelete, onOpen }: TodoRowProps) {
+export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, now, onToggle, onDelete, onOpen, onPickCategory }: TodoRowProps) {
   const t = useTheme();
   const ref = useRef<SwipeableMethods>(null);
   const state = dueState(todo, now);
   const dueTone = state === 'overdue' ? t.tones.danger.solid : state === 'soon' ? t.tones.warning.solid : t.colors.textMuted;
+  // with the chip the category lives on the right, so the meta line only carries the due date
+  const metaCategory = onPickCategory ? null : categoryName;
 
   return (
     <Animated.View layout={LinearTransition.springify().damping(22)} entering={FadeIn.duration(200)} style={{ marginHorizontal: t.spacing.lg, borderRadius: t.radius.lg, overflow: 'hidden' }}>
@@ -86,7 +90,7 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
             <AppText weight="medium" numberOfLines={2} style={todo.done ? { textDecorationLine: 'line-through', color: t.colors.textMuted } : undefined}>
               {todo.title}
             </AppText>
-            {todo.due_at || categoryName ? (
+            {todo.due_at || metaCategory ? (
               <View style={styles.meta}>
                 {todo.due_at ? (
                   <View style={styles.metaItem}>
@@ -97,14 +101,42 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
                     </AppText>
                   </View>
                 ) : null}
-                {categoryName ? (
+                {metaCategory ? (
                   <AppText variant="caption" tone="muted">
-                    {categoryName}
+                    {metaCategory}
                   </AppText>
                 ) : null}
               </View>
             ) : null}
           </View>
+          {onPickCategory ? (
+            <Pressable
+              testID={`todo-category-${todo.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${todo.title} 카테고리: ${categoryName ?? '분류 없음'}`}
+              accessibilityHint="카테고리를 골라요"
+              hitSlop={8}
+              onPress={() => {
+                haptic.tap();
+                onPickCategory(todo);
+              }}
+              style={({ pressed }) => [
+                styles.catChip,
+                {
+                  borderRadius: t.radius.full,
+                  borderColor: categoryName ? t.colors.border : t.colors.borderStrong,
+                  borderStyle: categoryName ? 'solid' : 'dashed',
+                  backgroundColor: pressed ? t.colors.primarySubtle : 'transparent',
+                  opacity: todo.done ? 0.6 : 1,
+                },
+              ]}
+            >
+              <AppText variant="caption" weight="medium" numberOfLines={1} style={{ maxWidth: 84, color: categoryName ? t.colors.text : t.colors.textMuted }}>
+                {categoryName ?? '분류'}
+              </AppText>
+              <Icon name="chevron-down" size={12} color={t.colors.textMuted} />
+            </Pressable>
+          ) : null}
         </Pressable>
       </ReanimatedSwipeable>
     </Animated.View>
@@ -128,6 +160,7 @@ const styles = StyleSheet.create({
   circle: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  catChip: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 28, paddingLeft: 10, paddingRight: 8, borderWidth: 1 },
   action: { width: 110, justifyContent: 'center', paddingHorizontal: 22 },
   actionInner: { alignItems: 'center', gap: 2 },
 });

@@ -1,16 +1,23 @@
-// Supabase-backed implementations of the sync ports (service role).
-
 import type { AdminClient } from './deps.ts';
 import { decryptToken } from './crypto.ts';
 import { requireEnv } from './env.ts';
 import { HttpError } from './http.ts';
-import { createCalendarApi, type GoogleOAuthConfig, refreshAccessToken } from './google.ts';
+import { createCalendarApi, createCalendarListApi, type GoogleOAuthConfig, refreshAccessToken } from './google.ts';
 import type { EventFields, EventRow } from './calendar-map.ts';
-import type { GoogleAccountRow, SyncContext, SyncStore } from './calendar-sync-core.ts';
+import {
+  type CalendarRow,
+  createAccessTokenSource,
+  type GoogleAccountRow,
+  type SyncContext,
+  type SyncStore,
+  type Tombstone,
+} from './calendar-sync-core.ts';
 
-const ACCOUNT_COLS =
-  'user_id,calendar_id,refresh_token,sync_token,channel_id,channel_resource_id,channel_expires_at,last_synced_at,sync_error';
-const EVENT_COLS = 'id,user_id,google_event_id,title,description,location,all_day,start_at,end_at,synced_at,updated_at';
+const ACCOUNT_COLS = 'user_id,refresh_token,granted_scopes,sync_error';
+const CALENDAR_COLS =
+  'user_id,calendar_id,summary,color,access_role,is_primary,selected,sync_token,channel_id,channel_resource_id,channel_expires_at,last_synced_at,sync_error';
+const EVENT_COLS =
+  'id,user_id,calendar_id,google_event_id,title,description,location,all_day,start_at,end_at,synced_at,updated_at';
 
 function fail(what: string, message: string): never {
   throw new HttpError(500, `${what}_failed`, message);
@@ -20,11 +27,6 @@ export function makeSyncStore(admin: AdminClient): SyncStore {
   return {
     async getAccount(userId) {
       const { data, error } = await admin.from('google_accounts').select(ACCOUNT_COLS).eq('user_id', userId).maybeSingle();
-      if (error) fail('account_lookup', error.message);
-      return data as GoogleAccountRow | null;
-    },
-    async getAccountByChannel(channelId) {
-      const { data, error } = await admin.from('google_accounts').select(ACCOUNT_COLS).eq('channel_id', channelId).maybeSingle();
       if (error) fail('account_lookup', error.message);
       return data as GoogleAccountRow | null;
     },
@@ -38,27 +40,66 @@ export function makeSyncStore(admin: AdminClient): SyncStore {
       if (error) fail('account_update', error.message);
     },
 
+    async getCalendar(userId, calendarId) {
+      const { data, error } = await admin.from('google_calendars').select(CALENDAR_COLS)
+        .eq('user_id', userId).eq('calendar_id', calendarId).maybeSingle();
+      if (error) fail('calendar_lookup', error.message);
+      return data as CalendarRow | null;
+    },
+    async getCalendarByChannel(channelId) {
+      const { data, error } = await admin.from('google_calendars').select(CALENDAR_COLS).eq('channel_id', channelId).maybeSingle();
+      if (error) fail('calendar_lookup', error.message);
+      return data as CalendarRow | null;
+    },
+    async listCalendars(userId) {
+      const { data, error } = await admin.from('google_calendars').select(CALENDAR_COLS).eq('user_id', userId).order('calendar_id');
+      if (error) fail('calendar_list', error.message);
+      return (data ?? []) as CalendarRow[];
+    },
+    async listAllCalendars() {
+      const { data, error } = await admin.from('google_calendars').select(CALENDAR_COLS);
+      if (error) fail('calendar_list', error.message);
+      return (data ?? []) as CalendarRow[];
+    },
+    async insertCalendar(row) {
+      const { error } = await admin.from('google_calendars').upsert(row, { onConflict: 'user_id,calendar_id', ignoreDuplicates: true });
+      if (error) fail('calendar_insert', error.message);
+    },
+    async updateCalendar(userId, calendarId, patch) {
+      const { error } = await admin.from('google_calendars').update(patch).eq('user_id', userId).eq('calendar_id', calendarId);
+      if (error) fail('calendar_update', error.message);
+    },
+    async deleteCalendar(userId, calendarId) {
+      const { error } = await admin.from('google_calendars').delete().eq('user_id', userId).eq('calendar_id', calendarId);
+      if (error) fail('calendar_delete', error.message);
+    },
+    async deleteCalendarEvents(userId, calendarId) {
+      // security definer rpc: marks the transaction so the delete trigger neither pushes to Google nor writes tombstones
+      const { error } = await admin.rpc('delete_calendar_events_local', { p_user_id: userId, p_calendar_id: calendarId });
+      if (error) fail('event_delete', error.message);
+    },
+
     async getEventById(userId, id) {
       const { data, error } = await admin.from('calendar_events').select(EVENT_COLS).eq('user_id', userId).eq('id', id).maybeSingle();
       if (error) fail('event_lookup', error.message);
       return data as EventRow | null;
     },
-    async getEventByGoogleId(userId, googleId) {
+    async getEventByGoogleId(userId, calendarId, googleId) {
       const { data, error } = await admin.from('calendar_events').select(EVENT_COLS)
-        .eq('user_id', userId).eq('google_event_id', googleId).maybeSingle();
+        .eq('user_id', userId).eq('calendar_id', calendarId).eq('google_event_id', googleId).maybeSingle();
       if (error) fail('event_lookup', error.message);
       return data as EventRow | null;
     },
-    async listSyncedEventsFrom(userId, fromIso) {
+    async listSyncedEventsFrom(userId, calendarId, fromIso) {
       const { data, error } = await admin.from('calendar_events').select(EVENT_COLS)
-        .eq('user_id', userId).not('google_event_id', 'is', null).gte('start_at', fromIso);
+        .eq('user_id', userId).eq('calendar_id', calendarId).not('google_event_id', 'is', null).gte('start_at', fromIso);
       if (error) fail('event_list', error.message);
       return (data ?? []) as EventRow[];
     },
-    async insertPulled(userId, googleId, fields: EventFields) {
+    async insertPulled(userId, calendarId, googleId, fields: EventFields) {
       const { error } = await admin.from('calendar_events').upsert(
-        { user_id: userId, google_event_id: googleId, ...fields, synced_at: new Date().toISOString() },
-        { onConflict: 'user_id,google_event_id' },
+        { user_id: userId, calendar_id: calendarId, google_event_id: googleId, ...fields, synced_at: new Date().toISOString() },
+        { onConflict: 'user_id,calendar_id,google_event_id' },
       );
       if (error) fail('event_insert', error.message);
     },
@@ -69,7 +110,7 @@ export function makeSyncStore(admin: AdminClient): SyncStore {
       if (error) fail('event_update', error.message);
     },
     async deleteEvent(eventId) {
-      const { error } = await admin.from('calendar_events').delete().eq('id', eventId);
+      const { error } = await admin.rpc('delete_event_local', { p_event_id: eventId });
       if (error) fail('event_delete', error.message);
     },
     async linkGoogleId(eventId, googleId) {
@@ -86,6 +127,29 @@ export function makeSyncStore(admin: AdminClient): SyncStore {
       if (error) fail('event_update', error.message);
       if (!data || data.length === 0) await this.linkGoogleId(eventId, googleId);
     },
+
+    async listUnpushed(olderThanIso, limit) {
+      const { data, error } = await admin.rpc('calendar_events_needing_push', { p_older_than: olderThanIso, p_limit: limit });
+      if (error) fail('event_list', error.message);
+      return (data ?? []) as EventRow[];
+    },
+    async listTombstones(olderThanIso, limit) {
+      const { data, error } = await admin.from('calendar_event_tombstones').select('user_id,calendar_id,google_event_id,created_at')
+        .lt('created_at', olderThanIso).order('created_at').limit(limit);
+      if (error) fail('tombstone_list', error.message);
+      return (data ?? []) as Tombstone[];
+    },
+    async listTombstoneIds(userId, calendarId) {
+      const { data, error } = await admin.from('calendar_event_tombstones').select('google_event_id')
+        .eq('user_id', userId).eq('calendar_id', calendarId);
+      if (error) fail('tombstone_list', error.message);
+      return (data ?? []).map((r: { google_event_id: string }) => r.google_event_id);
+    },
+    async deleteTombstone(userId, calendarId, googleEventId) {
+      const { error } = await admin.from('calendar_event_tombstones').delete()
+        .eq('user_id', userId).eq('calendar_id', calendarId).eq('google_event_id', googleEventId);
+      if (error) fail('tombstone_delete', error.message);
+    },
   };
 }
 
@@ -96,19 +160,18 @@ export function googleConfig(): GoogleOAuthConfig {
 /** Builds a SyncContext: decrypts the stored refresh token, mints an access token per account (cached for the invocation). */
 export function makeSyncContext(admin: AdminClient, fetchImpl: typeof fetch = fetch): SyncContext {
   const store = makeSyncStore(admin);
-  const cache = new Map<string, { token: string; expiresAt: number }>();
+  const accessToken = createAccessTokenSource({
+    store,
+    decrypt: (account) => decryptToken(account.refresh_token, requireEnv('TOKEN_ENCRYPTION_KEY'), account.user_id),
+    refresh: (refreshToken) => refreshAccessToken(googleConfig(), refreshToken, fetchImpl),
+  });
   return {
     store,
-    async calendarFor(account) {
-      const hit = cache.get(account.user_id);
-      let token = hit && hit.expiresAt > Date.now() + 60_000 ? hit.token : undefined;
-      if (!token) {
-        const refresh = await decryptToken(account.refresh_token, requireEnv('TOKEN_ENCRYPTION_KEY'), account.user_id);
-        const res = await refreshAccessToken(googleConfig(), refresh, fetchImpl);
-        token = res.access_token;
-        cache.set(account.user_id, { token, expiresAt: Date.now() + res.expires_in * 1000 });
-      }
-      return createCalendarApi(token, account.calendar_id, fetchImpl);
+    async calendarFor(account, calendarId) {
+      return createCalendarApi(await accessToken(account), calendarId, fetchImpl);
+    },
+    async calendarListFor(account) {
+      return createCalendarListApi(await accessToken(account), fetchImpl);
     },
   };
 }

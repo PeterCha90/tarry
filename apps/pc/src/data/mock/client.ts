@@ -43,6 +43,7 @@ import {
   seedBookmarkCategories,
   seedBookmarks,
   seedDevices,
+  seedCalendars,
   seedEvents,
   seedMemories,
   seedTodoCategories,
@@ -66,6 +67,8 @@ export interface MockOptions {
   latencyMs?: number;
   now?: () => Date;
   googleConnected?: boolean;
+  /** false: the Google connection lacks the calendar-list permission (default true). */
+  canListCalendars?: boolean;
   /** Code accepted for email OTP / re-auth (default 123456). */
   otpCode?: string;
   password?: string;
@@ -168,12 +171,25 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   });
 
   // ---- calendar -----------------------------------------------------------------------
+  const canList = opts.canListCalendars ?? true;
+  // `allEvents` also holds the events of hidden calendars; the store only shows selected ones
+  let allEvents: CalendarEvent[] = demo ? seedEvents(now()) : [];
+  let calendarList = demo ? seedCalendars(now()) : [];
+  // without the calendar-list permission only the primary calendar syncs
+  const visibleEvents = () => {
+    const off = new Set(calendarList.filter((c) => !c.selected).map((c) => c.calendar_id));
+    return allEvents.filter((e) => !off.has(e.calendar_id) && (canList || e.calendar_id === 'primary'));
+  };
+  const visibleCalendars = () => (canList ? calendarList : calendarList.filter((c) => c.is_primary));
   const calendarStore = createStore<CalendarState>({
-    events: demo ? seedEvents(now()) : [],
+    events: visibleEvents(),
     googleConnected: opts.googleConnected ?? false,
     googleEmail: opts.googleConnected ? 'peter@gmail.com' : null,
+    calendars: opts.googleConnected ? visibleCalendars() : [],
+    canListCalendars: canList,
     loading: false,
   });
+  const publishCalendar = () => calendarStore.update((s) => ({ ...s, events: visibleEvents(), calendars: s.googleConnected ? visibleCalendars() : [] }));
 
   // ---- memory -------------------------------------------------------------------------
   let memories: MemoryItem[] = demo ? seedMemories(now()) : [];
@@ -419,21 +435,36 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async connectGoogle() {
       await wait();
       calendarStore.update((s) => ({ ...s, googleConnected: true, googleEmail: 'peter@gmail.com' }));
+      publishCalendar();
+    },
+    async setCalendarSelected(calendarId, selected) {
+      await wait();
+      calendarList = calendarList.map((c) => (c.calendar_id === calendarId ? { ...c, selected } : c));
+      publishCalendar();
+    },
+    async setCalendarHidden(calendarId, hidden) {
+      calendarList = calendarList.map((c) => (c.calendar_id === calendarId ? { ...c, hidden } : c));
+      publishCalendar();
+    },
+    async syncNow() {
+      await wait();
+      const t = ts();
+      calendarList = calendarList.map((c) => ({ ...c, last_synced_at: t }));
+      publishCalendar();
     },
     async create(d) {
       await wait();
       const t = ts();
       const e: CalendarEvent = {
-        id: uid(), user_id: MOCK_USER_ID, google_event_id: null, title: d.title.trim(), description: d.description ?? null, location: d.location ?? null,
+        id: uid(), user_id: MOCK_USER_ID, google_event_id: null, calendar_id: d.calendarId ?? 'primary', title: d.title.trim(), description: d.description ?? null, location: d.location ?? null,
         all_day: d.allDay, start_at: d.startAt, end_at: d.endAt, synced_at: null, created_at: t, updated_at: t,
       };
-      calendarStore.update((s) => ({ ...s, events: [...s.events, e] }));
+      allEvents = [...allEvents, e];
+      publishCalendar();
       return e;
     },
     async update(id, p) {
-      calendarStore.update((s) => ({
-        ...s,
-        events: s.events.map((e) => e.id !== id ? e : {
+      allEvents = allEvents.map((e) => e.id !== id ? e : {
           ...e,
           ...(p.title !== undefined ? { title: p.title } : {}),
           ...(p.description !== undefined ? { description: p.description } : {}),
@@ -442,11 +473,12 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           ...(p.startAt !== undefined ? { start_at: p.startAt } : {}),
           ...(p.endAt !== undefined ? { end_at: p.endAt } : {}),
           updated_at: ts(),
-        }),
-      }));
+        });
+      publishCalendar();
     },
     async remove(id) {
-      calendarStore.update((s) => ({ ...s, events: s.events.filter((e) => e.id !== id) }));
+      allEvents = allEvents.filter((e) => e.id !== id);
+      publishCalendar();
     },
   };
 
@@ -612,6 +644,15 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         }
         void runReply(conversationId, text, input.engine);
       },
+      async editMessage(id, text) {
+        const next = text.trim();
+        if (!next) throw new Error('내용을 입력해 주세요');
+        for (const [, st] of chatStores) {
+          if (st.getSnapshot().messages.some((m) => m.id === id && m.role === 'user')) {
+            st.update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === id ? { ...m, content: next, edited_at: ts(), updated_at: ts() } : m)) }));
+          }
+        }
+      },
       async cancel(conversationId) {
         cancelled.add(conversationId);
       },
@@ -664,7 +705,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
     mockControls: {
       setCoreOnline,
-      setGoogleConnected: (v) => calendarStore.update((s) => ({ ...s, googleConnected: v, googleEmail: v ? 'peter@gmail.com' : null })),
+      setGoogleConnected: (v) => { calendarStore.update((s) => ({ ...s, googleConnected: v, googleEmail: v ? 'peter@gmail.com' : null })); publishCalendar(); },
     },
     dispose() {
     },

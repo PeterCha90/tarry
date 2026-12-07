@@ -61,7 +61,7 @@ describe('bookmark filtering', () => {
 
 describe('calendar logic', () => {
   const ev = (id: string, s: string, e: string, all = false): CalendarEvent => ({
-    id, user_id: 'u', google_event_id: null, title: id, description: null, location: null, all_day: all,
+    id, user_id: 'u', google_event_id: null, calendar_id: 'primary', title: id, description: null, location: null, all_day: all,
     start_at: new Date(s).toISOString(), end_at: new Date(e).toISOString(), synced_at: null, created_at: '', updated_at: '',
   });
 
@@ -83,11 +83,19 @@ describe('calendar logic', () => {
     const list = [
       ev('a', '2026-12-05T10:00', '2026-12-05T11:00'),
       ev('multi', '2026-12-04T22:00', '2026-12-06T02:00'),
-      ev('all', '2026-12-05T00:00', '2026-12-06T00:00', true),
+      // all-day rows are stored at 00:00 UTC of their date (end exclusive), as Google sync writes them
+      ev('all', '2026-12-05T00:00:00Z', '2026-12-06T00:00:00Z', true),
       ev('other', '2026-12-07T10:00', '2026-12-07T11:00'),
     ];
     expect(eventsOnDay(list, new Date(2026, 11, 5)).map((e) => e.id)).toEqual(['all', 'multi', 'a']);
     expect(eventsOnDay(list, new Date(2026, 11, 7)).map((e) => e.id)).toEqual(['other']);
+  });
+
+  it('shows an all-day event on its date only (not the next day in UTC+ time zones)', () => {
+    const list = [ev('birthday', '2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z', true)];
+    expect(eventsOnDay(list, new Date(2026, 11, 3)).map((e) => e.id)).toEqual(['birthday']);
+    expect(eventsOnDay(list, new Date(2026, 11, 4))).toEqual([]);
+    expect(eventsOnDay(list, new Date(2026, 11, 2))).toEqual([]);
   });
 
   it('overlapping events share columns, separate ones do not', () => {

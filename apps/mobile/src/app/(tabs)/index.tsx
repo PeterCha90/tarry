@@ -9,6 +9,7 @@ import { FloatingAgent } from '@/ui/FloatingAgent';
 import { createGazeSource } from '@/lib/agentEyes';
 import { Composer } from '@/features/chat/Composer';
 import { EngineSheet } from '@/features/chat/EngineSheet';
+import { useMessageEditing } from '@/features/chat/MessageActions';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { engineLabel } from '@/lib/engines';
@@ -30,6 +31,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const toast = useToast();
   const chat = useChat(conversationId);
   const core = useCoreStatus();
+  const editing = useMessageEditing(chat.editMessage);
   const { agent } = useProfile();
   const [engineOpen, setEngineOpen] = useState(false);
   const { conversations } = useConversations();
@@ -109,7 +111,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
         data={data}
         inverted
         keyExtractor={(m) => m.id}
-        renderItem={({ item }) => <MessageBubble message={item} agent={identity} />}
+        renderItem={({ item }) => <MessageBubble message={item} agent={identity} onEdit={editing.onEdit} />}
         contentContainerStyle={{ paddingVertical: t.spacing.md, flexGrow: 1 }}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
@@ -146,6 +148,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
           if (!res.ok) toast.show({ message: res.error, tone: 'danger' });
         }}
       />
+      {editing.element}
       {isNotes ? null : <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} />}
     </KeyboardAvoidingView>
     </ConversationIdContext.Provider>

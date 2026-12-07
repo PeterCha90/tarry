@@ -16,6 +16,7 @@ import type {
   Bookmark,
   BookmarkCategory,
   CalendarEvent,
+  GoogleCalendar,
   Device,
   DevicePlatform,
   Engine,
@@ -152,6 +153,8 @@ export interface ChatMessage {
   surfaces?: SurfaceStore | null;
   /** For user messages: `queued` means the Core PC has not picked the job up yet. */
   delivery: 'sent' | 'queued' | 'failed';
+  /** Set when the user edited the text of this message (user messages only). */
+  editedAt?: string | null;
 }
 
 export interface OutgoingAttachment {
@@ -179,6 +182,8 @@ export interface ChatPort {
   /** Inserts the user message and the signed `agent_jobs` row. */
   send(input: SendMessageInput): Promise<Result<{ messageId: string }>>;
   deleteConversation(conversationId: string): Promise<Result>;
+  /** Edit the text of one of the user's own messages (chat or 메모장). The agent is not asked again. */
+  editMessage(id: string, text: string): Promise<Result>;
   /** CHAT-8: delete a conversation's messages older than `before` (ISO). */
   deleteMessagesBefore(conversationId: string, before: string): Promise<Result>;
 }
@@ -276,6 +281,10 @@ export interface CalendarState {
   /** null = Google not connected (CAL-1 gate). */
   google: GoogleAccountPublic | null;
   events: CalendarEvent[];
+  /** The account's Google calendars (primary first); empty until connected. */
+  calendars: GoogleCalendar[];
+  /** false = only the primary calendar syncs until Google is reconnected. */
+  canListCalendars: boolean;
 }
 
 export interface EventInput {
@@ -286,6 +295,8 @@ export interface EventInput {
   startAt: string;
   endAt: string;
   reminderOffsetsMin?: number[];
+  /** Target calendar for a new event (default 'primary'). */
+  calendarId?: string;
 }
 
 export interface CalendarPort {
@@ -295,6 +306,11 @@ export interface CalendarPort {
   createEvent(input: EventInput): Promise<Result<{ event: CalendarEvent; plan: PlanSummary | null }>>;
   updateEvent(id: string, input: Partial<EventInput>): Promise<Result<{ event: CalendarEvent; plan: PlanSummary | null }>>;
   deleteEvent(id: string): Promise<Result>;
+  /** Sync a calendar into Tarry or stop syncing it (its events leave Tarry; Google is untouched). */
+  setCalendarSelected(calendarId: string, selected: boolean): Promise<Result>;
+  /** View-only: keep a synced calendar out of the calendar views (instant both ways). */
+  setCalendarHidden(calendarId: string, hidden: boolean): Promise<Result>;
+  syncNow(): Promise<Result>;
 }
 
 // ---- memory ----------------------------------------------------------------

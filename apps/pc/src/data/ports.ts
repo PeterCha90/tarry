@@ -16,6 +16,7 @@ import type {
   Bookmark,
   BookmarkCategory,
   CalendarEvent,
+  GoogleCalendar,
   Conversation,
   Device,
   Engine,
@@ -191,6 +192,8 @@ export interface ChatPort {
   deleteBefore(before: Date): Promise<number>;
   send(conversationId: string, input: SendInput): Promise<void>;
   cancel(conversationId: string): Promise<void>;
+  /** Edit the text of one of the user's own messages (the agent's earlier answer stays). Rejects when it fails. */
+  editMessage(id: string, text: string): Promise<void>;
 }
 
 // ---- todos / reminders ------------------------------------------------------------------
@@ -257,6 +260,10 @@ export interface CalendarState {
   events: CalendarEvent[];
   googleConnected: boolean;
   googleEmail: string | null;
+  /** Every Google calendar of the account (primary first). Empty until connected. */
+  calendars: GoogleCalendar[];
+  /** false: the Google connection lacks the calendar-list permission, so only 'primary' syncs until reconnect. */
+  canListCalendars: boolean;
   loading: boolean;
 }
 
@@ -267,11 +274,19 @@ export interface EventDraft {
   allDay: boolean;
   startAt: string;
   endAt: string;
+  /** Target calendar for a new event (default 'primary'). Existing events never move. */
+  calendarId?: string;
 }
 
 export interface CalendarPort extends Store<CalendarState> {
   /** Starts Google OAuth (CAL-1). Resolves when connected. */
   connectGoogle(): Promise<void>;
+  /** Sync a calendar into Tarry or stop syncing it (its events leave Tarry; Google itself is untouched). */
+  setCalendarSelected(calendarId: string, selected: boolean): Promise<void>;
+  /** View-only: keep a synced calendar out of the calendar views (instant both ways). */
+  setCalendarHidden(calendarId: string, hidden: boolean): Promise<void>;
+  /** Pull the latest events from Google right now. */
+  syncNow(): Promise<void>;
   create(draft: EventDraft): Promise<CalendarEvent>;
   update(id: string, patch: Partial<EventDraft>): Promise<void>;
   remove(id: string): Promise<void>;

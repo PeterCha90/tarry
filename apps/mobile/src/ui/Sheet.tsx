@@ -1,11 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
 import { AppText, IconButton } from './primitives';
 
+const ENTER_MS = 300;
 const EXIT_MS = 220;
+// Sheets open from a tap, not a fling: no spring (it overshot and bounced). The iOS sheet curve glides in and
+// settles quietly; reduced motion keeps only the fade.
+const EASE_SHEET = Easing.bezier(0.32, 0.72, 0, 1);
+const SHEET_IN = SlideInDown.duration(ENTER_MS).easing(EASE_SHEET);
+const SHEET_OUT = SlideOutDown.duration(EXIT_MS).easing(EASE_SHEET);
+const SHEET_IN_REDUCED = FadeIn.duration(200);
+const SHEET_OUT_REDUCED = FadeOut.duration(160);
 
 export interface SheetProps {
   visible: boolean;
@@ -19,10 +27,11 @@ export interface SheetProps {
   testID?: string;
 }
 
-/** Bottom sheet: dimmed backdrop, spring slide, keyboard aware, tap outside to dismiss. */
+/** Bottom sheet: dimmed backdrop, quiet slide-up, keyboard aware, tap outside to dismiss. */
 export function Sheet({ visible, onClose, title, children, footer, testID }: SheetProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
   const [shown, setShown] = useState(visible);
 
@@ -41,7 +50,7 @@ export function Sheet({ visible, onClose, title, children, footer, testID }: She
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {shown ? (
-          <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(EXIT_MS)} style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.overlay }]}>
+          <Animated.View entering={FadeIn.duration(240)} exiting={FadeOut.duration(EXIT_MS)} style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.overlay }]}>
             <Pressable style={styles.fill} onPress={onClose} accessibilityLabel="닫기" accessibilityRole="button" />
           </Animated.View>
         ) : null}
@@ -49,8 +58,8 @@ export function Sheet({ visible, onClose, title, children, footer, testID }: She
           {shown ? (
             <Animated.View
               testID={testID}
-              entering={SlideInDown.springify().damping(24).stiffness(260)}
-              exiting={SlideOutDown.duration(EXIT_MS)}
+              entering={reduced ? SHEET_IN_REDUCED : SHEET_IN}
+              exiting={reduced ? SHEET_OUT_REDUCED : SHEET_OUT}
               style={[
                 styles.sheet,
                 {

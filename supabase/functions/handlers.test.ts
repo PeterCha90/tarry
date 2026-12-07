@@ -362,7 +362,7 @@ Deno.test('google-oauth: redirect allow-list', () => {
 function oauthDeps() {
   const states = new Map<string, OAuthState>();
   const log: string[] = [];
-  const saved: { userId: string; refreshToken: string; email: string | null }[] = [];
+  const saved: { userId: string; refreshToken: string; email: string | null; grantedScopes: string | null }[] = [];
   const deps = {
     authenticate: authAs(),
     clientId: () => 'cid',
@@ -384,7 +384,7 @@ function oauthDeps() {
         id_token: `h.${idPayload}.s`,
       });
     },
-    saveAccount: (userId: string, p: { refreshToken: string; email: string | null }) => {
+    saveAccount: (userId: string, p: { refreshToken: string; email: string | null; grantedScopes: string | null }) => {
       saved.push({ userId, ...p });
       return Promise.resolve();
     },
@@ -412,6 +412,7 @@ Deno.test('google-oauth: start builds a PKCE + offline URL, callback stores the 
   assertEquals(url.searchParams.get('prompt'), 'consent');
   assertEquals(url.searchParams.get('redirect_uri'), `${U}/google-oauth/callback`);
   assert(url.searchParams.get('scope')!.includes('calendar.events'));
+  assert(url.searchParams.get('scope')!.includes('calendar.calendarlist.readonly'));
   const state = url.searchParams.get('state')!;
   const stored = t.states.get(state)!;
   assertEquals(stored.user_id, UID);
@@ -423,7 +424,10 @@ Deno.test('google-oauth: start builds a PKCE + offline URL, callback stores the 
   assertEquals(loc.protocol, 'tarry:');
   assertEquals(loc.searchParams.get('status'), 'success');
   assertEquals(loc.searchParams.get('email'), 'me@gmail.com');
-  assertEquals(t.saved, [{ userId: UID, refreshToken: 'rt', email: 'me@gmail.com' }]);
+  assertEquals(t.saved, [{
+    userId: UID, refreshToken: 'rt', email: 'me@gmail.com',
+    grantedScopes: 'openid email https://www.googleapis.com/auth/calendar.events',
+  }]);
 
   // state is single use
   assertEquals((await h(new Request(`${U}/google-oauth/callback?code=abc&state=${state}`))).status, 400);
@@ -456,14 +460,18 @@ Deno.test('google-oauth: bad redirects, denied consent, missing refresh token, e
 // ------------------------------------------------------------------------------ calendar-sync routes
 Deno.test('calendar-sync: service-only routes, webhook token check, handshake', async () => {
   const account = {
-    user_id: UID, calendar_id: 'primary', refresh_token: 'e', sync_token: null, channel_id: 'ch1', channel_resource_id: 'r',
-    channel_expires_at: null, last_synced_at: null, sync_error: 'invalid_grant',
+    user_id: UID, refresh_token: 'e', granted_scopes: null, sync_error: 'invalid_grant',
+  };
+  const calendar = {
+    user_id: UID, calendar_id: 'primary', selected: true, sync_token: null, channel_id: 'ch1', channel_resource_id: 'r',
+    channel_expires_at: null, last_synced_at: null, sync_error: null,
   };
   const ctx = {
     store: {
-      getAccountByChannel: (id: string) => Promise.resolve(id === 'ch1' ? account : null),
+      getCalendarByChannel: (id: string) => Promise.resolve(id === 'ch1' ? calendar : null),
       getAccount: () => Promise.resolve(account),
       listAccounts: () => Promise.resolve([account]),
+      listAllCalendars: () => Promise.resolve([calendar]),
     },
     calendarFor: () => Promise.reject(new Error('should not be called')),
   } as unknown as SyncContext;

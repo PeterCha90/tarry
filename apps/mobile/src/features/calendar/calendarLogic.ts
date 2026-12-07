@@ -1,4 +1,4 @@
-import type { CalendarEvent } from '@tarry/shared';
+import { occursOnLocalDay, type CalendarEvent } from '@tarry/shared';
 import { addDays, startOfDay } from '@/lib/format';
 
 export type CalendarView = 'month' | 'week' | 'day';
@@ -18,10 +18,9 @@ export function weekDays(cursor: Date): Date[] {
 
 /** Events overlapping the given calendar day, all-day first, then by start time. */
 export function eventsOnDay(events: CalendarEvent[], day: Date): CalendarEvent[] {
-  const s = startOfDay(day).getTime();
-  const e = addDays(startOfDay(day), 1).getTime();
+  // all-day events belong to their (UTC-stored) dates, timed ones to local-day overlap: see @tarry/shared calendar
   return events
-    .filter((ev) => Date.parse(ev.start_at) < e && Math.max(Date.parse(ev.end_at), Date.parse(ev.start_at) + 1) > s)
+    .filter((ev) => occursOnLocalDay(ev, day))
     .sort((a, b) => Number(b.all_day) - Number(a.all_day) || Date.parse(a.start_at) - Date.parse(b.start_at));
 }
 

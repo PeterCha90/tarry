@@ -73,10 +73,8 @@ export function BookmarkScreen() {
       <PageHeader title="Bookmark" actions={<Button icon="folder" onClick={() => setCatsOpen(true)}>카테고리</Button>} />
 
       <div className="toolbar">
-        <div className="grow"><Tabs label="북마크 카테고리" items={tabs} value={tab} onChange={setTab} /></div>
-      </div>
-      <div className="toolbar">
-        <div className="grow"><SearchInput value={query} onChange={setQuery} placeholder="제목, 설명, 링크 검색" label="북마크 검색" /></div>
+        <div className="toolbar-tabs"><Tabs label="북마크 카테고리" items={tabs} value={tab} onChange={setTab} /></div>
+        <div className="toolbar-search"><SearchInput value={query} onChange={setQuery} placeholder="제목, 설명, 링크 검색" label="북마크 검색" /></div>
         <Segmented label="읽음 상태" value={read} onChange={setRead} items={[{ id: 'all', label: '전체' }, { id: 'unread', label: '안 읽음' }, { id: 'read', label: '읽음' }]} />
       </div>
 

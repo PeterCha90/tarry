@@ -4,8 +4,8 @@ import { usePersistentFlag } from '../lib/usePersistentFlag';
 import { useColumnWidth } from '../lib/useColumnWidth';
 import { ResizeHandle } from '../components/ResizeHandle';
 import { Icon, type IconName } from '../components/Icon';
-import { Avatar, IconButton, StatusDot } from '../components/ui';
-import { useAuth, useCoreStatus, useProfile } from '../data/hooks';
+import { Avatar, IconButton } from '../components/ui';
+import { useAuth, useProfile } from '../data/hooks';
 import { useTheme } from '../theme/ThemeProvider';
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
@@ -21,22 +21,6 @@ export const SIDEBAR_COLLAPSED_KEY = 'tarry.pc.sidebarCollapsed';
 export const SIDEBAR_WIDTH_KEY = 'tarry.pc.sidebarWidth';
 const SIDEBAR_DEFAULT_W = 232;
 const SIDEBAR_LIMITS = { min: 200, max: 320 };
-
-export function CoreStatusBadge() {
-  const core = useCoreStatus();
-  const status = !core.registered ? 'error' : core.coreOnline ? 'online' : 'offline';
-  const label = !core.registered ? 'Core 없음' : core.coreOnline ? 'Core 온라인' : 'Core 오프라인';
-  const sub = core.queueLength > 0 ? `대기 중 ${core.queueLength}건` : core.coreDeviceName;
-  return (
-    <div className="core-badge" role="status" aria-label={label} data-status={status}>
-      <StatusDot status={status} />
-      <div className="core-badge-text">
-        <strong>{label}</strong>
-        {sub && <span className="muted truncate">{sub}</span>}
-      </div>
-    </div>
-  );
-}
 
 export function AppShell() {
   const { profile } = useProfile();
@@ -72,7 +56,6 @@ export function AppShell() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <CoreStatusBadge />
           <div className="user-row">
             <div className="grow truncate small muted" title={email}>{email}</div>
             <button type="button" className="icon-btn" aria-label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'} title="테마 전환" onClick={() => setPref(theme === 'dark' ? 'light' : 'dark')}>

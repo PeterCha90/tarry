@@ -86,6 +86,29 @@ describe('create_event / list_events', () => {
     expect(db.tables.calendar_events ?? []).toHaveLength(0);
   });
 
+  it('stores an all-day event as its dates (00:00 UTC, end exclusive) in the user time zone', async () => {
+    const { ctx, db } = makeToolContext();
+    // a bare date and a local midnight both mean 12-25 in Seoul (= 12-24 15:00 UTC as an instant)
+    await callTool(ctx, 'create_event', { title: '크리스마스', start_at: '2026-12-25', all_day: true });
+    await callTool(ctx, 'create_event', { title: '자정 입력', start_at: '2026-12-25T00:00:00', all_day: true });
+    // multi-day: end_at is the last day (inclusive); a midnight end is read as exclusive
+    await callTool(ctx, 'create_event', { title: '여행', start_at: '2026-12-28', end_at: '2026-12-30', all_day: true });
+    await callTool(ctx, 'create_event', { title: '출장', start_at: '2026-12-28', end_at: '2026-12-31T00:00:00+09:00', all_day: true });
+    const rows = Object.fromEntries((db.tables.calendar_events ?? []).map((e: any) => [e.title, [e.start_at, e.end_at, e.all_day]]));
+    expect(rows['크리스마스']).toEqual(['2026-12-25T00:00:00.000Z', '2026-12-26T00:00:00.000Z', true]);
+    expect(rows['자정 입력']).toEqual(['2026-12-25T00:00:00.000Z', '2026-12-26T00:00:00.000Z', true]);
+    expect(rows['여행']).toEqual(['2026-12-28T00:00:00.000Z', '2026-12-31T00:00:00.000Z', true]);
+    expect(rows['출장']).toEqual(['2026-12-28T00:00:00.000Z', '2026-12-31T00:00:00.000Z', true]);
+  });
+
+  it('lists all-day events by date so the agent does not read them as 09:00', async () => {
+    const { ctx } = makeToolContext();
+    await callTool(ctx, 'create_event', { title: '엄마 생신', start_at: '2026-12-07', all_day: true });
+    const r = parse(await callTool(ctx, 'list_events', { from: '2026-12-06', to: '2026-12-10' }));
+    expect(r.events).toEqual([expect.objectContaining({ title: '엄마 생신', all_day: true, first_date: '2026-12-07', last_date: '2026-12-07' })]);
+    expect(r.events[0]).not.toHaveProperty('start_at');
+  });
+
   it('lists events overlapping the window', async () => {
     const { ctx } = makeToolContext();
     await callTool(ctx, 'create_event', { title: '치과', start_at: '2026-12-06T15:00:00+09:00' });
