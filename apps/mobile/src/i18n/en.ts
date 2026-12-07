@@ -28,6 +28,7 @@ const en: typeof ko = {
     dateLong: '{{weekday}}, {{month}} {{day}}',
     dateNoWeekday: '{{month}} {{day}}',
     monthYear: '{{month}} {{year}}',
+    dateYear: '{{weekday}}, {{month}} {{day}}, {{year}}',
     today: 'Today {{time}}',
     tomorrow: 'Tomorrow {{time}}',
     yesterday: 'Yesterday {{time}}',
@@ -417,6 +418,9 @@ const en: typeof ko = {
     noResults: 'No results',
     emptyTitle: 'No memories yet',
     emptyBody: 'Tarry will remember important things as you chat',
+    kindConversation: 'Chat',
+    kindHandoff: 'Handoff',
+    kindNote: 'Note',
     deleteItem: 'Delete {{title}}',
   },
   devices: {

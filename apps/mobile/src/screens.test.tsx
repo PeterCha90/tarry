@@ -336,6 +336,11 @@ describe('memory', () => {
   it('lists, searches and deletes memories', async () => {
     const { ports } = await renderScreen(<MemoryScreen />);
     expect(await screen.findByText('선호하는 응답 스타일')).toBeTruthy();
+    // a real date, not "NaN월" or a file name; the chat's own `assistant` project is not shown as a badge
+    expect(screen.getByTestId('memory-when-tarry/assistant/preferences').props.children).toMatch(/^(\d+년 )?\d+월 \d+일 \(.\)( 오[전후] \d+:\d\d)?$/);
+    expect(screen.getByText('대화')).toBeTruthy();
+    expect(screen.getByText('tarry-app')).toBeTruthy();
+    expect(screen.queryByText('assistant')).toBeNull();
     await fireEvent.changeText(screen.getByTestId('memory-search'), '치과');
     await waitFor(() => expect(screen.queryByText('선호하는 응답 스타일')).toBeNull());
     expect(screen.getByText('치과 정보')).toBeTruthy();

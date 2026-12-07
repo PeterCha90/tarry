@@ -26,6 +26,7 @@ const ko = {
     dateLong: '{{month}}월 {{day}}일 {{weekday}}',
     dateNoWeekday: '{{month}}월 {{day}}일',
     monthYear: '{{year}}년 {{month}}월',
+    dateYear: '{{year}}년 {{month}}월 {{day}}일 ({{weekday}})',
     today: '오늘 {{time}}',
     tomorrow: '내일 {{time}}',
     yesterday: '어제 {{time}}',
@@ -415,6 +416,9 @@ const ko = {
     noResults: '검색 결과가 없어요',
     emptyTitle: '아직 기억이 없어요',
     emptyBody: '대화하면서 태리가 중요한 것들을 기억해 둘 거예요',
+    kindConversation: '대화',
+    kindHandoff: '인수인계',
+    kindNote: '메모',
     deleteItem: '{{title}} 지우기',
   },
   devices: {

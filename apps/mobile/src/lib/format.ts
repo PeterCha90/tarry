@@ -109,6 +109,20 @@ export function formatAgo(iso: string, now: number = Date.now()): string {
   return formatMonthDay(iso);
 }
 
+/**
+ * When a memory was saved: "오늘 오후 4:45" / "Today 4:45 PM", "12월 8일 (월) 오후 3:00",
+ * another year "2025년 12월 31일 (수)" / "Wed, Dec 31, 2025". null when the date is missing or invalid.
+ */
+export function formatWhen(iso: string | null | undefined, now: number = Date.now()): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  if (d.getFullYear() !== new Date(now).getFullYear()) {
+    return t('time.dateYear', { year: d.getFullYear(), month: monthWord(d.getMonth()), day: d.getDate(), weekday: weekdayShort(d.getDay()) });
+  }
+  return formatDue(iso, now);
+}
+
 export function isUrl(s: string): boolean {
   return /^https?:\/\/\S+\.\S+/.test(s.trim());
 }
