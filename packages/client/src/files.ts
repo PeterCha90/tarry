@@ -1,6 +1,6 @@
 import type { FileTransfer } from '@tarry/shared';
 import { TarryError, toTarryError, unwrap, unwrapMaybe } from './errors.js';
-import type { BinaryLike, ClientContext, RelayClient, RelayUploadInput } from './types.js';
+import type { BinaryLike, ClientContext, RelayClient, RelayUploadInput, UploadProgressCallback } from './types.js';
 
 /** FILE-7 */
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -11,6 +11,8 @@ export interface SendFileInput {
   mimeType?: string;
   /** Keep the file downloadable until the relay's 72 h TTL (메모장), instead of deleting it once all devices got it. */
   retain?: boolean;
+  /** Optional upload progress `(sentBytes, totalBytes)`. */
+  onProgress?: UploadProgressCallback;
 }
 
 export interface FileReceipt {
@@ -66,6 +68,7 @@ export function createFilesApi(ctx: ClientContext): FilesApi {
         ...(input.mimeType ? { mimeType: input.mimeType } : {}),
         ...(input.retain ? { retain: true } : {}),
         ...(key?.deviceId ? { uploaderDeviceId: key.deviceId } : {}),
+        ...(input.onProgress ? { onProgress: input.onProgress } : {}),
       };
       try {
         const { id } = await relay().upload(upload);
@@ -120,22 +123,33 @@ export function createFetchRelayClient(opts: FetchRelayOptions): RelayClient {
   }
 
   return {
-    async upload({ data, fileName, mimeType, uploaderDeviceId }) {
+    async upload({ data, fileName, mimeType, uploaderDeviceId, onProgress }) {
       const body =
         data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());
-      const res = await call('/files', {
-        method: 'POST',
-        body: body as BodyInit,
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(fileName),
-          ...(mimeType ? { 'X-File-Type': mimeType } : {}),
-          ...(uploaderDeviceId ? { 'X-Device-Id': uploaderDeviceId } : {}),
-        },
-      });
-      const json = (await res.json()) as { id?: unknown };
-      if (typeof json.id !== 'string') throw new TarryError('relay_unavailable', 'relay returned no transfer id');
-      return { id: json.id };
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(fileName),
+        ...(mimeType ? { 'X-File-Type': mimeType } : {}),
+        ...(uploaderDeviceId ? { 'X-Device-Id': uploaderDeviceId } : {}),
+      };
+      let text: string;
+      if (onProgress && typeof XMLHttpRequest !== 'undefined') {
+        // fetch cannot report upload progress; XHR can
+        text = await xhrUpload(`${base}/files`, await opts.getToken(), headers, body, onProgress);
+      } else {
+        onProgress?.(0, body.byteLength);
+        const res = await call('/files', { method: 'POST', body: body as BodyInit, headers });
+        text = await res.text();
+        onProgress?.(body.byteLength, body.byteLength);
+      }
+      let id: unknown;
+      try {
+        id = (JSON.parse(text) as { id?: unknown }).id;
+      } catch {
+        id = undefined;
+      }
+      if (typeof id !== 'string') throw new TarryError('relay_unavailable', 'relay returned no transfer id');
+      return { id };
     },
 
     async download(transferId) {
@@ -147,4 +161,21 @@ export function createFetchRelayClient(opts: FetchRelayOptions): RelayClient {
       await call(`/files/${encodeURIComponent(transferId)}/ack`, { method: 'POST', headers: { 'X-Device-Id': deviceId } });
     },
   };
+}
+
+function xhrUpload(url: string, token: string, headers: Record<string, string>, body: Uint8Array, onProgress: UploadProgressCallback): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    for (const [k, v] of Object.entries({ ...headers, Authorization: `Bearer ${token}` })) xhr.setRequestHeader(k, v);
+    onProgress(0, body.byteLength);
+    xhr.upload.onprogress = (e) => onProgress(e.loaded, e.lengthComputable ? e.total : body.byteLength);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
+      else reject(new TarryError('relay_unavailable', `relay /files -> ${xhr.status}`));
+    };
+    xhr.onerror = () => reject(new TarryError('relay_unavailable', 'relay /files network error'));
+    xhr.onabort = () => reject(new TarryError('relay_unavailable', 'relay /files upload aborted'));
+    xhr.send(body as unknown as XMLHttpRequestBodyInit);
+  });
 }

@@ -90,11 +90,18 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   const offline = !core.coreOnline && !isNotes;
   const toast = useToast();
   // A failed send must be visible: the composer clears itself right away.
-  const send = (input: Parameters<typeof chat.send>[0]) =>
-    void chat.send(input).catch((e) => toast.show(t('chat.sendFailed', { error: errMessage(e) }), 'danger'));
+  const send = (input: Parameters<typeof chat.send>[0]): Promise<boolean> =>
+    chat.send(input).then(
+      () => true,
+      (e) => {
+        toast.show(t('chat.sendFailed', { error: errMessage(e) }), 'danger');
+        return false;
+      },
+    );
+  const paneRef = useRef<HTMLElement>(null);
 
   return (
-    <section className="chat-pane" data-resize-room aria-label={isNotes ? t('chat.notes') : t('chat.paneLabel', { name: agentName })}>
+    <section ref={paneRef} className="chat-pane" data-resize-room aria-label={isNotes ? t('chat.notes') : t('chat.paneLabel', { name: agentName })}>
       {offline && (
         <div className="chat-banner">
           <Banner tone="warning" icon="wifi-off" title={t('chat.offlineTitle')}>
@@ -116,7 +123,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             <p className="chat-empty-title">{t('chat.emptyTitle')}</p>
             <div className="suggestions">
               {[t('chat.suggest1'), t('chat.suggest2'), t('chat.suggest3')].map((s) => (
-                <button key={s} type="button" className="suggestion" onClick={() => send({ text: s, engine: core.engine })}>{s}</button>
+                <button key={s} type="button" className="suggestion" onClick={() => void send({ text: s, engine: core.engine })}>{s}</button>
               ))}
             </div>
           </div>
@@ -135,7 +142,8 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         onCancel={() => void chat.cancel()}
         placeholder={isNotes ? t('chat.notesPlaceholder') : undefined}
         hint={isNotes ? t('chat.notesHint', { name: agentName }) : undefined}
-        onSend={(text, files) => send({ text, engine: isNotes ? null : core.engine, attachments: files })}
+        dropTarget={paneRef}
+        onSend={(text, files, onUploadProgress) => send({ text, engine: isNotes ? null : core.engine, attachments: files, onUploadProgress })}
       />
     </section>
   );

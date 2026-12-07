@@ -186,6 +186,7 @@ export const ko = {
   composer: {
     attach: '파일 첨부',
     attachments: '첨부 파일',
+    dropHere: '파일을 여기에 놓으면 첨부돼요',
     hint: 'Enter로 보내고 Shift+Enter로 줄을 바꿔요',
     input: '메시지 입력',
     placeholder: '{{name}}에게 무엇이든 맡겨 보세요',
@@ -194,6 +195,7 @@ export const ko = {
     send: '보내기',
     stop: '응답 멈추기',
     tooLarge: '{{name}}은(는) 100MB를 넘어서 보낼 수 없어요',
+    uploadProgress: '{{name}} 업로드 진행률',
   },
   core: {
     absent: '없음',

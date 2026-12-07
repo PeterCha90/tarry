@@ -45,6 +45,7 @@ import type {
   TarryClient,
   TodosState,
   ToolCallSummary,
+  SendInput,
 } from '../ports';
 import {
   createAuthStorage,
@@ -399,10 +400,16 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return store;
   }
 
-  const attachmentIds = async (files: readonly File[] | undefined, retain = false): Promise<string[]> => {
+  const attachmentIds = async (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress'], retain = false): Promise<string[]> => {
     const ids: string[] = [];
-    for (const f of files ?? []) {
-      const { transferId } = await sdk.files.send({ data: f, fileName: f.name, ...(f.type ? { mimeType: f.type } : {}), ...(retain ? { retain: true } : {}) });
+    for (const [index, f] of (files ?? []).entries()) {
+      const { transferId } = await sdk.files.send({
+        data: f,
+        fileName: f.name,
+        ...(f.type ? { mimeType: f.type } : {}),
+        ...(retain ? { retain: true } : {}),
+        ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
+      });
       ids.push(transferId);
     }
     return ids;
@@ -448,7 +455,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
       // 메모장 files stay on the relay for the full 72 h (the sender opens them again later)
-      const transferIds = await attachmentIds(input.attachments, isNotes);
+      const transferIds = await attachmentIds(input.attachments, input.onUploadProgress, isNotes);
       if (isNotes) {
         // 메모장: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });

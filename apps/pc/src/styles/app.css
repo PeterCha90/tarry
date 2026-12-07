@@ -112,7 +112,7 @@
 .conv-empty { padding: 12px; }
 /* 메모장: the pin sits at the right end of the row (where other rows show delete), not on its own line */
 .conv-pin { width: 28px; height: 28px; margin-right: 4px; display: grid; place-items: center; color: var(--c-primary); flex: none; }
-.chat-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.chat-pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .chat-banner { padding: 0 28px 8px; }
 .chat-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: 88px 28px 8px; } /* room for the floating avatar at the very top; scrolled messages pass underneath it */
@@ -187,6 +187,13 @@
 .suggestion { text-align: left; padding: 11px 16px; border-radius: 12px; border: 1px solid var(--c-border); background: var(--c-surface); transition: border-color var(--motion-fast, 120ms), transform var(--motion-fast, 120ms); }
 .suggestion:hover { border-color: var(--c-primary); transform: translateY(-1px); }
 .composer { padding: 8px 28px 16px; max-width: 876px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.attach-chip[data-uploading] { padding-right: 10px; }
+.upload-bar { position: relative; width: 84px; height: 6px; border-radius: 3px; background: var(--c-border); overflow: hidden; flex: none; }
+.upload-bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--c-primary); transition: width var(--motion-fast, 120ms) linear; }
+.upload-pct { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.drop-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--c-bg) 78%, transparent); border: 2px dashed var(--c-primary); border-radius: 18px; margin: 10px; }
+.drop-card { display: flex; align-items: center; gap: 10px; padding: 16px 26px; border-radius: 16px; background: var(--c-surface); border: 1px solid var(--c-primary); color: var(--c-primary-hover); font-weight: 600; box-shadow: var(--shadow-sm); animation: rise var(--motion-base, 200ms) cubic-bezier(0.2, 0.8, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .upload-bar-fill { transition: none; } .drop-card { animation: none; } }
 .composer-box { display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 8px 6px; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: 18px; box-shadow: var(--shadow-sm); transition: border-color var(--motion-fast, 120ms), box-shadow var(--motion-fast, 120ms); }
 .composer-box:focus-within { border-color: var(--c-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 20%, transparent); }
 .composer-input { flex: 1; border: 0; outline: none; resize: none; background: transparent; padding: 6px 4px; max-height: 180px; line-height: 22px; }
