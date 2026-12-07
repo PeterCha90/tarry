@@ -5,6 +5,7 @@ import {
   offsetFromInput,
   planReminders,
   reminderOffsetLabel,
+  type Language,
   type OffsetUnit,
   type Reminder,
   type ReminderDefaults,
@@ -14,17 +15,18 @@ import {
 } from '@tarry/shared';
 import { TarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
 import type { ClientContext } from './types.js';
+import { tr } from './messages.js';
 
 /** NOTI-8 presets (minutes before the target). */
-export const REMINDER_PRESETS: readonly { label: string; offsetMin: number }[] = [
-  { label: '정각', offsetMin: 0 },
-  { label: '10분 전', offsetMin: 10 },
-  { label: '30분 전', offsetMin: 30 },
-  { label: '1시간 전', offsetMin: 60 },
-  { label: '2시간 전', offsetMin: 120 },
-  { label: '1일 전', offsetMin: 1440 },
-  { label: '2일 전', offsetMin: 2880 },
-];
+const PRESET_OFFSETS = [0, 10, 30, 60, 120, 1440, 2880] as const;
+
+/** NOTI-8 presets with labels in `lang` (default Korean). */
+export function reminderPresets(lang: Language = 'ko'): readonly { label: string; offsetMin: number }[] {
+  return PRESET_OFFSETS.map((offsetMin) => ({ label: reminderOffsetLabel(offsetMin, lang), offsetMin }));
+}
+
+/** Korean presets (kept for existing callers; use `reminderPresets(lang)` for English). */
+export const REMINDER_PRESETS: readonly { label: string; offsetMin: number }[] = reminderPresets('ko');
 
 export type ReminderSpec = 'default' | 'none' | readonly number[];
 
@@ -53,10 +55,10 @@ export function kindOf(type: ReminderTargetType): ReminderTargetKind {
 }
 
 /** NOTI-9: the text shown after creating an item whose reminder time (partly) already passed. */
-export function confirmationText(plan: ReminderPlan): string | null {
+export function confirmationText(plan: ReminderPlan, lang?: Language): string | null {
   if (plan.skipped.length === 0 && !plan.targetPassed) return null;
   if (plan.targetPassed) return plan.remainingText;
-  return `${plan.remainingText} · 이미 지난 알림 ${plan.skipped.length}개는 건너뛰었어요`;
+  return tr(lang, 'skippedReminders', { remaining: plan.remainingText, n: plan.skipped.length });
 }
 
 export interface RemindersApi {
@@ -141,22 +143,22 @@ export function createRemindersApi(ctx: ClientContext): RemindersApi {
         .select('*');
       created = unwrap(res) as unknown as Reminder[];
     }
-    return { created, all: [...existing, ...created], plan, confirmation: confirmationText(plan) };
+    return { created, all: [...existing, ...created], plan, confirmation: confirmationText(plan, ctx.language()) };
   }
 
   const add: RemindersApi['add'] = async (target, offsetMin) => {
     const existing = await list(target.type, target.id);
     const same = existing.find((r) => r.offset_min === offsetMin);
-    if (same && !same.is_default) throw new TarryError('validation', '같은 알림이 이미 있어요');
+    if (same && !same.is_default) throw new TarryError('validation', tr(ctx.language(), 'sameReminderExists'));
     // a user-added reminder takes over a default one with the same offset (server does the same on insert)
     if (same) {
       unwrapVoid(await supabase.from('reminders').update({ is_default: false }).eq('id', same.id));
-      const plan = planReminders({ targetAt: target.targetAt, offsetsMin: [offsetMin], now: ctx.now(), kind: kindOf(target.type) });
+      const plan = planReminders({ targetAt: target.targetAt, offsetsMin: [offsetMin], now: ctx.now(), kind: kindOf(target.type), lang: ctx.language() });
       return {
         created: [],
         all: existing.map((r) => (r.id === same.id ? { ...r, is_default: false } : r)),
         plan,
-        confirmation: confirmationText(plan),
+        confirmation: confirmationText(plan, ctx.language()),
       };
     }
     // full of user-set reminders => no room; defaults are evicted by the server to make room
@@ -178,8 +180,8 @@ export function createRemindersApi(ctx: ClientContext): RemindersApi {
       if (keep.length > 0) del = del.not('offset_min', 'in', `(${keep.join(',')})`);
       unwrapVoid(await del);
       if (keep.length === 0) {
-        const plan = planReminders({ targetAt: target.targetAt, offsetsMin: [], now: ctx.now(), kind: kindOf(target.type) });
-        return { created: [], all: await list(target.type, target.id), plan, confirmation: confirmationText(plan) };
+        const plan = planReminders({ targetAt: target.targetAt, offsetsMin: [], now: ctx.now(), kind: kindOf(target.type), lang: ctx.language() });
+        return { created: [], all: await list(target.type, target.id), plan, confirmation: confirmationText(plan, ctx.language()) };
       }
       return insertPlanned(target, keep, false);
     },

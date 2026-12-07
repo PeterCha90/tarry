@@ -2,9 +2,12 @@ import type { A2uiActionPayload, AgentJob, Conversation, Engine, Message, UiSurf
 import { TarryError, toTarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
 import type { JobsApi } from './jobs.js';
 import type { ClientContext } from './types.js';
+import { notesTitle } from '@tarry/shared';
+import { tr } from './messages.js';
 
 export const MESSAGE_PAGE_SIZE = 30;
 /** Title of the 메모장 conversation. */
+/** Korean title of the notes conversation; use `notesTitle(lang)` from @tarry/shared for display. */
 export const NOTES_TITLE = '메모장';
 
 export interface MessagePage {
@@ -135,7 +138,7 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
       const userId = await ctx.userId();
       const ins = await supabase
         .from('conversations')
-        .insert({ id: ctx.newId(), user_id: userId, kind: 'notes', title: NOTES_TITLE })
+        .insert({ id: ctx.newId(), user_id: userId, kind: 'notes', title: notesTitle(ctx.language()) })
         .select('*')
         .single();
       if (ins.error) {
@@ -205,7 +208,7 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
 
     async editMessage(id, text) {
       const content = text.trim();
-      if (!content) throw new TarryError('validation', '내용을 입력해 주세요');
+      if (!content) throw new TarryError('validation', tr(ctx.language(), 'contentRequired'));
       const res = await supabase.from('messages').update({ content }).eq('id', id).eq('role', 'user').select('*').single();
       return unwrap(res) as unknown as Message;
     },

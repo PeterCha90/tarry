@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from '@tarry/shared';
+import type { Database, Language } from '@tarry/shared';
+import type { LanguageStore } from './language.js';
 
 /** Typed supabase client used by every module. */
 export type TarryDb = SupabaseClient<Database>;
@@ -63,6 +64,12 @@ export interface ClientContext {
   userId(): Promise<string>;
   newId(): string;
   now(): number;
+  /** Language of the client's own user-facing text (errors, confirmations). Follows `client.language`. */
+  language(): Language;
+  /** The store behind `language()`; `profile.setLanguage` / `getLanguage` keep it in sync with `profiles.locale`. */
+  languageStore: LanguageStore;
+  /** Device language tags (navigator / expo-localization), best first. */
+  deviceLocales(): readonly string[];
 }
 
 export type Unsubscribe = () => void;

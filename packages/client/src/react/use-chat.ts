@@ -7,6 +7,7 @@ import { buildChatItems, deriveQueueState, type ChatItem, type QueueState } from
 import { qk } from './keys.js';
 import { useTarryClient } from './provider.js';
 import { useCoreStatus, type UseCoreStatus } from './use-devices.js';
+import { useLanguageValue } from './use-language.js';
 
 export function useConversations() {
   const client = useTarryClient();
@@ -85,6 +86,7 @@ export function useChat(conversationId: string | null): UseChat {
   const client = useTarryClient();
   const qc = useQueryClient();
   const core = useCoreStatus();
+  const language = useLanguageValue();
   const live = useSyncExternalStore(client.live.subscribe, client.live.getSnapshot, client.live.getSnapshot);
 
   const messagesQ = useInfiniteQuery({
@@ -131,8 +133,9 @@ export function useChat(conversationId: string | null): UseChat {
       runs,
       runOrder: order,
       jobs: jobsQ.data ?? [],
+      lang: language,
     });
-  }, [messages, surfacesQ.data, live, jobsQ.data, conversationId]);
+  }, [messages, surfacesQ.data, live, jobsQ.data, conversationId, language]);
 
   const queue = useMemo(() => deriveQueueState(jobsQ.data ?? [], core.online), [jobsQ.data, core.online]);
 

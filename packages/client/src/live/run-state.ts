@@ -2,6 +2,8 @@ import { DEFAULT_A2UI_VERSION, SurfaceStore } from '@tarry/a2ui';
 import { A2UI_ACTIVITY_TYPE } from '@tarry/shared';
 import { isPlainObject } from '../util.js';
 import { applyPatch, type PatchOp } from './json-patch.js';
+import type { Language } from '@tarry/shared';
+import { tr } from '../messages.js';
 
 export interface LiveToolCall {
   id: string;
@@ -153,7 +155,7 @@ function applyActivity(run: LiveRun, activityId: string, content: unknown, repla
 }
 
 /** Reduces one AG-UI event into the run. `surfaces` is mutated in place (it is its own observable store). */
-export function reduceRun(run: LiveRun, event: Ev, seq: number): LiveRun {
+export function reduceRun(run: LiveRun, event: Ev, seq: number, lang?: Language): LiveRun {
   let next: LiveRun = { ...run, lastSeq: Math.max(run.lastSeq, seq) };
   switch (event.type) {
     case 'RUN_STARTED':
@@ -171,7 +173,7 @@ export function reduceRun(run: LiveRun, event: Ev, seq: number): LiveRun {
       return {
         ...next,
         status: 'error',
-        error: { message: str(event.message) ?? '실행 중 오류가 났어요', ...(str(event.code) ? { code: str(event.code) as string } : {}) },
+        error: { message: str(event.message) ?? tr(lang, 'runFailed'), ...(str(event.code) ? { code: str(event.code) as string } : {}) },
         toolCalls: next.toolCalls.map((c) => (c.status === 'running' ? { ...c, status: 'error' } : c)),
       };
 

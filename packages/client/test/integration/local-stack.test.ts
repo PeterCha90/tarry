@@ -191,7 +191,7 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
     expect(inRange.map((x) => x.id)).toContain(event.id);
     expect(await a.calendar.list({ from: new Date(end.getTime() + 60_000), to: new Date(end.getTime() + 120_000) })).toEqual([]);
     expect((await a.calendar.update(event.id, { title: '치과 검진' })).title).toBe('치과 검진');
-    expect(await a.calendar.googleStatus()).toEqual({ connected: false, account: null });
+    expect(await a.calendar.googleStatus()).toEqual({ connected: false, account: null, canListCalendars: false });
     expect(await b.calendar.get(event.id)).toBeNull();
     await a.calendar.delete(event.id);
     expect(await a.calendar.get(event.id)).toBeNull();
@@ -392,6 +392,21 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
     await waitUntil(() => changes.includes('todos:DELETE'), 10_000);
     off();
     await a.realtime.stop();
+  });
+
+  it('language: starts unset, persists to profiles.locale, syncs to the second device, rejects other values', async () => {
+    expect((await admin.from('profiles').select('locale').eq('id', userA).single()).data?.locale).toBeNull();
+    await a.profile.setLanguage('en');
+    expect(a.language.get()).toBe('en');
+    expect((await admin.from('profiles').select('locale').eq('id', userA).single()).data?.locale).toBe('en');
+    expect(await a2.profile.getLanguage()).toBe('en');
+    expect(a2.language.get()).toBe('en');
+    expect((await a2.profile.get()).name).toBe('코코'); // renamed earlier: a custom name is shown as-is
+    expect(await b.profile.getLanguage()).toBe(b.language.get()); // B untouched by A
+    const bad = await a.supabase.from('profiles').update({ locale: 'ja' }).eq('id', userA);
+    expect(bad.error).not.toBeNull();
+    await a.profile.setLanguage('ko');
+    expect((await admin.from('profiles').select('locale').eq('id', userA).single()).data?.locale).toBe('ko');
   });
 
   it('a user cannot join another user\'s private channel', async () => {

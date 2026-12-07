@@ -1,11 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Database } from '@tarry/shared';
+import type { Database, Language } from '@tarry/shared';
 import { createAuthApi, type AuthApi } from './auth.js';
 import { createBookmarksApi, type BookmarksApi } from './bookmarks.js';
 import { createCalendarApi, type CalendarApi } from './calendar.js';
 import { createChatApi, type ChatApi } from './chat.js';
 import { createDevicesApi, type DevicesApi } from './devices.js';
 import { TarryError, toTarryError } from './errors.js';
+import { createLanguageStore, deviceLocales as detectDeviceLocales, type LanguageStore } from './language.js';
 import { createFetchRelayClient, createFilesApi, type FilesApi } from './files.js';
 import { createJobsApi, type JobsApi } from './jobs.js';
 import { LiveChatStore, createRowRefResolver } from './live/live-store.js';
@@ -34,6 +35,10 @@ export interface CreateTarryClientOptions {
   storageKey?: string;
   /** Web only: parse OAuth/magic-link tokens from the URL. Default false (apps handle deep links themselves). */
   detectSessionInUrl?: boolean;
+  /** Start language for the client's own text (default: cached choice, else device language). */
+  language?: Language;
+  /** Device language tags, best first. Default: `navigator.languages` / Intl. Expo apps pass expo-localization. */
+  deviceLocales?: () => readonly string[];
   /** Test hooks. */
   now?: () => number;
   newId?: () => string;
@@ -53,6 +58,12 @@ export interface TarryClient {
   readonly calendar: CalendarApi;
   readonly reminders: RemindersApi;
   readonly profile: ProfileApi;
+  /**
+   * Current app language (`get()`, `subscribe()`), cached in `storage` for the sign-in screens. Synced with
+   * `profiles.locale` by `profile.getLanguage()` / `profile.setLanguage()`; `useLanguage()` wraps all of it.
+   * Error / confirmation text produced by this client follows it (also `describeError(err, lang)`).
+   */
+  readonly language: LanguageStore;
   readonly memory: MemoryApi;
   readonly subscription: SubscriptionApi;
   readonly files: FilesApi;
@@ -78,6 +89,14 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
       },
       global: options.fetch ? { fetch: options.fetch } : undefined,
     });
+
+  const languageStore = createLanguageStore({
+    storage: options.storage,
+    storageKey: `${options.storageKey ?? 'tarry'}.language`,
+    deviceLocales: options.deviceLocales ?? detectDeviceLocales,
+    ...(options.language ? { initial: options.language } : {}),
+  });
+  void languageStore.hydrate();
 
   const userId = async (): Promise<string> => {
     const { data, error } = await supabase.auth.getSession();
@@ -118,6 +137,9 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     userId,
     newId: options.newId ?? uuidv4,
     now: options.now ?? Date.now,
+    language: () => languageStore.get(),
+    languageStore,
+    deviceLocales: options.deviceLocales ?? detectDeviceLocales,
   };
 
   const auth = createAuthApi(ctx);
@@ -134,6 +156,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
   const files = createFilesApi(ctx);
 
   const live = new LiveChatStore({
+    language: () => languageStore.get(),
     resolveRef: createRowRefResolver(async (table, id) => {
       // table comes from a server broadcast: only ever read, and PostgREST + RLS bound what is returned
       if (!/^[a-z][a-z0-9_]{0,62}$/.test(table)) return null;
@@ -161,6 +184,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     calendar,
     reminders,
     profile,
+    language: languageStore,
     memory,
     subscription,
     files,
