@@ -118,3 +118,20 @@ Deno.test('reminder message copy', () => {
   assertEquals(buildReminderMessage(n, now), { title: '보고서 제출', body: '2시간 뒤 마감이에요' });
   assertEquals(buildReminderMessage({ ...n, target_type: 'event', title: '  ' }, now), { title: '일정', body: '2시간 뒤 시작해요' });
 });
+
+Deno.test('isServiceCall: service key or the internal function token, nothing else', async () => {
+  const { isServiceCall, requireServiceRole } = await import('./auth.ts');
+  const req = (token?: string) => new Request('https://x/functions/v1/send-reminders', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  assert(isServiceCall(req('svc-key'), 'svc-key', undefined));
+  assert(isServiceCall(req('internal-tok'), 'svc-key', 'internal-tok')); // what pg_net sends after migration 20261207000001
+  assert(!isServiceCall(req('other'), 'svc-key', 'internal-tok'));
+  assert(!isServiceCall(req(), 'svc-key', 'internal-tok'));
+  assert(!isServiceCall(req(''), '', undefined)); // empty keys never match
+  let threw = false;
+  try {
+    requireServiceRole(req('other'), 'svc-key', 'internal-tok');
+  } catch {
+    threw = true;
+  }
+  assert(threw);
+});

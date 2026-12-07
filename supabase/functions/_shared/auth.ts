@@ -58,10 +58,21 @@ export function makeAuthenticate(admin: AdminClient): Authenticate {
   };
 }
 
-/** Server-to-server calls (pg_cron / pg_net, DB webhooks) carry the service role key as bearer. */
-export function requireServiceRole(req: Request, serviceKey: string): void {
+/**
+ * Server-to-server calls (pg_cron / pg_net, DB webhooks) carry either the service role key or the
+ * Tarry-owned INTERNAL_FUNCTION_TOKEN as bearer. The token exists because the edge runtime's
+ * SUPABASE_SERVICE_ROLE_KEY stopped matching the legacy key stored in Vault (new API keys), which
+ * turned every SQL -> function call into a 401 (migration 20261207000001).
+ */
+export function isServiceCall(req: Request, serviceKey: string, internalToken: string | undefined = env('INTERNAL_FUNCTION_TOKEN')): boolean {
   const t = bearerToken(req);
-  if (!t || !timingSafeEqualStr(t, serviceKey)) {
+  if (!t) return false;
+  if (serviceKey && timingSafeEqualStr(t, serviceKey)) return true;
+  return Boolean(internalToken) && timingSafeEqualStr(t, internalToken as string);
+}
+
+export function requireServiceRole(req: Request, serviceKey: string, internalToken?: string): void {
+  if (!isServiceCall(req, serviceKey, internalToken ?? env('INTERNAL_FUNCTION_TOKEN'))) {
     throw new HttpError(401, 'unauthorized', 'service role required');
   }
 }

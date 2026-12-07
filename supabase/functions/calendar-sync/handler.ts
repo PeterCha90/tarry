@@ -1,5 +1,5 @@
 import type { Authenticate } from '../_shared/auth.ts';
-import { requireServiceRole } from '../_shared/auth.ts';
+import { isServiceCall, requireServiceRole } from '../_shared/auth.ts';
 import { timingSafeEqualStr } from '../_shared/crypto.ts';
 import { HttpError, json, readJson, requireMethod, str, subpath, withErrors } from '../_shared/http.ts';
 import {
@@ -59,10 +59,9 @@ export function createHandler(deps: CalendarSyncDeps) {
 }
 
 async function pushRoute(deps: CalendarSyncDeps, req: Request): Promise<Response> {
-  const bearer = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? '';
   const body = await readJson<Record<string, unknown>>(req);
 
-  if (bearer && timingSafeEqualStr(bearer, deps.serviceRoleKey())) {
+  if (isServiceCall(req, deps.serviceRoleKey())) {
     const type = body.type;
     if (type !== 'INSERT' && type !== 'UPDATE' && type !== 'DELETE') {
       throw new HttpError(400, 'invalid_payload', 'type must be INSERT, UPDATE or DELETE');
