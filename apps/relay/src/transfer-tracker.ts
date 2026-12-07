@@ -187,6 +187,22 @@ export class TransferTracker extends DurableObject<Env> {
     return { kind: 'ok', result: { id: info.id, status: info.status, acked_device_ids: info.acked_device_ids, pending_device_ids: info.pending_device_ids } };
   }
 
+  /**
+   * The owner deletes the file before its TTL (메모장 "delete file"). Any device of the user may do it: the tracker is
+   * keyed by user, and a phone paired after the upload is not in `targets`. Idempotent for finished transfers.
+   */
+  async remove(): Promise<'ok' | 'not_found'> {
+    const s = this.load();
+    if (!s) return 'not_found';
+    if (s.status === 'active') {
+      this.markFinished(s, 'completed');
+      this.save(s);
+    }
+    await this.deleteObjectIfNeeded(s);
+    await this.reschedule(s);
+    return 'ok';
+  }
+
   /** Called by the hourly cron for transfers past their TTL. */
   async expire(now: number = Date.now()): Promise<ExpireOutcome> {
     const s = this.load();

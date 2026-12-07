@@ -193,6 +193,12 @@ export class RelayClient {
     return (await res.json()) as AckResult;
   }
 
+  /** Deletes the blob now (the user removed the file). Throws RelayError 404 when the relay never had it. */
+  async deleteFile(id: string): Promise<void> {
+    const res = await this.request('DELETE', `/files/${encodeURIComponent(id)}`);
+    await res.body?.cancel();
+  }
+
   // ---- memory backups --------------------------------------------------------------------------
 
   async uploadBackup(data: UploadBody, opts: { onProgress?: ProgressCallback; signal?: AbortSignal } = {}): Promise<BackupInfo> {

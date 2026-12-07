@@ -173,6 +173,14 @@
 .attach-chip-btn:hover:not(:disabled) { border-color: var(--c-primary); }
 .attach-chip-btn:disabled { cursor: default; }
 .attach-chip-btn.is-expired { opacity: 0.6; }
+/* my own files sit on the right, under my bubble */
+.msg-user .attach-list { justify-content: flex-end; }
+/* 메모장: × on the chip's corner, shown on hover or keyboard focus */
+.attach-item { position: relative; display: inline-flex; }
+.attach-del.icon-btn { position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; min-width: 0; padding: 0; border-radius: 50%; background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-text-muted); opacity: 0; transition: opacity 120ms ease; }
+.attach-item:hover .attach-del, .attach-del:focus-visible { opacity: 1; }
+.attach-del.icon-btn:hover { color: var(--c-danger); border-color: var(--c-danger); }
+@media (hover: none) { .attach-del.icon-btn { opacity: 1; } }
 .chip-x { border: 0; background: none; padding: 2px; color: var(--c-text-muted); display: grid; place-items: center; border-radius: 50%; }
 .chip-x:hover { color: var(--tone-danger-solid); }
 /* .msg-col shrink-wraps to the bubble text: give A2UI surfaces their own width instead of the bubble's */

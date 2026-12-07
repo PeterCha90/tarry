@@ -207,6 +207,8 @@ export interface ChatPort {
   editMessage(id: string, text: string): Promise<void>;
   /** Downloads one attachment (also one the user uploaded). Rejects with a readable message when it expired. */
   fetchAttachment(a: AttachmentRef): Promise<{ bytes: Uint8Array; name: string }>;
+  /** 메모장: deletes one file (from the relay and from the note). A note left with no text and no files goes away. */
+  deleteAttachment(messageId: string, a: AttachmentRef): Promise<void>;
 }
 
 // ---- todos / reminders ------------------------------------------------------------------

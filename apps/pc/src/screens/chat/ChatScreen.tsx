@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router';
 import { FloatingAgent } from '../../components/FloatingAgent';
 import { Banner, IconButton, errMessage, useToast } from '../../components/ui';
 import { useChat, useConversations, useCoreStatus, useProfile } from '../../data/hooks';
+import { useTarryClient } from '../../data/provider';
 import { defaultAgentName } from '../../i18n';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { useColumnWidth } from '../../lib/useColumnWidth';
@@ -83,6 +84,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   const core = useCoreStatus();
   const { profile } = useProfile();
   const chat = useChat(conversationId);
+  const client = useTarryClient();
   const { conversations } = useConversations();
   // 메모장 (notes-to-self): no agent, no engine, no offline queue
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
@@ -128,7 +130,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} onEdit={chat.editMessage} />
+          <MessageList messages={chat.messages} agentName={agentName} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a) } : {})} />
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (

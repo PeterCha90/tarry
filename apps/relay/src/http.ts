@@ -28,7 +28,8 @@ export function errorResponse(err: HttpError): Response {
 const CORS_BASE: Record<string, string> = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type, x-tarry-file-name, x-tarry-mime-type, x-tarry-target-devices, range',
+  // every request header a webview client sends must be listed, or the browser blocks the request at preflight
+  'access-control-allow-headers': 'authorization, content-type, x-tarry-file-name, x-tarry-mime-type, x-tarry-target-devices, x-tarry-retain, range',
   'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, x-tarry-file-name, x-tarry-mime-type',
   'access-control-max-age': '86400',
 };
