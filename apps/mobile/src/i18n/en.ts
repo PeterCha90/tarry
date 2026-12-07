@@ -204,6 +204,7 @@ const en: typeof ko = {
     undone: 'Undo',
     done: 'Done',
     doneMark: 'Mark {{title}} done',
+    deleteMark: 'Delete {{title}}',
     doneSuffix: ', done',
     overdue: ' · overdue',
     categoryLabel: '{{title}} category: {{category}}',

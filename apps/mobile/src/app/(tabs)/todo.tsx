@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, TextInput, View } from 'react-native';
+import { FlatList, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
@@ -10,7 +10,7 @@ import { ChipTabs } from '@/ui/ChipTabs';
 import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
-import { TodoRow } from '@/features/todo/TodoRow';
+import { PAPER_MARGIN_X, PAPER_ROW, TodoRow } from '@/features/todo/TodoRow';
 import { ALL_TAB, visibleTodos, type TodoSort } from '@/features/todo/todoLogic';
 import { planMessage } from '@/lib/planMessage';
 import { haptic } from '@/native/haptics';
@@ -83,54 +83,92 @@ export default function TodoTab() {
         <Chip label={tr('todo.hideDone')} icon={hideDone ? 'eye-off' : 'eye-outline'} selected={hideDone} onPress={() => setHideDone((v) => !v)} testID="hide-done" />
       </View>
 
-      <View style={{ margin: t.spacing.lg, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.colors.surface, borderColor: t.colors.border, borderWidth: 1, borderRadius: t.radius.lg, paddingHorizontal: 14 }}>
-        <Icon name="add-circle-outline" size={22} color={t.colors.primary} />
-        <TextInput
-          testID="quick-add-input"
-          accessibilityLabel={tr('todo.quickAdd')}
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={quickAdd}
-          returnKeyType="done"
-          blurOnSubmit={false}
-          placeholder={tr('todo.quickPlaceholder')}
-          placeholderTextColor={t.colors.textMuted}
-          selectionColor={t.colors.primary}
-          style={{ flex: 1, paddingVertical: 14, color: t.colors.text, fontSize: t.type.body.fontSize }}
-        />
-        {draft.trim() ? (
-          <PressableScale accessibilityRole="button" accessibilityLabel={tr('common.add')} onPress={quickAdd} haptics>
-            <AppText tone="primary" weight="bold">
-              {tr('common.add')}
-            </AppText>
-          </PressableScale>
-        ) : null}
-      </View>
-
       <FlatList
         testID="todo-list"
         data={list}
         keyExtractor={(x) => x.id}
-        contentContainerStyle={{ gap: t.spacing.sm, paddingBottom: t.spacing.xxxl }}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingTop: 26, paddingBottom: t.spacing.xxxl }}
         keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          <View
+            style={{
+              marginHorizontal: t.spacing.lg,
+              backgroundColor: t.paper.bg,
+              borderTopLeftRadius: 3,
+              borderTopRightRadius: 3,
+              shadowColor: t.paper.shadow,
+              shadowOpacity: t.paper.shadowOpacity,
+              shadowRadius: 14,
+              shadowOffset: { width: 0, height: 6 },
+              elevation: 3,
+            }}
+          >
+            <View pointerEvents="none" style={{ position: 'absolute', zIndex: 2, top: -13, left: '50%', marginLeft: -50, width: 100, height: 26, backgroundColor: t.paper.tape, transform: [{ rotate: '-3deg' }] }} />
+            <View style={[paperStyles.row, { borderBottomColor: t.paper.rule }]}>
+              <MarginLine color={t.paper.margin} />
+              <View style={paperStyles.markCell}>
+                <Icon name="add" size={22} color={t.colors.textMuted} />
+              </View>
+              <TextInput
+                testID="quick-add-input"
+                accessibilityLabel={tr('todo.quickAdd')}
+                value={draft}
+                onChangeText={setDraft}
+                onSubmitEditing={quickAdd}
+                returnKeyType="done"
+                blurOnSubmit={false}
+                placeholder={tr('todo.quickPlaceholder')}
+                placeholderTextColor={t.colors.textMuted}
+                selectionColor={t.colors.primary}
+                style={{ flex: 1, minWidth: 0, height: PAPER_ROW - 1, paddingLeft: 14, paddingRight: 8, color: t.paper.text, fontSize: t.type.body.fontSize }}
+              />
+              {draft.trim() ? (
+                <PressableScale accessibilityRole="button" accessibilityLabel={tr('common.add')} onPress={quickAdd} haptics style={{ paddingHorizontal: 14, height: PAPER_ROW - 1, justifyContent: 'center' }}>
+                  <AppText tone="primary" weight="bold">
+                    {tr('common.add')}
+                  </AppText>
+                </PressableScale>
+              ) : null}
+            </View>
+          </View>
+        }
         ListEmptyComponent={
-          <EmptyState
-            icon={todos.todos.length === 0 ? 'sparkles-outline' : 'checkmark-done-outline'}
-            title={todos.todos.length === 0 ? tr('todo.emptyTitle') : tr('todo.filteredTitle')}
-            description={todos.todos.length === 0 ? tr('todo.emptyDesc') : tr('todo.filteredDesc')}
-          />
+          <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg, minHeight: PAPER_ROW * 4 }]}>
+            <MarginLine color={t.paper.margin} />
+            <View style={{ paddingLeft: PAPER_MARGIN_X, justifyContent: 'center', minHeight: PAPER_ROW * 4 }}>
+              <EmptyState
+                icon={todos.todos.length === 0 ? 'sparkles-outline' : 'checkmark-done-outline'}
+                title={todos.todos.length === 0 ? tr('todo.emptyTitle') : tr('todo.filteredTitle')}
+                description={todos.todos.length === 0 ? tr('todo.emptyDesc') : tr('todo.filteredDesc')}
+              />
+            </View>
+          </View>
+        }
+        ListFooterComponent={
+          // blank ruled lines so a short list still looks like a full sheet of paper
+          <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 }]}>
+            {Array.from({ length: list.length === 0 ? 0 : Math.max(0, 5 - list.length) }, (_, i) => (
+              <View key={i} style={[paperStyles.row, { borderBottomColor: t.paper.rule }]}>
+                <MarginLine color={t.paper.margin} />
+              </View>
+            ))}
+            {list.length === 0 ? <View style={{ height: 6 }} /> : <View style={{ height: 6 }}><MarginLine color={t.paper.margin} /></View>}
+          </View>
         }
         renderItem={({ item }) => (
-          <TodoRow
-            todo={item}
-            now={now}
-            categoryName={categoryName(item.category_id)}
-            onPickCategory={todos.categories.length > 0 ? openPicker : undefined}
-            highlighted={item.id === highlight}
-            onToggle={(x) => void todos.setDone(x.id, !x.done)}
-            onDelete={onDelete}
-            onOpen={(x) => router.push({ pathname: '/todo-edit', params: { id: x.id } })}
-          />
+          <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg }]}>
+            <TodoRow
+              todo={item}
+              now={now}
+              categoryName={categoryName(item.category_id)}
+              onPickCategory={todos.categories.length > 0 ? openPicker : undefined}
+              highlighted={item.id === highlight}
+              onToggle={(x) => void todos.setDone(x.id, !x.done)}
+              onDelete={onDelete}
+              onOpen={(x) => router.push({ pathname: '/todo-edit', params: { id: x.id } })}
+            />
+          </View>
         )}
       />
 
@@ -155,3 +193,14 @@ export default function TodoTab() {
     </Screen>
   );
 }
+
+function MarginLine({ color }: { color: string }) {
+  return <View pointerEvents="none" style={[paperStyles.margin, { backgroundColor: color }]} />;
+}
+
+const paperStyles = StyleSheet.create({
+  sheetBody: { marginHorizontal: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', height: PAPER_ROW, borderBottomWidth: 1 },
+  markCell: { width: PAPER_MARGIN_X, alignItems: 'center', justifyContent: 'center' },
+  margin: { position: 'absolute', top: 0, bottom: 0, left: PAPER_MARGIN_X, width: 1.5 },
+});
