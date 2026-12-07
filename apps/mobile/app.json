@@ -83,7 +83,7 @@
             "ios": "./assets/app-icons/dog-03.png",
             "android": {
               "foregroundImage": "./assets/app-icons/adaptive/dog-03-fg.png",
-              "backgroundColor": "#F19889"
+              "backgroundColor": "#ACB276"
             }
           },
           {
