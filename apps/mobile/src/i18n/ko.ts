@@ -202,6 +202,7 @@ const ko = {
     undone: '되돌리기',
     done: '완료',
     doneMark: '{{title}} 완료 표시',
+    deleteMark: '{{title}} 삭제',
     doneSuffix: ', 완료',
     overdue: ' · 지났어요',
     categoryLabel: '{{title}} 카테고리: {{category}}',
