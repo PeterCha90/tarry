@@ -16,7 +16,7 @@ export default function Conversations() {
   const { chat } = usePorts();
   const { conversations, createConversation } = useConversations();
   const { activeConversationId } = useAppState();
-  const currentId = activeConversationId ?? conversations[0]?.id;
+  const currentId = activeConversationId ?? conversations.find((c) => c.kind !== 'notes')?.id;
 
   const remove = (id: string, title: string | null) => {
     Alert.alert('대화를 삭제할까요?', `"${title ?? '새 대화'}"의 모든 메시지가 모든 기기에서 지워져요.`, [
@@ -58,7 +58,32 @@ export default function Conversations() {
         keyExtractor={(c) => c.id}
         contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.sm }}
         ListEmptyComponent={<EmptyState icon="chatbubbles-outline" title="대화가 없어요" description="새 대화를 시작해 보세요" />}
-        renderItem={({ item }) => (
+        // only 메모장 left: still invite the user to start a chat
+        ListFooterComponent={conversations.length > 0 && conversations.every((c) => c.kind === 'notes') ? <EmptyState icon="chatbubbles-outline" title="아직 대화가 없어요" description="새 대화를 시작해 보세요" /> : undefined}
+        renderItem={({ item }) => item.kind === 'notes' ? (
+          // 메모장: pinned first, notes-to-self, cannot be deleted
+          <Card padded={false}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="메모장, 나만 보는 메모"
+              testID="notes-conversation"
+              onPress={() => {
+                setActiveConversation(item.id);
+                router.back();
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: t.spacing.lg }}
+            >
+              <View style={{ flex: 1 }}>
+                <AppText weight="semibold">메모장</AppText>
+                <AppText variant="caption" tone="muted">
+                  나만 보는 메모
+                </AppText>
+              </View>
+              {/* pin at the right end, like the PC list */}
+              <Icon name="pin" size={20} color={item.id === currentId ? t.colors.primary : t.colors.textMuted} />
+            </PressableScale>
+          </Card>
+        ) : (
           <Card padded={false}>
             <PressableScale
               accessibilityRole="button"

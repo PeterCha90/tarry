@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { exceedsBroadcastLimit, parseAguiPayload, SharedStateSchema, SeqReorderBuffer, type AguiBroadcastPayload, type AguiEnvelope } from '@tarry/shared';
 import { EventHub, RunEmitter, StateEmitter, shrinkEnvelope } from '../src/agui/hub.js';
 import { nullLogger } from '../src/log.js';
@@ -199,5 +199,84 @@ describe('shared state', () => {
     const buf = new SeqReorderBuffer<{ seq: number }>();
     expect(buf.push({ seq: 1 })).toEqual([]);
     expect(buf.push({ seq: 0 }).map((x) => x.seq)).toEqual([0, 1]);
+  });
+});
+
+describe('RunEmitter delta coalescing (fewer Realtime messages)', () => {
+  const setup = (coalesceMs: number) => {
+    const envelopes: AguiEnvelope[] = [];
+    const hub = new EventHub({ send: async () => undefined }, nullLogger);
+    hub.onEnvelope((e) => envelopes.push(e));
+    const em = new RunEmitter(hub, { runId: 'r', threadId: 't', messageId: 'm' }, { coalesceMs });
+    const ev = () => envelopes.map((e) => e.event as { type: string; delta?: string });
+    return { em, envelopes, ev };
+  };
+
+  it('merges text deltas that arrive within the window into one event', () => {
+    vi.useFakeTimers();
+    try {
+      const { em, envelopes, ev } = setup(100);
+      em.runStarted();
+      for (const d of ['안', '녕', '하', '세', '요']) em.appendText(d);
+      expect(ev().map((e) => e.type)).toEqual(['RUN_STARTED', 'TEXT_MESSAGE_START']); // content waits
+      vi.advanceTimersByTime(100);
+      expect(ev().map((e) => e.type)).toEqual(['RUN_STARTED', 'TEXT_MESSAGE_START', 'TEXT_MESSAGE_CONTENT']);
+      expect(ev()[2]?.delta).toBe('안녕하세요');
+      expect(em.fullText).toBe('안녕하세요'); // persisted text is never delayed
+      expect(envelopes.map((e) => e.seq)).toEqual([0, 1, 2]); // no gaps for the reorder buffer
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flushes pending text before any other event, so order is unchanged', () => {
+    vi.useFakeTimers();
+    try {
+      const { em, envelopes, ev } = setup(100);
+      em.runStarted();
+      em.appendText('일정을 ');
+      em.appendText('만들게요');
+      em.toolStart('t1', 'create_event');
+      em.toolArgs('t1', '{"title":');
+      em.toolArgs('t1', '"치과"}');
+      em.toolEnd('t1');
+      em.runFinished();
+      expect(ev().map((e) => e.type)).toEqual([
+        'RUN_STARTED',
+        'TEXT_MESSAGE_START',
+        'TEXT_MESSAGE_CONTENT',
+        'TEXT_MESSAGE_END',
+        'TOOL_CALL_START',
+        'TOOL_CALL_ARGS',
+        'TOOL_CALL_END',
+        'RUN_FINISHED',
+      ]);
+      expect(ev()[2]?.delta).toBe('일정을 만들게요');
+      expect(ev()[5]?.delta).toBe('{"title":"치과"}');
+      expect(expectValidAgui(envelopes)).toEqual([]);
+      vi.advanceTimersByTime(500);
+      expect(envelopes).toHaveLength(8); // nothing left over for the timer
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flushes early when a coalesced delta gets large', () => {
+    vi.useFakeTimers();
+    try {
+      const { em, ev } = setup(100);
+      em.appendText('x'.repeat(5_000));
+      em.appendText('y'.repeat(5_000));
+      expect(ev().filter((e) => e.type === 'TEXT_MESSAGE_CONTENT')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('emits every delta at once when coalescing is off (the default)', () => {
+    const { em, ev } = setup(0);
+    em.appendText('a');
+    em.appendText('b');
+    expect(ev().filter((e) => e.type === 'TEXT_MESSAGE_CONTENT').map((e) => e.delta)).toEqual(['a', 'b']);
   });
 });

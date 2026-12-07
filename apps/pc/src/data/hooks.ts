@@ -62,8 +62,13 @@ export function useProfile() {
 export function useConversations() {
   const c = useTarryClient();
   const conversations = useStore(c.chat.conversations);
+  // 메모장 (notes-to-self) is pinned: `notes` is it, `chats` are the regular conversations (newest first)
+  const notes = useMemo(() => conversations.find((x) => x.kind === 'notes') ?? null, [conversations]);
+  const chats = useMemo(() => conversations.filter((x) => x.kind !== 'notes'), [conversations]);
   return {
     conversations,
+    notes,
+    chats,
     createConversation: c.chat.createConversation,
     ensureConversation: c.chat.ensureConversation,
     deleteConversation: c.chat.deleteConversation,

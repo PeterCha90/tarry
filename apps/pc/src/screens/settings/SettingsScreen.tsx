@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from 'react';
+import type { Engine } from '@tarry/shared';
 import { EngineKeyField } from '../../components/EngineKeyField';
 import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
-import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Switch, useToast } from '../../components/ui';
+import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, useToast } from '../../components/ui';
 import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings, useSubscription } from '../../data/hooks';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { formatDateKo } from '../../lib/format';
 import { useTheme, type ThemePref } from '../../theme/ThemeProvider';
+import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
 
@@ -29,10 +31,12 @@ function Section({ icon, title, desc, children, id }: { icon: IconName; title: s
 const NAV: { id: string; label: string }[] = [
   { id: 's-profile', label: '프로필' },
   { id: 's-devices', label: '기기' },
+  { id: 's-engine', label: 'AI 엔진' },
   { id: 's-core', label: 'Core PC' },
   { id: 's-notify', label: '알림' },
   { id: 's-keys', label: 'API 키' },
   { id: 's-folders', label: '작업 폴더' },
+  { id: 's-history', label: '대화 기록' },
   { id: 's-plan', label: '구독' },
   { id: 's-account', label: '계정' },
 ];
@@ -44,7 +48,7 @@ export function SettingsScreen() {
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
     <div className="page">
-      <PageHeader title="설정" subtitle="비서와 기기를 내 방식대로 맞춰요" />
+      <PageHeader title="설정" />
       <div className="settings">
         <nav className="settings-nav" aria-label="설정 바로가기">
           {NAV.map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{n.label}</button>)}
@@ -52,10 +56,12 @@ export function SettingsScreen() {
         <div className="settings-main">
           <Section id="s-profile" icon="user" title="프로필" desc="모든 기기에 똑같이 보여요"><ProfileSection /></Section>
           <Section id="s-devices" icon="device" title="연동된 기기" desc="Core Device는 계정마다 한 대예요"><DevicesSection /></Section>
+          <Section id="s-engine" icon="sparkle" title="AI 엔진" desc="태리가 답할 때 쓰는 엔진이에요"><EngineSection /></Section>
           {core.isThisDeviceCore && <Section id="s-core" icon="power" title="Core PC" desc="이 PC에서 AI 에이전트가 일하는 방식이에요"><CoreSection /></Section>}
           <Section id="s-notify" icon="bell" title="알림 기본값" desc="마감이나 일정 앞에 이 시간만큼 먼저 알려드려요"><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title="엔진 API 키" desc="이 PC의 키체인에만 저장돼요"><ApiKeys /></Section>
           <Section id="s-folders" icon="folder" title="작업 폴더 허용 목록" desc="AI가 파일을 읽고 쓸 수 있는 폴더를 제한해요"><Workspace /></Section>
+          <Section id="s-history" icon="clock" title="대화 기록" desc="오래된 메시지를 한 번에 정리해요"><HistorySection /></Section>
           <Section id="s-plan" icon="card" title="구독"><PlanSection /></Section>
           <Section id="s-appearance" icon="sun" title="화면"><Appearance /></Section>
           {mock && (
@@ -73,6 +79,22 @@ export function SettingsScreen() {
           <Section id="s-account" icon="shield" title="계정"><AccountSection /></Section>
         </div>
       </div>
+    </div>
+  );
+}
+
+function EngineSection() {
+  const core = useCoreStatus();
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>사용할 엔진</strong>
+        <p className="muted small">이 PC에 설치된 엔진만 보여요.</p>
+      </div>
+      <Select aria-label="AI 엔진" className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
+        {core.availableEngines.length === 0 && <option value="">설치된 엔진 없음</option>}
+        {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
+      </Select>
     </div>
   );
 }
@@ -212,6 +234,20 @@ function AccountSection() {
         onClose={() => { setOpen(false); setText(''); }}
         onConfirm={async () => { if (text.trim() !== '삭제') throw new Error('확인 문구가 맞지 않아요'); await deleteAccount({ deleteLocalMemory: true }); }}
       />
+    </div>
+  );
+}
+
+function HistorySection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>기간별로 지우기</strong>
+        <p className="muted small">선택한 기간보다 오래된 메시지를 모든 기기에서 지워요.</p>
+      </div>
+      <Button variant="ghost" onClick={() => setOpen(true)}>기간 선택</Button>
+      <PeriodDeleteDialog open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }

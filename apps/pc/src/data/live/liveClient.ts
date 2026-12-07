@@ -26,6 +26,7 @@ import {
 import { buildChatItems, deriveQueueState, type ChatItem } from '@tarry/client';
 import type { NativeApi } from '../../native/bridge';
 import type {
+  AttachmentRef,
   AuthState,
   AuthUser,
   BookmarksState,
@@ -134,7 +135,7 @@ function toAuthUser(u: { id: string; email?: string | null; user_metadata?: Reco
 }
 
 /** `ChatItem`s (persisted + streaming) -> the PC's ChatMessage rows. */
-export function toChatMessages(items: readonly ChatItem[], messages: readonly Message[], conversationId: string, userId: string, now: () => string): ChatMessage[] {
+export function toChatMessages(items: readonly ChatItem[], messages: readonly Message[], conversationId: string, userId: string, now: () => string, transfers?: ReadonlyMap<string, AttachmentRef>): ChatMessage[] {
   const byId = new Map(messages.map((m) => [m.id, m]));
   return items.map((it) => {
     const base = it.messageId ? byId.get(it.messageId) : undefined;
@@ -156,10 +157,11 @@ export function toChatMessages(items: readonly ChatItem[], messages: readonly Me
       run_id: it.runId,
       status: it.status,
       surface_ids: it.surfaceIds,
+      attachment_transfer_ids: it.attachmentTransferIds ?? [],
       created_at: ts,
       updated_at: base?.updated_at ?? ts,
       toolCalls: tools,
-      attachments: [],
+      attachments: (it.attachmentTransferIds ?? []).map((id) => transfers?.get(id) ?? { id, name: '첨부 파일', size: 0, mime: null }),
       surfaces: it.surfaces,
       error: it.error,
       delivery: it.delivery,
@@ -330,7 +332,17 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const invalidate = (...keys: (readonly unknown[])[]) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k }))).then(() => undefined);
 
   // ---- chat ---------------------------------------------------------------------------
-  const conversationsQ = queryStore(qk.conversations, () => sdk.chat.listConversations());
+  /** Conversation list with the account's 메모장 (notes) always present and first; it is created on first load. */
+  const loadConversations = async (): Promise<Conversation[]> => {
+    const list = await sdk.chat.listConversations();
+    if (list.some((c) => c.kind === 'notes')) return list;
+    try {
+      return [await sdk.chat.getOrCreateNotesConversation(), ...list];
+    } catch {
+      return list; // the notes pane is optional: never break the list because of it
+    }
+  };
+  const conversationsQ = queryStore(qk.conversations, loadConversations);
   const conversations: Store<Conversation[]> = derived([conversationsQ], (q) => q.data ?? NO_CONVERSATIONS);
 
   const chatStores = new Map<string, Store<ChatState>>();
@@ -341,7 +353,14 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       const page = await sdk.chat.listMessages(conversationId, { limit: 100 });
       const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
       const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
-      return { messages: page.messages, surfaces };
+      // 메모장 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
+      const transfers = new Map<string, AttachmentRef>();
+      if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
+        for (const t of await sdk.files.listTransfers().catch(() => [])) {
+          transfers.set(t.id, { id: t.id, name: t.file_name ?? '첨부 파일', size: t.size, mime: t.mime_type });
+        }
+      }
+      return { messages: page.messages, surfaces, transfers };
     });
     const jobsQ = queryStore(qk.jobsFor(conversationId), () => sdk.jobs.listRecent(conversationId));
     const store = derived([pageQ, jobsQ, liveStore, coreStore, authStore], (page, jobs, live, core, auth): ChatState => {
@@ -363,7 +382,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         jobs: jobList,
       });
       const userId = auth.status === 'signedIn' ? auth.user.id : '';
-      const messages = toChatMessages(items, page.data?.messages ?? [], conversationId, userId, nowIso);
+      const messages = toChatMessages(items, page.data?.messages ?? [], conversationId, userId, nowIso, page.data?.transfers);
       const queue = deriveQueueState(jobList, core.coreOnline);
       return {
         messages,
@@ -397,8 +416,9 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     ensureConversation(preferId) {
       // one in flight at a time: remounts / strict-mode effects must not create several empty conversations
       ensuringConversation ??= (async () => {
-        const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: () => sdk.chat.listConversations(), staleTime: 0 });
-        const found = (preferId ? list.find((c) => c.id === preferId) : undefined) ?? list[0];
+        const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: loadConversations, staleTime: 0 });
+        // never fall back to 메모장 (notes): the newest *chat* conversation, else a new one
+        const found = (preferId ? list.find((c) => c.id === preferId) : undefined) ?? list.find((c) => c.kind !== 'notes');
         if (found) return found;
         const c = await sdk.chat.createConversation(null);
         await invalidate(qk.conversations);
@@ -409,6 +429,9 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       return ensuringConversation;
     },
     async deleteConversation(id) {
+      if (qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === id)?.kind === 'notes') {
+        throw new Error('메모장은 지울 수 없어요');
+      }
       await sdk.chat.deleteConversation(id);
       chatStores.delete(id);
       await invalidate(qk.chat);
@@ -420,6 +443,12 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async send(conversationId, input) {
       const transferIds = await attachmentIds(input.attachments);
+      if (qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes') {
+        // 메모장: just store the note (no job, no engine); the agent never answers here
+        await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
+        await invalidate([...qk.chat, 'pc', conversationId], qk.conversations);
+        return;
+      }
       await sdk.chat.sendMessage({
         conversationId,
         text: input.text,

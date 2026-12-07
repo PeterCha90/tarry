@@ -284,6 +284,7 @@ describe('chat view reconciliation', () => {
     run_id: null,
     status: 'complete',
     surface_ids: [],
+    attachment_transfer_ids: [],
     created_at: '2026-12-05T10:00:00Z',
     updated_at: '2026-12-05T10:00:00Z',
     ...over,

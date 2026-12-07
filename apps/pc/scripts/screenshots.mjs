@@ -80,6 +80,46 @@ await shot('auth-dark', '/auth?stream=0', { scheme: 'dark' });
 
 await shot('chat', `/chat?${IN}`);
 await shot('chat-dark', `/chat?${IN}`, { scheme: 'dark' });
+await shot('chat-collapsed', `/chat?${IN}`, {}, async (page) => {
+  await page.getByRole('button', { name: '사이드바 접기' }).click();
+  await page.getByRole('button', { name: '대화 목록 접기' }).click();
+});
+await shot('chat-collapsed-dark', `/chat?${IN}`, { scheme: 'dark' }, async (page) => {
+  await page.getByRole('button', { name: '사이드바 접기' }).click();
+  await page.getByRole('button', { name: '대화 목록 접기' }).click();
+});
+await shot('todo-rail', `/todo?${IN}`, {}, async (page) => {
+  await page.getByRole('button', { name: '사이드바 접기' }).click();
+});
+// pupils follow the pointer: park it in a corner and let the easing settle
+await shot('chat-look-corner', `/chat?${IN}`, {}, async (page) => {
+  await page.mouse.move(60, 780);
+  await page.waitForTimeout(700);
+});
+// scrolled: the avatar stays fixed at full size while messages pass underneath it
+await shot('chat-scrolled', `/chat?${IN}`, { height: 560 }, async (page) => {
+  await page.locator('.messages').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForTimeout(400);
+});
+// work steps live in a collapsed accordion under the final message
+await shot('chat-steps-open', `/chat?${IN}`, {}, async (page) => {
+  await page.locator('.work-toggle').first().click();
+});
+// drag the column edges: list wider by 80px, sidebar wider by 40px
+await shot('chat-resized', `/chat?${IN}`, {}, async (page) => {
+  for (const [name, dx] of [['대화 목록 너비', -80], ['사이드바 너비', 40]]) {
+    const box = await page.getByRole('separator', { name }).boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + 300;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y);
+    await page.mouse.move(x + dx, y);
+    await page.mouse.up();
+  }
+  const w = await page.evaluate(() => [localStorage.getItem('tarry.pc.sidebarWidth'), localStorage.getItem('tarry.pc.convsWidth')]);
+  console.log('resized widths (sidebar, list):', w.join(', '));
+});
 await shot('chat-streaming', `/chat?signedIn=1&core=online&stream=60`, {}, async (page) => {
   await page.getByLabel('메시지 입력').fill('https://tauri.app 나중에 볼래');
   await page.getByRole('button', { name: '보내기' }).click();
@@ -103,6 +143,9 @@ await shot('calendar-gate', `/calendar?signedIn=1&core=online&stream=0`);
 await shot('memory', `/memory?${IN}`);
 await shot('memory-offline', `/memory?signedIn=1&core=offline&stream=0`);
 await shot('settings', `/settings?${IN}`);
+await shot('settings-engine', `/settings?${IN}`, { height: 700 }, async (page) => {
+  await page.locator('#s-engine').scrollIntoViewIfNeeded();
+});
 await shot('settings-devices', `/settings?${IN}`, { height: 1000 }, async (page) => {
   await page.locator('#s-devices').scrollIntoViewIfNeeded();
 });

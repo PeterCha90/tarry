@@ -7,7 +7,8 @@ import { useCalendar } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
-import { eventsOnDay, monthGrid, shiftCursor, weekDays, type CalendarView } from '@/features/calendar/calendarLogic';
+import { eventsOnDay, monthGrid, shiftCursor, weekRangeLabel, type CalendarView } from '@/features/calendar/calendarLogic';
+import { WeekTimeGrid } from '@/features/calendar/WeekTimeGrid';
 import { WEEKDAYS_KO, formatDateShort, formatEventRange, formatMonth, sameDay, startOfDay } from '@/lib/format';
 import { haptic } from '@/native/haptics';
 
@@ -45,6 +46,7 @@ export default function CalendarTab() {
   };
 
   const addEvent = () => router.push({ pathname: '/event-edit', params: { date: cursor.toISOString() } });
+  const addEventAt = (day: Date, hour: number) => router.push({ pathname: '/event-edit', params: { date: day.toISOString(), hour: String(hour) } });
   const openEvent = (ev: CalendarEvent) => router.push({ pathname: '/event-edit', params: { id: ev.id } });
 
   if (!cal.connected) {
@@ -61,7 +63,7 @@ export default function CalendarTab() {
     );
   }
 
-  const title = view === 'day' ? formatDateShort(cursor) : view === 'week' ? `${formatMonth(cursor)} ${Math.ceil((cursor.getDate() + new Date(cursor.getFullYear(), cursor.getMonth(), 1).getDay()) / 7)}주차` : formatMonth(cursor);
+  const title = view === 'day' ? formatDateShort(cursor) : view === 'week' ? weekRangeLabel(cursor) : formatMonth(cursor);
   const today = new Date();
   const dayEvents = eventsOnDay(cal.events, cursor);
 
@@ -85,32 +87,11 @@ export default function CalendarTab() {
         <Chip label="오늘" onPress={() => setCursor(startOfDay(new Date()))} testID="cal-today" />
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: t.spacing.xxxl }}>
-        {view === 'month' ? <MonthGrid cursor={cursor} events={cal.events} today={today} onSelect={setCursor} /> : null}
-        {view === 'week' ? <WeekStrip cursor={cursor} events={cal.events} today={today} onSelect={setCursor} /> : null}
-
-        {view === 'week' ? (
-          <View style={{ padding: t.spacing.lg, gap: t.spacing.lg }}>
-            {weekDays(cursor).map((d) => {
-              const evs = eventsOnDay(cal.events, d);
-              return (
-                <View key={d.toISOString()} style={{ gap: t.spacing.sm }}>
-                  <AppText variant="label" tone={sameDay(d, today) ? 'primary' : 'muted'} weight="bold">
-                    {formatDateShort(d)}
-                    {sameDay(d, today) ? ' · 오늘' : ''}
-                  </AppText>
-                  {evs.length === 0 ? (
-                    <AppText variant="caption" tone="muted">
-                      일정 없음
-                    </AppText>
-                  ) : (
-                    evs.map((ev) => <EventCard key={ev.id} ev={ev} onPress={() => openEvent(ev)} />)
-                  )}
-                </View>
-              );
-            })}
-          </View>
-        ) : (
+      {view === 'week' ? (
+        <WeekTimeGrid cursor={cursor} events={cal.events} onEvent={openEvent} onSlot={addEventAt} />
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingBottom: t.spacing.xxxl }}>
+          {view === 'month' ? <MonthGrid cursor={cursor} events={cal.events} today={today} onSelect={setCursor} /> : null}
           <View style={{ padding: t.spacing.lg, gap: t.spacing.sm }}>
             {view === 'month' ? (
               <AppText variant="label" tone="muted" weight="bold">
@@ -119,8 +100,8 @@ export default function CalendarTab() {
             ) : null}
             {dayEvents.length === 0 ? <EmptyState icon="sunny-outline" title="이 날은 일정이 없어요" description="오른쪽 위 + 버튼이나 채팅으로 일정을 만들 수 있어요" /> : dayEvents.map((ev) => <EventCard key={ev.id} ev={ev} onPress={() => openEvent(ev)} />)}
           </View>
-        )}
-      </ScrollView>
+        </ScrollView>
+      )}
     </Screen>
   );
 }
@@ -144,22 +125,6 @@ function MonthGrid({ cursor, events, today, onSelect }: { cursor: Date; events: 
           <DayCell key={d.toISOString()} day={d} inMonth={d.getMonth() === cursor.getMonth()} selected={sameDay(d, cursor)} isToday={sameDay(d, today)} count={eventsOnDay(events, d).length} onPress={() => onSelect(d)} />
         ))}
       </View>
-    </View>
-  );
-}
-
-function WeekStrip({ cursor, events, today, onSelect }: { cursor: Date; events: CalendarEvent[]; today: Date; onSelect: (d: Date) => void }) {
-  const t = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', paddingHorizontal: t.spacing.sm }} testID="week-strip">
-      {weekDays(cursor).map((d) => (
-        <View key={d.toISOString()} style={{ flex: 1, alignItems: 'center' }}>
-          <AppText variant="caption" tone="muted" weight="semibold">
-            {WEEKDAYS_KO[d.getDay()]}
-          </AppText>
-          <DayCell day={d} inMonth selected={sameDay(d, cursor)} isToday={sameDay(d, today)} count={eventsOnDay(events, d).length} onPress={() => onSelect(d)} flexBasis="100%" />
-        </View>
-      ))}
     </View>
   );
 }

@@ -158,6 +158,28 @@ suite('client backed ports (local stack)', () => {
     expect((await ports.chat.deleteConversation(a.id)).ok).toBe(true);
   });
 
+  it('메모장: listed first, ensureConversation skips it, notes are stored without a job and it cannot be deleted', async () => {
+    const conversations = await until(() => {
+      const l = ports.chat.conversations.getSnapshot();
+      return l.some((c) => c.kind === 'notes') ? l : null;
+    }) as ReturnType<typeof ports.chat.conversations.getSnapshot>;
+    expect(conversations[0]?.kind).toBe('notes');
+    const notes = conversations[0]!;
+    expect((await ports.chat.ensureConversation()).kind).toBe('chat');
+    expect(conversations.filter((c) => c.kind === 'notes')).toHaveLength(1);
+
+    const sent = await ports.chat.send({ conversationId: notes.id, text: '메모 하나' });
+    expect(sent.ok).toBe(true);
+    if (!sent.ok) return;
+    const { data: jobs } = await admin.from('agent_jobs').select('id').eq('message_id', sent.value.messageId);
+    expect(jobs).toHaveLength(0);
+    const store = ports.chat.messages(notes.id);
+    unsubs.push(store.subscribe(() => undefined));
+    const mine = await until(() => store.getSnapshot().find((m) => m.id === sent.value.messageId));
+    expect(mine).toMatchObject({ role: 'user', content: '메모 하나' });
+    expect((await ports.chat.deleteConversation(notes.id)).ok).toBe(false);
+  });
+
   it('memory: reports offline instead of queueing jobs while the Core is away', async () => {
     await ports.memory.load('치과');
     expect(ports.memory.state.getSnapshot().status).toBe('offline');

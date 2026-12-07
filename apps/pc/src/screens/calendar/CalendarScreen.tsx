@@ -22,7 +22,7 @@ export function CalendarScreen() {
   if (!cal.googleConnected) {
     return (
       <div className="page">
-        <PageHeader title="Calendar" subtitle="Google Calendar와 양방향으로 동기화돼요" />
+        <PageHeader title="Calendar" />
         <div className="gate">
           <Card className="gate-card">
             <div className="gate-icon"><Icon name="calendar" size={30} /></div>
@@ -66,7 +66,6 @@ export function CalendarScreen() {
     <div className="page">
       <PageHeader
         title="Calendar"
-        subtitle={cal.googleEmail ? `${cal.googleEmail}와 동기화 중` : undefined}
         actions={<Button variant="primary" icon="plus" onClick={() => openNew(anchor)}>새 일정</Button>}
       />
       <div className="toolbar">

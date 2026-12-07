@@ -46,6 +46,9 @@ export interface MemorySnapshot {
   message: string | null;
 }
 
+/** App icon source: one of the 10 dog presets, or the bytes of an uploaded image. */
+export type AppIconSpec = { presetId: string } | { imageBytes: Uint8Array };
+
 export type NativeUnsubscribe = () => void;
 
 export interface NativeApi {
@@ -98,6 +101,10 @@ export interface NativeApi {
   setAutostart(enabled: boolean): Promise<void>;
   /** `tarry://...` callbacks (email confirmation / OAuth). */
   onDeepLink(cb: (url: string) => void): Promise<NativeUnsubscribe>;
+  /** Dock icon (macOS) / window icon (Windows) follows the agent profile. No-op elsewhere. */
+  setAppIcon(spec: AppIconSpec): Promise<void>;
+  /** Restore the default app icon. */
+  resetAppIcon(): Promise<void>;
 }
 
 /** Map ai-memory snapshot to the shared MemoryStatus enum. */
@@ -170,6 +177,11 @@ export async function createTauriNative(): Promise<NativeApi> {
       initial?.forEach(cb);
       return d.onOpenUrl((urls) => urls.forEach(cb));
     },
+    setAppIcon: (spec) =>
+      'presetId' in spec
+        ? invoke('set_app_icon_preset', { presetId: spec.presetId })
+        : invoke('set_app_icon_image', spec.imageBytes),
+    resetAppIcon: () => invoke('reset_app_icon'),
   };
 }
 
@@ -226,6 +238,7 @@ export interface BrowserNativeOptions {
   onNotify?: (title: string, body: string) => void;
   onDownload?: (fileName: string, bytes: Uint8Array) => void;
   onOpenExternal?: (url: string) => void;
+  onAppIcon?: (icon: AppIconSpec | null) => void;
 }
 
 let browserKeyPair: { secretKey: string; publicKey: string } | null = null;
@@ -350,6 +363,12 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       autostart = v;
     },
     onDeepLink: async () => () => {},
+    setAppIcon: async (spec) => {
+      opts.onAppIcon?.(spec);
+    },
+    resetAppIcon: async () => {
+      opts.onAppIcon?.(null);
+    },
   };
 }
 

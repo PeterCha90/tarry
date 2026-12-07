@@ -58,7 +58,92 @@
         }
       ],
       "expo-web-browser",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-alternate-app-icons",
+        [
+          {
+            "name": "Dog01",
+            "ios": "./assets/app-icons/dog-01.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-01-fg.png",
+              "backgroundColor": "#889E8A"
+            }
+          },
+          {
+            "name": "Dog02",
+            "ios": "./assets/app-icons/dog-02.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-02-fg.png",
+              "backgroundColor": "#8B98A3"
+            }
+          },
+          {
+            "name": "Dog03",
+            "ios": "./assets/app-icons/dog-03.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-03-fg.png",
+              "backgroundColor": "#F19889"
+            }
+          },
+          {
+            "name": "Dog04",
+            "ios": "./assets/app-icons/dog-04.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-04-fg.png",
+              "backgroundColor": "#DE5443"
+            }
+          },
+          {
+            "name": "Dog05",
+            "ios": "./assets/app-icons/dog-05.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-05-fg.png",
+              "backgroundColor": "#D0AEC5"
+            }
+          },
+          {
+            "name": "Dog06",
+            "ios": "./assets/app-icons/dog-06.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-06-fg.png",
+              "backgroundColor": "#DA693C"
+            }
+          },
+          {
+            "name": "Dog07",
+            "ios": "./assets/app-icons/dog-07.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-07-fg.png",
+              "backgroundColor": "#FBCF62"
+            }
+          },
+          {
+            "name": "Dog08",
+            "ios": "./assets/app-icons/dog-08.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-08-fg.png",
+              "backgroundColor": "#ACB276"
+            }
+          },
+          {
+            "name": "Dog09",
+            "ios": "./assets/app-icons/dog-09.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-09-fg.png",
+              "backgroundColor": "#DE9F41"
+            }
+          },
+          {
+            "name": "Dog10",
+            "ios": "./assets/app-icons/dog-10.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-10-fg.png",
+              "backgroundColor": "#B8997F"
+            }
+          }
+        ]
+      ]
     ],
     "extra": {}
   }

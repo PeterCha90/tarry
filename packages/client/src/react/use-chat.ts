@@ -68,7 +68,7 @@ export interface UseChat {
   isLoadingOlder: boolean;
   loadOlder: () => Promise<void>;
   /** Inserts the message + signed job. Resolves when both rows exist (the answer streams in later). */
-  send: (input: Omit<SendMessageInput, 'conversationId'>) => Promise<{ message: Message; job: AgentJob }>;
+  send: (input: Omit<SendMessageInput, 'conversationId'>) => Promise<{ message: Message; job: AgentJob | null }>;
   isSending: boolean;
   /** A2UI agent action (button) -> job. */
   sendAction: (action: A2uiActionPayload, engine?: Engine) => Promise<AgentJob>;

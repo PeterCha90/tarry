@@ -215,13 +215,42 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
   });
 
   // ---------------------------------------------------------------------------------------------------------------
+  it('메모장: get-or-create is race-safe, listed first, takes notes without a job, and cannot be deleted', async () => {
+    const [n1, n2, n3] = await Promise.all([
+      a.chat.getOrCreateNotesConversation(),
+      a2.chat.getOrCreateNotesConversation(),
+      a.chat.getOrCreateNotesConversation(),
+    ]);
+    expect(new Set([n1.id, n2.id, n3.id]).size).toBe(1);
+    expect(n1).toMatchObject({ kind: 'notes', title: '메모장' });
+    const { count } = await admin.from('conversations').select('*', { count: 'exact', head: true }).eq('user_id', userA).eq('kind', 'notes');
+    expect(count).toBe(1);
+
+    await a.chat.createConversation('나중에 만든 대화');
+    expect((await a.chat.listConversations())[0]?.id).toBe(n1.id);
+
+    const jobsBefore = (await admin.from('agent_jobs').select('id').eq('conversation_id', n1.id)).data ?? [];
+    const sent = await a2.chat.sendMessage({ conversationId: n1.id, text: '장보기 목록', attachmentTransferIds: [crypto.randomUUID()] });
+    expect(sent.job).toBeNull();
+    expect(sent.message).toMatchObject({ role: 'user', status: 'complete', conversation_id: n1.id });
+    expect(sent.message.attachment_transfer_ids).toHaveLength(1);
+    const jobsAfter = (await admin.from('agent_jobs').select('id').eq('conversation_id', n1.id)).data ?? [];
+    expect(jobsAfter).toHaveLength(jobsBefore.length);
+
+    await expect(a.chat.deleteConversation(n1.id)).rejects.toBeInstanceOf(TarryError);
+    // another user has an independent notes conversation
+    const other = await b.chat.getOrCreateNotesConversation();
+    expect(other.id).not.toBe(n1.id);
+  });
+
+  // ---------------------------------------------------------------------------------------------------------------
   it('chat: signed job insert verifies with the registered public key after the jsonb round trip', async () => {
     const conv = await a.chat.createConversation('통합 테스트');
     const sent = await a2.chat.sendMessage({ conversationId: conv.id, text: '내일 3시 치과', engine: 'claude-code', attachmentTransferIds: ['t-1'] });
     expect(sent.job).toMatchObject({ status: 'queued', kind: 'chat', message_id: sent.message.id });
 
     // read the job back as the runtime would (jsonb may reorder keys) and verify against devices.public_key
-    const { data: row } = await admin.from('agent_jobs').select('*').eq('id', sent.job.id).single();
+    const { data: row } = await admin.from('agent_jobs').select('*').eq('id', sent.job!.id).single();
     const job = row as AgentJob;
     const { data: dev } = await admin.from('devices').select('public_key').eq('id', job.requested_by_device_id as string).single();
     expect(a2.keys.record?.deviceId).toBe(job.requested_by_device_id);

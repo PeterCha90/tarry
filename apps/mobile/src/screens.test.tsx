@@ -55,13 +55,17 @@ describe('auth', () => {
 });
 
 describe('chat', () => {
-  it('sends a message and renders the streamed agent reply with a tool-call chip', async () => {
+  it('sends a message and renders the streamed agent reply with a collapsed work-steps accordion', async () => {
     await renderScreen(<ChatTab />);
     await fireEvent.changeText(screen.getByTestId('composer-input'), '금요일까지 보고서 쓰기');
     await fireEvent.press(screen.getByTestId('send-button'));
     expect(await screen.findAllByTestId('bubble-user')).toHaveLength(1);
-    expect(await screen.findByTestId('tool-chip')).toBeTruthy();
-    expect(screen.getByText(/할 일 만들기/)).toBeTruthy();
+    const toggle = await screen.findByTestId('work-steps-toggle');
+    expect(screen.queryByTestId('tool-chip')).toBeNull();
+    expect(screen.queryByText(/할 일 만들기/)).toBeNull();
+    expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+    await fireEvent.press(toggle);
+    expect(await screen.findByText(/할 일 만들기/)).toBeTruthy();
     expect(screen.getAllByTestId('bubble-agent').length).toBeGreaterThanOrEqual(2);
   });
 
@@ -218,6 +222,7 @@ describe('calendar', () => {
     expect(await screen.findByTestId('month-grid')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('view-week'));
     expect(screen.getByTestId('week-strip')).toBeTruthy();
+    expect(screen.getAllByLabelText(/시 일정 추가$/).length).toBe(7 * 24);
     await fireEvent.press(screen.getByTestId('view-day'));
     expect(screen.queryByTestId('month-grid')).toBeNull();
   });

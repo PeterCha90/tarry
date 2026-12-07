@@ -42,6 +42,8 @@ export interface ProcessorDeps {
 type ChatPayload = JobPayloadMap['chat'];
 
 const HISTORY_LIMIT = 12;
+/** Realtime messages are a metered resource (Supabase): batch text deltas for this long. */
+const STREAM_COALESCE_MS = 250; // measured: 98 -> 19 broadcasts for a ~470-char reply; 4 updates/s still reads as streaming
 const HISTORY_CHARS = 2000;
 const DEFAULT_AGENT_NAME = '태리';
 
@@ -67,6 +69,7 @@ export class JobProcessor {
       case 'chat': {
         const p = v.payload as ChatPayload;
         if (p.action?.action === 'confirm.approve' || p.action?.action === 'confirm.reject') return this.handleConfirm(p);
+        await this.assertNotNotes(v.job.conversation_id);
         return this.runChat(v, p, signal);
       }
       case 'memory_list':
@@ -88,7 +91,20 @@ export class JobProcessor {
           return { deleted: p.page_path };
         });
       case 'handoff':
+        await this.assertNotNotes(v.job.conversation_id);
         return this.handoffJob(v);
+    }
+  }
+
+  /**
+   * 메모장 (kind 'notes') is notes-to-self: the agent never answers there. Clients do not submit jobs for it,
+   * so a job that names one is a bug or abuse: fail it without touching an engine or writing any message.
+   */
+  private async assertNotNotes(conversationId: string | null): Promise<void> {
+    if (!conversationId) return;
+    const conv = await this.d.sb.from('conversations').select('kind').eq('id', conversationId).maybeSingle();
+    if (conv.data && (conv.data as { kind?: string }).kind === 'notes') {
+      throw new JobFailure('메모장에서는 태리가 답하지 않아요', 'notes_conversation');
     }
   }
 
@@ -144,8 +160,9 @@ export class JobProcessor {
    */
   private async retitle(conversationId: string | null, engine: Engine | null, cwd: string): Promise<void> {
     if (!conversationId) return;
-    const conv = await this.d.sb.from('conversations').select('title').eq('id', conversationId).maybeSingle();
+    const conv = await this.d.sb.from('conversations').select('title, kind').eq('id', conversationId).maybeSingle();
     if (conv.error || !conv.data) return;
+    if ((conv.data as { kind?: string }).kind === 'notes') return; // 메모장 keeps its fixed name
     const current = (conv.data.title as string | null) ?? null;
     const rows = await this.d.sb
       .from('messages')
@@ -290,7 +307,8 @@ export class JobProcessor {
     });
     if (ins.error) throw new JobFailure(`답변 메시지를 만들지 못했어요: ${ins.error.message}`, 'persist_failed');
 
-    const emitter = new RunEmitter(this.d.hub, ids);
+    // coalesce streamed deltas: each event is one Realtime message to the other devices
+    const emitter = new RunEmitter(this.d.hub, ids, { coalesceMs: STREAM_COALESCE_MS });
     const render = new RenderSession(emitter);
     render.persistRef = (surfaceId, event) => this.persistSurface(messageId, render, surfaceId, event);
     emitter.runStarted();
@@ -414,8 +432,9 @@ export class JobProcessor {
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
     if (convId) await this.d.sessions.record(convId, a.engine, a.ws.cwd, res.sessionId);
 
-    // MEM-5: Ollama has no ai-memory hooks, so Tarry records the exchange itself.
-    if (a.engine === 'ollama' && useMemory && a.emitter.fullText.trim()) {
+    // MEM-5: Tarry's engines run without ai-memory hooks (and Claude's own auto-memory is off), so Tarry
+    // records the exchange itself, whichever engine answered.
+    if (useMemory && a.emitter.fullText.trim()) {
       const day = this.now().toISOString().slice(0, 10);
       void this.d.memory.writePage(scope, {
         path: `conversations/${day}/${a.emitter.ids.runId}.md`,

@@ -182,7 +182,7 @@ export interface ChatPort {
   messages(conversationId: string): Store<ChatState>;
   createConversation(title?: string): Promise<Conversation>;
   /**
-   * The conversation to open: `preferId` when it exists, else the newest one, else a new one.
+   * The conversation to open: `preferId` when it exists, else the newest *chat* conversation (never 메모장), else a new one.
    * Asks the server instead of trusting the list store, which is still empty right after login.
    */
   ensureConversation(preferId?: string): Promise<Conversation>;

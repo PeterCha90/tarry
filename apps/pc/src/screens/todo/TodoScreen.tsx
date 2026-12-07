@@ -43,7 +43,6 @@ export function TodoScreen() {
     <div className="page">
       <PageHeader
         title="Todo"
-        subtitle="해야 할 일을 카테고리별로 챙겨요"
         actions={
           <>
             <Button icon="folder" onClick={() => setCatsOpen(true)}>카테고리</Button>

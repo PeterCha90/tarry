@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react
 import { OPEN_SCREEN_EVENT } from '../data/live/events';
 import { Spinner } from '../components/ui';
 import { useAuth, useCoreStatus } from '../data/hooks';
+import { useAppIconSync } from '../native/useAppIconSync';
 import { AuthScreen } from '../screens/auth/AuthScreen';
 import { BookmarkScreen } from '../screens/bookmark/BookmarkScreen';
 import { CalendarScreen } from '../screens/calendar/CalendarScreen';
@@ -12,6 +13,7 @@ import { Onboarding } from '../screens/onboarding/Onboarding';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { TodoScreen } from '../screens/todo/TodoScreen';
 import { AppShell } from './AppShell';
+import { TitlebarDrag } from './TitlebarDrag';
 import { isOnboardingInProgress } from './onboardingFlag';
 
 function Loading() {
@@ -63,7 +65,10 @@ function useOpenScreen() {
 
 export function App() {
   useOpenScreen();
+  useAppIconSync();
   return (
+    <>
+    <TitlebarDrag />
     <Routes>
       <Route element={<PublicOnly />}>
         <Route path="/auth" element={<AuthScreen />} />
@@ -84,5 +89,6 @@ export function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

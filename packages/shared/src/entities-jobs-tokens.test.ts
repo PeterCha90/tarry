@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AgentJobSchema, DeviceSchema, MessageSchema, ReminderSchema, TodoSchema, JobKindSchema } from './entities.js';
+import { AgentJobSchema, ConversationSchema, DeviceSchema, MessageSchema, ReminderSchema, TodoSchema, JobKindSchema } from './entities.js';
 import { JOB_KINDS, JobPayloadSchemas, parseJobPayload } from './jobs.js';
 import * as t from './tokens/index.js';
 
@@ -26,9 +26,11 @@ describe('entities', () => {
     expect(
       MessageSchema.safeParse({
         id, user_id: id, conversation_id: id, role: 'agent', content: '', engine: null, device_id: null,
-        run_id: null, status: 'streaming', surface_ids: [], ...T,
+        run_id: null, status: 'streaming', surface_ids: [], attachment_transfer_ids: [], ...T,
       }).success,
     ).toBe(true);
+    expect(ConversationSchema.safeParse({ id, user_id: id, title: null, kind: 'notes', ...T }).success).toBe(true);
+    expect(ConversationSchema.safeParse({ id, user_id: id, title: null, kind: 'other', ...T }).success).toBe(false);
     expect(ReminderSchema.safeParse({ id, user_id: id, target_type: 'todo', target_id: id, offset_min: -1, is_default: true, created_at: ts }).success).toBe(false);
   });
   it('agent job requires a known kind', () => {

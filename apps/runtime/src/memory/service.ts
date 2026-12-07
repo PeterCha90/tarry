@@ -1,7 +1,7 @@
 import { access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { MemoryStatus } from '@tarry/shared';
 import type { RuntimeConfig } from '../config.js';
 import { errMessage, type Logger } from '../log.js';
@@ -50,13 +50,17 @@ export function parseMemoryResult(text: string): { data: unknown; hits: MemoryHi
   let list: unknown[] | null = null;
   if (Array.isArray(data)) list = data;
   else if (data && typeof data === 'object') {
+    const o = data as Record<string, unknown>;
+    // `memory_query(global: true)` reports cross-project matches under `global_hits` (and leaves `hits` empty)
+    const global = Array.isArray(o.global_hits) ? o.global_hits : null;
     for (const k of LIST_KEYS) {
-      const v = (data as Record<string, unknown>)[k];
+      const v = o[k];
       if (Array.isArray(v)) {
-        list = v;
+        list = global && k === 'hits' ? [...v, ...global] : v;
         break;
       }
     }
+    if (!list && global) list = global;
   }
   if (!list) return { data, hits: [{ text: clip(trimmed, 4000), trust: 'unknown' }] };
   const hits = list.map((raw): MemoryHit => {
@@ -64,8 +68,12 @@ export function parseMemoryResult(text: string): { data: unknown; hits: MemoryHi
     const o = (raw ?? {}) as Record<string, unknown>;
     const str = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
     const text = str('abstract') ?? str('snippet') ?? str('excerpt') ?? str('content') ?? str('body') ?? str('text') ?? str('title') ?? JSON.stringify(o);
+    const path = str('path') ?? str('page_path') ?? str('id');
+    const ws = str('workspace_name');
+    const proj = str('project_name');
     return {
-      path: str('path') ?? str('page_path') ?? str('id'),
+      // cross-project hits carry their origin so the page can be deleted later (see deletePage)
+      path: path && ws && proj ? `${ws}/${proj}/${path}` : path,
       text: clip(text, 800),
       trust: str('trust_class') ?? str('trust') ?? str('provenance') ?? str('origin') ?? 'unknown',
     };
@@ -200,8 +208,20 @@ export class MemoryService {
     this.proc = null;
   }
 
+  /** Projects Tarry has used under its workspace (ai-memory 3.7.3 has no MCP tool to list them). */
+  private readonly projects = new Set<string>(['assistant']);
+
   scope(workspaceFolder: string | null): MemoryScope {
-    return { workspace: this.workspaceName, project: workspaceFolder ? projectSlug(workspaceFolder) : 'assistant' };
+    const project = workspaceFolder ? projectSlug(workspaceFolder) : 'assistant';
+    this.projects.add(project);
+    return { workspace: this.workspaceName, project };
+  }
+
+  /** Every project Tarry may have written to: the assistant, the allow-listed folders and any scope used so far. */
+  private candidateProjects(): string[] {
+    const all = new Set(this.projects);
+    for (const w of this.d.getConfig().workspaces) all.add(projectSlug(basename(w)));
+    return [...all];
   }
 
   /** Keep only the arguments the live tool schema knows (schemas are discovered on connect). */
@@ -218,6 +238,11 @@ export class MemoryService {
     return parseMemoryResult(r.text);
   }
 
+  /** A workspace/project that has not been written to yet: ai-memory creates it on the first write, not before. */
+  private static notFound(e: unknown): boolean {
+    return /workspace '[^']*' not found|project '[^']*' not found/i.test(errMessage(e));
+  }
+
   /** MEM-3: relevant memories for a request, as untrusted hits. Never throws (memory is optional). */
   async query(text: string, scope: MemoryScope, limit = 5): Promise<MemoryHit[]> {
     if (!this.ready) return [];
@@ -225,24 +250,31 @@ export class MemoryService {
       const r = await this.call('memory_query', { query: text, ...scope });
       return r.hits.slice(0, limit);
     } catch (e) {
+      // nothing written under this scope yet is not a failure
+      if (MemoryService.notFound(e)) return [];
       this.d.log.warn('memory_query failed', errMessage(e));
       return [];
     }
   }
 
-  /** Ollama has no ai-memory hooks: Tarry writes the exchange itself (MEM-5). Never throws. */
+  /**
+   * Tarry's engines run without ai-memory hooks, so Tarry records exchanges itself (MEM-5). Never throws.
+   * ai-memory creates the workspace/project on the first write. `scope` is deliberately not sent: on
+   * `memory_write_page` it only accepts "global"/"profile" (cross-project), not "project".
+   */
   async writePage(scope: MemoryScope, page: { path: string; body: string; kind?: string; abstract?: string }): Promise<boolean> {
     if (!this.ready) return false;
-    const bodyField = ['content', 'body', 'text', 'markdown'].find((k) => this.tools.get('memory_write_page')?.has(k)) ?? 'content';
+    const declared = this.tools.get('memory_write_page');
+    const bodyField = ['body', 'content', 'text', 'markdown'].find((k) => declared?.has(k)) ?? 'body';
     try {
       await this.call('memory_write_page', {
         ...scope,
         path: page.path,
-        scope: 'project',
         kind: page.kind ?? 'conversation',
         abstract: page.abstract,
         [bodyField]: page.body,
       });
+      this.projects.add(scope.project);
       return true;
     } catch (e) {
       this.d.log.warn('memory_write_page failed', errMessage(e));
@@ -250,22 +282,60 @@ export class MemoryService {
     }
   }
 
+  /**
+   * Recent pages. Without a scope: every Tarry project (ai-memory needs workspace AND project together, so each
+   * candidate pair is read separately; a pair that does not exist yet is skipped) merged newest first.
+   * Paths come back as `<workspace>/<project>/<path>` so `deletePage` can find them again.
+   */
   async list(limit = 50, scope?: MemoryScope) {
-    const r = await this.call('memory_recent', { limit, ...(scope ?? { workspace: this.workspaceName }) });
-    return { items: r.hits, raw: r.data };
+    const pairs = scope ? [scope] : this.candidateProjects().map((project) => ({ workspace: this.workspaceName, project }));
+    const found: Array<{ hit: MemoryHit; rank: number }> = [];
+    const raw: unknown[] = [];
+    for (const p of pairs) {
+      let r;
+      try {
+        r = await this.call('memory_recent', { limit, ...p });
+      } catch (e) {
+        if (MemoryService.notFound(e)) continue;
+        throw e;
+      }
+      raw.push(r.data);
+      const rows = (r.data as { hits?: Array<Record<string, unknown>> } | null)?.hits;
+      r.hits.forEach((hit, i) => {
+        const rank = Number(rows?.[i]?.rank);
+        found.push({ hit: { ...hit, path: hit.path ? `${p.workspace}/${p.project}/${hit.path}` : hit.path }, rank: Number.isFinite(rank) ? rank : 0 });
+      });
+    }
+    found.sort((a, b) => b.rank - a.rank);
+    return { items: found.slice(0, limit).map((f) => f.hit), raw };
   }
 
+  /**
+   * Full-text search. Without a scope: across every project (`global`), keeping only Tarry's workspace.
+   * (`global` cannot be combined with workspace/project.)
+   */
   async search(query: string, limit = 20, scope?: MemoryScope) {
-    const r = await this.call('memory_query', { query, ...(scope ?? { workspace: this.workspaceName }) });
-    return { items: r.hits.slice(0, limit), raw: r.data };
+    if (scope) {
+      try {
+        const r = await this.call('memory_query', { query, ...scope });
+        return { items: r.hits.slice(0, limit), raw: r.data };
+      } catch (e) {
+        if (MemoryService.notFound(e)) return { items: [], raw: null };
+        throw e;
+      }
+    }
+    // other workspaces share the store: over-fetch, then keep Tarry's
+    const r = await this.call('memory_query', { query, global: true, limit: Math.min(limit * 5, 100) });
+    const mine = `${this.workspaceName}/`;
+    return { items: r.hits.filter((h) => h.path?.startsWith(mine)).slice(0, limit), raw: r.data };
   }
 
-  /** `page_path` is `<project>/<path>`, `<workspace>/<project>/<path>` or a bare path in tarry/assistant. */
+  /** `page_path` is `<workspace>/<project>/<path>` (as list/search return it) or a bare path in tarry/assistant. */
   async deletePage(pagePath: string): Promise<void> {
     const parts = pagePath.split('/').filter(Boolean);
-    let workspace = this.workspaceName;
+    const workspace = this.workspaceName;
     let project = 'assistant';
-    let path = pagePath;
+    let path = parts.join('/');
     if (parts[0] === workspace && parts.length >= 3) {
       project = parts[1] as string;
       path = parts.slice(2).join('/');
@@ -283,7 +353,7 @@ export class MemoryService {
       abstract: '엔진 전환 인수인계',
     });
     try {
-      await this.call('memory_handoff_begin', { ...scope });
+      await this.call('memory_handoff_begin', { ...scope, summary: clip(summary, 4000) });
     } catch (e) {
       this.d.log.debug('memory_handoff_begin failed', errMessage(e));
     }

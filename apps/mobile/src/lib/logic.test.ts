@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
-import { DOG_SPECS, dogSvgString } from '@/assets/dogSpec';
+import { DOG_ART, dogArtById } from '@/assets/dogArt';
 import { formatAgo, formatDue, formatEventRange, formatTime, hostOf, isUrl } from './format';
 import { planMessage } from './planMessage';
 import { visibleTodos, dueState } from '@/features/todo/todoLogic';
@@ -122,16 +122,21 @@ describe('subscription label', () => {
 });
 
 describe('dog avatars (PROF-1)', () => {
-  it('ships 10 presets with unique ids', () => {
-    expect(DOG_SPECS).toHaveLength(10);
-    expect(new Set(DOG_SPECS.map((d) => d.id)).size).toBe(10);
-    expect(DOG_SPECS[0]!.id).toBe('dog-01');
-    expect(DOG_SPECS[9]!.id).toBe('dog-10');
-  });
-  it('checked-in svg files match the spec (run `node scripts/generate-dogs.ts` to refresh)', () => {
-    for (const spec of DOG_SPECS) {
-      const file = readFileSync(join(__dirname, '../../assets/dogs', `${spec.id}.svg`), 'utf8');
-      expect(file).toBe(dogSvgString(spec));
+  it('ships 10 painted presets with unique ids, both pictures and eye positions', () => {
+    expect(DOG_ART).toHaveLength(10);
+    expect(new Set(DOG_ART.map((d) => d.id)).size).toBe(10);
+    expect(DOG_ART[0]!.id).toBe('dog-01');
+    expect(DOG_ART[9]!.id).toBe('dog-10');
+    for (const d of DOG_ART) {
+      expect(existsSync(join(__dirname, '../../assets/dogs', `${d.id}.webp`))).toBe(true);
+      expect(existsSync(join(__dirname, '../../assets/dogs', `${d.id}-base.webp`))).toBe(true);
+      expect(d.eyes).not.toBeNull();
+      const [l, r] = d.eyes!;
+      expect(l.cx).toBeLessThan(r.cx);
+      expect(Math.abs(l.cy - r.cy)).toBeLessThan(0.05);
     }
+  });
+  it('falls back to the default preset for unknown ids', () => {
+    expect(dogArtById('nope').id).toBe('dog-01');
   });
 });

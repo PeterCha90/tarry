@@ -129,17 +129,36 @@ export interface RunIds {
  * tool call, matching ids) so the engine adapters only say what happened.
  * One visible assistant message per run: text segments between tool calls reuse `messageId`.
  */
+export interface RunEmitterOptions {
+  /**
+   * Coalesce streamed text / tool-argument deltas for up to this many ms into one event.
+   * Every event is one Realtime broadcast message to the other devices, and engines stream a few
+   * tokens per delta, so this cuts the message count several times. 0 = emit every delta at once.
+   */
+  coalesceMs?: number;
+}
+
+/** Flush a coalesced delta early once it grows this large (keeps broadcasts small and smooth). */
+const COALESCE_MAX_CHARS = 8_000;
+
 export class RunEmitter {
   private seq = 0;
   private textOpen = false;
   private text = '';
   private readonly openTools = new Map<string, { args: string }>();
   private finished = false;
+  private readonly coalesceMs: number;
+  /** Delta not yet emitted: text of the open segment, or arguments of one tool call. */
+  private pending: { kind: 'text'; delta: string } | { kind: 'args'; toolCallId: string; delta: string } | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly hub: EventHub,
     readonly ids: RunIds,
-  ) {}
+    opts: RunEmitterOptions = {},
+  ) {
+    this.coalesceMs = Math.max(0, opts.coalesceMs ?? 0);
+  }
 
   /** Full assistant text so far (what gets persisted on RUN_FINISHED). */
   get fullText(): string {
@@ -150,8 +169,43 @@ export class RunEmitter {
   }
 
   private emit(event: Record<string, unknown> & { type: EventType }, ref?: RefProvider): void {
+    this.flush(); // anything coalesced goes out first, so event order never changes
+    this.publish(event, ref);
+  }
+
+  private publish(event: Record<string, unknown> & { type: EventType }, ref?: RefProvider): void {
     const env = wrapEvent(this.ids.runId, this.seq++, { ...event, timestamp: Date.now() } as unknown as AGUIEvent);
     this.hub.publish(env, ref);
+  }
+
+  /** Emit the coalesced delta now (also called by the timer). */
+  flush(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    if (p.kind === 'text') this.publish({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: this.ids.messageId, delta: p.delta });
+    else this.publish({ type: EventType.TOOL_CALL_ARGS, toolCallId: p.toolCallId, delta: p.delta });
+  }
+
+  private queue(next: { kind: 'text'; delta: string } | { kind: 'args'; toolCallId: string; delta: string }): void {
+    if (this.coalesceMs === 0) {
+      this.pending = next;
+      this.flush();
+      return;
+    }
+    const p = this.pending;
+    const sameStream = p && p.kind === next.kind && (p.kind === 'text' || (next.kind === 'args' && p.toolCallId === next.toolCallId));
+    if (p && sameStream) p.delta += next.delta;
+    else {
+      this.flush();
+      this.pending = next;
+    }
+    if (this.pending && this.pending.delta.length >= COALESCE_MAX_CHARS) this.flush();
+    else this.timer ??= setTimeout(() => this.flush(), this.coalesceMs);
   }
 
   runStarted(): void {
@@ -167,7 +221,7 @@ export class RunEmitter {
       this.textOpen = true;
     }
     this.text += delta;
-    this.emit({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: this.ids.messageId, delta });
+    this.queue({ kind: 'text', delta });
   }
 
   closeText(): void {
@@ -192,7 +246,7 @@ export class RunEmitter {
     const t = this.openTools.get(toolCallId);
     if (!t || !delta) return;
     t.args += delta;
-    this.emit({ type: EventType.TOOL_CALL_ARGS, toolCallId, delta });
+    this.queue({ kind: 'args', toolCallId, delta });
   }
 
   toolEnd(toolCallId: string): void {

@@ -11,24 +11,26 @@ import { useToast } from '@/ui/Toast';
 import { planMessage } from '@/lib/planMessage';
 import { haptic } from '@/native/haptics';
 
-function defaultStart(dateParam?: string): Date {
+function defaultStart(dateParam?: string, hourParam?: string): Date {
   const base = dateParam ? new Date(dateParam) : new Date();
   const now = new Date();
   const d = Number.isNaN(base.getTime()) ? new Date() : base;
   const sameDayAsNow = d.toDateString() === now.toDateString();
-  d.setHours(sameDayAsNow ? now.getHours() + 1 : 9, 0, 0, 0);
+  // A tapped week-grid slot passes its hour explicitly.
+  const slotHour = hourParam !== undefined && /^\d{1,2}$/.test(hourParam) ? Math.min(23, Number(hourParam)) : null;
+  d.setHours(slotHour ?? (sameDayAsNow ? now.getHours() + 1 : 9), 0, 0, 0);
   return d;
 }
 
 export default function EventEdit() {
   const t = useTheme();
   const toast = useToast();
-  const { id, date } = useLocalSearchParams<{ id?: string; date?: string }>();
+  const { id, date, hour } = useLocalSearchParams<{ id?: string; date?: string; hour?: string }>();
   const cal = useCalendar();
   const reminders = useReminders();
   const existing = id ? cal.events.find((e) => e.id === id) : undefined;
 
-  const initialStart = useMemo(() => (existing ? new Date(existing.start_at) : defaultStart(date)), [existing, date]);
+  const initialStart = useMemo(() => (existing ? new Date(existing.start_at) : defaultStart(date, hour)), [existing, date, hour]);
   const [title, setTitle] = useState(existing?.title ?? '');
   const [location, setLocation] = useState(existing?.location ?? '');
   const [allDay, setAllDay] = useState(existing?.all_day ?? false);

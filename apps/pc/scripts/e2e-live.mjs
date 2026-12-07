@@ -407,10 +407,6 @@ async function run() {
   // 5. chat with a real engine ----------------------------------------------------------------------
   if (!ENGINE) check('an engine is available for the chat step', false, 'Ollama is down and ANTHROPIC_API_KEY is not set');
   if (ENGINE) {
-    if (ENGINE === 'ollama') {
-      // the picker lists what the runtime detected
-      await page.waitForFunction(() => !!document.querySelector('select[aria-label="엔진 선택"] option[value="ollama"]'), null, { timeout: 30000 }).catch(() => {});
-    }
     await page.getByLabel('메시지 입력').fill('안녕! 한 문장으로 짧게 인사해 줘.');
     await page.getByRole('button', { name: '보내기' }).click();
     await page.locator('.msg-agent').first().waitFor({ timeout: 120000 }).catch(() => {});

@@ -10,6 +10,13 @@ describe('chat', () => {
     expect(await screen.findByTestId('a2ui-surface-slot')).toHaveTextContent('demo-todo-summary');
 
     await user.type(screen.getByLabelText('메시지 입력'), '금요일까지 보고서 쓰기 할 일 추가해줘{Enter}');
+    // work steps are tucked into a collapsed accordion under the answer
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).length).toBeGreaterThan(1));
+    const toggle = screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).at(-1)!;
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/할 일 '.*' 추가/)).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByText(/할 일 '.*' 추가/)).toBeInTheDocument();
     expect(await screen.findByText(/할 일을 추가했어요/)).toBeInTheDocument();
   });
@@ -22,7 +29,7 @@ describe('chat', () => {
     expect(input.value).toBe('안녕');
     await user.type(input, '{Shift>}{Enter}{/Shift}둘째줄');
     expect(input.value).toBe('안녕\n둘째줄');
-    const convId = client.chat.conversations.getSnapshot()[0]!.id;
+    const convId = client.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!.id;
     const before = client.chat.messages(convId).getSnapshot().messages.length;
     await user.keyboard('{Enter}');
     await waitFor(() => expect(client.chat.messages(convId).getSnapshot().messages.length).toBeGreaterThan(before));
@@ -36,9 +43,9 @@ describe('chat', () => {
     expect(await screen.findByText(/대기 중인 요청 1건/)).toBeInTheDocument();
   });
 
-  it('the engine picker lists detected engines and changes the engine', async () => {
-    const { user, client } = renderApp({ route: '/chat' });
-    const select = await screen.findByLabelText('엔진 선택');
+  it('the engine picker (now in Settings) lists detected engines and changes the engine', async () => {
+    const { user, client } = renderApp({ route: '/settings' });
+    const select = await screen.findByLabelText('AI 엔진', { selector: 'select' });
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Claude Code', 'Codex']);
     await user.selectOptions(select, 'codex');
     expect(client.core.getSnapshot().engine).toBe('codex');
@@ -66,6 +73,40 @@ describe('chat', () => {
     await user.click(screen.getByRole('button', { name: '이번 주 계획 세우기 삭제' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
     await waitFor(() => expect(client.chat.conversations.getSnapshot()).toHaveLength(n));
+  });
+});
+
+describe('메모장 (notes-to-self)', () => {
+  it('is pinned at the top of the list, has no delete button and no engine picker, and the agent does not answer', async () => {
+    const { user, client } = renderApp({ route: '/chat' });
+    await screen.findByText('이번 주 계획 세우기');
+    const list = screen.getByRole('complementary', { name: '대화 목록' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('메모장');
+    expect(within(items[0]!).queryByRole('button', { name: /삭제/ })).not.toBeInTheDocument();
+    expect(within(items[1]!).getByRole('button', { name: /삭제/ })).toBeInTheDocument();
+
+    await user.click(within(items[0]!).getByRole('button', { name: /메모장/ }));
+    expect(await screen.findByRole('region', { name: '메모장' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('엔진 선택')).not.toBeInTheDocument();
+    expect(screen.queryByText('무엇을 도와드릴까요?')).not.toBeInTheDocument();
+
+    const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
+    await user.type(screen.getByLabelText('메시지 입력'), '우유 사기{Enter}');
+    expect(await screen.findByText('우유 사기')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    const msgs = client.chat.messages(notes.id).getSnapshot().messages;
+    expect(msgs.map((m) => m.role)).toEqual(['user']);
+  });
+
+  it('shows no offline banner in 메모장 even when the Core is offline', async () => {
+    const { user, client } = renderApp({ route: '/chat', mock: { core: 'offline' } });
+    expect(await screen.findByText('PC가 오프라인이에요')).toBeInTheDocument();
+    const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
+    await user.click(screen.getByRole('button', { name: /메모장/ }));
+    await screen.findByRole('region', { name: '메모장' });
+    expect(screen.queryByText('PC가 오프라인이에요')).not.toBeInTheDocument();
+    expect(notes.kind).toBe('notes');
   });
 });
 

@@ -30,7 +30,7 @@ describe('auth screen', () => {
     expect(await screen.findByText(/6자리 코드를 보냈어요/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('인증 코드'), '123456');
     await user.click(screen.getByRole('button', { name: '코드 확인' }));
-    expect(await screen.findByRole('heading', { name: '태리' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '채팅 · 태리' })).toBeInTheDocument();
   });
 
   it('sign-up validates password length', async () => {
@@ -110,7 +110,7 @@ describe('Core onboarding wizard (PRD 8.1)', () => {
 
     await user.click(screen.getByRole('button', { name: '설정 마치기' }));
     // lands in the chat with the new agent name
-    expect(await screen.findByRole('heading', { name: '몽이' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '채팅 · 몽이' })).toBeInTheDocument();
     expect((await native.runtimeStatus()).state).toBe('ready');
   });
 

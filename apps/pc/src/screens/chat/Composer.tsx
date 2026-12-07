@@ -6,7 +6,7 @@ import { formatBytes } from '../../lib/format';
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
-export function Composer({ onSend, disabled, streaming, onCancel, offline }: { onSend: (text: string, files: File[]) => void; disabled?: boolean; streaming?: boolean; onCancel?: () => void; offline?: boolean }) {
+export function Composer({ onSend, disabled, streaming, onCancel, offline, placeholder, hint }: { placeholder?: string; hint?: string; onSend: (text: string, files: File[]) => void; disabled?: boolean; streaming?: boolean; onCancel?: () => void; offline?: boolean }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -65,7 +65,7 @@ export function Composer({ onSend, disabled, streaming, onCancel, offline }: { o
           ref={taRef}
           rows={1}
           className="composer-input"
-          placeholder={offline ? '지금 보내면 PC가 켜질 때 처리돼요' : '태리에게 무엇이든 맡겨 보세요'}
+          placeholder={placeholder ?? (offline ? '지금 보내면 PC가 켜질 때 처리돼요' : '태리에게 무엇이든 맡겨 보세요')}
           aria-label="메시지 입력"
           value={text}
           onChange={(e) => {
@@ -81,7 +81,7 @@ export function Composer({ onSend, disabled, streaming, onCancel, offline }: { o
           <button type="button" className="send-btn" aria-label="보내기" disabled={!canSend} onClick={submit}><Icon name="send" size={18} /></button>
         )}
       </div>
-      <p className="composer-hint muted small">Enter로 보내고 Shift+Enter로 줄을 바꿔요</p>
+      <p className="composer-hint muted small">Enter로 보내고 Shift+Enter로 줄을 바꿔요{hint ? ` · ${hint}` : ''}</p>
     </div>
   );
 }

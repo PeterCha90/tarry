@@ -213,15 +213,21 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const cancelled = new Set<string>();
 
   function addConversation(title: string | null): Conversation {
-    const c: Conversation = { id: uid(), user_id: MOCK_USER_ID, title, created_at: ts(), updated_at: ts() };
-    conversationStore.update((l) => [c, ...l]);
+    const c: Conversation = { id: uid(), user_id: MOCK_USER_ID, title, kind: 'chat', created_at: ts(), updated_at: ts() };
+    // 메모장 always stays first
+    conversationStore.update((l) => {
+      const at = l.findIndex((x) => x.kind !== 'notes');
+      return at < 0 ? [...l, c] : [...l.slice(0, at), c, ...l.slice(at)];
+    });
     return c;
   }
+  const notesConversation: Conversation = { id: uid(), user_id: MOCK_USER_ID, title: '메모장', kind: 'notes', created_at: ts(), updated_at: ts() };
+  conversationStore.set([notesConversation]);
   function baseMessage(conversationId: string, role: 'user' | 'agent', content: string, engine: Engine | null): ChatMessage {
     return {
       id: uid(), user_id: MOCK_USER_ID, conversation_id: conversationId, role, content, engine,
       device_id: THIS_DEVICE_ID, run_id: role === 'agent' ? uid() : null,
-      status: role === 'agent' ? 'streaming' : 'complete', surface_ids: [],
+      status: role === 'agent' ? 'streaming' : 'complete', surface_ids: [], attachment_transfer_ids: [],
       created_at: ts(), updated_at: ts(), toolCalls: [], attachments: [],
     };
   }
@@ -567,13 +573,14 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async ensureConversation(preferId) {
         const list = conversationStore.getSnapshot();
-        const found = (preferId ? list.find((c) => c.id === preferId) : undefined) ?? list[0];
+        const found = (preferId ? list.find((c) => c.id === preferId) : undefined) ?? list.find((c) => c.kind !== 'notes');
         if (found) return found;
         const c = addConversation(null);
         chatStore(c.id);
         return c;
       },
       async deleteConversation(id) {
+        if (conversationStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') throw new Error('메모장은 지울 수 없어요');
         conversationStore.update((l) => l.filter((c) => c.id !== id));
         chatStores.delete(id);
       },
@@ -594,6 +601,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         um.attachments = (input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null }));
         const first = st.getSnapshot().messages.length === 0;
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
+        // 메모장: only store the note, the agent never answers
+        if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') return;
         if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || '새 대화' } : c)));
         if (!coreStore.getSnapshot().coreOnline) {
           pendingReplies.push({ conversationId, text, engine: input.engine });

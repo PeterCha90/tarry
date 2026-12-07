@@ -1,6 +1,10 @@
+import type { CSSProperties } from 'react';
 import { NavLink, Outlet } from 'react-router';
+import { usePersistentFlag } from '../lib/usePersistentFlag';
+import { useColumnWidth } from '../lib/useColumnWidth';
+import { ResizeHandle } from '../components/ResizeHandle';
 import { Icon, type IconName } from '../components/Icon';
-import { Avatar, StatusDot } from '../components/ui';
+import { Avatar, IconButton, StatusDot } from '../components/ui';
 import { useAuth, useCoreStatus, useProfile } from '../data/hooks';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -12,6 +16,11 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/memory', label: '기억', icon: 'memory' },
   { to: '/settings', label: '설정', icon: 'settings' },
 ];
+
+export const SIDEBAR_COLLAPSED_KEY = 'tarry.pc.sidebarCollapsed';
+export const SIDEBAR_WIDTH_KEY = 'tarry.pc.sidebarWidth';
+const SIDEBAR_DEFAULT_W = 232;
+const SIDEBAR_LIMITS = { min: 200, max: 320 };
 
 export function CoreStatusBadge() {
   const core = useCoreStatus();
@@ -33,21 +42,30 @@ export function AppShell() {
   const { profile } = useProfile();
   const { state, signOut } = useAuth();
   const { theme, setPref } = useTheme();
+  const [collapsed, setCollapsed] = usePersistentFlag(SIDEBAR_COLLAPSED_KEY, false);
+  const [sidebarW, setSidebarW] = useColumnWidth(SIDEBAR_WIDTH_KEY, SIDEBAR_DEFAULT_W, SIDEBAR_LIMITS);
   const email = state.status === 'signedIn' ? state.user.email : '';
   return (
-    <div className="shell">
-      <aside className="sidebar" aria-label="주 메뉴">
-        <div className="sidebar-drag" data-tauri-drag-region />
+    <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'} style={{ '--sidebar-w': `${sidebarW}px` } as CSSProperties}>
+      <aside className="sidebar" aria-label="주 메뉴" id="app-sidebar">
         <div className="brand">
           <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={36} alt="" />
           <div className="brand-text">
             <strong>{profile?.agent.name ?? '태리'}</strong>
             <span className="muted small">내 비서</span>
           </div>
+          <IconButton
+            icon={collapsed ? 'chevron-right' : 'chevron-left'}
+            label={collapsed ? '사이드바 펼치기' : '사이드바 접기'}
+            aria-expanded={!collapsed}
+            aria-controls="app-sidebar"
+            className="sidebar-toggle"
+            onClick={() => setCollapsed(!collapsed)}
+          />
         </div>
         <nav className="nav">
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-item${isActive ? ' nav-active' : ''}`}>
+            <NavLink key={n.to} to={n.to} aria-label={collapsed ? n.label : undefined} title={collapsed ? n.label : undefined} className={({ isActive }) => `nav-item${isActive ? ' nav-active' : ''}`}>
               <Icon name={n.icon} size={19} />
               <span>{n.label}</span>
             </NavLink>
@@ -66,6 +84,18 @@ export function AppShell() {
           </div>
         </div>
       </aside>
+      {!collapsed && (
+        <ResizeHandle
+          edge="right-of-left-column"
+          label="사이드바 너비"
+          value={sidebarW}
+          fallback={SIDEBAR_DEFAULT_W}
+          min={SIDEBAR_LIMITS.min}
+          max={SIDEBAR_LIMITS.max}
+          onChange={setSidebarW}
+          className="col-resize-sidebar"
+        />
+      )}
       <main className="main">
         <Outlet />
       </main>
