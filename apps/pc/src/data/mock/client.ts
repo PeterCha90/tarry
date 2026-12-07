@@ -678,7 +678,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async list() {
         await wait();
         requireCore();
-        return [...memories].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        return [...memories].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
       },
       async search(q) {
         await wait();

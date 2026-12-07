@@ -33,7 +33,7 @@ export interface DogPresetMeta {
 export const DOG_PRESET_META: readonly DogPresetMeta[] = [
   { id: 'dog-01', label: '시바', labelEn: 'Shiba Inu', bg: '#72998E', eyeColor: '#1E1A17', eyes: [{ cx: 0.3852, cy: 0.4235, r: 0.0149 }, { cx: 0.6061, cy: 0.4184, r: 0.0139 }] },
   { id: 'dog-02', label: '골든 리트리버', labelEn: 'Golden Retriever', bg: '#748DA6', eyeColor: '#1E1A17', eyes: [{ cx: 0.3928, cy: 0.3449, r: 0.0144 }, { cx: 0.5993, cy: 0.3438, r: 0.0139 }] },
-  { id: 'dog-03', label: '골든두들', labelEn: 'Goldendoodle', bg: '#F2918B', eyeColor: '#1E1A17', eyes: [{ cx: 0.4033, cy: 0.3645, r: 0.0176 }, { cx: 0.5984, cy: 0.3628, r: 0.0171 }] },
+  { id: 'dog-03', label: '골든두들', labelEn: 'Goldendoodle', bg: '#A3B272', eyeColor: '#1E1A17', eyes: [{ cx: 0.4033, cy: 0.3645, r: 0.0176 }, { cx: 0.5984, cy: 0.3628, r: 0.0171 }] },
   { id: 'dog-04', label: '달마시안', labelEn: 'Dalmatian', bg: '#DF3C2C', eyeColor: '#1E1A17', eyes: [{ cx: 0.3783, cy: 0.4209, r: 0.0167 }, { cx: 0.6202, cy: 0.4161, r: 0.0162 }] },
   { id: 'dog-05', label: '허스키', labelEn: 'Husky', bg: '#D0ABC8', eyeColor: '#1E1A17', eyes: [{ cx: 0.4137, cy: 0.4199, r: 0.0139 }, { cx: 0.5949, cy: 0.4194, r: 0.0128 }] },
   { id: 'dog-06', label: '푸들', labelEn: 'Poodle', bg: '#D75F39', eyeColor: '#1E1A17', eyes: [{ cx: 0.3942, cy: 0.4258, r: 0.0176 }, { cx: 0.5994, cy: 0.4245, r: 0.0169 }] },

@@ -24,7 +24,7 @@ import {
   type SharedState,
   type Subscription,
 } from '@tarry/shared';
-import { buildChatItems, deriveQueueState, type ChatItem } from '@tarry/client';
+import { buildChatItems, deriveQueueState, type ChatItem, type MemoryPage } from '@tarry/client';
 import { defaultAgentName, t as tr } from '../../i18n';
 import type { NativeApi } from '../../native/bridge';
 import type {
@@ -967,14 +967,16 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   return { client, sdk, queryClient: qc, runtime: runtimeControllerWithIntent, native, settings, dispose: client.dispose };
 }
 
-function pageToItem(p: { pagePath: string; title?: string; excerpt?: string; updatedAt?: string; project?: string }): MemoryItem {
+function pageToItem(p: MemoryPage): MemoryItem {
   return {
     id: p.pagePath,
-    title: p.title ?? p.pagePath,
+    // the client already turned run-id titles into the first sentence; a page with no text at all keeps its file name
+    title: p.title ?? (p.pagePath.split('/').pop() ?? p.pagePath).replace(/\.md$/i, ''),
     content: p.excerpt ?? '',
     project: p.project ?? '',
-    trust: 'model_generated',
-    updatedAt: p.updatedAt ?? new Date(0).toISOString(),
+    kind: p.kind,
+    trust: p.trust ?? null,
+    updatedAt: p.updatedAt ?? null,
   };
 }
 

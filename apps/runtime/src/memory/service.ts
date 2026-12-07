@@ -13,6 +13,12 @@ export interface MemoryHit {
   text: string;
   /** ai-memory origin trust class (operator_authored / tool_result / model_generated) when reported. */
   trust?: string;
+  /** Page title, left out when ai-memory only echoed the file name (pages written without an `# H1`). */
+  title?: string;
+  /** Last update (ISO). `memory_recent` reports it only as `rank` (epoch microseconds); see `list`. */
+  updatedAt?: string;
+  /** ai-memory project the page belongs to (`assistant` or a workspace folder slug). */
+  project?: string;
 }
 
 export interface MemoryScope {
@@ -33,6 +39,31 @@ export function projectSlug(folderName: string): string {
 }
 
 const LIST_KEYS = ['results', 'hits', 'pages', 'items', 'matches', 'memories', 'entries'];
+
+/** ai-memory snippets come HTML-escaped (`&quot;`); the app shows plain text. */
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", '#x27': "'" };
+export function decodeEntities(s: string): string {
+  return s.replace(/&(amp|lt|gt|quot|apos|#39|#x27);/g, (_, k: string) => ENTITIES[k] ?? _);
+}
+
+/** Epoch seconds, milliseconds or microseconds (ai-memory uses µs) to ISO; null when it is not a plausible time. */
+export function epochToIso(n: number): string | null {
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const ms = n > 1e14 ? n / 1000 : n > 1e11 ? n : n * 1000;
+  // 2000-01-01 .. 2100-01-01: anything else is a relevance score, not a time
+  if (ms < 946_684_800_000 || ms > 4_102_444_800_000) return null;
+  return new Date(Math.round(ms)).toISOString();
+}
+
+const stem = (p: string) => (p.split('/').pop() ?? p).replace(/\.md$/i, '');
+
+/** First sentence of a page's text (markdown marks dropped), for pages saved without a title. Same rule as the client. */
+export function leadSentence(text: string): string | undefined {
+  const body = text.replace(/<\/?mark>/gi, '').replace(/(\*\*|__|`)/g, '').replace(/\s+/g, ' ').trim();
+  if (!body) return undefined;
+  const sentence = (/^(.+?[.!?。？！])(\s|$)/u.exec(body)?.[1] ?? body).trim();
+  return sentence.length > 80 ? `${sentence.slice(0, 79).trimEnd()}…` : sentence;
+}
 
 /**
  * ai-memory result shapes are not fully documented, so parsing is tolerant: a JSON list (bare or under a
@@ -71,11 +102,18 @@ export function parseMemoryResult(text: string): { data: unknown; hits: MemoryHi
     const path = str('path') ?? str('page_path') ?? str('id');
     const ws = str('workspace_name');
     const proj = str('project_name');
+    const title = str('title');
+    const updated = o.updated_at;
+    const updatedAt = typeof updated === 'string' ? updated : typeof updated === 'number' ? (epochToIso(updated) ?? undefined) : undefined;
     return {
       // cross-project hits carry their origin so the page can be deleted later (see deletePage)
       path: path && ws && proj ? `${ws}/${proj}/${path}` : path,
-      text: clip(text, 800),
+      text: clip(decodeEntities(text), 800),
       trust: str('trust_class') ?? str('trust') ?? str('provenance') ?? str('origin') ?? 'unknown',
+      // a page written without an `# H1` gets its file name as title (a run id): not worth showing
+      ...(title && !(path && title === stem(path)) ? { title: decodeEntities(title) } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+      ...(proj ? { project: proj } : {}),
     };
   });
   return { data, hits };
@@ -262,17 +300,20 @@ export class MemoryService {
    * ai-memory creates the workspace/project on the first write. `scope` is deliberately not sent: on
    * `memory_write_page` it only accepts "global"/"profile" (cross-project), not "project".
    */
-  async writePage(scope: MemoryScope, page: { path: string; body: string; kind?: string; abstract?: string }): Promise<boolean> {
+  async writePage(scope: MemoryScope, page: { path: string; body: string; kind?: string; abstract?: string; title?: string }): Promise<boolean> {
     if (!this.ready) return false;
     const declared = this.tools.get('memory_write_page');
     const bodyField = ['body', 'content', 'text', 'markdown'].find((k) => declared?.has(k)) ?? 'body';
+    // ai-memory takes the title from the body's first `# H1` (its docs advise against the `title` argument);
+    // without one the title is the file name, which is a run id here
+    const heading = page.title?.replace(/[\s#]+/g, ' ').trim();
     try {
       await this.call('memory_write_page', {
         ...scope,
         path: page.path,
         kind: page.kind ?? 'conversation',
         abstract: page.abstract,
-        [bodyField]: page.body,
+        [bodyField]: heading ? `# ${heading}\n\n${page.body}` : page.body,
       });
       this.projects.add(scope.project);
       return true;
@@ -303,7 +344,12 @@ export class MemoryService {
       const rows = (r.data as { hits?: Array<Record<string, unknown>> } | null)?.hits;
       r.hits.forEach((hit, i) => {
         const rank = Number(rows?.[i]?.rank);
-        found.push({ hit: { ...hit, path: hit.path ? `${p.workspace}/${p.project}/${hit.path}` : hit.path }, rank: Number.isFinite(rank) ? rank : 0 });
+        // memory_recent ranks by update time and reports it only as `rank` (epoch µs)
+        const updatedAt = hit.updatedAt ?? epochToIso(rank) ?? undefined;
+        found.push({
+          hit: { ...hit, path: hit.path ? `${p.workspace}/${p.project}/${hit.path}` : hit.path, project: p.project, ...(updatedAt ? { updatedAt } : {}) },
+          rank: Number.isFinite(rank) ? rank : 0,
+        });
       });
     }
     found.sort((a, b) => b.rank - a.rank);
@@ -327,7 +373,24 @@ export class MemoryService {
     // other workspaces share the store: over-fetch, then keep Tarry's
     const r = await this.call('memory_query', { query, global: true, limit: Math.min(limit * 5, 100) });
     const mine = `${this.workspaceName}/`;
-    return { items: r.hits.filter((h) => h.path?.startsWith(mine)).slice(0, limit), raw: r.data };
+    const items = r.hits.filter((h) => h.path?.startsWith(mine)).slice(0, limit);
+    // search hits carry a relevance score, not a time: borrow the update time (and a missing title) from the
+    // recent list so the screen can date them. Best effort; pages older than that list stay undated.
+    if (items.some((h) => !h.updatedAt)) {
+      try {
+        const recent = new Map((await this.list(100)).items.map((h) => [h.path, h]));
+        for (const h of items) {
+          const m = recent.get(h.path);
+          if (!m) continue;
+          h.updatedAt ??= m.updatedAt;
+          // a search snippet starts mid-page; an untitled page is named by its opening sentence (as on the list)
+          h.title ??= m.title ?? leadSentence(m.text);
+        }
+      } catch (e) {
+        this.d.log.debug('memory search: no update times', errMessage(e));
+      }
+    }
+    return { items, raw: r.data };
   }
 
   /** `page_path` is `<workspace>/<project>/<path>` (as list/search return it) or a bare path in tarry/assistant. */
@@ -350,6 +413,7 @@ export class MemoryService {
       path: `handoffs/${conversationId}.md`,
       body: summary,
       kind: 'handoff',
+      title: '엔진 전환 인수인계',
       abstract: '엔진 전환 인수인계',
     });
     try {

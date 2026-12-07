@@ -128,11 +128,46 @@ describe('profile api', () => {
 describe('memory api (MEM-6/7)', () => {
   it('parses the runtime result tolerantly', () => {
     expect(parseMemoryResult({ pages: [{ page_path: 'a/b.md', title: 'T', snippet: 'S' }, { nope: 1 }], cursor: 'c2' })).toEqual({
-      pages: [{ pagePath: 'a/b.md', title: 'T', excerpt: 'S', updatedAt: undefined, project: undefined }],
+      pages: [{ pagePath: 'a/b.md', title: 'T', excerpt: 'S', updatedAt: undefined, project: undefined, kind: 'note' }],
       cursor: 'c2',
     });
     expect(parseMemoryResult([{ path: 'x.md' }]).pages[0]?.pagePath).toBe('x.md');
     expect(parseMemoryResult(null)).toEqual({ pages: [], cursor: null });
+  });
+
+  it('reads what the runtime sends: text, update time, project, trust (ai-memory 3.7.3 via memory_list)', () => {
+    const [page] = parseMemoryResult({
+      items: [{
+        path: 'tarry/assistant/conversations/2026-12-07/run.md',
+        title: '내일 오전 일정 알려줘',
+        text: '내일 오전에는 **팀 회의**가 10시에 있어요. 그 전에 &quot;자료 정리&quot;를 끝내요.',
+        trust: 'operator_authored',
+        project: 'assistant',
+        updatedAt: '2026-12-07T07:45:33.767Z',
+      }],
+    }).pages;
+    expect(page).toEqual({
+      pagePath: 'tarry/assistant/conversations/2026-12-07/run.md',
+      title: '내일 오전 일정 알려줘',
+      excerpt: '내일 오전에는 팀 회의가 10시에 있어요. 그 전에 "자료 정리"를 끝내요.',
+      updatedAt: '2026-12-07T07:45:33.767Z',
+      project: 'assistant',
+      kind: 'conversation',
+      trust: 'operator_authored',
+    });
+  });
+
+  it('titles an old page (file-name title) with the first sentence of its text', () => {
+    const path = 'tarry/assistant/conversations/2026-12-07/744d2857-b161-4e90-b80e-4127210ab731.md';
+    const [old] = parseMemoryResult({ items: [{ path, text: '내 이름 기억해? 네, **피터**라고 하셨어요.', trust: 'weird' }] }).pages;
+    expect(old).toMatchObject({ title: '내 이름 기억해?', excerpt: '네, 피터라고 하셨어요.', kind: 'conversation' });
+    expect(old?.trust).toBeUndefined();
+    // a run id as title is ignored even when it is not the file name
+    expect(parseMemoryResult([{ path: 'handoffs/x.md', title: '744d2857-b161-4e90-b80e-4127210ab731', text: '인수인계' }]).pages[0]).toMatchObject({ title: '인수인계', kind: 'handoff' });
+    const long = 'ㄱ'.repeat(120);
+    expect(parseMemoryResult([{ path: 'p/a.md', text: long }]).pages[0]).toMatchObject({ title: `${'ㄱ'.repeat(79)}…`, excerpt: long });
+    expect(parseMemoryResult([{ path: 'p/a.md' }]).pages[0]?.title).toBeUndefined();
+    expect(parseMemoryResult([{ path: 'p/a.md', title: '질문', text: '…기억(<mark>이름</mark>) 정보' }]).pages[0]?.excerpt).toBe('…기억(이름) 정보');
   });
 
   const online = new Date(Date.parse('2026-12-05T11:59:30Z')).toISOString();

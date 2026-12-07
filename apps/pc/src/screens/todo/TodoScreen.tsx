@@ -7,7 +7,7 @@ import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Mod
 import { useReminders, useTodos } from '../../data/hooks';
 import { remainingText } from '../../i18n/sharedText';
 import { formatDate, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
-import { ALL_TAB, countByCategory, dueTone, selectTodos, type TodoSort } from './todoLogic';
+import { ALL_TAB, countByCategory, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
 
 export function TodoScreen() {
   const { t } = useTranslation();
@@ -25,6 +25,11 @@ export function TodoScreen() {
 
   const counts = useMemo(() => countByCategory(todos.todos, hideDone), [todos.todos, hideDone]);
   const visible = useMemo(() => selectTodos(todos.todos, { categoryId: tab, sort, hideDone }), [todos.todos, tab, sort, hideDone]);
+  // the page resets whenever the tab / sort / hideDone view changes (state is keyed by the view)
+  const viewKey = `${tab}|${sort}|${hideDone}`;
+  const [pageState, setPageState] = useState({ key: viewKey, page: 0 });
+  const paged = paginate(visible, pageState.key === viewKey ? pageState.page : 0);
+  const goPage = (page: number) => setPageState({ key: viewKey, page });
   const hasUncategorized = todos.todos.some((x) => x.category_id === null);
 
   const tabs = [
@@ -70,47 +75,65 @@ export function TodoScreen() {
       </div>
 
       <div className="page-scroll">
-        <form className="quick-add" onSubmit={(e) => void quickAdd(e)}>
-          <Icon name="plus" size={18} />
-          <input aria-label={t('todo.quickAdd')} placeholder={t('todo.quickAddPlaceholder')} value={quick} onChange={(e) => setQuick(e.target.value)} />
-        </form>
+        <div className="paper-stack">
+          <span className="paper-tape" aria-hidden="true" />
+          <svg className="paper-clip" viewBox="0 0 22 56" width="22" height="56" aria-hidden="true" focusable="false">
+            <path d="M7 40V12a4 4 0 0 1 8 0v32a7.5 7.5 0 0 1-15 0V14" transform="translate(3 2)" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div className="paper-sheet">
+            <form className="quick-add" onSubmit={(e) => void quickAdd(e)}>
+              <span className="quick-add-mark"><Icon name="plus" size={18} /></span>
+              <input aria-label={t('todo.quickAdd')} placeholder={t('todo.quickAddPlaceholder')} value={quick} onChange={(e) => setQuick(e.target.value)} />
+            </form>
 
-        {visible.length === 0 ? (
-          <EmptyState icon="todo" title={todos.todos.length === 0 ? t('todo.emptyNone') : t('todo.emptyFiltered')} hint={hideDone ? t('todo.emptyHidden') : t('todo.emptyHint')} />
-        ) : (
-          <ul className="todo-list">
-            {visible.map((item) => {
-              const tone = dueTone(item, now);
-              const due = item.due_at ? new Date(item.due_at) : null;
-              const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === item.id).length;
-              return (
-                <li key={item.id} className={`todo${item.done ? ' todo-done' : ''}`}>
-                  <button type="button" role="checkbox" aria-checked={item.done} aria-label={t('todo.complete', { title: item.title })} className={`check${item.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(item.id, !item.done)}>
-                    {item.done && <Icon name="check" size={14} strokeWidth={3} />}
-                  </button>
-                  <button type="button" className="todo-main" onClick={() => setEditing(item)}>
-                    <span className="todo-title">{item.title}</span>
-                    <span className="todo-meta">
-                      {due && <Badge tone={tone} icon="clock">{relativeDay(due, now)} {formatTime(due)}</Badge>}
-                      {rem > 0 && <Badge icon="bell">{rem}</Badge>}
-                    </span>
-                  </button>
-                  {todos.categories.length > 0 && (
-                    // a native select so the category is one click away, without opening the editor
-                    <span className={`todo-cat${item.category_id ? '' : ' is-empty'}`}>
-                      <select aria-label={t('todo.categoryOf', { title: item.title })} value={item.category_id ?? ''} onChange={(e) => void setCategory(item, e.target.value || null)}>
-                        <option value="">{t('todo.uncategorized')}</option>
-                        {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                      <Icon name="chevron-down" size={12} />
-                    </span>
-                  )}
-                  <IconButton icon="trash" label={t('todo.deleteNamed', { title: item.title })} onClick={() => setToDelete(item)} />
-                </li>
-              );
-            })}
-          </ul>
-        )}
+            {visible.length === 0 ? (
+              <div className="paper-empty">
+                <EmptyState icon="todo" title={todos.todos.length === 0 ? t('todo.emptyNone') : t('todo.emptyFiltered')} hint={hideDone ? t('todo.emptyHidden') : t('todo.emptyHint')} />
+              </div>
+            ) : (
+              <ul className={`todo-list${paged.pageCount > 1 ? ' is-paged' : ''}`}>
+                {paged.items.map((item) => {
+                  const tone = dueTone(item, now);
+                  const due = item.due_at ? new Date(item.due_at) : null;
+                  const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === item.id).length;
+                  return (
+                    <li key={item.id} className={`todo${item.done ? ' todo-done' : ''}`}>
+                      <button type="button" role="checkbox" aria-checked={item.done} aria-label={t('todo.complete', { title: item.title })} className={`check${item.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(item.id, !item.done)}>
+                        {item.done && <Icon name="check" size={14} strokeWidth={3} />}
+                      </button>
+                      <button type="button" className="todo-main" onClick={() => setEditing(item)}>
+                        <span className="todo-title">{item.title}</span>
+                        <span className="todo-meta">
+                          {due && <Badge tone={tone} icon="clock">{relativeDay(due, now)} {formatTime(due)}</Badge>}
+                          {rem > 0 && <Badge icon="bell">{rem}</Badge>}
+                        </span>
+                      </button>
+                      {todos.categories.length > 0 && (
+                        // a native select so the category is one click away, without opening the editor
+                        <span className={`todo-cat${item.category_id ? '' : ' is-empty'}`}>
+                          <select aria-label={t('todo.categoryOf', { title: item.title })} value={item.category_id ?? ''} onChange={(e) => void setCategory(item, e.target.value || null)}>
+                            <option value="">{t('todo.uncategorized')}</option>
+                            {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          </select>
+                          <Icon name="chevron-down" size={12} />
+                        </span>
+                      )}
+                      <IconButton className="todo-trash" icon="trash" label={t('todo.deleteNamed', { title: item.title })} onClick={() => setToDelete(item)} />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {paged.pageCount > 1 && (
+              <nav className="paper-pager" aria-label={t('todo.pages')}>
+                <IconButton icon="chevron-left" label={t('todo.pagePrev')} size={16} disabled={paged.page === 0} onClick={() => goPage(paged.page - 1)} />
+                <span className="paper-pager-count" aria-live="polite">{paged.page + 1} / {paged.pageCount}</span>
+                <IconButton icon="chevron-right" label={t('todo.pageNext')} size={16} disabled={paged.page >= paged.pageCount - 1} onClick={() => goPage(paged.page + 1)} />
+              </nav>
+            )}
+          </div>
+        </div>
       </div>
 
       {editing && (

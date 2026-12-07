@@ -3,14 +3,27 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { Badge, Banner, Button, ConfirmDialog, EmptyState, IconButton, PageHeader, SearchInput, Spinner, useToast } from '../../components/ui';
 import { useCoreStatus, useMemory } from '../../data/hooks';
+import type { IconName } from '../../components/Icon';
 import type { MemoryItem } from '../../data/ports';
-import { relativeDay } from '../../lib/format';
+import { formatWhen } from '../../lib/format';
 
 const TRUST = {
   operator_authored: { label: 'memory.trustOperator', tone: 'success' },
   tool_result: { label: 'memory.trustTool', tone: 'info' },
   model_generated: { label: 'memory.trustModel', tone: 'warning' },
-} as const satisfies Record<MemoryItem['trust'], { label: string; tone: 'success' | 'info' | 'warning' }>;
+} as const satisfies Record<NonNullable<MemoryItem['trust']>, { label: string; tone: 'success' | 'info' | 'warning' }>;
+
+const KIND = {
+  conversation: { label: 'memory.kindConversation', icon: 'chat' },
+  handoff: { label: 'memory.kindHandoff', icon: 'refresh' },
+  note: { label: 'memory.kindNote', icon: 'memory' },
+} as const satisfies Record<MemoryItem['kind'], { label: string; icon: IconName }>;
+
+/** `assistant` is the chat itself; other projects are workspace folders worth naming. */
+const projectLabel = (p: string) => {
+  const name = p.split('/').pop() ?? '';
+  return name && name !== 'assistant' ? name : null;
+};
 
 /** MEM-6: list / search / delete. Memory lives only on the Core PC, so offline = read disabled. */
 export function MemoryScreen() {
@@ -54,23 +67,29 @@ export function MemoryScreen() {
             <EmptyState icon="memory" title={mem.query ? t('memory.noResults') : t('memory.emptyTitle')} hint={mem.query ? t('memory.tryOther') : t('memory.emptyHint')} />
           ) : (
             <ul className="mem-list">
-              {mem.items.map((m) => (
-                <li key={m.id} className="mem card">
-                  <div className="mem-main">
-                    <div className="row">
-                      <Icon name="memory" size={16} />
-                      <h3>{m.title}</h3>
+              {mem.items.map((m) => {
+                const kind = KIND[m.kind];
+                const project = projectLabel(m.project);
+                const when = m.updatedAt ? formatWhen(m.updatedAt) : null;
+                // Tarry writes conversation records itself, so their trust class says nothing to the reader
+                const trust = m.trust && m.kind !== 'conversation' ? TRUST[m.trust] : null;
+                return (
+                  <li key={m.id} className="mem card">
+                    <span className="mem-icon" aria-hidden><Icon name={kind.icon} size={16} /></span>
+                    <div className="mem-main">
+                      <h3 className="mem-title">{m.title}</h3>
+                      {m.content && <p className="mem-content">{m.content}</p>}
+                      <div className="mem-meta small">
+                        <Badge>{t(kind.label)}</Badge>
+                        {project && <Badge tone="info">{project}</Badge>}
+                        {trust && <Badge tone={trust.tone}>{t(trust.label)}</Badge>}
+                        {when && <time className="muted" dateTime={m.updatedAt ?? undefined}>{when}</time>}
+                      </div>
                     </div>
-                    <p className="mem-content">{m.content}</p>
-                    <div className="row small">
-                      <Badge>{m.project}</Badge>
-                      <Badge tone={TRUST[m.trust].tone}>{t(TRUST[m.trust].label)}</Badge>
-                      <span className="muted">{relativeDay(new Date(m.updatedAt))}</span>
-                    </div>
-                  </div>
-                  <IconButton icon="trash" label={t('memory.deleteNamed', { title: m.title })} onClick={() => setToDelete(m)} />
-                </li>
-              ))}
+                    <IconButton icon="trash" label={t('memory.deleteNamed', { title: m.title })} onClick={() => setToDelete(m)} />
+                  </li>
+                );
+              })}
             </ul>
           )
         )}
