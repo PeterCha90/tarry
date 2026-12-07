@@ -4,7 +4,7 @@ import SettingsTab from '@/app/(tabs)/settings';
 import TodoTab from '@/app/(tabs)/todo';
 import ChatTab from '@/app/(tabs)/index';
 import CalendarTab from '@/app/(tabs)/calendar';
-import { formatAgo, formatDateShort, formatDue, formatEventRange, formatMonth, formatTime } from '@/lib/format';
+import { formatAgo, formatDateShort, formatDue, formatEventRange, formatMonth, formatTime, formatWhen } from '@/lib/format';
 import { describeWorkSteps } from '@/lib/workSteps';
 import { planMessage } from '@/lib/planMessage';
 import { hourLabel, weekRangeLabel } from '@/features/calendar/calendarLogic';
@@ -137,6 +137,8 @@ describe('English formatting', () => {
     expect(formatAgo(new Date(NOW - 5 * 60_000).toISOString(), NOW)).toBe('5m ago');
     expect(formatAgo(new Date(NOW - 20_000).toISOString(), NOW)).toBe('Just now');
     expect(formatAgo(new Date(NOW - 30 * 86_400_000).toISOString(), NOW)).toBe('Nov 5');
+    expect(formatWhen(new Date(2026, 11, 5, 8, 15).toISOString(), NOW)).toBe('Today 8:15 AM');
+    expect(formatWhen(new Date(2025, 11, 31, 9, 0).toISOString(), NOW)).toBe('Wed, Dec 31, 2025');
   });
 
   it('formats week ranges and hour labels', () => {

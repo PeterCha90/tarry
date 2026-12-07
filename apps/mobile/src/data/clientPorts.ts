@@ -417,12 +417,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
     memoryRequest += 1; // an answer still on its way belongs to the previous account
     memoryStore.set({ status: 'idle', items: [], query: '', error: null });
   });
-  const toItem = (p: { pagePath: string; title?: string | undefined; excerpt?: string | undefined; updatedAt?: string | undefined; project?: string | undefined }): MemoryItem => ({
+  const toItem = (p: { pagePath: string; title?: string | undefined; excerpt?: string | undefined; updatedAt?: string | undefined; project?: string | undefined; kind: MemoryItem['kind'] }): MemoryItem => ({
     path: p.pagePath,
     title: p.title ?? p.pagePath.split('/').pop() ?? p.pagePath,
     snippet: p.excerpt ?? '',
     project: p.project ?? '',
-    updatedAt: p.updatedAt ?? '',
+    kind: p.kind,
+    updatedAt: p.updatedAt ?? null,
   });
 
   // ---- profile ---------------------------------------------------------------------------------------------------------

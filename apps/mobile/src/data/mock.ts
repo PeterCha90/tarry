@@ -296,9 +296,10 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   // ---- memory ----------------------------------------------------------------
   const memoryItems: MemoryItem[] = seed
     ? [
-        { path: 'tarry/assistant/preferences', title: '선호하는 응답 스타일', snippet: '짧고 친근한 말투를 좋아함. 목록은 3개 이내로.', project: 'tarry/assistant', updatedAt: iso(t0 - 2 * DAY) },
-        { path: 'tarry/assistant/dentist', title: '치과 정보', snippet: '강남 치과, 정기검진은 6개월마다. 오후 3시 이후 선호.', project: 'tarry/assistant', updatedAt: iso(t0 - 6 * DAY) },
-        { path: 'tarry/tarry-app/decisions', title: 'Tarry 앱 결정사항', snippet: 'Expo + Supabase, Core PC에서만 에이전트 실행.', project: 'tarry/tarry-app', updatedAt: iso(t0 - 1 * DAY) },
+        { path: 'tarry/assistant/preferences', title: '선호하는 응답 스타일', snippet: '짧고 친근한 말투를 좋아함. 목록은 3개 이내로.', project: 'tarry/assistant', kind: 'note', updatedAt: iso(t0 - 2 * DAY) },
+        { path: 'tarry/assistant/dentist', title: '치과 정보', snippet: '강남 치과, 정기검진은 6개월마다. 오후 3시 이후 선호.', project: 'tarry/assistant', kind: 'note', updatedAt: iso(t0 - 6 * DAY) },
+        { path: 'tarry/tarry-app/decisions', title: 'Tarry 앱 결정사항', snippet: 'Expo + Supabase, Core PC에서만 에이전트 실행.', project: 'tarry/tarry-app', kind: 'note', updatedAt: iso(t0 - 1 * DAY) },
+        { path: 'tarry/assistant/conversations/run-1', title: '내일 오전 일정 알려줘', snippet: '오전 10시 팀 회의, 오후 2시 운동 일정이 있어요.', project: 'tarry/assistant', kind: 'conversation', updatedAt: iso(t0 - 3 * HOUR) },
       ]
     : [];
   const memoryStore = createStore<MemoryState>({ status: 'idle', items: [], query: '', error: null });

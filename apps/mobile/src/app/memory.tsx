@@ -6,8 +6,17 @@ import { useMemory } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Badge, Banner, Button, Card, EmptyState, IconButton, Screen, ScreenHeader, TextField } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
-import { formatAgo } from '@/lib/format';
+import { formatWhen } from '@/lib/format';
+import type { MemoryItem } from '@/data/ports';
 import { haptic } from '@/native/haptics';
+
+const KIND_LABEL = { conversation: 'memory.kindConversation', handoff: 'memory.kindHandoff', note: 'memory.kindNote' } as const satisfies Record<MemoryItem['kind'], string>;
+
+/** `assistant` is the chat itself; other projects are workspace folders worth naming. */
+const projectLabel = (p: string) => {
+  const name = p.split('/').pop() ?? '';
+  return name && name !== 'assistant' ? name : null;
+};
 
 /** MEM-6: list / search / delete what the assistant remembers. Everything runs as jobs on the Core PC. */
 export default function MemoryScreen() {
@@ -90,25 +99,34 @@ export default function MemoryScreen() {
           keyExtractor={(m) => m.path}
           contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.sm }}
           ListEmptyComponent={<EmptyState icon="sparkles-outline" title={mem.query ? tr('memory.noResults') : tr('memory.emptyTitle')} description={mem.query ? tr('bookmark.searchHint') : tr('memory.emptyBody')} />}
-          renderItem={({ item }) => (
+          renderItem={({ item }) => {
+            const project = projectLabel(item.project);
+            const when = formatWhen(item.updatedAt);
+            return (
             <Card>
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: t.spacing.sm }}>
                 <View style={{ flex: 1, gap: 4 }}>
                   <AppText weight="semibold">{item.title}</AppText>
-                  <AppText variant="label" tone="muted">
-                    {item.snippet}
-                  </AppText>
-                  <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 4 }}>
-                    <Badge text={item.project} tone="info" />
-                    <AppText variant="caption" tone="muted">
-                      {formatAgo(item.updatedAt)}
+                  {item.snippet ? (
+                    <AppText variant="label" tone="muted" numberOfLines={2}>
+                      {item.snippet}
                     </AppText>
+                  ) : null}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}>
+                    <Badge text={tr(KIND_LABEL[item.kind])} />
+                    {project ? <Badge text={project} tone="info" /> : null}
+                    {when ? (
+                      <AppText variant="caption" tone="muted" testID={`memory-when-${item.path}`}>
+                        {when}
+                      </AppText>
+                    ) : null}
                   </View>
                 </View>
                 <IconButton name="trash-outline" label={tr('memory.deleteItem', { title: item.title })} size={20} color={t.tones.danger.solid} onPress={() => confirmDelete(item.path, item.title)} testID={`delete-memory-${item.path}`} />
               </View>
             </Card>
-          )}
+            );
+          }}
         />
       ) : null}
     </Screen>
