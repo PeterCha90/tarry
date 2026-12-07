@@ -10,11 +10,11 @@ class FakeTransport implements MemoryTransport {
   responses: Record<string, string> = {};
   failTools = false;
   tools = [
-    { name: 'memory_query', inputSchema: { properties: { query: {}, workspace: {}, project: {}, global: {} } } },
-    { name: 'memory_write_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, scope: {}, kind: {}, abstract: {}, body: {} } } },
-    { name: 'memory_recent', inputSchema: { properties: { limit: {}, workspace: {}, path_prefix: {} } } },
+    { name: 'memory_query', inputSchema: { properties: { query: {}, limit: {}, workspace: {}, project: {}, global: {} } } },
+    { name: 'memory_write_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, scope: {}, kind: {}, abstract: {}, body: {} } } }, // scope = global|profile only
+    { name: 'memory_recent', inputSchema: { properties: { limit: {}, workspace: {}, project: {}, path_prefix: {} } } },
     { name: 'memory_delete_page', inputSchema: { properties: { workspace: {}, project: {}, path: {} } } },
-    { name: 'memory_handoff_begin', inputSchema: { properties: { shared: {}, workspace: {}, project: {} } } },
+    { name: 'memory_handoff_begin', inputSchema: { properties: { summary: {}, shared: {}, workspace: {}, project: {} } } },
   ];
   async listTools() {
     if (this.failTools) throw new Error('connection refused');
@@ -27,11 +27,11 @@ class FakeTransport implements MemoryTransport {
   async close() {}
 }
 
-async function ready(over: Record<string, unknown> = {}) {
+async function ready(over: Record<string, unknown> = {}, cfg: Record<string, unknown> = {}) {
   const t = new FakeTransport();
   const statuses: string[] = [];
   const svc = new MemoryService({
-    getConfig: () => testConfig({ memory: { baseUrl: 'http://127.0.0.1:9', token: 'tok', ...over } }),
+    getConfig: () => testConfig({ memory: { baseUrl: 'http://127.0.0.1:9', token: 'tok', ...over }, ...cfg }),
     log: nullLogger,
     onStatus: (s) => void statuses.push(s),
     transportFactory: () => t,
@@ -115,16 +115,59 @@ describe('MemoryService', () => {
     expect(await svc.writePage(svc.scope(null), { path: 'conversations/2026-12-05/r.md', body: '내용', abstract: '요약' })).toBe(true);
     expect(t.calls.at(-1)!.args).toMatchObject({ workspace: 'tarry', project: 'assistant', path: 'conversations/2026-12-05/r.md', body: '내용', kind: 'conversation' });
     expect(t.calls.at(-1)!.args).not.toHaveProperty('content');
+    // ai-memory rejects scope:"project" (only "global"/"profile" exist), so none is sent
+    expect(t.calls.at(-1)!.args).not.toHaveProperty('scope');
+  });
+
+  it('treats a not-yet-created workspace/project as empty, not as an error', async () => {
+    const { svc, t } = await ready();
+    t.callTool = async () => ({ text: "workspace 'tarry' not found", isError: true });
+    expect(await svc.query('x', svc.scope(null))).toEqual([]);
+    expect((await svc.list()).items).toEqual([]);
+    expect((await svc.search('x', 5, svc.scope(null))).items).toEqual([]);
+  });
+
+  it('lists every Tarry project (workspace AND project always together), newest first, with deletable paths', async () => {
+    const { svc, t } = await ready({}, { workspaces: ['/Users/x/My App'] });
+    svc.scope('other');
+    const per: Record<string, unknown> = {
+      assistant: { hits: [{ path: 'conversations/a.md', snippet: 'A', rank: 100 }] },
+      'my-app': { hits: [{ path: 'conversations/b.md', snippet: 'B', rank: 300 }] },
+    };
+    t.callTool = async (name, args) => {
+      t.calls.push({ name, args });
+      if (args.project === 'other') return { text: "project 'other' not found in workspace 'tarry'", isError: true };
+      return { text: JSON.stringify(per[args.project as string]), isError: false };
+    };
+    const r = await svc.list(10);
+    expect(t.calls.every((c) => c.args.workspace === 'tarry' && typeof c.args.project === 'string')).toBe(true);
+    expect(r.items.map((i) => i.path)).toEqual(['tarry/my-app/conversations/b.md', 'tarry/assistant/conversations/a.md']);
+  });
+
+  it('searches across all projects with global, keeping only the tarry workspace', async () => {
+    const { svc, t } = await ready();
+    t.responses.memory_query = JSON.stringify({
+      hits: [],
+      global_hits: [
+        { workspace_name: 'tarry', project_name: 'my-app', path: 'conversations/b.md', snippet: 'hello' },
+        { workspace_name: 'default', project_name: 'scratch', path: 'x.md', snippet: 'other workspace' },
+      ],
+    });
+    const r = await svc.search('hello', 5);
+    expect(t.calls.at(-1)).toEqual({ name: 'memory_query', args: { query: 'hello', global: true, limit: 25 } });
+    expect(r.items).toEqual([{ path: 'tarry/my-app/conversations/b.md', text: 'hello', trust: 'unknown' }]);
   });
 
   it('serves memory list / search / delete for jobs', async () => {
     const { svc, t } = await ready();
     t.responses.memory_recent = JSON.stringify([{ path: 'a.md', abstract: 'A' }]);
     expect((await svc.list(10)).items).toHaveLength(1);
-    expect(t.calls.at(-1)).toMatchObject({ name: 'memory_recent', args: { limit: 10, workspace: 'tarry' } });
+    expect(t.calls.at(-1)).toMatchObject({ name: 'memory_recent', args: { limit: 10, workspace: 'tarry', project: 'assistant' } });
 
     await svc.deletePage('tarry/assistant/prefs/morning.md');
     expect(t.calls.at(-1)).toEqual({ name: 'memory_delete_page', args: { workspace: 'tarry', project: 'assistant', path: 'prefs/morning.md' } });
+    await svc.deletePage('tarry/my-app/conversations/x.md');
+    expect(t.calls.at(-1)!.args).toEqual({ workspace: 'tarry', project: 'my-app', path: 'conversations/x.md' });
     await svc.deletePage('prefs/other.md');
     expect(t.calls.at(-1)!.args).toMatchObject({ project: 'assistant', path: 'prefs/other.md' });
   });
@@ -134,6 +177,7 @@ describe('MemoryService', () => {
     expect(await svc.beginHandoff(svc.scope(null), 'conv-1', '요약')).toBe(true);
     expect(t.calls.map((c) => c.name)).toEqual(['memory_write_page', 'memory_handoff_begin']);
     expect(t.calls[0]!.args).toMatchObject({ path: 'handoffs/conv-1.md', kind: 'handoff' });
+    expect(t.calls[1]!.args).toMatchObject({ workspace: 'tarry', project: 'assistant', summary: '요약' });
   });
 
   it('reports error when the server never answers', async () => {
@@ -150,6 +194,13 @@ describe('MemoryService', () => {
       Date.now = realNow;
     }
     expect(svc.current).toBe('error');
+  });
+});
+
+describe('parseMemoryResult (ai-memory 3.7.3 shapes)', () => {
+  it('reads global_hits and prefixes the origin workspace/project onto the path', () => {
+    const r = parseMemoryResult(JSON.stringify({ hits: [], global_hits: [{ workspace_name: 'tarry', project_name: 'assistant', path: 'a.md', snippet: 'S', trust_class: 'operator_authored' }] }));
+    expect(r.hits).toEqual([{ path: 'tarry/assistant/a.md', text: 'S', trust: 'operator_authored' }]);
   });
 });
 

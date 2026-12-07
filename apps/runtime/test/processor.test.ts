@@ -314,7 +314,7 @@ describe('ai-memory integration (PRD 5.7)', () => {
     expect(t.engines[0]!.calls[0]!.prompt).toBe('x');
   });
 
-  it('writes the exchange to memory for Ollama only (MEM-5)', async () => {
+  it('writes the exchange to memory whichever engine answered (MEM-5; no hooks, Claude auto-memory is off)', async () => {
     const o = new FakeEngine('ollama', (_i, s) => s.appendText('좋아요'));
     const c = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
     const t = await setup({ engines: [o, c], memory: true });
@@ -322,10 +322,11 @@ describe('ai-memory integration (PRD 5.7)', () => {
     await t.proc.handle(job(t.db, 'chat', { prompt: '다른 얘기', engine: 'claude-code' }), sig);
     await new Promise((r) => setTimeout(r, 10));
     const writes = t.transport.calls.filter((x) => x.name === 'memory_write_page');
-    expect(writes).toHaveLength(1);
+    expect(writes).toHaveLength(2);
     expect(writes[0]!.args).toMatchObject({ kind: 'conversation', workspace: 'tarry', project: 'assistant' });
-    expect(String(writes[0]!.args.content)).toContain('나는 아침형 인간이야');
-    expect(String(writes[0]!.args.content)).toContain('좋아요');
+    expect(String(writes[0]!.args.body)).toContain('나는 아침형 인간이야');
+    expect(String(writes[0]!.args.body)).toContain('좋아요');
+    expect(String(writes[1]!.args.body)).toContain('다른 얘기');
   });
 });
 
@@ -504,11 +505,11 @@ describe('memory jobs (MEM-6/7)', () => {
   it('lists, searches and deletes through ai-memory', async () => {
     const t = await setup({ memory: true });
     t.transport.responses.memory_recent = JSON.stringify([{ path: 'a.md', abstract: 'A' }, { path: 'b.md', abstract: 'B' }]);
-    t.transport.responses.memory_query = JSON.stringify({ results: [{ path: 'a.md', abstract: 'A', trust_class: 'operator_authored' }] });
+    t.transport.responses.memory_query = JSON.stringify({ hits: [], global_hits: [{ workspace_name: 'tarry', project_name: 'assistant', path: 'a.md', snippet: 'A', trust_class: 'operator_authored' }] });
     const list = await t.proc.handle(job(t.db, 'memory_list', { limit: 10 }), sig);
     expect((list.result as any).total).toBe(2);
     const search = await t.proc.handle(job(t.db, 'memory_search', { query: '아침' }), sig);
-    expect((search.result as any).items[0]).toMatchObject({ path: 'a.md', trust: 'operator_authored' });
+    expect((search.result as any).items[0]).toMatchObject({ path: 'tarry/assistant/a.md', trust: 'operator_authored' });
     const del = await t.proc.handle(job(t.db, 'memory_delete', { page_path: 'prefs/a.md' }), sig);
     expect(del.result).toEqual({ deleted: 'prefs/a.md' });
     expect(t.transport.calls.at(-1)).toMatchObject({ name: 'memory_delete_page', args: { path: 'prefs/a.md', project: 'assistant' } });

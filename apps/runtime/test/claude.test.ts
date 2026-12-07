@@ -104,6 +104,14 @@ describe('claudeQueryOptions', () => {
     expect(o.settingSources).toEqual([]);
   });
 
+  it("turns Claude Code's own auto-memory off (Tarry's memory is ai-memory only), despite CLAUDE_* env stripping", () => {
+    process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '0';
+    const o = claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());
+    delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    expect(o.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+    expect(o.settings).toEqual({ autoMemoryEnabled: false });
+  });
+
   it('omits MCP and resume for one-shot calls, and never passes plan credentials', () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'must-not-leak';
     const o = claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());
