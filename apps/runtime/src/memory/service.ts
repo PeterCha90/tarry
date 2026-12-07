@@ -7,6 +7,7 @@ import type { RuntimeConfig } from '../config.js';
 import { errMessage, type Logger } from '../log.js';
 import { AiMemoryMcpClient, type MemoryTransport } from './client.js';
 import { AiMemoryProcess, freePort } from './process.js';
+import { composePage, leadDescription } from './summary.js';
 
 export interface MemoryHit {
   path?: string;
@@ -15,6 +16,8 @@ export interface MemoryHit {
   trust?: string;
   /** Page title, left out when ai-memory only echoed the file name (pages written without an `# H1`). */
   title?: string;
+  /** The model-written one-sentence description (`> ...` right under the title), when the page has one. */
+  description?: string;
   /** Last update (ISO). `memory_recent` reports it only as `rank` (epoch microseconds); see `list`. */
   updatedAt?: string;
   /** ai-memory project the page belongs to (`assistant` or a workspace folder slug). */
@@ -53,6 +56,13 @@ export function epochToIso(n: number): string | null {
   // 2000-01-01 .. 2100-01-01: anything else is a relevance score, not a time
   if (ms < 946_684_800_000 || ms > 4_102_444_800_000) return null;
   return new Date(Math.round(ms)).toISOString();
+}
+
+/** End (epoch ms, UTC) of the day in a `conversations/YYYY-MM-DD/...` path, null for any other path. */
+function conversationDayEnd(path?: string): number | null {
+  const m = path ? /(?:^|\/)conversations\/(\d{4}-\d{2}-\d{2})\//.exec(path) : null;
+  const t = m ? Date.parse(`${m[1]}T23:59:59.999Z`) : NaN;
+  return Number.isFinite(t) ? t : null;
 }
 
 const stem = (p: string) => (p.split('/').pop() ?? p).replace(/\.md$/i, '');
@@ -103,6 +113,7 @@ export function parseMemoryResult(text: string): { data: unknown; hits: MemoryHi
     const ws = str('workspace_name');
     const proj = str('project_name');
     const title = str('title');
+    const description = leadDescription(decodeEntities(text));
     const updated = o.updated_at;
     const updatedAt = typeof updated === 'string' ? updated : typeof updated === 'number' ? (epochToIso(updated) ?? undefined) : undefined;
     return {
@@ -112,6 +123,7 @@ export function parseMemoryResult(text: string): { data: unknown; hits: MemoryHi
       trust: str('trust_class') ?? str('trust') ?? str('provenance') ?? str('origin') ?? 'unknown',
       // a page written without an `# H1` gets its file name as title (a run id): not worth showing
       ...(title && !(path && title === stem(path)) ? { title: decodeEntities(title) } : {}),
+      ...(description ? { description } : {}),
       ...(updatedAt ? { updatedAt } : {}),
       ...(proj ? { project: proj } : {}),
     };
@@ -300,20 +312,27 @@ export class MemoryService {
    * ai-memory creates the workspace/project on the first write. `scope` is deliberately not sent: on
    * `memory_write_page` it only accepts "global"/"profile" (cross-project), not "project".
    */
-  async writePage(scope: MemoryScope, page: { path: string; body: string; kind?: string; abstract?: string; title?: string }): Promise<boolean> {
+  async writePage(
+    scope: MemoryScope,
+    page: { path: string; body: string; kind?: string; abstract?: string; title?: string; description?: string; expectedPageId?: string },
+  ): Promise<boolean> {
     if (!this.ready) return false;
     const declared = this.tools.get('memory_write_page');
     const bodyField = ['body', 'content', 'text', 'markdown'].find((k) => declared?.has(k)) ?? 'body';
     // ai-memory takes the title from the body's first `# H1` (its docs advise against the `title` argument);
     // without one the title is the file name, which is a run id here
     const heading = page.title?.replace(/[\s#]+/g, ' ').trim();
+    const description = page.description?.replace(/\s+/g, ' ').trim() || undefined;
     try {
       await this.call('memory_write_page', {
         ...scope,
         path: page.path,
         kind: page.kind ?? 'conversation',
-        abstract: page.abstract,
-        [bodyField]: heading ? `# ${heading}\n\n${page.body}` : page.body,
+        abstract: description ?? page.abstract,
+        ...(page.expectedPageId ? { expected_page_id: page.expectedPageId } : {}),
+        // the description sits under the H1 as a quote: ai-memory returns the start of the body (not `abstract`)
+        // in list and search results, so that is where it is read back from
+        [bodyField]: composePage({ title: heading, description, rest: page.body }),
       });
       this.projects.add(scope.project);
       return true;
@@ -343,9 +362,15 @@ export class MemoryService {
       raw.push(r.data);
       const rows = (r.data as { hits?: Array<Record<string, unknown>> } | null)?.hits;
       r.hits.forEach((hit, i) => {
-        const rank = Number(rows?.[i]?.rank);
+        let rank = Number(rows?.[i]?.rank);
         // memory_recent ranks by update time and reports it only as `rank` (epoch µs)
-        const updatedAt = hit.updatedAt ?? epochToIso(rank) ?? undefined;
+        let updatedAt = hit.updatedAt ?? epochToIso(rank) ?? undefined;
+        // a page that was rewritten later (a summary added) keeps the day of its conversation
+        const cap = conversationDayEnd(hit.path);
+        if (cap !== null && updatedAt && Date.parse(updatedAt) > cap) {
+          updatedAt = new Date(cap).toISOString();
+          if (Number.isFinite(rank)) rank = Math.min(rank, cap * 1000);
+        }
         found.push({
           hit: { ...hit, path: hit.path ? `${p.workspace}/${p.project}/${hit.path}` : hit.path, project: p.project, ...(updatedAt ? { updatedAt } : {}) },
           rank: Number.isFinite(rank) ? rank : 0,
@@ -385,6 +410,7 @@ export class MemoryService {
           h.updatedAt ??= m.updatedAt;
           // a search snippet starts mid-page; an untitled page is named by its opening sentence (as on the list)
           h.title ??= m.title ?? leadSentence(m.text);
+          h.description ??= m.description;
         }
       } catch (e) {
         this.d.log.debug('memory search: no update times', errMessage(e));
@@ -404,6 +430,35 @@ export class MemoryService {
       path = parts.slice(2).join('/');
     }
     await this.call('memory_delete_page', { workspace, project, path });
+  }
+
+  /** `<workspace>/<project>/<path>` (as list/search return it) back into a scope and the page path inside it. */
+  static splitPagePath(pagePath: string, workspace: string): { scope: MemoryScope; path: string } {
+    const parts = pagePath.split('/').filter(Boolean);
+    if (parts[0] === workspace && parts.length >= 3) return { scope: { workspace, project: parts[1]! }, path: parts.slice(2).join('/') };
+    return { scope: { workspace, project: 'assistant' }, path: parts.join('/') };
+  }
+
+  /** The full page (body, kind, version id). Null when it cannot be read; never throws. */
+  async readPage(pagePath: string): Promise<{ scope: MemoryScope; path: string; body: string; kind?: string; pageId?: string; truncated: boolean } | null> {
+    if (!this.ready) return null;
+    const { scope, path } = MemoryService.splitPagePath(pagePath, this.workspaceName);
+    try {
+      const r = await this.call('memory_read_page', { ...scope, path, max_chars: 64_000 });
+      const o = (r.data ?? {}) as { body?: unknown; page_id?: unknown; truncated?: unknown; frontmatter?: { kind?: unknown } };
+      if (typeof o.body !== 'string') return null;
+      return {
+        scope,
+        path,
+        body: o.body,
+        ...(typeof o.frontmatter?.kind === 'string' ? { kind: o.frontmatter.kind } : {}),
+        ...(typeof o.page_id === 'string' ? { pageId: o.page_id } : {}),
+        truncated: o.truncated === true,
+      };
+    } catch (e) {
+      this.d.log.debug('memory_read_page failed', errMessage(e));
+      return null;
+    }
   }
 
   /** MEM-4: record a handoff (best effort) so the next engine's ai-memory hook can pick it up. */

@@ -14,7 +14,7 @@ export interface MemoryPage {
   pagePath: string;
   /** A readable title: the page's own, else the first sentence of its text (never the file name). */
   title?: string;
-  /** Plain text (markdown marks and HTML entities removed), without the part used as the title. */
+  /** Plain text (markdown marks and HTML entities removed), without the part used as the title; the model-written description when the page has one. */
   excerpt?: string;
   updatedAt?: string;
   project?: string;
@@ -52,7 +52,7 @@ export function parseMemoryResult(result: unknown): MemoryListResult {
     const trust = pick('trust', 'trust_class');
     pages.push({
       pagePath,
-      ...titleAndExcerpt(pagePath, pick('title', 'name'), pick('excerpt', 'snippet', 'summary', 'content', 'text')),
+      ...titleAndExcerpt(pagePath, pick('title', 'name'), pick('description') ?? pick('excerpt', 'snippet', 'summary', 'content', 'text')),
       updatedAt: pick('updated_at', 'updatedAt'),
       project: pick('project'),
       kind: memoryKind(pagePath),

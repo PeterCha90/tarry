@@ -9,6 +9,7 @@ import { JobProcessor } from './jobs/processor.js';
 import { JobQueue } from './jobs/queue.js';
 import { errMessage, type Logger } from './log.js';
 import { McpGateway } from './mcp/server.js';
+import { MemoryBackfill } from './memory/backfill.js';
 import { MemoryService } from './memory/service.js';
 import { fetchOgMetadata, type OgMetadata } from './net/og.js';
 import { SessionStore } from './sessions.js';
@@ -251,6 +252,18 @@ export class Runtime {
         version: RUNTIME_VERSION,
       });
       void this.processor.reclassify(this.abort.signal);
+      // one-time short titles/descriptions for older memory pages: trickles in while no job is running
+      void new MemoryBackfill({
+        memory: this.memory,
+        engines: this.engines,
+        language: () => this.processor.language(),
+        isBusy: () => this.processor.busy,
+        log,
+        stateDir,
+      })
+        .run(this.abort.signal)
+        .then((r) => log.debug('memory summaries backfill', r))
+        .catch((e) => log.warn('memory summaries backfill failed', errMessage(e)));
       return true;
     } catch (e) {
       this.fatal('boot', errMessage(e), EXIT.FATAL);

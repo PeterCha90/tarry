@@ -86,6 +86,12 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
 - Engine detection: look up binaries on PATH and `ollama` HTTP ping.
 - ai-memory: sidecar binary, `127.0.0.1` only, bearer token; runtime calls its MCP HTTP
   endpoint `/mcp`. Missing binary => memory features report `unavailable`, app still works.
+- Memory cards: after a chat reply the runtime stores the page at once (title = the question), then asks the engine
+  that answered (`EngineManager.oneShot`, 20 s) for `{title, description}` and rewrites the page: `# title`, then
+  `> description ¶`, then the exchange. ai-memory does not return `abstract`; `memory_recent` returns the flattened
+  start of the body, so the `¶`-terminated quote is how the description is read back. `MemoryBackfill` does the same
+  once for older pages (newest first, only while no job runs; ledger `memory-summaries.json` in the state dir).
+  Details: `docs/notes/memory-summaries-report.md`.
 
 ## A2UI
 
