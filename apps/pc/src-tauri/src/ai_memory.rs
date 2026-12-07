@@ -12,10 +12,12 @@ use crate::device_key::random_bytes;
 use crate::error::{Result, TarryError};
 use crate::keychain::{SecretStore, SLOT_AI_MEMORY_TOKEN};
 use serde::Serialize;
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -117,6 +119,133 @@ pub fn free_port() -> Result<u16> {
     Ok(l.local_addr().map_err(|e| TarryError::Other(e.to_string()))?.port())
 }
 
+/// ai-memory writes `pid=N` here while it holds its single-instance serve lock.
+pub const HOLDER_FILE: &str = ".serve.lock.holder";
+
+/// Lines of ai-memory's stderr kept in memory so a crash can say why.
+const STDERR_TAIL: usize = 20;
+
+pub fn parse_holder_pid(text: &str) -> Option<u32> {
+    let pid: u32 = text.trim().strip_prefix("pid=")?.trim().parse().ok()?;
+    (pid > 0).then_some(pid)
+}
+
+/// True when `cmdline` is an ai-memory server on exactly `data_dir`. Guards against killing an
+/// unrelated process that reused the pid, or a server on another data dir.
+pub fn is_our_server(cmdline: &str, data_dir: &Path) -> bool {
+    if !cmdline.contains("ai-memory") {
+        return false;
+    }
+    let needle = format!("--data-dir {}", data_dir.display());
+    cmdline
+        .match_indices(&needle)
+        .any(|(i, m)| matches!(cmdline[i + m.len()..].chars().next(), None | Some(' ')))
+}
+
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' && it.peek() == Some(&'[') {
+            it.next();
+            for d in it.by_ref() {
+                if d.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The most useful line of a stderr tail: the last `Error:` line, else the last non-empty one.
+pub fn last_error_line(log: &str) -> Option<String> {
+    let clean = strip_ansi(log);
+    let lines: Vec<&str> = clean.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let pick = lines
+        .iter()
+        .rev()
+        .find_map(|l| l.strip_prefix("Error:").map(str::trim))
+        .or_else(|| lines.last().copied())?;
+    Some(pick.chars().take(300).collect())
+}
+
+#[cfg(unix)]
+fn command_line(pid: u32) -> Option<String> {
+    let out = Command::new("ps").args(["-ww", "-p", &pid.to_string(), "-o", "command="]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+#[cfg(unix)]
+fn send_signal(pid: u32, sig: &str) {
+    let _ = Command::new("kill")
+        .args([sig, &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// A server from an earlier app run can outlive it (force quit, crash, update). It keeps the
+/// data-dir lock, so every new server exits at once. Stop it (SIGTERM, then SIGKILL after 5 s).
+/// Returns true when a stale server was found and stopped.
+pub fn reclaim_stale_server(data_dir: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(data_dir.join(HOLDER_FILE)) else {
+        return false;
+    };
+    match parse_holder_pid(&text) {
+        Some(pid) if pid != std::process::id() => reclaim_pid(pid, data_dir),
+        _ => false,
+    }
+}
+
+#[cfg(unix)]
+fn reclaim_pid(pid: u32, data_dir: &Path) -> bool {
+    // Zombies and recycled pids no longer match, which also counts as gone.
+    let alive = || command_line(pid).is_some_and(|c| is_our_server(&c, data_dir));
+    if !alive() {
+        return false;
+    }
+    send_signal(pid, "-TERM");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if !alive() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    send_signal(pid, "-KILL");
+    std::thread::sleep(Duration::from_millis(200));
+    true
+}
+
+#[cfg(not(unix))]
+fn reclaim_pid(_pid: u32, _data_dir: &Path) -> bool {
+    false
+}
+
+/// Graceful stop: SIGTERM lets ai-memory drain and close its index; SIGKILL after 3 s.
+fn terminate(mut child: Child) {
+    #[cfg(unix)]
+    {
+        send_signal(child.id(), "-TERM");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 struct Inner {
     child: Option<Child>,
     snap: MemorySnapshot,
@@ -215,6 +344,7 @@ impl MemoryManager {
             .map_err(|e| TarryError::Other(e.to_string()))?
             .join("ai-memory");
         std::fs::create_dir_all(&data_dir).map_err(|e| TarryError::Other(e.to_string()))?;
+        reclaim_stale_server(&data_dir);
 
         let spawn = Command::new(&bin)
             .args(build_args(port, &data_dir))
@@ -222,9 +352,9 @@ impl MemoryManager {
             .env("AI_MEMORY_DATA_DIR", &data_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn();
-        let child = match spawn {
+        let mut child = match spawn {
             Ok(c) => c,
             Err(e) => {
                 self.update(app, generation, |s| {
@@ -235,6 +365,22 @@ impl MemoryManager {
                 return Ok(self.snapshot());
             }
         };
+        // Drain stderr (ai-memory logs everything there) and keep the tail for error messages.
+        let tail = Arc::new(Mutex::new(VecDeque::<String>::new()));
+        let (eof_tx, eof_rx) = mpsc::channel::<()>();
+        if let Some(err) = child.stderr.take() {
+            let tail = tail.clone();
+            std::thread::spawn(move || {
+                for line in BufReader::new(err).lines().map_while(std::result::Result::ok) {
+                    let mut t = tail.lock().unwrap();
+                    if t.len() == STDERR_TAIL {
+                        t.pop_front();
+                    }
+                    t.push_back(line);
+                }
+                let _ = eof_tx.send(());
+            });
+        }
         {
             let mut g = self.inner.lock().unwrap();
             g.child = Some(child);
@@ -266,9 +412,14 @@ impl MemoryManager {
                 };
                 if exited {
                     me.inner.lock().unwrap().child = None;
+                    let _ = eof_rx.recv_timeout(Duration::from_millis(500));
+                    let why = last_error_line(&tail.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n"));
                     me.update(&app2, generation, |s| {
                         s.status = MemoryStatus::Error;
-                        s.message = Some("ai-memory가 예기치 않게 종료됐어요".into());
+                        s.message = Some(match why {
+                            Some(w) => format!("ai-memory가 예기치 않게 종료됐어요: {w}"),
+                            None => "ai-memory가 예기치 않게 종료됐어요".into(),
+                        });
                     });
                     return;
                 }
@@ -293,15 +444,15 @@ impl MemoryManager {
     }
 
     pub fn stop(&self, app: &AppHandle) -> MemorySnapshot {
-        let generation = {
+        let (child, generation) = {
             let mut g = self.inner.lock().unwrap();
-            if let Some(mut c) = g.child.take() {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
+            let child = g.child.take();
             g.generation += 1;
-            g.generation
+            (child, g.generation)
         };
+        if let Some(c) = child {
+            terminate(c);
+        }
         self.update(app, generation, |s| {
             s.status = MemoryStatus::Off;
             s.port = None;
@@ -309,6 +460,19 @@ impl MemoryManager {
             s.message = None;
         });
         self.snapshot()
+    }
+
+    /// App is exiting: stop the server without emitting events. `Drop` does not run when
+    /// Tauri exits the process, so this is wired to `RunEvent::Exit` in `lib.rs`.
+    pub fn shutdown(&self) {
+        let child = {
+            let mut g = self.inner.lock().unwrap();
+            g.generation += 1;
+            g.child.take()
+        };
+        if let Some(c) = child {
+            terminate(c);
+        }
     }
 }
 
@@ -380,6 +544,76 @@ mod tests {
         let p = free_port().unwrap();
         assert!(p > 0);
         assert!(TcpListener::bind(("127.0.0.1", p)).is_ok());
+    }
+
+    #[test]
+    fn holder_pid_is_parsed() {
+        assert_eq!(parse_holder_pid("pid=11108\n"), Some(11108));
+        assert_eq!(parse_holder_pid("  pid=42"), Some(42));
+        assert_eq!(parse_holder_pid("pid=0"), None);
+        assert_eq!(parse_holder_pid("pid=abc"), None);
+        assert_eq!(parse_holder_pid(""), None);
+    }
+
+    #[test]
+    fn only_our_server_on_our_data_dir_matches() {
+        let d = Path::new("/Users/x/Library/Application Support/app.tarry.desktop/ai-memory");
+        let ours = "/Applications/Tarry.app/Contents/MacOS/ai-memory serve --transport http --bind 127.0.0.1:49765 --data-dir /Users/x/Library/Application Support/app.tarry.desktop/ai-memory";
+        assert!(is_our_server(ours, d));
+        // Same binary, different data dir (including a longer dir that shares the prefix).
+        assert!(!is_our_server(ours, Path::new("/other")));
+        assert!(!is_our_server(&format!("{ours}2"), d));
+        // A recycled pid now running something else.
+        assert!(!is_our_server("/usr/bin/vim notes.txt", d));
+        assert!(!is_our_server("", d));
+    }
+
+    #[test]
+    fn last_error_line_strips_ansi_and_picks_the_error() {
+        let log = "\x1b[2m2026\x1b[0m \x1b[32m INFO\x1b[0m ai-memory starting\nError: another ai-memory serve process appears to be using /d (pid=1)\n";
+        assert_eq!(
+            last_error_line(log).as_deref(),
+            Some("another ai-memory serve process appears to be using /d (pid=1)")
+        );
+        assert_eq!(last_error_line("just info\n").as_deref(), Some("just info"));
+        assert_eq!(last_error_line("\n  \n"), None);
+    }
+
+    /// A stale server left behind by an earlier app run is stopped before a new one starts.
+    #[cfg(unix)]
+    #[test]
+    fn reclaim_stops_a_stale_holder_and_ignores_strangers() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("ai-memory");
+        std::fs::create_dir_all(&data).unwrap();
+        // Stand-in for a stale server: its command line names ai-memory and our data dir.
+        let mut stale = Command::new("perl")
+            .args(["-e", "sleep 30", "ai-memory", "--data-dir"])
+            .arg(&data)
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        std::fs::write(data.join(HOLDER_FILE), format!("pid={}\n", stale.id())).unwrap();
+
+        let mut stranger = Command::new("sleep").arg("30").spawn().unwrap();
+        let other = dir.path().join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join(HOLDER_FILE), format!("pid={}\n", stranger.id())).unwrap();
+
+        assert!(reclaim_stale_server(&data));
+        let gone = (0..40).any(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            matches!(stale.try_wait(), Ok(Some(_)))
+        });
+        assert!(gone, "stale server should have been stopped");
+
+        assert!(!reclaim_stale_server(&other));
+        assert!(matches!(stranger.try_wait(), Ok(None)), "unrelated process must survive");
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+
+        // No holder file at all: nothing to do.
+        assert!(!reclaim_stale_server(&dir.path().join("empty")));
     }
 
     #[test]

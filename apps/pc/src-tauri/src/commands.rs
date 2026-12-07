@@ -209,14 +209,16 @@ pub fn runtime_send(rt: State<RuntimeManager>, message: Value) -> Result<()> {
 
 // ---- ai-memory --------------------------------------------------------------------------
 
+// Async so they run off the main thread: start may wait for a stale server to stop and stop
+// waits for a graceful shutdown (each up to a few seconds), which would freeze the window.
 #[tauri::command]
-pub fn memory_start(app: AppHandle, mem: State<MemoryManager>, kc: State<Keychain>) -> Result<MemorySnapshot> {
+pub async fn memory_start(app: AppHandle, mem: State<'_, MemoryManager>, kc: State<'_, Keychain>) -> Result<MemorySnapshot> {
     mem.start(&app, kc.0.as_ref())
 }
 
 #[tauri::command]
-pub fn memory_stop(app: AppHandle, mem: State<MemoryManager>) -> MemorySnapshot {
-    mem.stop(&app)
+pub async fn memory_stop(app: AppHandle, mem: State<'_, MemoryManager>) -> Result<MemorySnapshot> {
+    Ok(mem.stop(&app))
 }
 
 #[tauri::command]
