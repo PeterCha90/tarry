@@ -6,10 +6,8 @@ import { Icon } from '../../components/Icon';
 import { Button, IconButton, errMessage, useToast } from '../../components/ui';
 import { OverlayScrollbar } from '../../components/OverlayScrollbar';
 import type { AttachmentRef, ChatMessage, ToolCallSummary } from '../../data/ports';
-import { ENGINE_LABEL } from '../../lib/engines';
 import { toolStepsView } from '../../lib/toolSteps';
 import { formatBytes, formatTime } from '../../lib/format';
-import type { Engine } from '@tarry/shared';
 import { MarkdownText } from '@tarry/a2ui-react';
 import { useNative, useTarryClient } from '../../data/provider';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -191,7 +189,6 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
         {!isUser && (
           <div className="msg-meta">
             <strong>{agentName}</strong>
-            {m.engine && <span className="muted">{ENGINE_LABEL[m.engine as Engine] ?? m.engine}</span>}
           </div>
         )}
         {steps?.mode === 'live' && <WorkingLine latest={steps.latest} />}
