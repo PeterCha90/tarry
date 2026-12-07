@@ -71,6 +71,11 @@ export interface ChatApi {
    * In chat this does not ask the agent again: its earlier answer stays as it was.
    */
   editMessage(id: string, text: string): Promise<Message>;
+  /**
+   * Takes one file off a 메모장 note (`messages.attachment_transfer_ids`). A note left with no text and no files is
+   * deleted. Returns the updated message, or null when it was deleted. Deleting the relay blob is the caller's job.
+   */
+  removeAttachment(messageId: string, transferId: string): Promise<Message | null>;
   /** Persisted A2UI surfaces of messages (GUI-12 late join). */
   listSurfaces(messageIds: readonly string[]): Promise<UiSurface[]>;
   /**
@@ -204,6 +209,19 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
         .in('message_id', [...messageIds])
         .order('created_at', { ascending: true });
       return unwrap(res) as unknown as UiSurface[];
+    },
+
+    async removeAttachment(messageId, transferId) {
+      const row = unwrap(
+        await supabase.from('messages').select('id, content, attachment_transfer_ids').eq('id', messageId).eq('role', 'user').single(),
+      ) as unknown as Pick<Message, 'id' | 'content' | 'attachment_transfer_ids'>;
+      const rest = (row.attachment_transfer_ids ?? []).filter((id) => id !== transferId);
+      if (rest.length === 0 && !row.content?.trim()) {
+        unwrapVoid(await supabase.from('messages').delete().eq('id', messageId));
+        return null;
+      }
+      const res = await supabase.from('messages').update({ attachment_transfer_ids: rest }).eq('id', messageId).select('*').single();
+      return unwrap(res) as unknown as Message;
     },
 
     async editMessage(id, text) {

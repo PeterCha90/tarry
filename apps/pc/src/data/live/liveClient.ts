@@ -481,6 +481,19 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         throw e;
       }
     },
+    async deleteAttachment(messageId, a) {
+      if (relay) {
+        try {
+          await relay.deleteFile(a.id);
+        } catch (e) {
+          // already gone (expired, or deleted at upload by the old relay): only the note needs fixing
+          const status = (e as { status?: number } | null)?.status;
+          if (status !== 404 && status !== 410) throw e;
+        }
+      }
+      await sdk.chat.removeAttachment(messageId, a.id);
+      await invalidate([...qk.chat, 'pc']);
+    },
     async editMessage(id, text) {
       const key = [...qk.chat, 'pc'];
       type Page = { messages: Message[] };

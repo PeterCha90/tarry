@@ -277,6 +277,29 @@ describe('메모장 (notes conversation)', () => {
     expect(r.job).toBeNull();
   });
 
+  it('removeAttachment drops one file from a note and deletes a note left empty', async () => {
+    const rows: Record<string, { id: string; content: string; attachment_transfer_ids: string[] }> = {
+      m1: { id: 'm1', content: '메모', attachment_transfer_ids: ['t1', 't2'] },
+      m2: { id: 'm2', content: '', attachment_transfer_ids: ['t3'] },
+    };
+    const fake = fakeSupabase((c) => {
+      const id = c.ops.find((o) => o.m === 'eq' && o.a[0] === 'id')?.a[1] as string;
+      const patch = op(c, 'update')?.[0] as object | undefined;
+      if (patch) return { data: { ...rows[id], ...patch } };
+      if (op(c, 'delete')) return { data: null };
+      return { data: rows[id] };
+    });
+    const ctx = makeCtx(fake);
+    const chat = createChatApi(ctx, createJobsApi(ctx));
+
+    const kept = await chat.removeAttachment('m1', 't1');
+    expect(op(fake.calls[1] as Call, 'update')?.[0]).toEqual({ attachment_transfer_ids: ['t2'] });
+    expect(kept?.attachment_transfer_ids).toEqual(['t2']);
+
+    expect(await chat.removeAttachment('m2', 't3')).toBeNull();
+    expect(op(fake.calls[3] as Call, 'delete')).toBeTruthy();
+  });
+
   it('editMessage updates only the text of the user\'s own message and rejects empty text', async () => {
     const fake = fakeSupabase(() => ({ data: { id: 'm1', role: 'user', content: '고친 문장', edited_at: '2026-12-07T09:00:00Z' } }));
     const ctx = makeCtx(fake);

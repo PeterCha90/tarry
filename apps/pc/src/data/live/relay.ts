@@ -74,6 +74,8 @@ export interface EncryptedRelayOptions {
 export interface EncryptedRelay extends SdkRelayClient {
   /** Download + decrypt, with the original file name when the relay has it. */
   fetchFile(transferId: string): Promise<{ bytes: Uint8Array; fileName: string | null; mimeType: string | null }>;
+  /** Deletes the blob now. Rejects with `status` 404 when the relay no longer knows the transfer. */
+  deleteFile(transferId: string): Promise<void>;
 }
 
 export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRelay {
@@ -91,6 +93,7 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
 
   return {
     fetchFile,
+    deleteFile: (transferId) => http.deleteFile(transferId),
     async upload({ data, fileName, mimeType, retain, onProgress }) {
       const plain =
         data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());

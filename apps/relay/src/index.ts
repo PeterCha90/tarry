@@ -1,7 +1,7 @@
 import { deleteBackup, downloadBackup, listBackupsResponse, uploadBackup } from './backups.js';
 import { deleteUserData, runCleanup } from './cleanup.js';
 import type { Env } from './env.js';
-import { ackFile, downloadFile, uploadFile } from './files.js';
+import { ackFile, deleteFile, downloadFile, uploadFile } from './files.js';
 import { errorResponse, HttpError, json, preflight, requireService, requireUser, withCors } from './http.js';
 import { isUuid } from './token.js';
 
@@ -24,6 +24,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (root === 'files') {
     if (segments.length === 1 && method === 'POST') return uploadFile(request, env, await requireUser(request, env));
     if (segments.length === 2 && method === 'GET' && id) return downloadFile(request, env, await requireUser(request, env), id);
+    if (segments.length === 2 && method === 'DELETE' && id) return deleteFile(env, await requireUser(request, env), id);
     if (segments.length === 3 && action === 'ack' && method === 'POST' && id) return ackFile(env, await requireUser(request, env), id);
   } else if (root === 'backups') {
     if (segments.length === 1 && method === 'POST') return uploadBackup(request, env, ctx, await requireUser(request, env));

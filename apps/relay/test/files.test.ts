@@ -292,6 +292,39 @@ describe('retained transfers (메모장 notes)', () => {
     expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(410);
   });
 
+  it('lets webview clients send the retain header (CORS preflight)', async () => {
+    const res = await call('/files', { method: 'OPTIONS' });
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '').split(',').map((h) => h.trim());
+    expect(allowed).toEqual(expect.arrayContaining(['x-tarry-retain', 'x-tarry-file-name', 'x-tarry-mime-type', 'authorization']));
+    expect(res.headers.get('access-control-allow-methods')).toContain('DELETE');
+  });
+
+  it('the owner can delete a retained file before its TTL, from any of their devices', async () => {
+    const me = principal();
+    const phone = principal(me.userId);
+    supabase.devices.set(me.userId, [me.deviceId]);
+    const info = (await (await call('/files', { token: await tokenFor(me), body: bytes(400), headers: retainHeaders('id.jpg') })).json()) as TransferInfo;
+    expect(await listKeys(`${me.userId}/`)).toHaveLength(1);
+
+    // the phone was paired after the upload, so it is not a target; it may still delete its owner's file
+    const del = await call(`/files/${info.id}`, { method: 'DELETE', token: await tokenFor(phone) });
+    expect(del.status).toBe(204);
+    expect(await listKeys(`${me.userId}/`)).toEqual([]);
+    expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(410);
+    // deleting again is harmless
+    expect((await call(`/files/${info.id}`, { method: 'DELETE', token: await tokenFor(me) })).status).toBe(204);
+  });
+
+  it('another user cannot delete the file, and unknown ids are 404', async () => {
+    const me = principal();
+    const stranger = principal();
+    supabase.devices.set(me.userId, [me.deviceId]);
+    const info = (await (await call('/files', { token: await tokenFor(me), body: bytes(50), headers: retainHeaders('x.md') })).json()) as TransferInfo;
+    expect((await call(`/files/${info.id}`, { method: 'DELETE', token: await tokenFor(stranger) })).status).toBe(404);
+    expect(await listKeys(`${me.userId}/`)).toHaveLength(1);
+    expect((await call(`/files/${uuid()}`, { method: 'DELETE', token: await tokenFor(me) })).status).toBe(404);
+  });
+
   it('without the retain header the old behaviour is unchanged (deleted at upload for a single device)', async () => {
     const me = principal();
     supabase.devices.set(me.userId, [me.deviceId]);

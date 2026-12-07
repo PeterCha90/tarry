@@ -107,6 +107,14 @@ export async function downloadFile(request: Request, env: Env, claims: RelayClai
   return objectResponse(obj as R2ObjectBody, request, extra);
 }
 
+/** DELETE /files/:id: removes the blob now (the user deleted the file). 404 when the relay never had it. */
+export async function deleteFile(env: Env, claims: RelayClaims, id: string): Promise<Response> {
+  if (!isUuid(id)) throw new HttpError(404, 'not_found', 'transfer not found');
+  const outcome = await trackerFor(env, claims.user_id, id).remove();
+  if (outcome === 'not_found') throw new HttpError(404, 'not_found', 'transfer not found');
+  return new Response(null, { status: 204 });
+}
+
 /** POST /files/:id/ack */
 export async function ackFile(env: Env, claims: RelayClaims, id: string): Promise<Response> {
   if (!isUuid(id)) throw new HttpError(404, 'not_found', 'transfer not found');

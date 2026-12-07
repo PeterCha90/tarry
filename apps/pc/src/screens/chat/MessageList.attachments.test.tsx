@@ -19,12 +19,12 @@ const ref = (id: string, name: string, over: Partial<AttachmentRef> = {}): Attac
   id, name, size: 2048, mime: 'application/pdf', expiresAt: new Date(NOW + 3600_000).toISOString(), ...over,
 });
 
-function setup(messages: ChatMessage[]) {
+function setup(messages: ChatMessage[], onDeleteFile?: (id: string, a: AttachmentRef) => Promise<void>) {
   const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
   const fetchAttachment = vi.fn(async (a: AttachmentRef) => ({ bytes: new Uint8Array([1, 2, 3]), name: a.name }));
   (client.chat as { fetchAttachment: unknown }).fetchAttachment = fetchAttachment;
   const onDownload = vi.fn();
-  const utils = renderWithProviders(<MessageList messages={messages} agentName="Tarry" />, {
+  const utils = renderWithProviders(<MessageList messages={messages} agentName="Tarry" {...(onDeleteFile ? { onDeleteFile } : {})} />, {
     client,
     native: createBrowserNative({ onDownload }),
   });
@@ -67,5 +67,41 @@ describe('message attachments', () => {
     await user.click(screen.getByRole('button', { name: /a\.pdf/ }));
     expect(await screen.findByText(/boom|받지 못/)).toBeInTheDocument();
     expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it('메모장: × deletes my file after a confirmation', async () => {
+    const onDeleteFile = vi.fn(async () => undefined);
+    const { user } = setup([note('', [ref('t1', 'a.pdf'), ref('t2', 'b.md')])], onDeleteFile);
+    await user.click(screen.getByRole('button', { name: 'a.pdf 삭제' }));
+    expect(onDeleteFile).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(onDeleteFile).toHaveBeenCalledWith('m1', expect.objectContaining({ id: 't1' })));
+    expect(await screen.findByText('a.pdf 삭제됨')).toBeInTheDocument();
+  });
+
+  it('no × outside 메모장, and never on the agent\'s files', () => {
+    setup([note('', [ref('t1', 'a.pdf')])]);
+    expect(screen.queryByRole('button', { name: 'a.pdf 삭제' })).toBeNull();
+  });
+
+  it('an agent message gets no ×', () => {
+    const agentMsg = { ...note('', [ref('t1', 'r.pdf')]), role: 'agent' } as ChatMessage;
+    setup([agentMsg], vi.fn(async () => undefined));
+    expect(screen.queryByRole('button', { name: 'r.pdf 삭제' })).toBeNull();
+  });
+});
+
+describe('mock client deleteAttachment', () => {
+  it('drops the file and removes a note left empty', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const notesId = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
+    const file = (name: string) => new File(['x'], name);
+    await client.chat.send(notesId, { text: '', engine: null, attachments: [file('a.pdf'), file('b.md')] });
+    const store = client.chat.messages(notesId);
+    const msg = store.getSnapshot().messages.at(-1)!;
+    await client.chat.deleteAttachment(msg.id, msg.attachments[0]!);
+    expect(store.getSnapshot().messages.at(-1)!.attachments.map((a) => a.name)).toEqual(['b.md']);
+    await client.chat.deleteAttachment(msg.id, msg.attachments[1]!);
+    expect(store.getSnapshot().messages.find((m) => m.id === msg.id)).toBeUndefined();
   });
 });

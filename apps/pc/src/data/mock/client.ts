@@ -655,6 +655,19 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async fetchAttachment(a) {
         return { bytes: new TextEncoder().encode(`mock file ${a.name}`), name: a.name };
       },
+      async deleteAttachment(messageId, a) {
+        for (const [, st] of chatStores) {
+          st.update((s) => ({
+            ...s,
+            messages: s.messages.flatMap((m) => {
+              if (m.id !== messageId) return [m];
+              const attachments = m.attachments.filter((x) => x.id !== a.id);
+              if (attachments.length === 0 && !m.content) return [];
+              return [{ ...m, attachments, attachment_transfer_ids: attachments.map((x) => x.id) }];
+            }),
+          }));
+        }
+      },
       async editMessage(id, text) {
         const next = text.trim();
         if (!next) throw new Error(tr('mock.needContent'));
