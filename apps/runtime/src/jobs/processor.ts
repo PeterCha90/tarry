@@ -42,6 +42,8 @@ export interface ProcessorDeps {
 type ChatPayload = JobPayloadMap['chat'];
 
 const HISTORY_LIMIT = 12;
+/** Realtime messages are a metered resource (Supabase): batch text deltas for this long. */
+const STREAM_COALESCE_MS = 250; // measured: 98 -> 19 broadcasts for a ~470-char reply; 4 updates/s still reads as streaming
 const HISTORY_CHARS = 2000;
 const DEFAULT_AGENT_NAME = '태리';
 
@@ -290,7 +292,8 @@ export class JobProcessor {
     });
     if (ins.error) throw new JobFailure(`답변 메시지를 만들지 못했어요: ${ins.error.message}`, 'persist_failed');
 
-    const emitter = new RunEmitter(this.d.hub, ids);
+    // coalesce streamed deltas: each event is one Realtime message to the other devices
+    const emitter = new RunEmitter(this.d.hub, ids, { coalesceMs: STREAM_COALESCE_MS });
     const render = new RenderSession(emitter);
     render.persistRef = (surfaceId, event) => this.persistSurface(messageId, render, surfaceId, event);
     emitter.runStarted();
