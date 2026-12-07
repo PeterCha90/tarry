@@ -71,18 +71,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
     void chat.send(input).catch((e) => toast.show(`메시지를 보내지 못했어요: ${errMessage(e)}`, 'danger'));
 
   return (
-    <section className="chat-pane" aria-label="채팅">
-      <header className="chat-head">
-        <div className="grow">
-          <h2>{isNotes ? '메모장' : agentName}</h2>
-          <p className="muted small">
-            {isNotes
-              ? '나만 보는 메모장이에요. 태리는 여기서 답하지 않아요.'
-              : core.registered ? (core.coreOnline ? `${core.coreDeviceName ?? 'Core'}에서 일하고 있어요` : '지금은 쉬고 있어요') : 'Core가 필요해요'}
-          </p>
-        </div>
-      </header>
-
+    <section className="chat-pane" aria-label={isNotes ? '메모장' : `채팅 · ${agentName}`}>
       {offline && (
         <div className="chat-banner">
           <Banner tone="warning" icon="wifi-off" title="PC가 오프라인이에요">
@@ -111,6 +100,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         ) : (
           <MessageList messages={chat.messages} agentName={agentName} />
         )}
+        <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (
           <FloatingAgent name={agentName} presetId={profile.agent.preset_id} imageUrl={profile.agent.image_url} />
         )}

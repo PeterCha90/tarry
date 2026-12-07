@@ -87,7 +87,7 @@ describe('메모장 (notes-to-self)', () => {
     expect(within(items[1]!).getByRole('button', { name: /삭제/ })).toBeInTheDocument();
 
     await user.click(within(items[0]!).getByRole('button', { name: /메모장/ }));
-    expect(await screen.findByText('나만 보는 메모장이에요. 태리는 여기서 답하지 않아요.')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '메모장' })).toBeInTheDocument();
     expect(screen.queryByLabelText('엔진 선택')).not.toBeInTheDocument();
     expect(screen.queryByText('무엇을 도와드릴까요?')).not.toBeInTheDocument();
 
@@ -104,7 +104,7 @@ describe('메모장 (notes-to-self)', () => {
     expect(await screen.findByText('PC가 오프라인이에요')).toBeInTheDocument();
     const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
     await user.click(screen.getByRole('button', { name: /메모장/ }));
-    await screen.findByText('나만 보는 메모장이에요. 태리는 여기서 답하지 않아요.');
+    await screen.findByRole('region', { name: '메모장' });
     expect(screen.queryByText('PC가 오프라인이에요')).not.toBeInTheDocument();
     expect(notes.kind).toBe('notes');
   });
