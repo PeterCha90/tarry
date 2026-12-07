@@ -26,6 +26,7 @@ jest.mock('react-native-reanimated', () => {
     ...Animated,
     useSharedValue: (v: unknown) => ({ value: v }),
     useAnimatedStyle: () => ({}),
+    useAnimatedScrollHandler: (h: unknown) => (typeof h === 'function' ? h : (h as { onScroll?: unknown }).onScroll),
     useReducedMotion: () => false,
     withSpring: value,
     withTiming: value,
@@ -37,6 +38,7 @@ jest.mock('react-native-reanimated', () => {
     SlideInDown: builder, SlideOutDown: builder, LinearTransition: builder,
   };
 });
+jest.mock('react-native-worklets', () => ({ __esModule: true, scheduleOnRN: (fn: (...a: unknown[]) => void, ...args: unknown[]) => fn(...args) }));
 jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
   const React = require('react');
   const { View } = require('react-native');

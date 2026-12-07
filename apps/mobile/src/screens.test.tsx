@@ -5,6 +5,8 @@ import ChatTab from '@/app/(tabs)/index';
 import TodoTab from '@/app/(tabs)/todo';
 import BookmarkTab from '@/app/(tabs)/bookmark';
 import CalendarTab from '@/app/(tabs)/calendar';
+import { rangeLabel } from '@/features/calendar/calendarLogic';
+import { addDays, startOfDay } from '@/lib/format';
 import SettingsTab from '@/app/(tabs)/settings';
 import MemoryScreen from '@/app/memory';
 import ForceRelease from '@/app/force-release';
@@ -237,9 +239,28 @@ describe('calendar', () => {
     expect(await screen.findByTestId('month-grid')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('view-week'));
     expect(screen.getByTestId('week-strip')).toBeTruthy();
-    expect(screen.getAllByLabelText(/시 일정 추가$/).length).toBe(7 * 24);
+    // 4 day columns on screen (a couple more are pre-rendered beside them); the 7-day layout is gone
+    const slots = screen.getAllByLabelText(/시 일정 추가$/).length;
+    expect(slots).toBeGreaterThanOrEqual(4 * 24);
+    expect(slots).toBeLessThan(7 * 24 + 1);
+    expect(screen.getByTestId('week-days')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('view-day'));
     expect(screen.queryByTestId('month-grid')).toBeNull();
+  });
+
+  it('week view shows a 4-day range; prev/next page by 4 days and today returns', async () => {
+    await renderScreen(<CalendarTab />, { googleConnected: true });
+    await fireEvent.press(screen.getByTestId('view-week'));
+    const today = startOfDay(new Date());
+    const title = () => screen.getByTestId('cal-title').props.children as string;
+    expect(title()).toBe(rangeLabel(today, 4));
+    await fireEvent.press(screen.getByTestId('cal-next'));
+    expect(title()).toBe(rangeLabel(addDays(today, 4), 4));
+    await fireEvent.press(screen.getByTestId('cal-prev'));
+    await fireEvent.press(screen.getByTestId('cal-prev'));
+    expect(title()).toBe(rangeLabel(addDays(today, -4), 4));
+    await fireEvent.press(screen.getByTestId('cal-today'));
+    expect(title()).toBe(rangeLabel(today, 4));
   });
 
   it('navigates months', async () => {

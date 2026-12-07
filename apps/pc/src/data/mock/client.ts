@@ -632,9 +632,13 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async send(conversationId, input) {
         const text = input.text.trim();
         if (!text && !(input.attachments?.length)) return;
+        (input.attachments ?? []).forEach((f, index) => {
+          input.onUploadProgress?.({ index, sent: 0, total: f.size });
+          input.onUploadProgress?.({ index, sent: f.size, total: f.size });
+        });
         const st = chatStore(conversationId);
         const um = baseMessage(conversationId, 'user', text, input.engine);
-        um.attachments = (input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null }));
+        um.attachments = (input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null, expiresAt: new Date(Date.now() + 72 * 3600_000).toISOString() }));
         const first = st.getSnapshot().messages.length === 0;
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
         // 메모장: only store the note, the agent never answers
@@ -647,6 +651,9 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           return;
         }
         void runReply(conversationId, text, input.engine);
+      },
+      async fetchAttachment(a) {
+        return { bytes: new TextEncoder().encode(`mock file ${a.name}`), name: a.name };
       },
       async editMessage(id, text) {
         const next = text.trim();

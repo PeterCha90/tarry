@@ -1,19 +1,30 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { Pressable, ScrollView, View, useWindowDimensions, type FlatList, type LayoutChangeEvent } from 'react-native';
+import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import type { CalendarEvent } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText } from '@/ui/primitives';
-import { formatEventRange, formatTime, monthName, sameDay, weekdayLong, weekdayShort } from '@/lib/format';
+import { formatEventRange, formatTime, monthName, sameDay, startOfDay, weekdayLong, weekdayShort } from '@/lib/format';
 import { tint } from './calendarColor';
-import { allDayByDay, hourLabel, initialScrollY, layoutDay, nowOffset, weekDays } from './calendarLogic';
+import { MAX_FIRST_INDEX, PAGE_DAYS, STRIP_DAYS, allDayByDay, dayAtIndex, hourLabel, indexAtOffset, initialScrollY, layoutDay, nowOffset, stripIndexOf, stripStart } from './calendarLogic';
 
-/** Mirrors the PC week view (apps/pc CalendarScreen TimeGrid): head, all-day row, scrolling 24h grid. */
+/**
+ * Mobile week view: PAGE_DAYS (4) day columns on screen at a time, on a horizontally scrolling strip of days that
+ * snaps per day. The hour gutter is fixed on the left, the day headers + all-day row ride a UI-thread translateX
+ * that follows the strip, and one vertical ScrollView scrolls the gutter and every column together.
+ * Layout: head (clip) / all-day (clip) / vertical ScrollView [gutter | horizontal FlatList of day columns].
+ */
 export const HOUR_PX = 48;
 const GUTTER = 40;
+const HEAD_BUFFER = 8; // header cells rendered beyond the visible page on each side
+const INDICES = Array.from({ length: STRIP_DAYS }, (_, i) => i);
 
 interface Props {
-  cursor: Date;
+  /** First visible day. Changing it (prev/next/today) scrolls the strip; swiping reports back through onFirstChange. */
+  first: Date;
+  onFirstChange: (day: Date) => void;
   events: CalendarEvent[];
   onEvent: (ev: CalendarEvent) => void;
   onSlot: (day: Date, hour: number) => void;
@@ -21,27 +32,93 @@ interface Props {
   colorOf?: (ev: CalendarEvent) => string | null;
 }
 
-export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props) {
+export function WeekTimeGrid({ first, onFirstChange, events, onEvent, onSlot, colorOf }: Props) {
   const t = useTheme();
   const tr = useTr();
-  const days = weekDays(cursor);
+  const reduced = useReducedMotion();
+  const { width: screenW } = useWindowDimensions();
+  const start = useMemo(() => stripStart(new Date()), []);
+  const colW = Math.floor((screenW - 2 * t.spacing.sm - 2 - GUTTER) / PAGE_DAYS);
   const today = new Date();
-  const allDay = allDayByDay(events, days);
-  const hasAllDay = allDay.some((l) => l.length > 0);
-  const showsToday = days.some((d) => sameDay(d, today));
+  const todayMs = startOfDay(today).getTime();
+
+  const firstIdx = stripIndexOf(start, first);
+  const idxRef = useRef(firstIdx);
+  const [headIdx, setHeadIdx] = useState(firstIdx);
+  const list = useRef<FlatList<number>>(null);
   const scroller = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void }>(null);
   const [viewportH, setViewportH] = useState(0);
-  const scrolledFor = useRef<string | null>(null);
+  const scrolledY = useRef(false);
+  const scrollX = useSharedValue(firstIdx * colW);
+  const lastIdx = useSharedValue(firstIdx);
 
-  // Auto-scroll once per visible week (and once the viewport is measured).
-  const weekKey = days[0]!.toISOString();
+  const onIdx = useCallback(
+    (idx: number) => {
+      idxRef.current = idx;
+      setHeadIdx(idx);
+      onFirstChange(dayAtIndex(start, idx));
+    },
+    [onFirstChange, start],
+  );
+
+  const onScroll = useAnimatedScrollHandler(
+    {
+      onScroll: (e) => {
+        scrollX.value = e.contentOffset.x;
+        const idx = indexAtOffset(e.contentOffset.x, colW);
+        if (idx !== lastIdx.value) {
+          lastIdx.value = idx;
+          scheduleOnRN(onIdx, idx);
+        }
+      },
+    },
+    [colW, onIdx],
+  );
+
+  // External jumps (prev/next/today/month tap): scroll so `first` is the first visible column.
   useEffect(() => {
-    if (viewportH === 0 || scrolledFor.current === weekKey) return;
-    scrolledFor.current = weekKey;
+    if (colW <= 0 || idxRef.current === firstIdx) {
+      // the parent may hold a day outside the strip: pull it back to the clamped day
+      if (!sameDay(dayAtIndex(start, firstIdx), first)) onFirstChange(dayAtIndex(start, firstIdx));
+      return;
+    }
+    idxRef.current = firstIdx;
+    lastIdx.value = firstIdx;
+    list.current?.scrollToOffset({ offset: firstIdx * colW, animated: !reduced });
+    if (reduced) setHeadIdx(firstIdx);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstIdx, first.getTime()]);
+
+  // Vertical auto-scroll once, when the viewport is measured.
+  useEffect(() => {
+    if (viewportH === 0 || scrolledY.current) return;
+    scrolledY.current = true;
+    const showsToday = PAGE_DAYS > 0 && firstIdx <= stripIndexOf(start, today) && stripIndexOf(start, today) < firstIdx + PAGE_DAYS;
     scroller.current?.scrollTo({ y: initialScrollY(new Date(), showsToday, HOUR_PX, viewportH), animated: false });
-  }, [weekKey, viewportH, showsToday]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewportH]);
 
   const onLayout = useCallback((e: LayoutChangeEvent) => setViewportH(e.nativeEvent.layout.height), []);
+
+  const lo = Math.max(0, headIdx - HEAD_BUFFER);
+  const hi = Math.min(MAX_FIRST_INDEX + PAGE_DAYS - 1, headIdx + PAGE_DAYS + HEAD_BUFFER);
+  const headDays = useMemo(() => {
+    const out: Date[] = [];
+    for (let i = lo; i <= hi; i += 1) out.push(dayAtIndex(start, i));
+    return out;
+  }, [lo, hi, start]);
+  const allDay = useMemo(() => allDayByDay(events, headDays), [events, headDays]);
+  const hasAllDay = allDay.some((l) => l.length > 0);
+  const railStyle = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
+  const railBase = { width: headDays.length * colW, marginLeft: lo * colW, flexDirection: 'row' as const };
+
+  const renderItem = useCallback(
+    ({ item }: { item: number }): ReactElement => (
+      <DayColumn dayMs={dayAtIndex(start, item).getTime()} width={colW} events={events} todayMs={todayMs} onEvent={onEvent} onSlot={onSlot} colorOf={colorOf} />
+    ),
+    [start, colW, events, todayMs, onEvent, onSlot, colorOf],
+  );
+  const getItemLayout = useCallback((_: unknown, index: number) => ({ length: colW, offset: colW * index, index }), [colW]);
 
   return (
     <View
@@ -51,21 +128,25 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props
     >
       <View style={{ flexDirection: 'row', backgroundColor: t.colors.surfaceSunken, borderBottomWidth: 1, borderBottomColor: t.colors.border }}>
         <View style={{ width: GUTTER }} />
-        {days.map((d) => {
-          const isToday = sameDay(d, today);
-          return (
-            <View key={d.toISOString()} accessibilityLabel={`${tr('time.dateLong', { month: monthName(d.getMonth()), day: d.getDate(), weekday: weekdayLong(d.getDay()) })}${isToday ? tr('calendar.todaySuffix') : ''}`} style={{ flex: 1, alignItems: 'center', paddingVertical: 6 }}>
-              <AppText variant="caption" tone="muted" style={d.getDay() === 0 ? { color: t.tones.danger.solid } : undefined}>
-                {weekdayShort(d.getDay())}
-              </AppText>
-              <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: isToday ? t.colors.primary : 'transparent' }}>
-                <AppText weight={isToday ? 'bold' : 'semibold'} style={{ color: isToday ? t.colors.primaryText : t.colors.text }}>
-                  {d.getDate()}
-                </AppText>
-              </View>
-            </View>
-          );
-        })}
+        <View style={{ flex: 1, overflow: 'hidden' }}>
+          <Animated.View style={[railBase, railStyle]}>
+            {headDays.map((d) => {
+              const isToday = d.getTime() === todayMs;
+              return (
+                <View key={d.getTime()} accessibilityLabel={`${tr('time.dateLong', { month: monthName(d.getMonth()), day: d.getDate(), weekday: weekdayLong(d.getDay()) })}${isToday ? tr('calendar.todaySuffix') : ''}`} style={{ width: colW, alignItems: 'center', paddingVertical: 6 }}>
+                  <AppText variant="caption" tone="muted" style={d.getDay() === 0 ? { color: t.tones.danger.solid } : undefined}>
+                    {weekdayShort(d.getDay())}
+                  </AppText>
+                  <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: isToday ? t.colors.primary : 'transparent' }}>
+                    <AppText weight={isToday ? 'bold' : 'semibold'} style={{ color: isToday ? t.colors.primaryText : t.colors.text }}>
+                      {d.getDate()}
+                    </AppText>
+                  </View>
+                </View>
+              );
+            })}
+          </Animated.View>
+        </View>
       </View>
 
       {hasAllDay ? (
@@ -75,28 +156,32 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props
               {tr('calendar.allDayShort')}
             </AppText>
           </View>
-          {allDay.map((list, i) => (
-            <View key={i} style={{ flex: 1, padding: 2, gap: 2, borderLeftWidth: 1, borderLeftColor: t.colors.border }}>
-              {list.map((e) => (
-                <Pressable
-                  key={e.id}
-                  testID={`event-${e.id}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${e.title}, ${formatEventRange(e.start_at, e.end_at, true)}`}
-                  onPress={() => onEvent(e)}
-                  style={{ backgroundColor: colorOf?.(e) ?? t.colors.primary, borderRadius: 5, paddingHorizontal: 3, paddingVertical: 1 }}
-                >
-                  <AppText numberOfLines={1} weight="semibold" style={{ color: t.colors.primaryText, fontSize: 10, lineHeight: 14 }}>
-                    {e.title}
-                  </AppText>
-                </Pressable>
+          <View style={{ flex: 1, overflow: 'hidden' }}>
+            <Animated.View style={[railBase, railStyle]}>
+              {allDay.map((l, i) => (
+                <View key={i} style={{ width: colW, padding: 2, gap: 2, borderLeftWidth: 1, borderLeftColor: t.colors.border }}>
+                  {l.map((e) => (
+                    <Pressable
+                      key={e.id}
+                      testID={`event-${e.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${e.title}, ${formatEventRange(e.start_at, e.end_at, true)}`}
+                      onPress={() => onEvent(e)}
+                      style={{ backgroundColor: colorOf?.(e) ?? t.colors.primary, borderRadius: 5, paddingHorizontal: 4, paddingVertical: 1 }}
+                    >
+                      <AppText numberOfLines={1} weight="semibold" style={{ color: t.colors.primaryText, fontSize: 11, lineHeight: 15 }}>
+                        {e.title}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                </View>
               ))}
-            </View>
-          ))}
+            </Animated.View>
+          </View>
         </View>
       ) : null}
 
-      <ScrollView ref={scroller as never}style={{ flex: 1 }} onLayout={onLayout} showsVerticalScrollIndicator={false} testID="week-scroll">
+      <ScrollView ref={scroller as never} style={{ flex: 1 }} onLayout={onLayout} showsVerticalScrollIndicator={false} directionalLockEnabled testID="week-scroll">
         <View style={{ flexDirection: 'row', height: 24 * HOUR_PX }}>
           <View style={{ width: GUTTER }}>
             {Array.from({ length: 24 }, (_, h) => (
@@ -107,22 +192,41 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props
               </View>
             ))}
           </View>
-          {days.map((d) => (
-            <DayColumn key={d.toISOString()} day={d} events={events} isToday={sameDay(d, today)} onEvent={onEvent} onSlot={onSlot} colorOf={colorOf} />
-          ))}
+          <Animated.FlatList
+            ref={list as never}
+            testID="week-days"
+            horizontal
+            data={INDICES}
+            keyExtractor={String}
+            renderItem={renderItem}
+            getItemLayout={getItemLayout}
+            initialScrollIndex={firstIdx}
+            snapToInterval={colW}
+            snapToAlignment="start"
+            decelerationRate="fast"
+            showsHorizontalScrollIndicator={false}
+            directionalLockEnabled
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            initialNumToRender={PAGE_DAYS + 2}
+            maxToRenderPerBatch={4}
+            windowSize={3}
+            style={{ height: 24 * HOUR_PX }}
+          />
         </View>
       </ScrollView>
     </View>
   );
 }
 
-const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlot, colorOf }: { colorOf?: (e: CalendarEvent) => string | null; day: Date; events: CalendarEvent[]; isToday: boolean; onEvent: (e: CalendarEvent) => void; onSlot: (d: Date, h: number) => void }) {
+const DayColumn = memo(function DayColumn({ dayMs, width, events, todayMs, onEvent, onSlot, colorOf }: { colorOf?: (e: CalendarEvent) => string | null; dayMs: number; width: number; events: CalendarEvent[]; todayMs: number; onEvent: (e: CalendarEvent) => void; onSlot: (d: Date, h: number) => void }) {
   const t = useTheme();
   const tr = useTr();
-  const [width, setWidth] = useState(0);
-  const placed = layoutDay(events, day);
+  const day = useMemo(() => new Date(dayMs), [dayMs]);
+  const isToday = dayMs === todayMs;
+  const placed = useMemo(() => layoutDay(events, day), [events, day]);
   return (
-    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: t.colors.border }}>
+    <View style={{ width, borderLeftWidth: 1, borderLeftColor: t.colors.border }}>
       {Array.from({ length: 24 }, (_, h) => (
         <Pressable
           key={h}
@@ -160,7 +264,7 @@ const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlo
               justifyContent: short ? 'center' : 'flex-start',
             }}
           >
-            <AppText numberOfLines={short ? 1 : 3} weight="semibold" style={{ fontSize: 10, lineHeight: 13 }}>
+            <AppText numberOfLines={short ? 1 : 4} weight="semibold" style={{ fontSize: 11, lineHeight: 14 }}>
               {p.event.title}
             </AppText>
             {short ? null : (

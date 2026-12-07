@@ -1,7 +1,7 @@
 import { memo, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import Animated, { FadeIn, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { FadeIn, LinearTransition, useAnimatedStyle, useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -9,6 +9,10 @@ import { AppText, Icon } from '@/ui/primitives';
 import { formatDue } from '@/lib/format';
 import { haptic } from '@/native/haptics';
 import { dueState } from './todoLogic';
+
+/** One ruled line of the notepaper; the red margin sits at PAPER_MARGIN_X (checkbox column to its left). */
+export const PAPER_ROW = 56;
+export const PAPER_MARGIN_X = 48;
 
 export interface TodoRowProps {
   todo: Todo;
@@ -38,14 +42,16 @@ function Action({ side, icon, label, color }: { side: 'left' | 'right'; icon: 'c
 export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, now, onToggle, onDelete, onOpen, onPickCategory }: TodoRowProps) {
   const t = useTheme();
   const tr = useTr();
+  const reduced = useReducedMotion();
   const ref = useRef<SwipeableMethods>(null);
   const state = dueState(todo, now);
   const dueTone = state === 'overdue' ? t.tones.danger.solid : state === 'soon' ? t.tones.warning.solid : t.colors.textMuted;
   // with the chip the category lives on the right, so the meta line only carries the due date
   const metaCategory = onPickCategory ? null : categoryName;
+  const paper = t.paper;
 
   return (
-    <Animated.View layout={LinearTransition.springify().damping(22)} entering={FadeIn.duration(200)} style={{ marginHorizontal: t.spacing.lg, borderRadius: t.radius.lg, overflow: 'hidden' }}>
+    <Animated.View layout={reduced ? undefined : LinearTransition.springify().damping(22)} entering={reduced ? undefined : FadeIn.duration(200)} style={{ overflow: 'hidden' }}>
       <ReanimatedSwipeable
         ref={ref}
         testID={`todo-swipe-${todo.id}`}
@@ -73,23 +79,25 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
           accessibilityRole="button"
           accessibilityLabel={`${todo.title}${todo.due_at ? `, ${formatDue(todo.due_at, now)}` : ''}${todo.done ? tr('todo.doneSuffix') : ''}`}
           onPress={() => onOpen(todo)}
-          style={[styles.row, { backgroundColor: highlighted ? t.colors.primarySubtle : t.colors.surface, borderColor: highlighted ? t.colors.primary : t.colors.border }]}
+          style={[styles.row, { backgroundColor: highlighted ? t.colors.primarySubtle : paper.bg, borderBottomColor: paper.rule }]}
         >
+          <View pointerEvents="none" style={[styles.margin, { backgroundColor: paper.margin }]} />
           <Pressable
             testID={`todo-check-${todo.id}`}
             accessibilityRole="checkbox"
             accessibilityLabel={tr('todo.doneMark', { title: todo.title })}
             accessibilityState={{ checked: todo.done }}
-            hitSlop={10}
+            hitSlop={{ top: 10, bottom: 10, left: 0, right: 6 }}
             onPress={() => {
               haptic.success();
               onToggle(todo);
             }}
+            style={styles.checkCell}
           >
-            <CheckCircle done={todo.done} />
+            <CheckBox done={todo.done} reduced={reduced} />
           </Pressable>
-          <View style={{ flex: 1, gap: 2 }}>
-            <AppText weight="medium" numberOfLines={2} style={todo.done ? { textDecorationLine: 'line-through', color: t.colors.textMuted } : undefined}>
+          <View style={{ flex: 1, minWidth: 0, paddingLeft: 14, paddingVertical: 6 }}>
+            <AppText weight="semibold" numberOfLines={1} style={todo.done ? { textDecorationLine: 'line-through', color: t.colors.textMuted, fontWeight: '500' } : { color: paper.text }}>
               {todo.title}
             </AppText>
             {todo.due_at || metaCategory ? (
@@ -97,7 +105,7 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
                 {todo.due_at ? (
                   <View style={styles.metaItem}>
                     <Icon name="time-outline" size={13} color={todo.done ? t.colors.textMuted : dueTone} />
-                    <AppText variant="caption" style={{ color: todo.done ? t.colors.textMuted : dueTone }}>
+                    <AppText variant="caption" numberOfLines={1} style={{ color: todo.done ? t.colors.textMuted : dueTone }}>
                       {formatDue(todo.due_at, now)}
                       {state === 'overdue' ? tr('todo.overdue') : ''}
                     </AppText>
@@ -126,30 +134,45 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
                 styles.catChip,
                 {
                   borderRadius: t.radius.full,
-                  borderColor: categoryName ? t.colors.border : t.colors.borderStrong,
+                  borderColor: categoryName ? 'transparent' : t.colors.borderStrong,
                   borderStyle: categoryName ? 'solid' : 'dashed',
-                  backgroundColor: pressed ? t.colors.primarySubtle : 'transparent',
+                  backgroundColor: pressed ? t.colors.primarySubtle : categoryName ? t.colors.surfaceSunken : 'transparent',
                   opacity: todo.done ? 0.6 : 1,
                 },
               ]}
             >
-              <AppText variant="caption" weight="medium" numberOfLines={1} style={{ maxWidth: 84, color: categoryName ? t.colors.text : t.colors.textMuted }}>
+              <AppText variant="caption" weight="medium" numberOfLines={1} style={{ maxWidth: 64, color: categoryName ? t.colors.text : t.colors.textMuted }}>
                 {categoryName ?? tr('todo.categoryShort')}
               </AppText>
               <Icon name="chevron-down" size={12} color={t.colors.textMuted} />
             </Pressable>
           ) : null}
+          <Pressable
+            testID={`todo-trash-${todo.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={tr('todo.deleteMark', { title: todo.title })}
+            hitSlop={4}
+            onPress={() => {
+              haptic.warning();
+              onDelete(todo);
+            }}
+            style={styles.trash}
+          >
+            <Icon name="trash-outline" size={18} color={t.colors.textMuted} />
+          </Pressable>
         </Pressable>
       </ReanimatedSwipeable>
     </Animated.View>
   );
 });
 
-function CheckCircle({ done }: { done: boolean }) {
+function CheckBox({ done, reduced }: { done: boolean; reduced: boolean }) {
   const t = useTheme();
-  const style = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(done ? 1 : 0, { duration: 260, dampingRatio: 0.55 }) }] }));
+  const style = useAnimatedStyle(() => ({
+    transform: [{ scale: reduced ? withTiming(done ? 1 : 0, { duration: 0 }) : withSpring(done ? 1 : 0, { duration: 260, dampingRatio: 0.55 }) }],
+  }));
   return (
-    <View style={[styles.circle, { borderColor: done ? t.colors.primary : t.colors.borderStrong, backgroundColor: done ? t.colors.primary : 'transparent' }]}>
+    <View style={[styles.box, { borderColor: done ? t.colors.primary : t.colors.borderStrong, backgroundColor: done ? t.colors.primary : t.paper.bg }]}>
       <Animated.View style={style}>
         <Icon name="checkmark" size={16} color={t.colors.primaryText} />
       </Animated.View>
@@ -158,11 +181,14 @@ function CheckCircle({ done }: { done: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 14, borderWidth: StyleSheet.hairlineWidth },
-  circle: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: PAPER_ROW, paddingRight: 6, borderBottomWidth: 1 },
+  margin: { position: 'absolute', top: 0, bottom: 0, left: PAPER_MARGIN_X, width: 1.5 },
+  checkCell: { width: PAPER_MARGIN_X, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  box: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  catChip: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 28, paddingLeft: 10, paddingRight: 8, borderWidth: 1 },
+  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
+  catChip: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 28, paddingLeft: 10, paddingRight: 8, borderWidth: 1, marginLeft: 6 },
+  trash: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   action: { width: 110, justifyContent: 'center', paddingHorizontal: 22 },
   actionInner: { alignItems: 'center', gap: 2 },
 });

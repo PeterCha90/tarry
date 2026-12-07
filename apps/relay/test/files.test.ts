@@ -253,3 +253,50 @@ describe('size limits', () => {
     expect(await listKeys(`${a.userId}/`)).toEqual([]);
   });
 });
+
+describe('retained transfers (메모장 notes)', () => {
+  const retainHeaders = (name: string) => ({ 'x-tarry-file-name': encodeURIComponent(name), 'x-tarry-retain': '1' });
+
+  it('a self-chat file stays downloadable by the uploader when it is the only device', async () => {
+    const me = principal();
+    supabase.devices.set(me.userId, [me.deviceId]);
+    const data = bytes(1200);
+    const res = await call('/files', { token: await tokenFor(me), body: data, headers: retainHeaders('note.pdf') });
+    expect(res.status).toBe(201);
+    const info = (await res.json()) as TransferInfo;
+    expect(info.status).toBe('active');
+    expect(await listKeys(`${me.userId}/`)).toEqual([`${me.userId}/${info.id}`]);
+
+    for (let i = 0; i < 2; i++) {
+      const dl = await call(`/files/${info.id}`, { token: await tokenFor(me) });
+      expect(dl.status).toBe(200);
+      expect(new Uint8Array(await dl.arrayBuffer())).toEqual(data);
+    }
+  });
+
+  it('is not deleted when every device acked, and still expires after 72 h', async () => {
+    const me = principal();
+    const phone = principal(me.userId);
+    supabase.devices.set(me.userId, [me.deviceId, phone.deviceId]);
+    const info = (await (await call('/files', { token: await tokenFor(me), body: bytes(300), headers: retainHeaders('a.md') })).json()) as TransferInfo;
+
+    const ack = await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(phone) });
+    expect(((await ack.json()) as AckResult).status).toBe('active');
+    expect(await listKeys(`${me.userId}/`)).toHaveLength(1);
+    expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(200);
+
+    // the TTL cleanup still removes it
+    const { runCleanup } = await import('../src/cleanup.js');
+    await runCleanup(env, Date.now() + 73 * 3600 * 1000);
+    expect(await listKeys(`${me.userId}/`)).toEqual([]);
+    expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(410);
+  });
+
+  it('without the retain header the old behaviour is unchanged (deleted at upload for a single device)', async () => {
+    const me = principal();
+    supabase.devices.set(me.userId, [me.deviceId]);
+    const info = (await (await upload(me, bytes(100))).json()) as TransferInfo;
+    expect(info.status).toBe('completed');
+    expect(await listKeys(`${me.userId}/`)).toEqual([]);
+  });
+});

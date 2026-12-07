@@ -596,7 +596,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
           const transferIds: string[] = [];
           for (const a of files) {
             const bytes = await readLocalFile(a.uri);
-            const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}) });
+            const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}), ...(isNotes(conversationId) ? { retain: true } : {}) });
             transferIds.push(transferId);
           }
           // 메모장: store the note only (no job, no engine); the agent never answers there

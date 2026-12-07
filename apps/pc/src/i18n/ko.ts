@@ -117,6 +117,12 @@ export const ko = {
   },
   chat: {
     attachment: '첨부 파일',
+    downloadFailed: '파일을 받지 못했어요',
+    downloadFile: '{{name}} 내려받기',
+    fileAvailable: '올린 뒤 72시간 동안 받을 수 있어요 (약 {{hours}}시간 남음)',
+    fileExpired: '만료됨',
+    fileGone: '파일이 만료되었거나 이미 지워졌어요',
+    fileSaved: '{{name}} 저장됨 · Downloads/Tarry',
     collapseList: '대화 목록 접기',
     deleteBody: '이 대화의 메시지가 모든 기기에서 지워져요. 되돌릴 수 없어요.',
     deleteNamed: '{{title}} 삭제',
@@ -180,6 +186,7 @@ export const ko = {
   composer: {
     attach: '파일 첨부',
     attachments: '첨부 파일',
+    dropHere: '파일을 여기에 놓으면 첨부돼요',
     hint: 'Enter로 보내고 Shift+Enter로 줄을 바꿔요',
     input: '메시지 입력',
     placeholder: '{{name}}에게 무엇이든 맡겨 보세요',
@@ -188,6 +195,7 @@ export const ko = {
     send: '보내기',
     stop: '응답 멈추기',
     tooLarge: '{{name}}은(는) 100MB를 넘어서 보낼 수 없어요',
+    uploadProgress: '{{name}} 업로드 진행률',
   },
   core: {
     absent: '없음',

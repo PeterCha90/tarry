@@ -45,6 +45,7 @@ import type {
   TarryClient,
   TodosState,
   ToolCallSummary,
+  SendInput,
 } from '../ports';
 import {
   createAuthStorage,
@@ -361,7 +362,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       const transfers = new Map<string, AttachmentRef>();
       if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
         for (const t of await sdk.files.listTransfers().catch(() => [])) {
-          transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type });
+          transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type, expiresAt: t.expires_at });
         }
       }
       return { messages: page.messages, surfaces, transfers };
@@ -399,10 +400,16 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return store;
   }
 
-  const attachmentIds = async (files: readonly File[] | undefined): Promise<string[]> => {
+  const attachmentIds = async (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress'], retain = false): Promise<string[]> => {
     const ids: string[] = [];
-    for (const f of files ?? []) {
-      const { transferId } = await sdk.files.send({ data: f, fileName: f.name, ...(f.type ? { mimeType: f.type } : {}) });
+    for (const [index, f] of (files ?? []).entries()) {
+      const { transferId } = await sdk.files.send({
+        data: f,
+        fileName: f.name,
+        ...(f.type ? { mimeType: f.type } : {}),
+        ...(retain ? { retain: true } : {}),
+        ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
+      });
       ids.push(transferId);
     }
     return ids;
@@ -446,8 +453,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       return n;
     },
     async send(conversationId, input) {
-      const transferIds = await attachmentIds(input.attachments);
-      if (qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes') {
+      const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
+      // 메모장 files stay on the relay for the full 72 h (the sender opens them again later)
+      const transferIds = await attachmentIds(input.attachments, input.onUploadProgress, isNotes);
+      if (isNotes) {
         // 메모장: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
         await invalidate([...qk.chat, 'pc', conversationId], qk.conversations);
@@ -460,6 +469,17 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
       });
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
+    },
+    async fetchAttachment(a) {
+      if (!relay) throw new Error(tr('chat.downloadFailed'));
+      try {
+        const f = await relay.fetchFile(a.id); // no ack: the uploader is already acked, other devices ack in their own sweep
+        return { bytes: f.bytes, name: a.name !== tr('chat.attachment') ? a.name : (f.fileName ?? a.name) };
+      } catch (e) {
+        const status = (e as { status?: number } | null)?.status;
+        if (status === 404 || status === 410) throw new Error(tr('chat.fileGone'));
+        throw e;
+      }
     },
     async editMessage(id, text) {
       const key = [...qk.chat, 'pc'];

@@ -77,9 +77,6 @@ export function TodoScreen() {
       <div className="page-scroll">
         <div className="paper-stack">
           <span className="paper-tape" aria-hidden="true" />
-          <svg className="paper-clip" viewBox="0 0 22 56" width="22" height="56" aria-hidden="true" focusable="false">
-            <path d="M7 40V12a4 4 0 0 1 8 0v32a7.5 7.5 0 0 1-15 0V14" transform="translate(3 2)" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
           <div className="paper-sheet">
             <form className="quick-add" onSubmit={(e) => void quickAdd(e)}>
               <span className="quick-add-mark"><Icon name="plus" size={18} /></span>

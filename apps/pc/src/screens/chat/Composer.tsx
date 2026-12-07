@@ -1,28 +1,134 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { IconButton, useToast } from '../../components/ui';
 import { defaultAgentName } from '../../i18n';
 import { useProfile } from '../../data/hooks';
+import type { UploadProgress } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
 
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
-export function Composer({ onSend, disabled, streaming, onCancel, offline, placeholder, hint }: { placeholder?: string; hint?: string; onSend: (text: string, files: File[]) => void; disabled?: boolean; streaming?: boolean; onCancel?: () => void; offline?: boolean }) {
+const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+/** Files of a drop. Folders are skipped (the webview hands them over as empty "files"). */
+function droppedFiles(dt: DataTransfer | null): File[] {
+  if (!dt) return [];
+  const items = dt.items ? Array.from(dt.items) : [];
+  if (items.length > 0 && items.every((it) => it.kind === 'file')) {
+    return items.flatMap((it) => {
+      if (it.webkitGetAsEntry?.()?.isDirectory) return [];
+      const f = it.getAsFile();
+      return f ? [f] : [];
+    });
+  }
+  return Array.from(dt.files ?? []);
+}
+
+/**
+ * Drag files onto `target` (the whole chat pane): `dragging` is true while files hover over it and
+ * `onFiles` gets the dropped ones. Needs `dragDropEnabled: false` in tauri.conf.json, otherwise the native
+ * handler swallows the drop and the webview never sees the File objects. The window-level guards stop a
+ * drop outside the pane from navigating the webview to the dropped file.
+ */
+function useFileDrop(target: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void, enabled: boolean): boolean {
+  const [dragging, setDragging] = useState(false);
+  const cb = useRef(onFiles);
+  cb.current = onFiles;
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    let depth = 0;
+    const stop = () => {
+      depth = 0;
+      setDragging(false);
+    };
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth++;
+      if (enabled) setDragging(true);
+    };
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      const files = enabled ? droppedFiles(e.dataTransfer) : [];
+      stop();
+      if (files.length > 0) cb.current(files);
+    };
+    const guard = (e: DragEvent) => {
+      if (hasFiles(e) && !el.contains(e.target as Node)) e.preventDefault();
+    };
+    el.addEventListener('dragenter', enter);
+    el.addEventListener('dragover', over);
+    el.addEventListener('dragleave', leave);
+    el.addEventListener('drop', drop);
+    window.addEventListener('dragover', guard);
+    window.addEventListener('drop', guard);
+    window.addEventListener('dragend', stop);
+    return () => {
+      el.removeEventListener('dragenter', enter);
+      el.removeEventListener('dragover', over);
+      el.removeEventListener('dragleave', leave);
+      el.removeEventListener('drop', drop);
+      window.removeEventListener('dragover', guard);
+      window.removeEventListener('drop', guard);
+      window.removeEventListener('dragend', stop);
+      stop();
+    };
+  }, [target, enabled]);
+  return dragging;
+}
+
+const percentOf = (p: { sent: number; total: number } | undefined): number => (p && p.total > 0 ? Math.min(100, Math.floor((p.sent / p.total) * 100)) : 0);
+
+export function Composer({
+  onSend,
+  disabled,
+  streaming,
+  onCancel,
+  offline,
+  placeholder,
+  hint,
+  dropTarget,
+}: {
+  placeholder?: string;
+  hint?: string;
+  /** Resolves `false` when sending failed: the text and files stay so the user can retry. */
+  onSend: (text: string, files: File[], onUploadProgress: (p: UploadProgress) => void) => void | boolean | Promise<void | boolean>;
+  disabled?: boolean;
+  streaming?: boolean;
+  onCancel?: () => void;
+  offline?: boolean;
+  /** Element that accepts dropped files (default: the composer itself). */
+  dropTarget?: RefObject<HTMLElement | null>;
+}) {
   const { t } = useTranslation();
   const { profile } = useProfile();
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
+  // upload progress per attachment index; null when nothing is uploading
+  const [progress, setProgress] = useState<Record<number, { sent: number; total: number }> | null>(null);
+  const uploading = progress !== null;
 
-  const canSend = !disabled && (text.trim().length > 0 || files.length > 0);
+  const canSend = !disabled && !uploading && (text.trim().length > 0 || files.length > 0);
 
-  function submit() {
-    if (!canSend) return;
-    onSend(text, files);
+  function resetBox() {
     setText('');
     setFiles([]);
     requestAnimationFrame(() => {
@@ -30,18 +136,37 @@ export function Composer({ onSend, disabled, streaming, onCancel, offline, place
     });
   }
 
+  async function submit() {
+    if (!canSend) return;
+    if (files.length === 0) {
+      void onSend(text, [], () => undefined);
+      resetBox();
+      return;
+    }
+    // with attachments the box stays until the upload is done, so its progress is visible
+    setProgress({});
+    try {
+      const ok = await onSend(text, files, (p) => setProgress((cur) => (cur ? { ...cur, [p.index]: { sent: p.sent, total: p.total } } : cur)));
+      if (ok !== false) resetBox();
+    } catch {
+      // the caller reports the error; keep the draft
+    } finally {
+      setProgress(null);
+    }
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     // Korean IME: Enter that commits a composition must not send.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submit();
+      void submit();
     }
   }
 
-  function addFiles(list: FileList | null) {
-    if (!list) return;
+  function addFiles(list: Iterable<File> | null) {
+    if (!list || uploading) return;
     const ok: File[] = [];
-    for (const f of Array.from(list)) {
+    for (const f of list) {
       if (f.size > MAX_ATTACHMENT_BYTES) toast.show(t('composer.tooLarge', { name: f.name }), 'danger');
       else ok.push(f);
     }
@@ -49,23 +174,49 @@ export function Composer({ onSend, disabled, streaming, onCancel, offline, place
     if (fileRef.current) fileRef.current.value = '';
   }
 
+  const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading);
+
   return (
-    <div className="composer">
+    <div className="composer" ref={rootRef}>
+      {dragging && (
+        <div className="drop-overlay" data-testid="drop-overlay" aria-hidden="true">
+          <div className="drop-card">
+            <Icon name="paperclip" size={22} />
+            <span>{t('composer.dropHere')}</span>
+          </div>
+        </div>
+      )}
       {files.length > 0 && (
         <ul className="attach-list composer-files" aria-label={t('composer.attachments')}>
           {files.map((f, i) => (
-            <li key={`${f.name}-${i}`} className="attach-chip">
+            <li key={`${f.name}-${i}`} className="attach-chip" data-uploading={uploading || undefined}>
               <Icon name="paperclip" size={13} /> {f.name} <span className="muted">{formatBytes(f.size)}</span>
-              <button type="button" className="chip-x" aria-label={t('composer.removeAttachment', { name: f.name })} onClick={() => setFiles((c) => c.filter((_, j) => j !== i))}>
-                <Icon name="x" size={12} />
-              </button>
+              {uploading ? (
+                <>
+                  <span
+                    className="upload-bar"
+                    role="progressbar"
+                    aria-label={t('composer.uploadProgress', { name: f.name })}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={percentOf(progress[i])}
+                  >
+                    <span className="upload-bar-fill" style={{ width: `${percentOf(progress[i])}%` }} />
+                  </span>
+                  <span className="upload-pct small muted">{percentOf(progress[i])}%</span>
+                </>
+              ) : (
+                <button type="button" className="chip-x" aria-label={t('composer.removeAttachment', { name: f.name })} onClick={() => setFiles((c) => c.filter((_, j) => j !== i))}>
+                  <Icon name="x" size={12} />
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
       <div className="composer-box">
-        <IconButton icon="paperclip" label={t('composer.attach')} onClick={() => fileRef.current?.click()} />
-        <input ref={fileRef} type="file" multiple hidden data-testid="attach-input" onChange={(e) => addFiles(e.target.files)} />
+        <IconButton icon="paperclip" label={t('composer.attach')} disabled={uploading} onClick={() => fileRef.current?.click()} />
+        <input ref={fileRef} type="file" multiple hidden data-testid="attach-input" onChange={(e) => addFiles(e.target.files ? Array.from(e.target.files) : null)} />
         <textarea
           ref={taRef}
           rows={1}
@@ -83,7 +234,7 @@ export function Composer({ onSend, disabled, streaming, onCancel, offline, place
         {streaming ? (
           <button type="button" className="send-btn send-stop" aria-label={t('composer.stop')} onClick={onCancel}><Icon name="x" size={18} /></button>
         ) : (
-          <button type="button" className="send-btn" aria-label={t('composer.send')} disabled={!canSend} onClick={submit}><Icon name="send" size={18} /></button>
+          <button type="button" className="send-btn" aria-label={t('composer.send')} disabled={!canSend} onClick={() => void submit()}><Icon name="send" size={18} /></button>
         )}
       </div>
       <p className="composer-hint muted small">{t('composer.hint')}{hint ? ` · ${hint}` : ''}</p>

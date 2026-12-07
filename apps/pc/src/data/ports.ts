@@ -150,6 +150,8 @@ export interface AttachmentRef {
   name: string;
   size: number;
   mime: string | null;
+  /** When the relay deletes the file (ISO). Unknown for attachments that were never looked up. */
+  expiresAt?: string | null;
 }
 
 export interface ChatMessage extends Message {
@@ -172,10 +174,19 @@ export interface ChatState {
   loading: boolean;
 }
 
+/** Upload progress of one attachment (`index` into `SendInput.attachments`). */
+export interface UploadProgress {
+  index: number;
+  sent: number;
+  total: number;
+}
+
 export interface SendInput {
   text: string;
   engine: Engine | null;
   attachments?: File[];
+  /** Called while attachments upload (the sent bytes of the encrypted blob, so slightly above the file size). */
+  onUploadProgress?: (p: UploadProgress) => void;
 }
 
 export interface ChatPort {
@@ -194,6 +205,8 @@ export interface ChatPort {
   cancel(conversationId: string): Promise<void>;
   /** Edit the text of one of the user's own messages (the agent's earlier answer stays). Rejects when it fails. */
   editMessage(id: string, text: string): Promise<void>;
+  /** Downloads one attachment (also one the user uploaded). Rejects with a readable message when it expired. */
+  fetchAttachment(a: AttachmentRef): Promise<{ bytes: Uint8Array; name: string }>;
 }
 
 // ---- todos / reminders ------------------------------------------------------------------

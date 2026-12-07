@@ -118,6 +118,12 @@ export const en: Messages = {
   },
   chat: {
     attachment: 'Attachment',
+    downloadFailed: 'Could not download the file',
+    downloadFile: 'Download {{name}}',
+    fileAvailable: 'Available for 72 hours after upload (about {{hours}} h left)',
+    fileExpired: 'Expired',
+    fileGone: 'The file has expired or was already removed',
+    fileSaved: '{{name}} saved · Downloads/Tarry',
     collapseList: 'Collapse conversation list',
     deleteBody: 'Its messages will be deleted on all devices. This cannot be undone.',
     deleteNamed: 'Delete {{title}}',
@@ -181,6 +187,7 @@ export const en: Messages = {
   composer: {
     attach: 'Attach files',
     attachments: 'Attachments',
+    dropHere: 'Drop files here to attach them',
     hint: 'Press Enter to send, Shift+Enter for a new line',
     input: 'Message',
     placeholder: 'Ask {{name}} to do anything',
@@ -189,6 +196,7 @@ export const en: Messages = {
     send: 'Send',
     stop: 'Stop response',
     tooLarge: '{{name}} is over 100 MB and cannot be sent',
+    uploadProgress: 'Upload progress of {{name}}',
   },
   core: {
     absent: 'Missing',

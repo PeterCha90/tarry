@@ -8,11 +8,12 @@ import { EventHub, RunEmitter } from '../agui/hub.js';
 import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock } from '../engines/prompt.js';
 import { EngineManager } from '../engines/manager.js';
 import { EngineError, type HistoryMessage } from '../engines/types.js';
-import { categorizePrompt, handleLinkDrop, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
+import { categorizePrompt, handleLinkDrop, sanitizeForPrompt, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
 import { fallbackTitle, parseTitle, shouldRetitle, titlePrompt, type TitleMessage } from '../intents/title.js';
 import { errMessage, type Logger } from '../log.js';
 import { McpGateway } from '../mcp/server.js';
-import { isNoMemoryRequest, MemoryService } from '../memory/service.js';
+import { isNoMemoryRequest, MemoryService, type MemoryScope } from '../memory/service.js';
+import { summarizeWith } from '../memory/summary.js';
 import { extractUrls, isLinkDrop, type OgMetadata } from '../net/og.js';
 import { SessionStore } from '../sessions.js';
 import type { Sb } from '../supabase.js';
@@ -73,7 +74,23 @@ export class JobProcessor {
 
   isFastLane = (job: JobRow): boolean => isConfirmAction(job);
 
+  private activeJobs = 0;
+
+  /** True while any job is being handled (background work such as the memory backfill waits for a quiet moment). */
+  get busy(): boolean {
+    return this.activeJobs > 0;
+  }
+
   async handle(v: VerifiedJob, signal: AbortSignal): Promise<JobHandlerResult> {
+    this.activeJobs++;
+    try {
+      return await this.dispatch(v, signal);
+    } finally {
+      this.activeJobs--;
+    }
+  }
+
+  private async dispatch(v: VerifiedJob, signal: AbortSignal): Promise<JobHandlerResult> {
     switch (v.kind) {
       case 'chat': {
         const p = v.payload as ChatPayload;
@@ -455,14 +472,30 @@ export class JobProcessor {
     // records the exchange itself, whichever engine answered.
     if (useMemory && a.emitter.fullText.trim()) {
       const day = this.now().toISOString().slice(0, 10);
-      void this.d.memory.writePage(scope, {
-        path: `conversations/${day}/${a.emitter.ids.runId}.md`,
-        kind: 'conversation',
-        // the question names the page on the 기억 screen
-        title: a.userText.trim().split('\n')[0]!.slice(0, 80),
-        abstract: a.userText.slice(0, 120),
-        body: `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`,
-      });
+      const path = `conversations/${day}/${a.emitter.ids.runId}.md`;
+      const rest = `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`;
+      void this.recordMemory(scope, { path, rest, userText: a.userText, answer: a.emitter.fullText, engine: a.engine, cwd: a.ws.cwd, lang: a.lang });
+    }
+  }
+
+  /**
+   * Store the exchange at once (the question names the page), then ask the engine that answered for a short
+   * title and description and rewrite the page with them. Off the reply's path; any failure keeps the first page.
+   */
+  private async recordMemory(
+    scope: MemoryScope,
+    m: { path: string; rest: string; userText: string; answer: string; engine: Engine; cwd: string; lang: Language },
+  ): Promise<void> {
+    const fallbackTitle = m.userText.trim().split('\n')[0]!.slice(0, 80);
+    const wrote = await this.d.memory.writePage(scope, { path: m.path, kind: 'conversation', title: fallbackTitle, abstract: m.userText.slice(0, 120), body: m.rest });
+    if (!wrote || !this.d.engines.isAvailable(m.engine)) return;
+    try {
+      const text = `${rt(m.lang, 'memoryUser')}: ${sanitizeForPrompt(m.userText, 600)}\n${rt(m.lang, 'memoryAssistant')}: ${sanitizeForPrompt(m.answer, 1200)}`;
+      const summary = await summarizeWith(this.d.engines, m.engine, text, { cwd: m.cwd, lang: m.lang });
+      if (!summary) return;
+      await this.d.memory.writePage(scope, { path: m.path, kind: 'conversation', title: summary.title, description: summary.description, abstract: summary.title, body: m.rest });
+    } catch (e) {
+      this.d.log.debug('memory summary failed', errMessage(e));
     }
   }
 

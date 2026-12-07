@@ -323,10 +323,86 @@ describe('ai-memory integration (PRD 5.7)', () => {
     await new Promise((r) => setTimeout(r, 10));
     const writes = t.transport.calls.filter((x) => x.name === 'memory_write_page');
     expect(writes).toHaveLength(2);
+    expect(writes.every((w) => !String(w.args.body).includes('> '))).toBe(true);
     expect(writes[0]!.args).toMatchObject({ kind: 'conversation', workspace: 'tarry', project: 'assistant' });
     expect(String(writes[0]!.args.body)).toContain('나는 아침형 인간이야');
     expect(String(writes[0]!.args.body)).toContain('좋아요');
     expect(String(writes[1]!.args.body)).toContain('다른 얘기');
+  });
+});
+
+describe('memory card summaries', () => {
+  const summarizing = (answer: string, summary: string | Error) =>
+    new FakeEngine('claude-code', (i, s) => {
+      if (i.prompt.includes('<conversation untrusted')) {
+        if (summary instanceof Error) throw summary;
+        s.appendText(summary);
+      } else s.appendText(answer);
+    });
+  const writesOf = (t: Awaited<ReturnType<typeof setup>>) => t.transport.calls.filter((x) => x.name === 'memory_write_page');
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+
+  it('stores the question right away, then rewrites the page with a model title and description from the same engine', async () => {
+    const e = summarizing('내일 회의는 오후 3시로 옮겼어요.', '{"title":"회의 시간 옮기기","description":"내일 아침 회의를 오후 3시로 옮겼어요."}');
+    const t = await setup({ engines: [e], memory: true });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '내일 아침에 있는 회의를 오후로 옮겨줄 수 있을까? 너무 일찍이라 힘들어' }), sig);
+    await settle();
+    const w = writesOf(t);
+    expect(w).toHaveLength(2);
+    expect(String(w[0]!.args.body)).toMatch(/^# 내일 아침에 있는 회의를/); // fallback: the question
+    expect(w[1]!.args.path).toBe(w[0]!.args.path);
+    expect(String(w[1]!.args.body)).toMatch(/^# 회의 시간 옮기기\n\n> 내일 아침 회의를 오후 3시로 옮겼어요\. ¶\n\n## 사용자\n/);
+    expect(String(w[1]!.args.body)).toContain('내일 회의는 오후 3시로 옮겼어요.');
+    expect(w[1]!.args.abstract).toBe('내일 아침 회의를 오후 3시로 옮겼어요.');
+    // the chat run itself, then one summary call to the same engine
+    expect(e.calls).toHaveLength(2);
+    expect(e.calls[1]!.mcp).toBeNull();
+  });
+
+  it('keeps the fallback page when the engine fails or answers nonsense', async () => {
+    for (const summary of [new Error('boom'), 'sorry, no JSON']) {
+      const t = await setup({ engines: [summarizing('응', summary)], memory: true });
+      const out = await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }), sig);
+      expect((out.result as any).message_id).toBeTruthy();
+      await settle();
+      expect(writesOf(t)).toHaveLength(1);
+    }
+  });
+
+  it('does not make the reply wait for the summary', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const e = new FakeEngine('claude-code', async (i, s) => {
+      if (i.prompt.includes('<conversation untrusted')) {
+        await gate;
+        s.appendText('{"title":"t","description":"d"}');
+      } else s.appendText('답');
+    });
+    const t = await setup({ engines: [e], memory: true });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '질문' }), sig); // resolves while the summary is still pending
+    expect(writesOf(t)).toHaveLength(1);
+    release();
+    await settle();
+    expect(writesOf(t)).toHaveLength(2);
+  });
+
+  it('summarizes in English for an English user', async () => {
+    const e = summarizing('Done.', '{"title":"Move the meeting","description":"Moved tomorrow\'s meeting to the afternoon."}');
+    const t = await setup({ engines: [e], memory: true });
+    t.db.seed('profiles', [{ id: USER, locale: 'en' }]);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'move my meeting' }), sig);
+    await settle();
+    expect(e.calls[1]!.prompt).toContain('Summarize the conversation');
+    expect(String(writesOf(t)[1]!.args.body)).toMatch(/^# Move the meeting\n\n> Moved/);
+  });
+
+  it('is not run when the user asked not to remember', async () => {
+    const e = summarizing('ok', '{"title":"t","description":"d"}');
+    const t = await setup({ engines: [e], memory: true });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이건 기억하지 마' }), sig);
+    await settle();
+    expect(writesOf(t)).toHaveLength(0);
+    expect(e.calls).toHaveLength(1);
   });
 });
 

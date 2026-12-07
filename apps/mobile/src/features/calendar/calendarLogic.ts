@@ -85,14 +85,60 @@ export function allDayByDay(events: CalendarEvent[], days: Date[]): CalendarEven
   return days.map((d) => eventsOnDay(events, d).filter((e) => e.all_day));
 }
 
-/** "2026년 5월 3일 – 9일" or "5월 27일 – 6월 2일" (same as PC). */
-export function weekRangeLabel(cursor: Date): string {
-  const days = weekDays(cursor);
-  const a = days[0]!;
-  const b = days[6]!;
+/** Mobile week view: this many day columns are on screen at once. */
+export const PAGE_DAYS = 4;
+/** The day strip spans 70 weeks: 8 back, 62 ahead (the synced event window is about -2 to +16 months). */
+export const STRIP_WEEKS_BACK = 8;
+export const STRIP_DAYS = 70 * 7;
+const DAY_MS = 86_400_000;
+
+/** First day (Sunday) of the scrolling strip for a given anchor. */
+export function stripStart(anchor: Date): Date {
+  return addDays(weekDays(anchor)[0]!, -7 * STRIP_WEEKS_BACK);
+}
+
+/** Highest first-visible index: a full page must stay inside the strip. */
+export const MAX_FIRST_INDEX = STRIP_DAYS - PAGE_DAYS;
+
+export function clampStripIndex(i: number): number {
+  return Math.min(Math.max(0, Math.round(i)), MAX_FIRST_INDEX);
+}
+
+/** Day index within the strip (DST-safe), clamped. */
+export function stripIndexOf(start: Date, day: Date): number {
+  return clampStripIndex((startOfDay(day).getTime() - startOfDay(start).getTime()) / DAY_MS);
+}
+
+export function dayAtIndex(start: Date, i: number): Date {
+  return addDays(startOfDay(start), i);
+}
+
+/** First visible column for a horizontal scroll offset (nearest day). */
+export function indexAtOffset(x: number, colWidth: number): number {
+  return colWidth > 0 ? clampStripIndex(x / colWidth) : 0;
+}
+
+export function visibleDays(start: Date, firstIndex: number, count = PAGE_DAYS): Date[] {
+  return Array.from({ length: count }, (_, k) => dayAtIndex(start, firstIndex + k));
+}
+
+/** Previous/next page of PAGE_DAYS days, kept inside the strip. */
+export function pageIndex(firstIndex: number, dir: 1 | -1): number {
+  return clampStripIndex(firstIndex + dir * PAGE_DAYS);
+}
+
+/** "2026년 5월 3일 – 9일" or "5월 27일 – 6월 2일": `count` days from `first`. */
+export function rangeLabel(first: Date, count: number): string {
+  const a = startOfDay(first);
+  const b = addDays(a, count - 1);
   return a.getMonth() === b.getMonth()
     ? t('time.weekRangeSameMonth', { year: a.getFullYear(), month: monthName(a.getMonth()), from: a.getDate(), to: b.getDate() })
     : t('time.weekRangeCrossMonth', { fromMonth: monthName(a.getMonth()), fromDay: a.getDate(), toMonth: monthName(b.getMonth()), toDay: b.getDate() });
+}
+
+/** The 7-day (Sun-first) week label of `cursor` (PC style). */
+export function weekRangeLabel(cursor: Date): string {
+  return rangeLabel(weekDays(cursor)[0]!, 7);
 }
 
 /** Gutter label: empty for 0시, otherwise 오전 N시 / 오후 N시. */

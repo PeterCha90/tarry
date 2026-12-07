@@ -32,6 +32,8 @@ export interface RegisterInit {
   targetDeviceIds: string[];
   /** When the object landed in R2 (ms); the 72 h TTL counts from here. */
   uploadedAtMs: number;
+  /** Keep the blob until the TTL even when every target acked (메모장 attachments). */
+  retain?: boolean;
 }
 
 interface State {
@@ -51,6 +53,8 @@ interface State {
   objectDeleted: boolean;
   mirrorDirty: boolean;
   attempts: number;
+  /** Optional: states written before this field existed read as false. */
+  retain?: boolean;
 }
 
 export type RegisterResult = { kind: 'ok'; info: TransferInfo } | { kind: 'conflict' };
@@ -137,9 +141,10 @@ export class TransferTracker extends DurableObject<Env> {
       objectDeleted: false,
       mirrorDirty: true,
       attempts: 0,
+      ...(init.retain ? { retain: true } : {}),
     };
     // Nobody else to deliver to: nothing to wait for, drop the object right away.
-    if (targets.every((d) => state.acked.includes(d))) this.markFinished(state, 'completed');
+    if (!state.retain && targets.every((d) => state.acked.includes(d))) this.markFinished(state, 'completed');
     this.save(state);
     await this.deleteObjectIfNeeded(state);
     await this.reschedule(state);
@@ -173,7 +178,7 @@ export class TransferTracker extends DurableObject<Env> {
     if (s.status === 'active' && !s.acked.includes(deviceId)) {
       s.acked.push(deviceId);
       s.mirrorDirty = true;
-      if (s.targets.every((d) => s.acked.includes(d))) this.markFinished(s, 'completed');
+      if (!s.retain && s.targets.every((d) => s.acked.includes(d))) this.markFinished(s, 'completed');
       this.save(s);
       await this.deleteObjectIfNeeded(s);
       await this.reschedule(s);

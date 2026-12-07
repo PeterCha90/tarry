@@ -8,6 +8,7 @@
 import {
   HEADER_FILE_NAME,
   HEADER_MIME_TYPE,
+  HEADER_RETAIN,
   HEADER_TARGET_DEVICES,
   type AckResult,
   type BackupInfo,
@@ -73,6 +74,8 @@ export interface UploadFileOptions {
   mimeType?: string;
   /** Only honoured by a relay running without Supabase (local dev); otherwise resolved server-side. */
   targetDeviceIds?: string[];
+  /** Keep the file on the relay until the 72 h TTL even after every device downloaded it (메모장). */
+  retain?: boolean;
   onProgress?: ProgressCallback;
   signal?: AbortSignal;
 }
@@ -168,6 +171,7 @@ export class RelayClient {
     if (opts.fileName) headers[HEADER_FILE_NAME] = encodeURIComponent(opts.fileName);
     if (opts.mimeType) headers[HEADER_MIME_TYPE] = opts.mimeType;
     if (opts.targetDeviceIds?.length) headers[HEADER_TARGET_DEVICES] = opts.targetDeviceIds.join(',');
+    if (opts.retain) headers[HEADER_RETAIN] = '1';
     return this.upload<TransferInfo>('/files', data, headers, opts);
   }
 

@@ -3,6 +3,7 @@ import { cleanFileName, HttpError, json, objectResponse, streamRequestToR2 } fro
 import {
   HEADER_FILE_NAME,
   HEADER_MIME_TYPE,
+  HEADER_RETAIN,
   HEADER_TARGET_DEVICES,
   MAX_FILE_BYTES,
   type RelayClaims,
@@ -53,6 +54,7 @@ export async function uploadFile(request: Request, env: Env, claims: RelayClaims
   const key = relayKey(claims.user_id, transferId);
   const fileName = cleanFileName(request.headers.get(HEADER_FILE_NAME));
   const mimeType = request.headers.get(HEADER_MIME_TYPE)?.slice(0, 255) || null;
+  const retain = request.headers.get(HEADER_RETAIN) === '1';
 
   const object = await streamRequestToR2(request, env.RELAY_BUCKET, key, maxBytes, {
     user_id: claims.user_id,
@@ -70,6 +72,7 @@ export async function uploadFile(request: Request, env: Env, claims: RelayClaims
       uploaderDeviceId: claims.device_id,
       targetDeviceIds: targets,
       uploadedAtMs: object.uploaded.getTime(),
+      retain,
     });
     if (result.kind !== 'ok') throw new Error('transfer id collision');
     return json(201, result.info);

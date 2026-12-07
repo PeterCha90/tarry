@@ -31,12 +31,19 @@ export interface KeyStore {
 /** Bytes or a Blob-like (anything with arrayBuffer()). */
 export type BinaryLike = Uint8Array | ArrayBuffer | { arrayBuffer(): Promise<ArrayBuffer>; size: number; type?: string };
 
+/** Upload progress: bytes sent so far, total bytes to send. */
+export type UploadProgressCallback = (sentBytes: number, totalBytes: number) => void;
+
 export interface RelayUploadInput {
   data: BinaryLike;
   fileName: string;
   mimeType?: string;
   /** Device that uploads (so the relay can exclude it from the ACK set). */
   uploaderDeviceId?: string;
+  /** Keep the file on the relay until its TTL even after every device downloaded it (메모장 attachments). */
+  retain?: boolean;
+  /** Optional upload progress, `sentBytes` of `totalBytes` (of the blob actually sent). Ignored by relays that cannot report it. */
+  onProgress?: UploadProgressCallback;
 }
 
 export interface RelayTransfer {

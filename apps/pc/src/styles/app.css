@@ -112,7 +112,7 @@
 .conv-empty { padding: 12px; }
 /* 메모장: the pin sits at the right end of the row (where other rows show delete), not on its own line */
 .conv-pin { width: 28px; height: 28px; margin-right: 4px; display: grid; place-items: center; color: var(--c-primary); flex: none; }
-.chat-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.chat-pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .chat-banner { padding: 0 28px 8px; }
 .chat-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: 88px 28px 8px; } /* room for the floating avatar at the very top; scrolled messages pass underneath it */
@@ -169,6 +169,10 @@
 .work-error { color: var(--tone-danger-fg); }
 .attach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--c-surface-sunken); border: 1px solid var(--c-border); font-size: 12px; }
+.attach-chip-btn { font: inherit; font-size: 12px; color: inherit; cursor: pointer; }
+.attach-chip-btn:hover:not(:disabled) { border-color: var(--c-primary); }
+.attach-chip-btn:disabled { cursor: default; }
+.attach-chip-btn.is-expired { opacity: 0.6; }
 .chip-x { border: 0; background: none; padding: 2px; color: var(--c-text-muted); display: grid; place-items: center; border-radius: 50%; }
 .chip-x:hover { color: var(--tone-danger-solid); }
 /* .msg-col shrink-wraps to the bubble text: give A2UI surfaces their own width instead of the bubble's */
@@ -183,6 +187,13 @@
 .suggestion { text-align: left; padding: 11px 16px; border-radius: 12px; border: 1px solid var(--c-border); background: var(--c-surface); transition: border-color var(--motion-fast, 120ms), transform var(--motion-fast, 120ms); }
 .suggestion:hover { border-color: var(--c-primary); transform: translateY(-1px); }
 .composer { padding: 8px 28px 16px; max-width: 876px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.attach-chip[data-uploading] { padding-right: 10px; }
+.upload-bar { position: relative; width: 84px; height: 6px; border-radius: 3px; background: var(--c-border); overflow: hidden; flex: none; }
+.upload-bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--c-primary); transition: width var(--motion-fast, 120ms) linear; }
+.upload-pct { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.drop-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--c-bg) 78%, transparent); border: 2px dashed var(--c-primary); border-radius: 18px; margin: 10px; }
+.drop-card { display: flex; align-items: center; gap: 10px; padding: 16px 26px; border-radius: 16px; background: var(--c-surface); border: 1px solid var(--c-primary); color: var(--c-primary-hover); font-weight: 600; box-shadow: var(--shadow-sm); animation: rise var(--motion-base, 200ms) cubic-bezier(0.2, 0.8, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .upload-bar-fill { transition: none; } .drop-card { animation: none; } }
 .composer-box { display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 8px 6px; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: 18px; box-shadow: var(--shadow-sm); transition: border-color var(--motion-fast, 120ms), box-shadow var(--motion-fast, 120ms); }
 .composer-box:focus-within { border-color: var(--c-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 20%, transparent); }
 .composer-input { flex: 1; border: 0; outline: none; resize: none; background: transparent; padding: 6px 4px; max-height: 180px; line-height: 22px; }
@@ -195,16 +206,12 @@
 
 /* ---- todo ---- */
 .paper-stack { --row: 46px; --margin-x: 52px; position: relative; isolation: isolate; max-width: 640px; margin: 18px auto 24px; }
-.paper-stack::before, .paper-stack::after { content: ''; position: absolute; inset: 0; border-radius: 3px; z-index: -1; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
-.paper-stack::before { background: var(--paper-back-1); transform: translate(-5px, 4px) rotate(-2.2deg); }
-.paper-stack::after { background: var(--paper-back-2); transform: translate(6px, 7px) rotate(1.6deg); z-index: -2; }
 .paper-sheet { position: relative; background-color: var(--paper-bg); color: var(--paper-text); border-radius: 3px; box-shadow: var(--paper-shadow); padding: 12px 0 0; display: flex; flex-direction: column;
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--row) - 1px), var(--paper-rule) calc(var(--row) - 1px), var(--paper-rule) var(--row));
   background-origin: content-box; background-clip: padding-box; background-repeat: no-repeat; }
 .paper-sheet::before { content: ''; position: absolute; top: 0; bottom: 0; left: var(--margin-x); width: 1.5px; background: var(--paper-margin); pointer-events: none; }
 .paper-tape { position: absolute; z-index: 2; top: -15px; left: 50%; width: 118px; height: 30px; margin-left: -59px; transform: rotate(-3deg); background: var(--paper-tape); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   clip-path: polygon(0 0, 100% 0, 98% 12%, 100% 25%, 98% 38%, 100% 50%, 98% 63%, 100% 75%, 98% 88%, 100% 100%, 0 100%, 2% 88%, 0 75%, 2% 63%, 0 50%, 2% 38%, 0 25%, 2% 12%); pointer-events: none; }
-.paper-clip { position: absolute; z-index: 3; top: -22px; right: 40px; color: var(--paper-clip); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18)); pointer-events: none; }
 .quick-add { display: flex; align-items: center; height: var(--row); color: var(--paper-text); position: relative; z-index: 1; }
 .quick-add-mark { width: var(--margin-x); flex: none; display: grid; place-items: center; color: var(--c-text-muted); }
 .quick-add:focus-within .quick-add-mark { color: var(--c-primary); }
@@ -318,7 +325,11 @@
 .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--tone-danger-solid); z-index: 3; pointer-events: none; }
 
 /* ---- memory ---- */
-.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; max-width: 860px; }
+/* One centered column for the search box and everything under it; same width as the Todo paper sheet */
+.memory-page { --memory-col: 640px; }
+.memory-page .toolbar > .grow,
+.memory-page .page-scroll > * { width: 100%; max-width: var(--memory-col); margin-left: auto; margin-right: auto; }
+.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .mem { display: flex; align-items: flex-start; gap: 14px; padding: 16px 12px 16px 18px; }
 .mem-icon { flex: none; width: 30px; height: 30px; margin-top: 1px; border-radius: 10px; display: grid; place-items: center; color: var(--c-primary); background: var(--c-surface-sunken); }
 .mem-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }

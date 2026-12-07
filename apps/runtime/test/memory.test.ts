@@ -11,7 +11,8 @@ class FakeTransport implements MemoryTransport {
   failTools = false;
   tools = [
     { name: 'memory_query', inputSchema: { properties: { query: {}, limit: {}, workspace: {}, project: {}, global: {} } } },
-    { name: 'memory_write_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, scope: {}, kind: {}, abstract: {}, body: {} } } }, // scope = global|profile only
+    { name: 'memory_write_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, scope: {}, kind: {}, abstract: {}, body: {}, expected_page_id: {} } } }, // scope = global|profile only
+    { name: 'memory_read_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, max_chars: {} } } },
     { name: 'memory_recent', inputSchema: { properties: { limit: {}, workspace: {}, project: {}, path_prefix: {} } } },
     { name: 'memory_delete_page', inputSchema: { properties: { workspace: {}, project: {}, path: {} } } },
     { name: 'memory_handoff_begin', inputSchema: { properties: { summary: {}, shared: {}, workspace: {}, project: {} } } },
@@ -190,6 +191,47 @@ describe('MemoryService', () => {
       global_hits: [{ workspace_name: 'tarry', project_name: 'assistant', path: 'conversations/2026-12-07/run-1.md', title: 'run-1', snippet: '…끊겨 있어요. &lt;mark&gt;피터&lt;/mark&gt;' }],
     });
     expect((await svc.search('피터', 5)).items[0]).toMatchObject({ title: '내 이름은 "피터"야', text: '…끊겨 있어요. <mark>피터</mark>' });
+  });
+
+  it('writes a model description under the H1 and reads it back from snippets (ai-memory does not return `abstract`)', async () => {
+    const { svc, t } = await ready();
+    const scope = { workspace: 'tarry', project: 'assistant' };
+    await svc.writePage(scope, { path: 'conversations/2026-12-07/r.md', title: '회의 옮기기', description: '내일 회의를 오후로 옮겼어요.', body: '## 사용자\n질문' });
+    expect(t.calls.at(-1)!.args).toMatchObject({ abstract: '내일 회의를 오후로 옮겼어요.', body: '# 회의 옮기기\n\n> 내일 회의를 오후로 옮겼어요. ¶\n\n## 사용자\n질문' });
+
+    t.responses.memory_recent = JSON.stringify({ hits: [{ path: 'conversations/2026-12-07/r.md', title: '회의 옮기기', snippet: '> 내일 회의를 오후로 옮겼어요. ¶ ## 사용자 질문', rank: 1796629533766932.0 }] });
+    expect((await svc.list(10, scope)).items[0]).toMatchObject({ title: '회의 옮기기', description: '내일 회의를 오후로 옮겼어요.' });
+    // a snippet that starts with the heading (search) is read the same way
+    t.responses.memory_query = JSON.stringify({ hits: [{ path: 'conversations/2026-12-07/r.md', title: '회의 옮기기', snippet: '# 회의 옮기기\n\n> 내일 회의를 <mark>오후</mark>로 옮겼어요. ¶\n' }] });
+    expect((await svc.search('오후', 5, scope)).items[0]).toMatchObject({ description: '내일 회의를 오후로 옮겼어요.' });
+    // pages without one have none
+    t.responses.memory_recent = JSON.stringify({ hits: [{ path: 'x.md', title: 'x', snippet: '## 사용자\n질문', rank: 1 }] });
+    expect((await svc.list(10, scope)).items[0]).not.toHaveProperty('description');
+  });
+
+  it('keeps a rewritten conversation page on the day of its conversation', async () => {
+    const { svc, t } = await ready();
+    t.responses.memory_recent = JSON.stringify({
+      hits: [
+        { path: 'conversations/2026-12-01/old.md', title: 't', snippet: 's', rank: 1796629533766932.0 }, // rewritten on 2026-12-07
+        { path: 'conversations/2026-12-05/mid.md', title: 't', snippet: 's', rank: 1796400000000000.0 },
+      ],
+    });
+    const r = await svc.list(10, { workspace: 'tarry', project: 'assistant' });
+    expect(r.items.map((i) => i.path!.split('/').at(-1))).toEqual(['mid.md', 'old.md']);
+    expect(r.items[1]!.updatedAt).toBe('2026-12-01T23:59:59.999Z');
+  });
+
+  it('reads a whole page back with its version id, and rewrites it only if nobody changed it', async () => {
+    const { svc, t } = await ready();
+    t.responses.memory_read_page = JSON.stringify({ path: 'conversations/d/r.md', page_id: 'p1', body: '## 사용자\n질문', frontmatter: { kind: 'conversation' } });
+    const page = await svc.readPage('tarry/my-app/conversations/d/r.md');
+    expect(t.calls.at(-1)).toEqual({ name: 'memory_read_page', args: { workspace: 'tarry', project: 'my-app', path: 'conversations/d/r.md', max_chars: 64000 } });
+    expect(page).toMatchObject({ scope: { workspace: 'tarry', project: 'my-app' }, path: 'conversations/d/r.md', body: '## 사용자\n질문', kind: 'conversation', pageId: 'p1', truncated: false });
+    await svc.writePage(page!.scope, { path: page!.path, body: page!.body, expectedPageId: page!.pageId });
+    expect(t.calls.at(-1)!.args).toMatchObject({ expected_page_id: 'p1' });
+    t.callTool = async () => Promise.reject(new Error('boom'));
+    expect(await svc.readPage('conversations/d/r.md')).toBeNull();
   });
 
   it('names a written page with an H1 so ai-memory does not title it with the file name', async () => {
