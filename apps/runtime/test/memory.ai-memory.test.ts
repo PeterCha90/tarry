@@ -74,4 +74,19 @@ describe.skipIf(!bin)('MemoryService against the real ai-memory binary', () => {
     expect((await svc.list(10)).items.filter((i) => i.path?.includes('conversations/'))).toEqual([]);
     expect((await svc.search('zebrafinch')).items).toEqual([]);
   });
+
+  it('returns a description written under the H1 in list and search, and a rewrite keeps the page', async () => {
+    const sc = svc.scope('Summaries');
+    const path = 'conversations/2026-12-01/s1.md';
+    expect(await svc.writePage(sc, { path, body: '## 사용자\n긴 질문 pelican', title: '긴 질문 pelican' })).toBe(true);
+    const page = await svc.readPage(`tarry/summaries/${path}`);
+    expect(page?.pageId).toBeTruthy();
+    expect(await svc.writePage(sc, { path, kind: 'conversation', title: '짧은 제목', description: '한 줄 설명이에요.', body: '## 사용자\n긴 질문 pelican', expectedPageId: page!.pageId })).toBe(true);
+    const listed = (await svc.list(10, sc)).items.find((i) => i.path?.endsWith(path))!;
+    expect(listed).toMatchObject({ title: '짧은 제목', description: '한 줄 설명이에요.' });
+    expect(listed.updatedAt!.slice(0, 10)).toBe('2026-12-01'); // dated by its conversation, not by the rewrite
+    const found = (await svc.search('pelican', 5)).items.find((i) => i.path?.endsWith(path))!;
+    expect(found).toMatchObject({ title: '짧은 제목', description: '한 줄 설명이에요.' });
+    await svc.deletePage(`tarry/summaries/${path}`);
+  });
 });

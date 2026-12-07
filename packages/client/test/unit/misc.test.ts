@@ -170,6 +170,13 @@ describe('memory api (MEM-6/7)', () => {
     expect(parseMemoryResult([{ path: 'p/a.md', title: '질문', text: '…기억(<mark>이름</mark>) 정보' }]).pages[0]?.excerpt).toBe('…기억(이름) 정보');
   });
 
+  it('shows the model-written description instead of the start of the page', () => {
+    const [page] = parseMemoryResult({
+      items: [{ path: 'tarry/assistant/conversations/2026-12-01/r.md', title: '회의 시간 옮기기', description: '내일 아침 회의를 오후 3시로 옮겼어요.', text: '> 내일 아침 회의를 오후 3시로 옮겼어요. ¶ ## 사용자 …' }],
+    }).pages;
+    expect(page).toMatchObject({ title: '회의 시간 옮기기', excerpt: '내일 아침 회의를 오후 3시로 옮겼어요.' });
+  });
+
   const online = new Date(Date.parse('2026-12-05T11:59:30Z')).toISOString();
 
   it('refuses while the Core is offline (no job is queued)', async () => {
