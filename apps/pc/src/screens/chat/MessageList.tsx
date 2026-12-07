@@ -1,9 +1,10 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
-import { memo, useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
 import type { ChatMessage, ToolCallSummary } from '../../data/ports';
 import { ENGINE_LABEL } from '../../lib/engines';
+import { toolStepsView } from '../../lib/toolSteps';
 import { formatBytes, formatTime } from '../../lib/format';
 import type { Engine } from '@tarry/shared';
 import { MarkdownText } from '@tarry/a2ui-react';
@@ -25,17 +26,42 @@ function observeRect(instance: Virtualizer<HTMLDivElement, Element>, cb: (r: { w
   return () => ro.disconnect();
 }
 
-function ToolCalls({ calls }: { calls: ToolCallSummary[] }) {
-  if (!calls.length) return null;
+function stepIcon(c: ToolCallSummary) {
+  if (c.status === 'running') return <span className="spinner" style={{ width: 11, height: 11 }} />;
+  return <Icon name={c.status === 'error' ? 'alert' : 'wrench'} size={12} />;
+}
+
+/** One quiet line while the agent works and has not started answering. */
+function WorkingLine({ latest }: { latest: string | null }) {
   return (
-    <ul className="tool-calls" aria-label="도구 실행">
-      {calls.map((c) => (
-        <li key={c.id} className={`tool-call tool-${c.status}`}>
-          {c.status === 'running' ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <Icon name={c.status === 'error' ? 'alert' : 'wrench'} size={13} />}
-          <span>{c.summary}</span>
-        </li>
-      ))}
-    </ul>
+    <p className="work-live" role="status">
+      <span className="spinner" style={{ width: 11, height: 11 }} aria-hidden="true" />
+      <span className="work-live-text">작업 중이에요{latest ? ` · ${latest}` : ''}</span>
+    </p>
+  );
+}
+
+/** Collapsed list of everything the agent did, under the final message. */
+function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]; label: string; defaultOpen: boolean; id: string }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const panel = `steps-${id}`;
+  return (
+    <div className="work-steps" data-open={open ? '' : undefined}>
+      <button type="button" className="work-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}>
+        <Icon name="chevron-right" size={13} className="work-chevron" />
+        <span>{label}</span>
+      </button>
+      {open && (
+        <ul id={panel} className="work-list" aria-label="작업 내역">
+          {calls.map((c) => (
+            <li key={c.id} className={`work-step work-${c.status}`} title={c.summary}>
+              {stepIcon(c)}
+              <span className="work-step-text">{c.summary}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -44,6 +70,7 @@ const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentNam
   const streaming = m.status === 'streaming';
   const native = useNative();
   const { theme } = useTheme();
+  const steps = isUser ? null : toolStepsView(m);
   return (
     <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}`} data-status={m.status}>
       <div className="msg-col">
@@ -53,7 +80,7 @@ const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentNam
             {m.engine && <span className="muted">{ENGINE_LABEL[m.engine as Engine] ?? m.engine}</span>}
           </div>
         )}
-        {!isUser && <ToolCalls calls={m.toolCalls} />}
+        {steps?.mode === 'live' && <WorkingLine latest={steps.latest} />}
         {(m.content || streaming || isUser) && (
           <div className={`bubble ${isUser ? 'bubble-user' : 'bubble-agent'}${streaming ? ' bubble-streaming' : ''}`}>
             {m.content
@@ -66,6 +93,7 @@ const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentNam
             {streaming && m.content && <span className="caret" aria-hidden="true" />}
           </div>
         )}
+        {steps?.mode === 'accordion' && <WorkSteps calls={m.toolCalls} label={steps.label} defaultOpen={steps.defaultOpen} id={m.id} />}
         {m.attachments.length > 0 && (
           <ul className="attach-list">
             {m.attachments.map((a) => (
@@ -84,11 +112,9 @@ const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentNam
   );
 });
 
-export function MessageList({ messages, agentName, onScrolled }: { messages: ChatMessage[]; agentName: string; /** true once the list is scrolled away from the top */ onScrolled?: (scrolled: boolean) => void }) {
+export function MessageList({ messages, agentName }: { messages: ChatMessage[]; agentName: string }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const onScrolledRef = useRef(onScrolled);
-  onScrolledRef.current = onScrolled;
 
   const virt = useVirtualizer({
     count: messages.length,
@@ -112,7 +138,6 @@ export function MessageList({ messages, agentName, onScrolled }: { messages: Cha
     if (!el) return;
     const onScroll = () => {
       stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      onScrolledRef.current?.(el.scrollTop > 24);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);

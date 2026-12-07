@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Engine } from '@tarry/shared';
-import { Badge, Banner, Button, Select, Spinner, StatusDot, Switch, errMessage, useToast } from '../../components/ui';
+import { Badge, Banner, Button, Spinner, StatusDot, Switch, errMessage, useToast } from '../../components/ui';
 import { useCoreStatus, useSettings, useAuth } from '../../data/hooks';
 import { useRuntimeView } from '../../data/live/LiveContext';
 import { useNative } from '../../data/provider';
@@ -105,17 +104,6 @@ export function CoreSection() {
             <Button size="sm" variant="primary" loading={busy === 'start'} onClick={() => void act('start', () => native.runtimeStart({ userId, engine: core.engine }), '런타임을 시작했어요')}>시작</Button>
           )}
         </div>
-      </div>
-
-      <div className="setting-row">
-        <div className="grow">
-          <strong>기본 엔진</strong>
-          <p className="muted small">채팅에서 따로 고르지 않으면 이 엔진을 써요.</p>
-        </div>
-        <Select aria-label="기본 엔진" className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
-          {core.availableEngines.length === 0 && <option value="">설치된 엔진 없음</option>}
-          {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
-        </Select>
       </div>
 
       <div className="setting-col">

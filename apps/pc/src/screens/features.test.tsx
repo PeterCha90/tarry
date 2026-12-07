@@ -10,6 +10,13 @@ describe('chat', () => {
     expect(await screen.findByTestId('a2ui-surface-slot')).toHaveTextContent('demo-todo-summary');
 
     await user.type(screen.getByLabelText('메시지 입력'), '금요일까지 보고서 쓰기 할 일 추가해줘{Enter}');
+    // work steps are tucked into a collapsed accordion under the answer
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).length).toBeGreaterThan(1));
+    const toggle = screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).at(-1)!;
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/할 일 '.*' 추가/)).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByText(/할 일 '.*' 추가/)).toBeInTheDocument();
     expect(await screen.findByText(/할 일을 추가했어요/)).toBeInTheDocument();
   });
@@ -36,9 +43,9 @@ describe('chat', () => {
     expect(await screen.findByText(/대기 중인 요청 1건/)).toBeInTheDocument();
   });
 
-  it('the engine picker lists detected engines and changes the engine', async () => {
-    const { user, client } = renderApp({ route: '/chat' });
-    const select = await screen.findByLabelText('엔진 선택');
+  it('the engine picker (now in Settings) lists detected engines and changes the engine', async () => {
+    const { user, client } = renderApp({ route: '/settings' });
+    const select = await screen.findByLabelText('AI 엔진', { selector: 'select' });
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Claude Code', 'Codex']);
     await user.selectOptions(select, 'codex');
     expect(client.core.getSnapshot().engine).toBe('codex');

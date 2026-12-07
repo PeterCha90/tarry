@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
+import type { Engine } from '@tarry/shared';
 import { EngineKeyField } from '../../components/EngineKeyField';
 import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
-import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Switch, useToast } from '../../components/ui';
+import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, useToast } from '../../components/ui';
 import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings, useSubscription } from '../../data/hooks';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { formatDateKo } from '../../lib/format';
@@ -52,6 +53,7 @@ export function SettingsScreen() {
         <div className="settings-main">
           <Section id="s-profile" icon="user" title="프로필" desc="모든 기기에 똑같이 보여요"><ProfileSection /></Section>
           <Section id="s-devices" icon="device" title="연동된 기기" desc="Core Device는 계정마다 한 대예요"><DevicesSection /></Section>
+          <Section id="s-engine" icon="sparkle" title="AI 엔진" desc="태리가 답할 때 쓰는 엔진이에요"><EngineSection /></Section>
           {core.isThisDeviceCore && <Section id="s-core" icon="power" title="Core PC" desc="이 PC에서 AI 에이전트가 일하는 방식이에요"><CoreSection /></Section>}
           <Section id="s-notify" icon="bell" title="알림 기본값" desc="마감이나 일정 앞에 이 시간만큼 먼저 알려드려요"><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title="엔진 API 키" desc="이 PC의 키체인에만 저장돼요"><ApiKeys /></Section>
@@ -73,6 +75,22 @@ export function SettingsScreen() {
           <Section id="s-account" icon="shield" title="계정"><AccountSection /></Section>
         </div>
       </div>
+    </div>
+  );
+}
+
+function EngineSection() {
+  const core = useCoreStatus();
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>사용할 엔진</strong>
+        <p className="muted small">태리가 답할 때 쓰는 엔진이에요. 이 PC에 설치된 엔진만 보여요.</p>
+      </div>
+      <Select aria-label="AI 엔진" className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
+        {core.availableEngines.length === 0 && <option value="">설치된 엔진 없음</option>}
+        {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
+      </Select>
     </div>
   );
 }
