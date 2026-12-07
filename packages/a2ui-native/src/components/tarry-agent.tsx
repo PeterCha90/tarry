@@ -6,6 +6,7 @@ import { engineName } from '../logic.js';
 import { textStyle, themedStyles, toneColors, monoFont } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
+import { useI18n } from '../i18n.js';
 
 const useStyles = themedStyles((t) => ({
   card: {
@@ -38,6 +39,7 @@ function Card({ children, label }: { children: ReactNode; label?: string }) {
 // ---- MemoryCard -------------------------------------------------------------
 
 export const MemoryCard = memo(function MemoryCard({ c }: NodeProps<'MemoryCard'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(c.id);
   const [armed, setArmed] = useUiState(c.id, 'forget', 'idle' as 'idle' | 'armed' | 'sent' | 'error');
@@ -55,29 +57,29 @@ export const MemoryCard = memo(function MemoryCard({ c }: NodeProps<'MemoryCard'
     <Card>
       <View style={s.row}>
         <IconGlyph name="sparkles" size={16} color={t.colors.primary} />
-        <Text style={s.title}>이걸 기억했어요</Text>
+        <Text style={s.title}>{tx.memoryRemembered}</Text>
       </View>
       <Text style={s.body}>{c.excerpt}</Text>
       <Text style={s.muted} numberOfLines={1}>
         {c.pagePath}
       </Text>
       {armed === 'sent' ? (
-        <Text style={[s.muted, { color: t.tones.success.fg }]}>잊도록 요청했어요</Text>
+        <Text style={[s.muted, { color: t.tones.success.fg }]}>{tx.forgetRequested}</Text>
       ) : (
         <View style={s.btnRow}>
-          <Touch onPress={edit} label="기억 수정" style={[s.btn, { borderColor: t.colors.borderStrong, backgroundColor: t.colors.surface }]}>
-            <Text style={s.btnText}>수정</Text>
+          <Touch onPress={edit} label={tx.editMemory} style={[s.btn, { borderColor: t.colors.borderStrong, backgroundColor: t.colors.surface }]}>
+            <Text style={s.btnText}>{tx.edit}</Text>
           </Touch>
           <Touch
             onPress={() => void forget()}
-            label={armed === 'armed' ? '정말 잊기, 한 번 더 누르면 삭제돼요' : '이 기억 잊기'}
+            label={armed === 'armed' ? tx.forgetArmedLabel : tx.forgetLabel}
             style={[s.btn, { borderColor: t.tones.danger.border, backgroundColor: armed === 'armed' ? t.tones.danger.solid : t.tones.danger.bg }]}
           >
-            <Text style={[s.btnText, { color: armed === 'armed' ? '#FFFFFF' : t.tones.danger.fg }]}>{armed === 'armed' ? '정말 잊을까요?' : '잊기'}</Text>
+            <Text style={[s.btnText, { color: armed === 'armed' ? '#FFFFFF' : t.tones.danger.fg }]}>{armed === 'armed' ? tx.forgetSure : tx.forget}</Text>
           </Touch>
         </View>
       )}
-      {armed === 'error' ? <Text style={[s.muted, { color: t.tones.danger.fg }]}>처리하지 못했어요. 다시 시도해 주세요</Text> : null}
+      {armed === 'error' ? <Text style={[s.muted, { color: t.tones.danger.fg }]}>{tx.actionFailed}</Text> : null}
     </Card>
   );
 });
@@ -85,9 +87,10 @@ export const MemoryCard = memo(function MemoryCard({ c }: NodeProps<'MemoryCard'
 // ---- HandoffCard --------------------------------------------------------------
 
 export const HandoffCard = memo(function HandoffCard({ c }: NodeProps<'HandoffCard'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   return (
-    <Card label={`${engineName(c.fromEngine)}에서 ${engineName(c.toEngine)}로 인수인계`}>
+    <Card label={tx.handoffLabel(engineName(c.fromEngine), engineName(c.toEngine))}>
       <View style={s.row}>
         <Text style={s.title}>{engineName(c.fromEngine)}</Text>
         <IconGlyph name="arrow-right" size={16} color={t.colors.textMuted} />
@@ -96,7 +99,7 @@ export const HandoffCard = memo(function HandoffCard({ c }: NodeProps<'HandoffCa
       <Text style={s.body}>{c.summary}</Text>
       {c.nextSteps.length > 0 ? (
         <View style={{ gap: spacing.xs }}>
-          <Text style={s.muted}>다음에 할 일</Text>
+          <Text style={s.muted}>{tx.nextSteps}</Text>
           {c.nextSteps.map((step, i) => (
             <View key={i} style={{ flexDirection: 'row', gap: spacing.sm }}>
               <Text style={[s.body, { minWidth: 18 }]}>{`${i + 1}.`}</Text>
@@ -112,23 +115,24 @@ export const HandoffCard = memo(function HandoffCard({ c }: NodeProps<'HandoffCa
 // ---- EngineStatus ----------------------------------------------------------------
 
 export const EngineStatus = memo(function EngineStatus({ c }: NodeProps<'EngineStatus'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const info = useProviderRead((p) => p.getEngineStatus?.(), [c.id]);
   if (!info) {
     return (
       <Card>
-        <Text style={s.muted}>엔진 상태를 확인할 수 없어요</Text>
+        <Text style={s.muted}>{tx.engineUnknown}</Text>
       </Card>
     );
   }
   return (
     <Card>
-      <View style={s.row} accessible accessibilityLabel={`Core PC ${info.coreOnline ? '온라인' : '오프라인'}`}>
+      <View style={s.row} accessible accessibilityLabel={tx.corePcLabel(info.coreOnline)}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: info.coreOnline ? t.status.online : t.status.offline }} />
-        <Text style={s.title}>{info.coreOnline ? 'Core PC 온라인' : 'Core PC 오프라인'}</Text>
+        <Text style={s.title}>{info.coreOnline ? tx.corePcOnline : tx.corePcOffline}</Text>
       </View>
       {info.engines.map((e) => (
-        <View key={e.id} style={s.row} accessible accessibilityLabel={`${engineName(e.id)} ${e.available ? '사용 가능' : '사용 불가'}`}>
+        <View key={e.id} style={s.row} accessible accessibilityLabel={tx.engineAvailability(engineName(e.id), e.available)}>
           <IconGlyph name={e.available ? 'success' : 'close'} size={14} color={e.available ? t.tones.success.solid : t.colors.textMuted} />
           <Text style={[s.body, !e.available ? { color: t.colors.textMuted } : null]}>{engineName(e.id)}</Text>
         </View>
@@ -140,22 +144,23 @@ export const EngineStatus = memo(function EngineStatus({ c }: NodeProps<'EngineS
 // ---- ToolCallSummary --------------------------------------------------------------------
 
 const CALL_STATUS = {
-  pending: { icon: 'clock', label: '대기', tone: 'neutral' },
-  running: { icon: 'refresh', label: '실행 중', tone: 'info' },
-  done: { icon: 'success', label: '완료', tone: 'success' },
-  error: { icon: 'error', label: '오류', tone: 'danger' },
+  pending: { icon: 'clock', label: 'callPending', tone: 'neutral' },
+  running: { icon: 'refresh', label: 'callRunning', tone: 'info' },
+  done: { icon: 'success', label: 'callDone', tone: 'success' },
+  error: { icon: 'error', label: 'callError', tone: 'danger' },
 } as const;
 
 export const ToolCallSummary = memo(function ToolCallSummary({ c }: NodeProps<'ToolCallSummary'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const [open, setOpen] = useUiState(c.id, 'open', false);
   const done = c.calls.filter((x) => x.status === 'done').length;
   const failed = c.calls.filter((x) => x.status === 'error').length;
   const running = c.calls.filter((x) => x.status === 'running' || x.status === 'pending').length;
-  const summary = `도구 ${c.calls.length}개 실행${running ? ` · 진행 중 ${running}` : ''}${failed ? ` · 오류 ${failed}` : ''}${!running && !failed ? ' · 모두 완료' : done && (running || failed) ? ` · 완료 ${done}` : ''}`;
+  const summary = tx.toolSummary(c.calls.length, running, failed, done);
   return (
     <View style={s.card}>
-      <Touch onPress={() => setOpen(!open)} label={`${summary}, ${open ? '펼침' : '접힘'}`} style={s.row}>
+      <Touch onPress={() => setOpen(!open)} label={tx.expandedState(summary, open)} style={s.row}>
         <IconGlyph name="bolt" size={14} color={failed ? t.tones.danger.solid : t.colors.textMuted} />
         <Text style={[s.muted, { flex: 1 }]}>{summary}</Text>
         <IconGlyph name={open ? 'chevron-up' : 'chevron-down'} size={16} color={t.colors.textMuted} />
@@ -198,6 +203,7 @@ export function classifyDiffLine(line: string): DiffLineKind {
 }
 
 export const DiffView = memo(function DiffView({ c }: NodeProps<'DiffView'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const lines = c.diff.replace(/\r\n?/g, '\n').split('\n');
   const stats = lines.reduce((acc, l) => {
@@ -205,7 +211,7 @@ export const DiffView = memo(function DiffView({ c }: NodeProps<'DiffView'>) {
     return { add: acc.add + (k === 'add' ? 1 : 0), del: acc.del + (k === 'del' ? 1 : 0) };
   }, { add: 0, del: 0 });
   return (
-    <View style={[s.card, { padding: 0, overflow: 'hidden', gap: 0 }]} accessible accessibilityLabel={`${c.filename} 변경: 추가 ${stats.add}줄, 삭제 ${stats.del}줄`}>
+    <View style={[s.card, { padding: 0, overflow: 'hidden', gap: 0 }]} accessible accessibilityLabel={tx.diffLabel(c.filename, stats.add, stats.del)}>
       <View style={[s.row, { padding: spacing.sm, backgroundColor: t.colors.surfaceRaised, justifyContent: 'space-between' }]}>
         <Text style={[s.body, { fontFamily: monoFont, fontSize: 13, flexShrink: 1 }]} numberOfLines={1}>
           {c.filename}
@@ -245,9 +251,9 @@ export const DiffView = memo(function DiffView({ c }: NodeProps<'DiffView'>) {
 type Decision = 'idle' | 'armed' | 'sending' | 'approved' | 'rejected' | 'error';
 
 const RISK = {
-  low: { tone: 'info', label: '낮은 위험' },
-  medium: { tone: 'warning', label: '주의' },
-  high: { tone: 'danger', label: '높은 위험' },
+  low: { tone: 'info', label: 'riskLow' },
+  medium: { tone: 'warning', label: 'riskMedium' },
+  high: { tone: 'danger', label: 'riskHigh' },
 } as const;
 
 /**
@@ -255,6 +261,7 @@ const RISK = {
  * `confirm.approve` / `confirm.reject` go to the host `onAction`. High risk needs a second tap.
  */
 export const ConfirmAction = memo(function ConfirmAction({ c }: NodeProps<'ConfirmAction'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(c.id);
   const [decision, setDecision] = useUiState<Decision>(c.id, 'decision', 'idle');
@@ -286,24 +293,24 @@ export const ConfirmAction = memo(function ConfirmAction({ c }: NodeProps<'Confi
       <View style={s.row}>
         <IconGlyph name={c.risk === 'low' ? 'info' : 'warning'} size={18} color={tone.solid} />
         <Text style={[s.title, { color: tone.fg, flex: 1 }]}>{c.title}</Text>
-        <Text style={[s.muted, { color: tone.fg }]}>{risk.label}</Text>
+        <Text style={[s.muted, { color: tone.fg }]}>{tx[risk.label]}</Text>
       </View>
       <Text style={[s.body, { color: tone.fg }]}>{c.description}</Text>
       {finished ? (
         <View style={s.row} accessible accessibilityLiveRegion="polite">
           <IconGlyph name={decision === 'approved' ? 'success' : 'close'} size={16} color={tone.solid} />
-          <Text style={[s.title, { color: tone.fg }]}>{decision === 'approved' ? '승인했어요' : '거절했어요'}</Text>
+          <Text style={[s.title, { color: tone.fg }]}>{decision === 'approved' ? tx.approved : tx.rejected}</Text>
         </View>
       ) : (
         <>
           {decision === 'armed' ? (
             <Text style={[s.muted, { color: tone.fg }]} accessibilityLiveRegion="polite">
-              되돌릴 수 없는 작업일 수 있어요. 한 번 더 눌러야 실행돼요.
+              {tx.irreversible}
             </Text>
           ) : null}
           {lastError ? (
             <Text style={[s.muted, { color: t.tones.danger.fg }]} accessibilityLiveRegion="polite">
-              처리하지 못했어요. 다시 시도해 주세요.
+              {tx.actionFailedDot}
             </Text>
           ) : null}
           <View style={s.btnRow}>
@@ -318,10 +325,10 @@ export const ConfirmAction = memo(function ConfirmAction({ c }: NodeProps<'Confi
             <Touch
               onPress={approve}
               disabled={busy}
-              label={decision === 'armed' ? `${c.confirm}, 한 번 더 눌러 확정` : c.confirm}
+              label={decision === 'armed' ? tx.confirmAgainLabel(c.confirm) : c.confirm}
               style={[s.btn, { backgroundColor: tone.solid, borderColor: tone.solid }]}
             >
-              <Text style={[s.btnText, { color: '#FFFFFF' }]}>{decision === 'armed' ? `${c.confirm} (한 번 더)` : c.confirm}</Text>
+              <Text style={[s.btnText, { color: '#FFFFFF' }]}>{decision === 'armed' ? tx.confirmAgain(c.confirm) : c.confirm}</Text>
             </Touch>
           </View>
         </>

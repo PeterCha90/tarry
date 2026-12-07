@@ -55,7 +55,7 @@ export function formatCell(value: unknown, format: Column['format'], lang: Langu
 }
 
 export function Table({ c }: { c: ComponentOf<'Table'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const allRows = useRows(c.rows);
   const limit = c.maxRows ?? allRows.length;
   const rows = allRows.slice(0, limit);
@@ -158,7 +158,7 @@ export function pageWindow(page: number, total: number): Array<number | 'gap'> {
 }
 
 export function Pagination({ c }: { c: ComponentOf<'Pagination'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const [rawPage, setPage] = useDynState<number>(c.page);
   const total = Math.max(1, c.total);
   const page = Math.min(total, Math.max(1, Math.round(rawPage ?? 1)));

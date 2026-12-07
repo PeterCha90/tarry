@@ -4,10 +4,7 @@ import {
   DEFAULT_REMINDER_OFFSETS_MIN,
   MAX_REMINDERS_PER_ITEM,
   canAddReminder,
-  formatDurationKo,
-  formatRemaining,
   offsetFromInput,
-  reminderOffsetLabel,
   type OffsetUnit,
 } from '@tarry/shared';
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
@@ -15,7 +12,7 @@ import { radius, spacing } from '@tarry/shared/tokens';
 import { monthGrid, parseMonth } from '../calendar.js';
 import { makeAction, useAction, useBind, useProviderRead, useRenderer, useUiState } from '../context.js';
 import {
-  WEEKDAY_LABELS,
+  weekdayLabels,
   addDays,
   formatBytes,
   formatDateKo,
@@ -32,6 +29,7 @@ import { textStyle, themedStyles, toneColors } from '../theme.js';
 import type { NodeProps, TarryDataProvider } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { DatePickerSheet } from './DatePickerSheet.js';
+import { dictionaries, durationLabel, offsetLabel, remainingLabel, useI18n, type Dict, type Language } from '../i18n.js';
 
 const useStyles = themedStyles((t) => ({
   card: {
@@ -104,9 +102,10 @@ function Notice({ text }: { text: string }) {
 }
 
 function LoadingBar() {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   return (
-    <View style={s.card} accessibilityLabel="불러오는 중" accessibilityRole="progressbar">
+    <View style={s.card} accessibilityLabel={tx.loading} accessibilityRole="progressbar">
       <View style={{ height: 14, borderRadius: 7, width: '70%', backgroundColor: t.colors.surfaceSunken }} />
       <View style={{ height: 14, borderRadius: 7, width: '45%', backgroundColor: t.colors.surfaceSunken }} />
     </View>
@@ -126,17 +125,18 @@ function useEntity<T>(read: (p: TarryDataProvider) => T | null | undefined, deps
 }
 
 function EntityGate<T>({ entity, noun, children }: { entity: Entity<T>; noun: string; children: (v: T) => ReactNode }) {
+  const { tx } = useI18n();
   if (entity.state === 'ready') return <>{children(entity.value)}</>;
   if (entity.state === 'loading') return <LoadingBar />;
-  if (entity.state === 'unavailable') return <Notice text={`${noun} 정보를 불러올 수 없어요`} />;
-  return <Notice text={`삭제되었거나 찾을 수 없는 ${noun}이에요`} />;
+  if (entity.state === 'unavailable') return <Notice text={tx.entityUnavailable(noun)} />;
+  return <Notice text={tx.entityMissing(noun)} />;
 }
 
-function dueLabel(todo: Todo, now: Date): string {
-  if (!todo.due_at) return '마감 없음';
+function dueLabel(todo: Todo, now: Date, lang: Language): string {
+  if (!todo.due_at) return dictionaries[lang].noDue;
   const d = new Date(todo.due_at);
-  const abs = `${formatDateKo(d, now)} ${formatTimeKo(d)}`;
-  return todo.done ? abs : `${abs} · ${formatRemaining(d.getTime() - now.getTime(), 'due')}`;
+  const abs = `${formatDateKo(d, now, lang)} ${formatTimeKo(d, lang)}`;
+  return todo.done ? abs : `${abs} · ${remainingLabel(d.getTime() - now.getTime(), 'due', lang)}`;
 }
 
 /** Keeps the time of day of the old due date; new dates default to 18:00. */
@@ -152,6 +152,7 @@ export function withDate(isoDate: string, previousDue: string | null): string {
 // ---------------------------------------------------------------------------
 
 function TodoItem({ todo, componentId, compact }: { todo: Todo; componentId: string; compact?: boolean }) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(componentId);
   const { provider } = useRenderer();
@@ -175,7 +176,7 @@ function TodoItem({ todo, componentId, compact }: { todo: Todo; componentId: str
   };
   return (
     <View style={[compact ? { paddingVertical: spacing.xs } : s.card, s.row, { alignItems: 'flex-start' }]}>
-      <Touch role="checkbox" checked={done} label={`${todo.title} 완료`} onPress={() => void toggle()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: -8, marginTop: -8 }}>
+      <Touch role="checkbox" checked={done} label={tx.todoDoneLabel(todo.title)} onPress={() => void toggle()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: -8, marginTop: -8 }}>
         <View
           style={{
             width: 24,
@@ -196,11 +197,11 @@ function TodoItem({ todo, componentId, compact }: { todo: Todo; componentId: str
         <View style={[s.row, { flexWrap: 'wrap' }]}>
           {categoryName ? <Text style={s.caption}>{categoryName}</Text> : null}
           {canEditDue ? (
-            <Touch onPress={() => setPickerOpen(true)} label={`마감일 수정: ${dueLabel(todo, now)}`} hitSlop={8}>
-              <Text style={[s.caption, { color: tone.fg }]}>{dueLabel({ ...todo, done }, now)}</Text>
+            <Touch onPress={() => setPickerOpen(true)} label={tx.editDueLabel(dueLabel(todo, now, lang))} hitSlop={8}>
+              <Text style={[s.caption, { color: tone.fg }]}>{dueLabel({ ...todo, done }, now, lang)}</Text>
             </Touch>
           ) : (
-            <Text style={[s.caption, { color: tone.fg }]}>{dueLabel({ ...todo, done }, now)}</Text>
+            <Text style={[s.caption, { color: tone.fg }]}>{dueLabel({ ...todo, done }, now, lang)}</Text>
           )}
         </View>
       </View>
@@ -208,7 +209,7 @@ function TodoItem({ todo, componentId, compact }: { todo: Todo; componentId: str
         <DatePickerSheet
           visible={pickerOpen}
           value={todo.due_at ? toIsoDate(new Date(todo.due_at)) : undefined}
-          title="마감일 수정"
+          title={tx.editDue}
           onClose={() => setPickerOpen(false)}
           onPick={(d) => {
             setPickerOpen(false);
@@ -225,29 +226,31 @@ function TodoItem({ todo, componentId, compact }: { todo: Todo; componentId: str
 }
 
 export const TodoCard = memo(function TodoCard({ c }: NodeProps<'TodoCard'>) {
+  const { tx } = useI18n();
   const entity = useEntity((p) => p.getTodo(c.todoId), [c.todoId]);
   return (
-    <EntityGate entity={entity} noun="할 일">
+    <EntityGate entity={entity} noun={tx.nounTodo}>
       {(todo) => <TodoItem todo={todo} componentId={c.id} />}
     </EntityGate>
   );
 });
 
-const FILTER_TITLE: Record<TodoFilter, string> = { today: '오늘 할 일', overdue: '마감이 지난 할 일', week: '이번 주 할 일', all: '전체 할 일' };
+const FILTER_TITLE = { today: 'filterToday', overdue: 'filterOverdue', week: 'filterWeek', all: 'filterAll' } as const satisfies Record<TodoFilter, keyof Dict>;
 
 export const TodoList = memo(function TodoList({ c }: NodeProps<'TodoList'>) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   const { provider } = useRenderer();
   const now = useNow(60_000);
   const todos = useProviderRead((p) => p.listTodos?.(c.categoryId ? { categoryId: c.categoryId } : {}), [c.categoryId]);
   const filter = c.filter ?? 'all';
   const shown = useMemo(() => (todos ? filterTodos(todos, filter, now, c.limit) : []), [todos, filter, now, c.limit]);
-  if (!provider?.listTodos) return <Notice text="할 일 목록을 불러올 수 없어요" />;
+  if (!provider?.listTodos) return <Notice text={tx.todoListUnavailable} />;
   if (!todos) return <LoadingBar />;
   return (
     <View style={s.card}>
-      <Text style={s.title} accessibilityRole="header">{`${FILTER_TITLE[filter]} ${shown.length}개`}</Text>
-      {shown.length === 0 ? <Text style={s.muted}>해당하는 할 일이 없어요</Text> : null}
+      <Text style={s.title} accessibilityRole="header">{tx.listTitleCount(tx[FILTER_TITLE[filter]], shown.length)}</Text>
+      {shown.length === 0 ? <Text style={s.muted}>{tx.todoNone}</Text> : null}
       {shown.map((todo) => (
         <TodoItem key={todo.id} todo={todo} componentId={c.id} compact />
       ))}
@@ -256,6 +259,7 @@ export const TodoList = memo(function TodoList({ c }: NodeProps<'TodoList'>) {
 });
 
 export const TodoQuickAdd = memo(function TodoQuickAdd({ c }: NodeProps<'TodoQuickAdd'>) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(c.id);
   const { provider } = useRenderer();
@@ -284,19 +288,19 @@ export const TodoQuickAdd = memo(function TodoQuickAdd({ c }: NodeProps<'TodoQui
       <View style={s.card} accessibilityLiveRegion="polite">
         <View style={s.row}>
           <IconGlyph name="success" size={16} color={t.tones.success.solid} />
-          <Text style={s.body}>{`"${title.trim()}" 할 일을 추가했어요`}</Text>
+          <Text style={s.body}>{tx.todoAdded(title.trim())}</Text>
         </View>
       </View>
     );
   }
   return (
     <View style={s.card}>
-      <Text style={s.muted}>이 할 일을 추가할까요?</Text>
-      <RNTextInput style={s.input} value={title} onChangeText={setTitle} placeholder="할 일 제목" placeholderTextColor={t.colors.textMuted} accessibilityLabel="할 일 제목" />
+      <Text style={s.muted}>{tx.todoAskAdd}</Text>
+      <RNTextInput style={s.input} value={title} onChangeText={setTitle} placeholder={tx.todoTitlePlaceholder} placeholderTextColor={t.colors.textMuted} accessibilityLabel={tx.todoTitlePlaceholder} />
       <View style={[s.row, { flexWrap: 'wrap' }]}>
-        <Touch onPress={() => setPickerOpen(true)} label={due ? `마감 ${formatDateKo(due)}` : '마감일 정하기'} style={s.chip}>
+        <Touch onPress={() => setPickerOpen(true)} label={due ? tx.dueWith(formatDateKo(due, undefined, lang)) : tx.pickDue} style={s.chip}>
           <IconGlyph name="calendar" size={13} color={t.colors.textMuted} />
-          <Text style={s.chipText}>{due ? formatDateKo(due) : '마감일 없음'}</Text>
+          <Text style={s.chipText}>{due ? formatDateKo(due, undefined, lang) : tx.noDueChip}</Text>
         </Touch>
         {categoryName ? (
           <View style={s.chip}>
@@ -304,19 +308,19 @@ export const TodoQuickAdd = memo(function TodoQuickAdd({ c }: NodeProps<'TodoQui
           </View>
         ) : null}
       </View>
-      {state === 'error' ? <Text style={[s.caption, { color: t.tones.danger.fg }]}>추가하지 못했어요. 다시 시도해 주세요.</Text> : null}
+      {state === 'error' ? <Text style={[s.caption, { color: t.tones.danger.fg }]}>{tx.addFailed}</Text> : null}
       <Touch
         onPress={() => void add()}
         disabled={title.trim() === '' || state === 'sending'}
-        label="할 일 추가"
+        label={tx.addTodo}
         style={[s.btn, { backgroundColor: t.colors.primary, borderColor: t.colors.primary }]}
       >
-        <Text style={[s.btnText, { color: t.colors.primaryText }]}>추가</Text>
+        <Text style={[s.btnText, { color: t.colors.primaryText }]}>{tx.add}</Text>
       </Touch>
       <DatePickerSheet
         visible={pickerOpen}
         value={due ? toIsoDate(due) : undefined}
-        title="마감일"
+        title={tx.dueTitle}
         onClose={() => setPickerOpen(false)}
         onPick={(d) => {
           setDueAt(withDate(d, dueAt ?? null));
@@ -336,6 +340,7 @@ export const TodoQuickAdd = memo(function TodoQuickAdd({ c }: NodeProps<'TodoQui
 // ---------------------------------------------------------------------------
 
 function BookmarkItem({ bookmark, componentId, compact }: { bookmark: Bookmark; componentId: string; compact?: boolean }) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(componentId);
   const { provider } = useRenderer();
@@ -355,7 +360,7 @@ function BookmarkItem({ bookmark, componentId, compact }: { bookmark: Bookmark; 
   };
   return (
     <View style={[compact ? { paddingVertical: spacing.xs } : s.card, { gap: spacing.sm }]}>
-      <Touch onPress={open} label={`${title}, ${hostOf(bookmark.url)}${read ? '' : ', 안 읽음'}`} role="link" style={[s.row, { alignItems: 'flex-start' }]}>
+      <Touch onPress={open} label={tx.bookmarkLabel(title, hostOf(bookmark.url), read)} role="link" style={[s.row, { alignItems: 'flex-start' }]}>
         {isHttps(bookmark.thumbnail) ? <RNImage source={{ uri: bookmark.thumbnail }} style={s.thumb} accessibilityIgnoresInvertColors /> : null}
         <View style={{ flex: 1, gap: 2 }}>
           <View style={s.row}>
@@ -375,9 +380,9 @@ function BookmarkItem({ bookmark, componentId, compact }: { bookmark: Bookmark; 
         </View>
       </Touch>
       {!read ? (
-        <Touch onPress={() => void markRead()} label={`${title} 읽음으로 표시`} style={[s.chip, { alignSelf: 'flex-start' }]}>
+        <Touch onPress={() => void markRead()} label={tx.markReadLabel(title)} style={[s.chip, { alignSelf: 'flex-start' }]}>
           <IconGlyph name="check" size={12} color={t.colors.textMuted} />
-          <Text style={s.chipText}>읽음 표시</Text>
+          <Text style={s.chipText}>{tx.markRead}</Text>
         </Touch>
       ) : null}
     </View>
@@ -385,25 +390,27 @@ function BookmarkItem({ bookmark, componentId, compact }: { bookmark: Bookmark; 
 }
 
 export const BookmarkCard = memo(function BookmarkCard({ c }: NodeProps<'BookmarkCard'>) {
+  const { tx } = useI18n();
   const entity = useEntity((p) => p.getBookmark(c.bookmarkId), [c.bookmarkId]);
   return (
-    <EntityGate entity={entity} noun="북마크">
+    <EntityGate entity={entity} noun={tx.nounBookmark}>
       {(b) => <BookmarkItem bookmark={b} componentId={c.id} />}
     </EntityGate>
   );
 });
 
 export const BookmarkList = memo(function BookmarkList({ c }: NodeProps<'BookmarkList'>) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   const { provider } = useRenderer();
   const list = useProviderRead((p) => p.listBookmarks?.(c.categoryId ? { categoryId: c.categoryId } : {}), [c.categoryId]);
   const shown = useMemo(() => (list ? filterBookmarks(list, c.unreadOnly, c.limit) : []), [list, c.unreadOnly, c.limit]);
-  if (!provider?.listBookmarks) return <Notice text="북마크 목록을 불러올 수 없어요" />;
+  if (!provider?.listBookmarks) return <Notice text={tx.bookmarkListUnavailable} />;
   if (!list) return <LoadingBar />;
   return (
     <View style={s.card}>
-      <Text style={s.title} accessibilityRole="header">{`${c.unreadOnly ? '안 읽은 북마크' : '북마크'} ${shown.length}개`}</Text>
-      {shown.length === 0 ? <Text style={s.muted}>보여줄 북마크가 없어요</Text> : null}
+      <Text style={s.title} accessibilityRole="header">{tx.listTitleCount(c.unreadOnly ? tx.unreadBookmarks : tx.bookmarks, shown.length)}</Text>
+      {shown.length === 0 ? <Text style={s.muted}>{tx.bookmarkNone}</Text> : null}
       {shown.map((b) => (
         <BookmarkItem key={b.id} bookmark={b} componentId={c.id} compact />
       ))}
@@ -443,12 +450,13 @@ export const LinkPreview = memo(function LinkPreview({ c }: NodeProps<'LinkPrevi
 // ---------------------------------------------------------------------------
 
 function ReminderSummary({ targetId }: { targetId: string }) {
+  const { tx, lang } = useI18n();
   const { s } = useStyles();
   const reminders = useProviderRead((p) => p.getReminders?.('event', targetId), [targetId]);
   if (!reminders || reminders.length === 0) return null;
-  const labels = [...reminders].sort((a, b) => b.offset_min - a.offset_min).map((r) => reminderOffsetLabel(r.offset_min));
+  const labels = [...reminders].sort((a, b) => b.offset_min - a.offset_min).map((r) => offsetLabel(r.offset_min, lang));
   return (
-    <View style={s.row} accessible accessibilityLabel={`알림 ${labels.join(', ')}`}>
+    <View style={s.row} accessible accessibilityLabel={`${tx.nounReminder} ${labels.join(', ')}`}>
       <IconGlyph name="bell" size={12} />
       <Text style={s.caption}>{labels.join(' · ')}</Text>
     </View>
@@ -456,12 +464,13 @@ function ReminderSummary({ targetId }: { targetId: string }) {
 }
 
 function EventItem({ event, componentId, compact, showDate }: { event: CalendarEvent; componentId: string; compact?: boolean; showDate?: boolean }) {
+  const { lang } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(componentId);
   const now = useNow(null);
   const start = new Date(event.start_at);
   const open = () => void run(makeAction('open.screen', { screen: 'calendar', eventId: event.id }));
-  const when = `${showDate ? `${formatDateKo(start, now)} ` : ''}${eventTimeLabel(event)}`;
+  const when = `${showDate ? `${formatDateKo(start, now, lang)} ` : ''}${eventTimeLabel(event, lang)}`;
   return (
     <Touch
       onPress={open}
@@ -487,22 +496,24 @@ function EventItem({ event, componentId, compact, showDate }: { event: CalendarE
 }
 
 export const EventCard = memo(function EventCard({ c }: NodeProps<'EventCard'>) {
+  const { tx } = useI18n();
   const entity = useEntity((p) => p.getEvent(c.eventId), [c.eventId]);
   return (
-    <EntityGate entity={entity} noun="일정">
+    <EntityGate entity={entity} noun={tx.nounEvent}>
       {(e) => <EventItem event={e} componentId={c.id} showDate />}
     </EntityGate>
   );
 });
 
 export const AgendaView = memo(function AgendaView({ c }: NodeProps<'AgendaView'>) {
+  const { tx, lang } = useI18n();
   const { s } = useStyles();
   const { provider } = useRenderer();
   const days = c.days ?? 1;
   const first = parseIsoDate(c.date) ?? startOfDay(new Date());
   const range = useMemo(() => ({ from: first.toISOString(), to: addDays(first, days).toISOString() }), [first.getTime(), days]); // eslint-disable-line react-hooks/exhaustive-deps
   const events = useProviderRead((p) => p.listEvents?.(range), [range.from, range.to]);
-  if (!provider?.listEvents) return <Notice text="일정을 불러올 수 없어요" />;
+  if (!provider?.listEvents) return <Notice text={tx.eventsUnavailable} />;
   if (!events) return <LoadingBar />;
   return (
     <View style={s.card} accessibilityRole="list">
@@ -512,9 +523,9 @@ export const AgendaView = memo(function AgendaView({ c }: NodeProps<'AgendaView'
         return (
           <View key={i}>
             <Text style={s.dayHeader} accessibilityRole="header">
-              {formatDateKo(day)}
+              {formatDateKo(day, undefined, lang)}
             </Text>
-            {list.length === 0 ? <Text style={s.caption}>일정이 없어요</Text> : null}
+            {list.length === 0 ? <Text style={s.caption}>{tx.noEvents}</Text> : null}
             {list.map((e) => (
               <EventItem key={e.id} event={e} componentId={c.id} compact />
             ))}
@@ -526,18 +537,19 @@ export const AgendaView = memo(function AgendaView({ c }: NodeProps<'AgendaView'
 });
 
 export const MiniCalendar = memo(function MiniCalendar({ c }: NodeProps<'MiniCalendar'>) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(c.id);
   const parsed = parseMonth(c.month);
   const highlights = useMemo(() => new Set(c.highlights ?? []), [c.highlights]);
   const today = new Date();
-  if (!parsed) return <Notice text={`월 형식을 읽을 수 없어요 (${c.month})`} />;
+  if (!parsed) return <Notice text={tx.monthUnreadable(c.month)} />;
   const weeks = monthGrid(parsed.year, parsed.month);
   return (
     <View style={s.card}>
-      <Text style={s.title} accessibilityRole="header">{`${parsed.year}년 ${parsed.month + 1}월`}</Text>
+      <Text style={s.title} accessibilityRole="header">{tx.monthTitle(parsed.year, parsed.month)}</Text>
       <View style={s.row}>
-        {WEEKDAY_LABELS.map((w) => (
+        {weekdayLabels(lang).map((w) => (
           <Text key={w} style={[s.caption, { flex: 1, textAlign: 'center' }]}>
             {w}
           </Text>
@@ -553,7 +565,7 @@ export const MiniCalendar = memo(function MiniCalendar({ c }: NodeProps<'MiniCal
               <Touch
                 key={key}
                 onPress={() => void run(makeAction('open.screen', { screen: 'calendar', date: key }))}
-                label={`${cell.date.getMonth() + 1}월 ${cell.date.getDate()}일${marked ? ', 일정 있음' : ''}`}
+                label={tx.dayWithEvent(cell.date.getMonth(), cell.date.getDate(), marked)}
                 style={[s.calCell, isToday ? { backgroundColor: t.colors.primarySubtle } : null]}
               >
                 <Text style={[s.body, !cell.inMonth ? { color: t.colors.borderStrong } : null, isToday ? { color: t.colors.primary, fontWeight: '700' } : null]}>
@@ -575,6 +587,7 @@ export interface SlotValue {
 }
 
 export const FreeSlotPicker = memo(function FreeSlotPicker({ c }: NodeProps<'FreeSlotPicker'>) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const run = useAction(c.id);
   const [value, setValue] = useBind<SlotValue>(c.bind);
@@ -596,20 +609,20 @@ export const FreeSlotPicker = memo(function FreeSlotPicker({ c }: NodeProps<'Fre
       <View style={s.card} accessibilityLiveRegion="polite">
         <View style={s.row}>
           <IconGlyph name="success" size={16} color={t.tones.success.solid} />
-          <Text style={s.body}>일정을 만들었어요</Text>
+          <Text style={s.body}>{tx.eventCreated}</Text>
         </View>
       </View>
     );
   }
   return (
     <View style={s.card}>
-      <Text style={s.muted}>비어 있는 시간을 골라 주세요</Text>
+      <Text style={s.muted}>{tx.pickFreeSlot}</Text>
       <View accessibilityRole="radiogroup">
         {c.slots.map((sl) => {
           const a = new Date(sl.start);
           const b = new Date(sl.end);
           const checked = selected === sl;
-          const text = `${formatDateKo(a, now)} ${formatTimeKo(a)} – ${formatTimeKo(b)}`;
+          const text = `${formatDateKo(a, now, lang)} ${formatTimeKo(a, lang)} – ${formatTimeKo(b, lang)}`;
           return (
             <Touch key={`${sl.start}-${sl.end}`} role="radio" checked={checked} selected={checked} label={text} onPress={() => setValue({ start: sl.start, end: sl.end })} style={[s.row, { minHeight: 44 }]}>
               <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: checked ? t.colors.primary : t.colors.borderStrong, alignItems: 'center', justifyContent: 'center' }}>
@@ -620,25 +633,26 @@ export const FreeSlotPicker = memo(function FreeSlotPicker({ c }: NodeProps<'Fre
           );
         })}
       </View>
-      {state === 'error' ? <Text style={[s.caption, { color: t.tones.danger.fg }]}>일정을 만들지 못했어요. 다시 시도해 주세요.</Text> : null}
+      {state === 'error' ? <Text style={[s.caption, { color: t.tones.danger.fg }]}>{tx.eventCreateFailed}</Text> : null}
       <Touch
         onPress={() => void create()}
         disabled={!selected || state === 'sending'}
-        label="이 시간으로 일정 만들기"
+        label={tx.createEventAtSlot}
         style={[s.btn, { backgroundColor: t.colors.primary, borderColor: t.colors.primary }]}
       >
-        <Text style={[s.btnText, { color: t.colors.primaryText }]}>이 시간으로 일정 만들기</Text>
+        <Text style={[s.btnText, { color: t.colors.primaryText }]}>{tx.createEventAtSlot}</Text>
       </Touch>
     </View>
   );
 });
 
 export const ConflictNotice = memo(function ConflictNotice({ c }: NodeProps<'ConflictNotice'>) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const { provider } = useRenderer();
   const key = c.eventIds.join('|');
   const events = useProviderRead((p) => c.eventIds.map((id) => p.getEvent(id)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!provider) return <Notice text="일정 정보를 불러올 수 없어요" />;
+  if (!provider) return <Notice text={tx.eventInfoUnavailable} />;
   if (!events || events.some((e) => e === undefined)) return <LoadingBar />;
   const found = events.filter((e): e is CalendarEvent => !!e);
   const tone = toneColors(t, 'warning');
@@ -648,11 +662,11 @@ export const ConflictNotice = memo(function ConflictNotice({ c }: NodeProps<'Con
     <View style={[s.card, { backgroundColor: tone.bg, borderColor: tone.border }]} accessibilityRole="alert">
       <View style={s.row}>
         <IconGlyph name="warning" size={18} color={tone.solid} />
-        <Text style={[s.title, { color: tone.fg }]}>{`일정 ${list.length}개가 겹쳐요`}</Text>
+        <Text style={[s.title, { color: tone.fg }]}>{tx.conflictCount(list.length)}</Text>
       </View>
       {list.map((e) => (
         <Text key={e.id} style={[s.body, { color: tone.fg }]}>
-          {`• ${e.title} (${formatDateKo(new Date(e.start_at))} ${eventTimeLabel(e)})`}
+          {`• ${e.title} (${formatDateKo(new Date(e.start_at), undefined, lang)} ${eventTimeLabel(e, lang)})`}
         </Text>
       ))}
     </View>
@@ -664,13 +678,14 @@ export const ConflictNotice = memo(function ConflictNotice({ c }: NodeProps<'Con
 // ---------------------------------------------------------------------------
 
 const PRESETS = [10, 30, 60, 120, 1440] as const;
-const UNITS: { unit: OffsetUnit; label: string }[] = [
-  { unit: 'minute', label: '분' },
-  { unit: 'hour', label: '시간' },
-  { unit: 'day', label: '일' },
+const UNITS: { unit: OffsetUnit; label: 'unitMinute' | 'unitHour' | 'unitDay' }[] = [
+  { unit: 'minute', label: 'unitMinute' },
+  { unit: 'hour', label: 'unitHour' },
+  { unit: 'day', label: 'unitDay' },
 ];
 
 export const ReminderEditor = memo(function ReminderEditor({ c }: NodeProps<'ReminderEditor'>) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const { provider } = useRenderer();
   const reminders = useProviderRead((p) => p.getReminders?.(c.targetType, c.targetId), [c.targetType, c.targetId]);
@@ -680,43 +695,43 @@ export const ReminderEditor = memo(function ReminderEditor({ c }: NodeProps<'Rem
   const list = useMemo(() => [...(reminders ?? [])].sort((a, b) => b.offset_min - a.offset_min), [reminders]);
   const editable = !!provider?.addReminder;
   const full = !canAddReminder(list.length);
-  const word = c.targetType === 'todo' ? '마감' : '시작';
+  const word = c.targetType === 'todo' ? tx.wordDue : tx.wordStart;
 
   const add = async (offset: number) => {
-    if (list.some((r) => r.offset_min === offset)) return setError('이미 있는 알림이에요');
-    if (full) return setError(`알림은 최대 ${MAX_REMINDERS_PER_ITEM}개까지 만들 수 있어요`);
+    if (list.some((r) => r.offset_min === offset)) return setError(tx.reminderExists);
+    if (full) return setError(tx.reminderMax(MAX_REMINDERS_PER_ITEM));
     setError(undefined);
     try {
       await provider?.addReminder?.(c.targetType, c.targetId, offset);
       setAmount('');
     } catch {
-      setError('알림을 저장하지 못했어요');
+      setError(tx.reminderSaveFailed);
     }
   };
   const addCustom = () => {
     const n = Number(amount);
     const offset = offsetFromInput(n, unit);
-    if (offset === null) return setError('0 이상의 정수를 입력해 주세요');
+    if (offset === null) return setError(tx.reminderInvalid);
     void add(offset);
   };
   const remove = async (id: string) => {
     try {
       await provider?.removeReminder?.(id);
     } catch {
-      setError('알림을 지우지 못했어요');
+      setError(tx.reminderRemoveFailed);
     }
   };
-  if (!provider?.getReminders) return <Notice text="알림 정보를 불러올 수 없어요" />;
+  if (!provider?.getReminders) return <Notice text={tx.reminderUnavailable} />;
   return (
     <View style={s.card}>
-      <Text style={s.title} accessibilityRole="header">{`알림 (${list.length}/${MAX_REMINDERS_PER_ITEM})`}</Text>
-      {list.length === 0 ? <Text style={s.muted}>{`설정된 알림이 없어요. 기본은 ${word} ${DEFAULT_REMINDER_OFFSETS_MIN.map(reminderOffsetLabel).join(', ')}예요.`}</Text> : null}
+      <Text style={s.title} accessibilityRole="header">{tx.remindersTitle(list.length, MAX_REMINDERS_PER_ITEM)}</Text>
+      {list.length === 0 ? <Text style={s.muted}>{tx.remindersNone(word, DEFAULT_REMINDER_OFFSETS_MIN.map((m) => offsetLabel(m, lang)).join(', '))}</Text> : null}
       {list.map((r) => (
         <View key={r.id} style={[s.row, { minHeight: 40 }]}>
           <IconGlyph name="bell" size={14} color={t.colors.textMuted} />
-          <Text style={[s.body, { flex: 1 }]}>{`${word} ${reminderOffsetLabel(r.offset_min)}`}</Text>
+          <Text style={[s.body, { flex: 1 }]}>{tx.reminderRow(word, offsetLabel(r.offset_min, lang))}</Text>
           {provider.removeReminder ? (
-            <Touch onPress={() => void remove(r.id)} label={`${reminderOffsetLabel(r.offset_min)} 알림 지우기`} hitSlop={10} style={{ padding: spacing.sm }}>
+            <Touch onPress={() => void remove(r.id)} label={tx.reminderRemoveLabel(offsetLabel(r.offset_min, lang))} hitSlop={10} style={{ padding: spacing.sm }}>
               <IconGlyph name="close" size={16} color={t.colors.textMuted} />
             </Touch>
           ) : null}
@@ -726,9 +741,9 @@ export const ReminderEditor = memo(function ReminderEditor({ c }: NodeProps<'Rem
         <>
           <View style={[s.row, { flexWrap: 'wrap' }]}>
             {PRESETS.filter((p) => !list.some((r) => r.offset_min === p)).map((p) => (
-              <Touch key={p} onPress={() => void add(p)} disabled={full} label={`${reminderOffsetLabel(p)} 알림 추가`} style={s.chip}>
+              <Touch key={p} onPress={() => void add(p)} disabled={full} label={tx.reminderAddLabel(offsetLabel(p, lang))} style={s.chip}>
                 <IconGlyph name="plus" size={11} color={t.colors.textMuted} />
-                <Text style={s.chipText}>{reminderOffsetLabel(p)}</Text>
+                <Text style={s.chipText}>{offsetLabel(p, lang)}</Text>
               </Touch>
             ))}
           </View>
@@ -738,20 +753,20 @@ export const ReminderEditor = memo(function ReminderEditor({ c }: NodeProps<'Rem
               value={amount}
               onChangeText={(v) => setAmount(v.replace(/\D/g, ''))}
               keyboardType="number-pad"
-              placeholder="직접"
+              placeholder={tx.customPlaceholder}
               placeholderTextColor={t.colors.textMuted}
-              accessibilityLabel="알림 간격 직접 입력"
+              accessibilityLabel={tx.customIntervalLabel}
             />
             {UNITS.map((u) => (
-              <Touch key={u.unit} role="radio" selected={unit === u.unit} checked={unit === u.unit} label={u.label} onPress={() => setUnit(u.unit)} style={[s.chip, unit === u.unit ? { backgroundColor: t.colors.primarySubtle, borderColor: t.colors.primary } : null]}>
-                <Text style={s.chipText}>{u.label}</Text>
+              <Touch key={u.unit} role="radio" selected={unit === u.unit} checked={unit === u.unit} label={tx[u.label]} onPress={() => setUnit(u.unit)} style={[s.chip, unit === u.unit ? { backgroundColor: t.colors.primarySubtle, borderColor: t.colors.primary } : null]}>
+                <Text style={s.chipText}>{tx[u.label]}</Text>
               </Touch>
             ))}
-            <Touch onPress={addCustom} disabled={amount === '' || full} label="직접 입력한 알림 추가" style={[s.chip, { backgroundColor: t.colors.primary, borderColor: t.colors.primary }]}>
-              <Text style={[s.chipText, { color: t.colors.primaryText, fontWeight: '600' }]}>추가</Text>
+            <Touch onPress={addCustom} disabled={amount === '' || full} label={tx.addCustomReminder} style={[s.chip, { backgroundColor: t.colors.primary, borderColor: t.colors.primary }]}>
+              <Text style={[s.chipText, { color: t.colors.primaryText, fontWeight: '600' }]}>{tx.add}</Text>
             </Touch>
           </View>
-          <Text style={s.caption}>{`직접 입력하면 ${word} 몇 분·시간·일 전에 알릴지 정할 수 있어요`}</Text>
+          <Text style={s.caption}>{tx.customHint(word)}</Text>
         </>
       ) : null}
       {error ? (
@@ -768,12 +783,13 @@ export const ReminderEditor = memo(function ReminderEditor({ c }: NodeProps<'Rem
 // ---------------------------------------------------------------------------
 
 export const FileCard = memo(function FileCard({ c }: NodeProps<'FileCard'>) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const { provider } = useRenderer();
   const now = useNow(60_000);
   const entity = useEntity((p) => p.getFileTransfer?.(c.transferId), [c.transferId]);
   return (
-    <EntityGate entity={entity} noun="파일">
+    <EntityGate entity={entity} noun={tx.nounFile}>
       {(f) => {
         const remainingMin = Math.floor((Date.parse(f.expires_at) - now.getTime()) / 60_000);
         const expired = remainingMin <= 0;
@@ -783,24 +799,24 @@ export const FileCard = memo(function FileCard({ c }: NodeProps<'FileCard'>) {
               <IconGlyph name="file" size={20} color={t.colors.textMuted} />
               <View style={{ flex: 1 }}>
                 <Text style={s.title} numberOfLines={1}>
-                  {f.file_name ?? '이름 없는 파일'}
+                  {f.file_name ?? tx.unnamedFile}
                 </Text>
                 <Text style={s.caption}>{formatBytes(f.size)}</Text>
               </View>
             </View>
             {f.target_device_ids.map((id, i) => {
               const got = f.acked_device_ids.includes(id);
-              const name = provider?.getDeviceName?.(id) ?? `기기 ${i + 1}`;
+              const name = provider?.getDeviceName?.(id) ?? tx.deviceN(i + 1);
               return (
-                <View key={id} style={s.row} accessible accessibilityLabel={`${name} ${got ? '받음' : '아직 못 받음'}`}>
+                <View key={id} style={s.row} accessible accessibilityLabel={tx.deviceStatus(name, got)}>
                   <IconGlyph name={got ? 'success' : 'clock'} size={13} color={got ? t.tones.success.solid : t.colors.textMuted} />
                   <Text style={[s.body, { flex: 1 }]}>{name}</Text>
-                  <Text style={[s.caption, got ? { color: t.tones.success.fg } : null]}>{got ? '받음' : '대기 중'}</Text>
+                  <Text style={[s.caption, got ? { color: t.tones.success.fg } : null]}>{got ? tx.received : tx.waiting}</Text>
                 </View>
               );
             })}
             <Text style={[s.caption, expired ? { color: t.tones.danger.fg } : null]}>
-              {expired ? '보관 기간이 끝났어요' : `${formatDurationKo(remainingMin)} 뒤에 만료돼요`}
+              {expired ? tx.retention : tx.expiresIn(durationLabel(remainingMin, lang))}
             </Text>
           </View>
         );
@@ -826,6 +842,7 @@ function BriefingSection({ title, children }: { title: string; children: ReactNo
 }
 
 export const DailyBriefing = memo(function DailyBriefing({ c }: NodeProps<'DailyBriefing'>) {
+  const { tx, lang } = useI18n();
   const { s } = useStyles();
   const { provider } = useRenderer();
   const now = useNow(60_000);
@@ -843,31 +860,31 @@ export const DailyBriefing = memo(function DailyBriefing({ c }: NodeProps<'Daily
   }, [todos, now, day.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
   const unread = useMemo(() => (bookmarks ? filterBookmarks(bookmarks, true, 5) : []), [bookmarks]);
 
-  if (!provider) return <Notice text="브리핑을 불러올 수 없어요" />;
-  const summary = `일정 ${dayEvents.length}개 · 마감 ${dueTodos.length}개 · 안 읽은 북마크 ${unread.length}개`;
+  if (!provider) return <Notice text={tx.briefingUnavailable} />;
+  const summary = tx.briefingSummary(dayEvents.length, dueTodos.length, unread.length);
   return (
     <View style={s.card}>
-      <Text style={s.title} accessibilityRole="header">{`${formatDateKo(day)} 브리핑`}</Text>
+      <Text style={s.title} accessibilityRole="header">{tx.briefingTitle(formatDateKo(day, undefined, lang))}</Text>
       <Text style={s.muted}>{summary}</Text>
       {provider.listEvents ? (
-        <BriefingSection title="일정">
-          {dayEvents.length === 0 ? <Text style={s.caption}>오늘은 일정이 없어요</Text> : null}
+        <BriefingSection title={tx.briefEvents}>
+          {dayEvents.length === 0 ? <Text style={s.caption}>{tx.briefNoEvents}</Text> : null}
           {dayEvents.map((e) => (
             <EventItem key={e.id} event={e} componentId={c.id} compact />
           ))}
         </BriefingSection>
       ) : null}
       {provider.listTodos ? (
-        <BriefingSection title="마감 할 일">
-          {dueTodos.length === 0 ? <Text style={s.caption}>마감인 할 일이 없어요</Text> : null}
+        <BriefingSection title={tx.briefDue}>
+          {dueTodos.length === 0 ? <Text style={s.caption}>{tx.briefNoDue}</Text> : null}
           {dueTodos.map((todo) => (
             <TodoItem key={todo.id} todo={todo} componentId={c.id} compact />
           ))}
         </BriefingSection>
       ) : null}
       {provider.listBookmarks ? (
-        <BriefingSection title="안 읽은 북마크">
-          {unread.length === 0 ? <Text style={s.caption}>안 읽은 북마크가 없어요</Text> : null}
+        <BriefingSection title={tx.briefUnread}>
+          {unread.length === 0 ? <Text style={s.caption}>{tx.briefNoUnread}</Text> : null}
           {unread.map((b) => (
             <BookmarkItem key={b.id} bookmark={b} componentId={c.id} compact />
           ))}

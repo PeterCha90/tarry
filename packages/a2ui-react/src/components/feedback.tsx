@@ -11,7 +11,7 @@ export function Banner({ c }: { c: ComponentOf<'Banner'> }) {
 }
 
 export function ProgressBar({ c }: { c: ComponentOf<'ProgressBar'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const raw = useDyn<number>(c.value);
   const value = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : 0;
   return <UiProgress value={value} label={c.label ?? tx.progress} hideLabel={!c.label} />;
@@ -26,7 +26,7 @@ export function Spinner({ c }: { c: ComponentOf<'Spinner'> }) {
 }
 
 export function Skeleton({ c }: { c: ComponentOf<'Skeleton'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const lines = c.lines ?? 3;
   return (
     <div className="a2-col a2-gap-sm" role="status" aria-busy="true" aria-label={tx.loading}>
@@ -59,7 +59,7 @@ export function formatClock(totalSeconds: number): string {
 }
 
 export function Timer({ c }: { c: ComponentOf<'Timer'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const now = useNow(1000);
   const target = parseDate(c.until ?? c.since);
   if (!target) return <span className="a2-muted">{tx.timeUnknown}</span>;
@@ -76,7 +76,7 @@ export function Timer({ c }: { c: ComponentOf<'Timer'> }) {
 }
 
 export function Stepper({ c }: { c: ComponentOf<'Stepper'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   return (
     <ol className="a2-stepper" aria-label={tx.steps}>
       {c.steps.map((s, i) => (

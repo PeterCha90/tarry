@@ -89,7 +89,7 @@ export function Code({ c }: { c: ComponentOf<'Code'> }) {
 }
 
 export function CodeBlock({ c }: { c: ComponentOf<'CodeBlock'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const code = str(useDyn(c.code));
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -117,7 +117,7 @@ export function CodeBlock({ c }: { c: ComponentOf<'CodeBlock'> }) {
 }
 
 export function Image({ c }: { c: ComponentOf<'Image'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const [failed, setFailed] = useState(false);
   const aspect = (c.aspect ?? '16:9').replace(':', ' / ');
   if (failed) {
@@ -139,7 +139,7 @@ export function Avatar({ c }: { c: ComponentOf<'Avatar'> }) {
 }
 
 export function AvatarGroup({ c }: { c: ComponentOf<'AvatarGroup'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const max = c.max ?? 4;
   const extra = c.people.length - max;
   return (
@@ -155,7 +155,7 @@ export function Badge({ c }: { c: ComponentOf<'Badge'> }) {
 }
 
 export function Chip({ c }: { c: ComponentOf<'Chip'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
   return (

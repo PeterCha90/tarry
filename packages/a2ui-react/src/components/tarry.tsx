@@ -111,7 +111,7 @@ function TodoRow({ todo, provider, nowMs }: { todo: Todo; provider: TarryDataPro
 }
 
 function DueEditor({ todo, provider }: { todo: Todo; provider: TarryDataProvider }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const id = useId();
   return (
     <span className="a2-due-edit">
@@ -130,7 +130,7 @@ function DueEditor({ todo, provider }: { todo: Todo; provider: TarryDataProvider
 }
 
 export function TodoCard({ c }: { c: ComponentOf<'TodoCard'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const provider = useProvider();
   const todo = useProviderValue(provider, (p) => p.getTodo(c.todoId), [c.todoId]);
   const now = useNow(60_000);
@@ -144,7 +144,7 @@ export function TodoCard({ c }: { c: ComponentOf<'TodoCard'> }) {
 }
 
 export function TodoList({ c }: { c: ComponentOf<'TodoList'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const provider = useProvider();
   const now = useNow(60_000);
   const filter = c.filter ?? 'all';
@@ -169,7 +169,7 @@ export function TodoList({ c }: { c: ComponentOf<'TodoList'> }) {
 }
 
 export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const provider = useProvider();
   const fire = useFireAction();
   const titleId = useId();
@@ -248,7 +248,7 @@ export function TodoQuickAdd({ c }: { c: ComponentOf<'TodoQuickAdd'> }) {
 // ---------------------------------------------------------------- bookmark
 
 function BookmarkRow({ bookmark, provider }: { bookmark: Bookmark; provider: TarryDataProvider }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const fire = useFireAction();
   const category = bookmark.category_id ? provider.getBookmarkCategory?.(bookmark.category_id) : undefined;
   const thumb = bookmark.thumbnail && /^https:\/\//i.test(bookmark.thumbnail) ? bookmark.thumbnail : undefined;
@@ -275,7 +275,7 @@ function BookmarkRow({ bookmark, provider }: { bookmark: Bookmark; provider: Tar
 }
 
 export function BookmarkCard({ c }: { c: ComponentOf<'BookmarkCard'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const provider = useProvider();
   const bookmark = useProviderValue(provider, (p) => p.getBookmark(c.bookmarkId), [c.bookmarkId]);
   if (!provider) return <Unavailable what={tx.whatBookmark} />;
@@ -288,7 +288,7 @@ export function BookmarkCard({ c }: { c: ComponentOf<'BookmarkCard'> }) {
 }
 
 export function BookmarkList({ c }: { c: ComponentOf<'BookmarkList'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const provider = useProvider();
   const list = useProviderValue(
     provider,
@@ -370,7 +370,7 @@ function EventBody({ event, provider, withEdit }: { event: CalendarEvent; provid
 }
 
 export function EventCard({ c }: { c: ComponentOf<'EventCard'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const provider = useProvider();
   const event = useProviderValue(provider, (p) => p.getEvent(c.eventId), [c.eventId]);
   if (!provider) return <Unavailable what={tx.whatEvent} />;
@@ -417,7 +417,7 @@ export function AgendaView({ c }: { c: ComponentOf<'AgendaView'> }) {
 }
 
 export function MiniCalendar({ c }: { c: ComponentOf<'MiniCalendar'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const [yearStr, monthStr] = c.month.split('-');
   const year = Number(yearStr);
   const month = Number(monthStr) - 1;
@@ -621,7 +621,7 @@ export function FileCard({ c }: { c: ComponentOf<'FileCard'> }) {
 }
 
 export function EngineStatus(_: { c: ComponentOf<'EngineStatus'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const provider = useProvider();
   const status = useProviderValue(provider, (p) => p.getEngineStatus?.(), []);
   if (!provider?.getEngineStatus || !status) return <Unavailable what={tx.whatEngine} />;
@@ -643,7 +643,7 @@ export function EngineStatus(_: { c: ComponentOf<'EngineStatus'> }) {
 }
 
 export function MemoryCard({ c }: { c: ComponentOf<'MemoryCard'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const fire = useFireAction();
   const [forgotten, setForgotten] = useState(false);
   return (
@@ -677,7 +677,7 @@ export function MemoryCard({ c }: { c: ComponentOf<'MemoryCard'> }) {
 }
 
 export function HandoffCard({ c }: { c: ComponentOf<'HandoffCard'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   return (
     <div className="a2-tarry-card a2-col a2-gap-sm">
       <div className="a2-row a2-gap-sm a2-align-center">
@@ -706,7 +706,7 @@ const CALL_STATUS = {
 } as const;
 
 export function ToolCallSummary({ c }: { c: ComponentOf<'ToolCallSummary'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const failed = c.calls.filter((x) => x.status === 'error').length;
   return (
     <div className="a2-tarry-card">
@@ -746,7 +746,7 @@ export function diffLines(diff: string): Array<{ kind: 'add' | 'del' | 'hunk' | 
 }
 
 export function DiffView({ c }: { c: ComponentOf<'DiffView'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const lines = diffLines(c.diff);
   return (
     <figure className="a2-codeblock a2-diff">
@@ -782,7 +782,7 @@ const RISK = {
  * no auto-focus, no timer, no keyboard shortcut. `high` risk shows the danger tone.
  */
 export function ConfirmAction({ c }: { c: ComponentOf<'ConfirmAction'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const fire = useFireAction();
   const titleId = useId();
   const descId = useId();

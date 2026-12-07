@@ -220,7 +220,7 @@ export function BarChart({ c }: { c: ComponentOf<'BarChart'> }) {
 }
 
 export function Histogram({ c }: { c: ComponentOf<'Histogram'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const a = useAxisStyle();
   const { theme } = useEnv();
   const raw = useRows(c.data);
@@ -246,7 +246,7 @@ export function Histogram({ c }: { c: ComponentOf<'Histogram'> }) {
 // ---------------------------------------------------------------- pie
 
 export function PieChart({ c }: { c: ComponentOf<'PieChart'> }) {
-  const { tx, lang } = useI18n();
+  const { tx } = useI18n();
   const a = useAxisStyle();
   const { theme } = useEnv();
   const raw = useRows(c.data);

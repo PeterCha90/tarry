@@ -8,6 +8,7 @@ import { RenderNode } from '../node.js';
 import { textStyle, themedStyles } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
+import { useI18n, type Language } from '../i18n.js';
 
 const PAGE_SIZE = 20;
 
@@ -37,11 +38,12 @@ const useStyles = themedStyles((t) => ({
 }));
 
 function ShowMore({ remaining, onPress }: { remaining: number; onPress: () => void }) {
+  const { tx } = useI18n();
   const { s } = useStyles();
   if (remaining <= 0) return null;
   return (
-    <Touch onPress={onPress} label={`${remaining}개 더 보기`} style={s.more}>
-      <Text style={s.moreText}>{`더 보기 (${remaining})`}</Text>
+    <Touch onPress={onPress} label={tx.showMoreLabel(remaining)} style={s.more}>
+      <Text style={s.moreText}>{tx.showMore(remaining)}</Text>
     </Touch>
   );
 }
@@ -69,26 +71,27 @@ export const List = memo(function List({ c, depth }: NodeProps<'List'>) {
 
 type Format = 'text' | 'number' | 'percent' | 'currency' | 'date' | 'badge' | 'bar';
 
-export function formatCell(value: unknown, format: Format): string {
+export function formatCell(value: unknown, format: Format, lang: Language = 'ko'): string {
   if (value === null || value === undefined) return '-';
   const n = typeof value === 'number' ? value : Number(value);
   switch (format) {
     case 'number':
-      return Number.isFinite(n) ? formatNumber(n) : displayValue(value);
+      return Number.isFinite(n) ? formatNumber(n) : displayValue(value, lang);
     case 'percent':
-      return Number.isFinite(n) ? `${formatNumber(n, 1)}%` : displayValue(value);
+      return Number.isFinite(n) ? `${formatNumber(n, 1)}%` : displayValue(value, lang);
     case 'currency':
-      return Number.isFinite(n) ? `${formatNumber(n, 0)}원` : displayValue(value);
+      return Number.isFinite(n) ? lang === 'en' ? `₩${formatNumber(n, 0)}` : `${formatNumber(n, 0)}원` : displayValue(value, lang);
     case 'date': {
       const d = parseDateLike(String(value));
-      return d ? formatDateKo(d) : displayValue(value);
+      return d ? formatDateKo(d, undefined, lang) : displayValue(value, lang);
     }
     default:
-      return displayValue(value);
+      return displayValue(value, lang);
   }
 }
 
 export const Table = memo(function Table({ c }: NodeProps<'Table'>) {
+  const { tx, lang } = useI18n();
   const { t, s } = useStyles();
   const raw = useDyn<unknown>(c.rows);
   const rows = useMemo(
@@ -108,7 +111,7 @@ export const Table = memo(function Table({ c }: NodeProps<'Table'>) {
     return out;
   }, [c.columns, rows]);
 
-  if (rows.length === 0) return <Text style={textStyle(t, 'label', { color: t.colors.textMuted })}>표시할 데이터가 없어요</Text>;
+  if (rows.length === 0) return <Text style={textStyle(t, 'label', { color: t.colors.textMuted })}>{tx.noData}</Text>;
   return (
     <View style={{ gap: spacing.xs }} accessibilityRole="list">
       <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
@@ -121,11 +124,11 @@ export const Table = memo(function Table({ c }: NodeProps<'Table'>) {
             ))}
           </View>
           {rows.slice(0, shown).map((row, ri) => (
-            <View key={ri} style={s.row} accessible accessibilityLabel={c.columns.map((col) => `${col.label} ${formatCell(row[col.key], col.format ?? 'text')}`).join(', ')}>
+            <View key={ri} style={s.row} accessible accessibilityLabel={c.columns.map((col) => `${col.label} ${formatCell(row[col.key], col.format ?? 'text', lang)}`).join(', ')}>
               {c.columns.map((col) => {
                 const fmt = col.format ?? 'text';
                 const align = col.align ?? (fmt === 'number' || fmt === 'currency' || fmt === 'percent' ? 'right' : 'left');
-                const text = formatCell(row[col.key], fmt);
+                const text = formatCell(row[col.key], fmt, lang);
                 return (
                   <View key={col.key} style={[s.cell, { width: colWidth }]}>
                     {fmt === 'badge' ? (
@@ -166,6 +169,7 @@ export const Table = memo(function Table({ c }: NodeProps<'Table'>) {
 type TreeNodeData = { label: string; children?: TreeNodeData[] };
 
 function TreeItem({ node, path, componentId, level }: { node: TreeNodeData; path: string; componentId: string; level: number }) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const [open, setOpen] = useUiState(componentId, `open:${path}`, level === 0);
   const hasChildren = !!node.children?.length;
@@ -174,7 +178,7 @@ function TreeItem({ node, path, componentId, level }: { node: TreeNodeData; path
       <Touch
         disabled={!hasChildren}
         onPress={() => setOpen(!open)}
-        label={hasChildren ? `${node.label}, ${open ? '펼침' : '접힘'}` : node.label}
+        label={hasChildren ? tx.nodeState(node.label, open) : node.label}
         style={[s.treeRow, { paddingLeft: level * spacing.lg }]}
       >
         <View style={{ width: 20, alignItems: 'center' }}>
@@ -212,6 +216,7 @@ export function pageWindow(page: number, totalPages: number, size = 5): number[]
 }
 
 export const Pagination = memo(function Pagination({ c }: NodeProps<'Pagination'>) {
+  const { tx } = useI18n();
   const { t, s } = useStyles();
   const { store, surfaceId } = useRenderer();
   const bound = useDyn<unknown>(c.page);
@@ -225,16 +230,16 @@ export const Pagination = memo(function Pagination({ c }: NodeProps<'Pagination'
     else setLocal(next);
   };
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs }} accessibilityRole="adjustable" accessibilityLabel={`${totalPages}쪽 중 ${page}쪽`}>
-      <Touch onPress={() => go(page - 1)} disabled={page <= 1} label="이전 쪽" style={s.pageBtn}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs }} accessibilityRole="adjustable" accessibilityLabel={tx.pageOf(totalPages, page)}>
+      <Touch onPress={() => go(page - 1)} disabled={page <= 1} label={tx.prevPage} style={s.pageBtn}>
         <IconGlyph name="chevron-left" size={18} color={t.colors.text} />
       </Touch>
       {pageWindow(page, totalPages).map((n) => (
-        <Touch key={n} onPress={() => go(n)} selected={n === page} label={`${n}쪽`} style={[s.pageBtn, n === page ? s.pageActive : null]}>
+        <Touch key={n} onPress={() => go(n)} selected={n === page} label={tx.pageN(n)} style={[s.pageBtn, n === page ? s.pageActive : null]}>
           <Text style={textStyle(t, 'label', { color: n === page ? t.colors.primaryText : t.colors.text, fontWeight: '600' })}>{n}</Text>
         </Touch>
       ))}
-      <Touch onPress={() => go(page + 1)} disabled={page >= totalPages} label="다음 쪽" style={s.pageBtn}>
+      <Touch onPress={() => go(page + 1)} disabled={page >= totalPages} label={tx.nextPage} style={s.pageBtn}>
         <IconGlyph name="chevron-right" size={18} color={t.colors.text} />
       </Touch>
     </View>
