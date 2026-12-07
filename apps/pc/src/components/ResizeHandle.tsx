@@ -32,7 +32,7 @@ export function ResizeHandle({ edge, label, value, fallback, onChange, min, max,
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture?.(e.pointerId); // absent in jsdom
     drag.current = { x: e.clientX, w: value, max: Math.min(max, value + growRoom()) };
     document.body.classList.add('is-col-resizing');
   };

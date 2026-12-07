@@ -105,6 +105,12 @@ await shot('chat-scrolled', `/chat?${IN}`, { height: 560 }, async (page) => {
 await shot('chat-steps-open', `/chat?${IN}`, {}, async (page) => {
   await page.locator('.work-toggle').first().click();
 });
+// editing one of my own messages in place
+await shot('chat-edit', `/chat?${IN}`, {}, async (page) => {
+  await page.locator('.bubble-row').first().hover();
+  await page.getByRole('button', { name: '메시지 수정' }).first().click();
+  await page.waitForTimeout(300);
+});
 // drag the column edges: list wider by 80px, sidebar wider by 40px
 await shot('chat-resized', `/chat?${IN}`, {}, async (page) => {
   for (const [name, dx] of [['대화 목록 너비', -80], ['사이드바 너비', 40]]) {
@@ -119,6 +125,14 @@ await shot('chat-resized', `/chat?${IN}`, {}, async (page) => {
   }
   const w = await page.evaluate(() => [localStorage.getItem('tarry.pc.sidebarWidth'), localStorage.getItem('tarry.pc.convsWidth')]);
   console.log('resized widths (sidebar, list):', w.join(', '));
+});
+// overlay scrollbar: scroll the message list and hover it so the thumb shows
+await shot('chat-scrollbar', `/chat?${IN}`, { height: 520 }, async (page) => {
+  const list = page.locator('.messages');
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight / 3));
+  const box = await list.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(300);
 });
 await shot('chat-streaming', `/chat?signedIn=1&core=online&stream=60`, {}, async (page) => {
   await page.getByLabel('메시지 입력').fill('https://tauri.app 나중에 볼래');
@@ -138,6 +152,12 @@ await shot('bookmark', `/bookmark?${IN}`);
 await shot('calendar-month', `/calendar?${IN}`);
 await shot('calendar-week', `/calendar?${IN}`, {}, async (page) => {
   await page.getByRole('radio', { name: '주' }).click();
+});
+await shot('calendar-multi', `/calendar?${IN}`);
+await shot('calendar-multi-dark', `/calendar?${IN}`, { scheme: 'dark' });
+await shot('calendar-reconnect', `/calendar?${IN}&listcal=0`);
+await shot('settings-calendars', `/settings?${IN}`, { height: 760 }, async (page) => {
+  await page.locator('#s-gcal').scrollIntoViewIfNeeded();
 });
 await shot('calendar-gate', `/calendar?signedIn=1&core=online&stream=0`);
 await shot('memory', `/memory?${IN}`);

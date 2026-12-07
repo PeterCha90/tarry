@@ -34,11 +34,17 @@ describe('week layout', () => {
   });
 
   it('keeps all-day events out of the timed grid and groups them per day', () => {
-    const e = ev('ad', at(DAY, 0), at(new Date(2026, 4, 8), 0), true);
+    // all-day rows are stored at 00:00 UTC of their dates, end exclusive (here 05-06 and 05-07)
+    const e = { id: 'ad', title: 'ad', all_day: true, start_at: '2026-05-06T00:00:00.000Z', end_at: '2026-05-08T00:00:00.000Z' } as CalendarEvent;
     expect(layoutDay([e], DAY)).toEqual([]);
     const days = weekDays(DAY);
     const rows = allDayByDay([e], days);
     expect(rows.map((r) => r.length)).toEqual([0, 0, 0, 1, 1, 0, 0]);
+  });
+
+  it('shows a one-day all-day event on that date only, in any time zone', () => {
+    const e = { id: 'b', title: 'b', all_day: true, start_at: '2026-05-06T00:00:00.000Z', end_at: '2026-05-07T00:00:00.000Z' } as CalendarEvent;
+    expect(allDayByDay([e], weekDays(DAY)).map((r) => r.length)).toEqual([0, 0, 0, 1, 0, 0, 0]);
   });
 });
 

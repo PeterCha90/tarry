@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { DEFAULT_REMINDER_OFFSETS_MIN, planReminders } from '@tarry/shared';
+import { allDayDates, allDayRange, DEFAULT_REMINDER_OFFSETS_MIN, planReminders } from '@tarry/shared';
 import { catalogOutline, renderUiInputSchema } from '@tarry/a2ui';
 import { errMessage } from '../log.js';
-import { normalizeDateTime } from '../time.js';
+import { normalizeDateTime, ymdInTz } from '../time.js';
 import { normalizeCategory, saveBookmark } from './bookmarks.js';
 import { defineTool, fail, ok, type ToolContext, type ToolDef } from './types.js';
 
@@ -18,6 +18,39 @@ function dt(ctx: ToolContext, value: string, field: string): { iso: string } | {
 }
 
 const json = (v: unknown) => JSON.stringify(v);
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const prevYmd = (ymd: string) => new Date(Date.parse(`${ymd}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Stored range of an all-day event (00:00 UTC of its dates, end exclusive: see @tarry/shared calendar). Dates are read in
+ * the user's time zone, so "2026-12-25" or "2026-12-25T00:00" in Seoul is the 25th, not the instant 12-24 15:00 UTC.
+ * `end` is the last day (inclusive); an end at local midnight is read as exclusive (the day before).
+ */
+function allDayArgs(ctx: ToolContext, start: string, end: string | undefined): { start_at: string; end_at: string } | { error: string } {
+  const dateOf = (value: string, field: string): { ymd: string; midnight: boolean } | { error: string } => {
+    const v = value.trim();
+    if (DATE_ONLY.test(v)) return { ymd: v, midnight: false };
+    const r = dt(ctx, v, field);
+    if ('error' in r) return r;
+    const ymd = ymdInTz(r.iso, ctx.timezone);
+    return { ymd, midnight: normalizeDateTime(`${ymd}T00:00:00`, ctx.timezone) === r.iso };
+  };
+  const s = dateOf(start, 'start_at');
+  if ('error' in s) return s;
+  let last = s.ymd;
+  if (end) {
+    const e = dateOf(end, 'end_at');
+    if ('error' in e) return e;
+    last = e.midnight && e.ymd > s.ymd ? prevYmd(e.ymd) : e.ymd;
+    if (last < s.ymd) return { error: 'end_at이 start_at보다 빨라요' };
+  }
+  try {
+    return allDayRange(s.ymd, last);
+  } catch {
+    return { error: `start_at: 날짜 형식을 이해하지 못했어요 (${start})` };
+  }
+}
 
 async function applyDefaultReminders(
   ctx: ToolContext,
@@ -172,7 +205,7 @@ const completeTodo = defineTool({
 const createEvent = defineTool({
   name: 'create_event',
   description:
-    '캘린더 일정을 만든다. end_at이 없으면 1시간짜리(종일이면 하루)로 만든다. "내일 3시 치과" 같은 표현은 현재 시각 기준으로 계산해서 start_at에 넣는다.',
+    '캘린더 일정을 만든다. end_at이 없으면 1시간짜리(종일이면 하루)로 만든다. "내일 3시 치과" 같은 표현은 현재 시각 기준으로 계산해서 start_at에 넣는다. 생일·기념일처럼 시간이 없는 일정은 all_day=true에 start_at을 날짜만(YYYY-MM-DD) 넣고, 여러 날이면 end_at에 마지막 날(포함)을 넣는다.',
   schema: z.object({
     title: z.string().trim().min(1).max(200),
     start_at: dateTimeArg,
@@ -182,6 +215,11 @@ const createEvent = defineTool({
     location: z.string().max(300).optional(),
   }),
   async handler(ctx, a) {
+    if (a.all_day) {
+      const range = allDayArgs(ctx, a.start_at, a.end_at);
+      if ('error' in range) return fail(range.error);
+      return await insertEvent(ctx, a, range.start_at, range.end_at);
+    }
     const s = dt(ctx, a.start_at, 'start_at');
     if ('error' in s) return fail(s.error);
     let endIso: string;
@@ -190,27 +228,44 @@ const createEvent = defineTool({
       if ('error' in e) return fail(e.error);
       endIso = e.iso;
     } else {
-      endIso = new Date(Date.parse(s.iso) + (a.all_day ? 24 * 3600_000 : 3600_000)).toISOString();
+      endIso = new Date(Date.parse(s.iso) + 3600_000).toISOString();
     }
     if (Date.parse(endIso) < Date.parse(s.iso)) return fail('end_at이 start_at보다 빨라요');
-    const { data, error } = await ctx.sb
-      .from('calendar_events')
-      .insert({
-        user_id: ctx.userId,
-        title: a.title,
-        start_at: s.iso,
-        end_at: endIso,
-        all_day: a.all_day,
-        description: a.description ?? null,
-        location: a.location ?? null,
-      })
-      .select('id,title,start_at,end_at')
-      .single();
-    if (error) return fail(`일정 저장 실패: ${error.message}`);
-    const reminders = await applyDefaultReminders(ctx, { type: 'event', id: data.id, at: s.iso, kind: 'start' });
-    return ok(json({ ...data, reminders }));
+    return await insertEvent(ctx, a, s.iso, endIso);
   },
 });
+
+async function insertEvent(
+  ctx: ToolContext,
+  a: { title: string; all_day: boolean; description?: string; location?: string },
+  startIso: string,
+  endIso: string,
+) {
+  const { data, error } = await ctx.sb
+    .from('calendar_events')
+    .insert({
+      user_id: ctx.userId,
+      title: a.title,
+      start_at: startIso,
+      end_at: endIso,
+      all_day: a.all_day,
+      description: a.description ?? null,
+      location: a.location ?? null,
+    })
+    .select('id,title,start_at,end_at,all_day')
+    .single();
+  if (error) return fail(`일정 저장 실패: ${error.message}`);
+  const reminders = await applyDefaultReminders(ctx, { type: 'event', id: data.id, at: startIso, kind: 'start' });
+  return ok(json({ ...forAgent(data), reminders }));
+}
+
+/** All-day events go to the agent as dates: their stored 00:00 UTC reads as 09:00 in Seoul. */
+function forAgent<T extends { all_day?: boolean | null; start_at: string; end_at: string }>(e: T) {
+  if (!e.all_day) return e;
+  const { start_at, end_at, ...rest } = e;
+  const { first, last } = allDayDates({ start_at, end_at });
+  return { ...rest, first_date: first, last_date: last };
+}
 
 const listEvents = defineTool({
   name: 'list_events',
@@ -230,7 +285,7 @@ const listEvents = defineTool({
       .order('start_at', { ascending: true })
       .limit(a.limit);
     if (error) return fail(`일정 조회 실패: ${error.message}`);
-    return ok(json({ count: data?.length ?? 0, events: data ?? [] }));
+    return ok(json({ count: data?.length ?? 0, events: (data ?? []).map(forAgent) }));
   },
 });
 

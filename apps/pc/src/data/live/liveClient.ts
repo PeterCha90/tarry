@@ -17,6 +17,7 @@ import {
   type Conversation,
   type Device,
   type Engine,
+  type GoogleCalendar,
   type Message,
   type Reminder,
   type ReminderDefaults,
@@ -160,6 +161,7 @@ export function toChatMessages(items: readonly ChatItem[], messages: readonly Me
       attachment_transfer_ids: it.attachmentTransferIds ?? [],
       created_at: ts,
       updated_at: base?.updated_at ?? ts,
+      edited_at: base?.edited_at ?? null,
       toolCalls: tools,
       attachments: (it.attachmentTransferIds ?? []).map((id) => transfers?.get(id) ?? { id, name: '첨부 파일', size: 0, mime: null }),
       surfaces: it.surfaces,
@@ -457,6 +459,22 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       });
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
     },
+    async editMessage(id, text) {
+      const key = [...qk.chat, 'pc'];
+      type Page = { messages: Message[] };
+      const snapshots = qc.getQueriesData<Page>({ queryKey: key });
+      const trimmed = text.trim();
+      qc.setQueriesData<Page>({ queryKey: key }, (old) =>
+        old ? { ...old, messages: old.messages.map((m) => (m.id === id ? { ...m, content: trimmed, edited_at: new Date().toISOString() } : m)) } : old,
+      );
+      try {
+        const row = await sdk.chat.editMessage(id, text);
+        qc.setQueriesData<Page>({ queryKey: key }, (old) => (old ? { ...old, messages: old.messages.map((m) => (m.id === id ? { ...m, ...row } : m)) } : old));
+      } catch (e) {
+        for (const [k, data] of snapshots) qc.setQueryData(k, data);
+        throw e;
+      }
+    },
     async cancel() {
       // The runtime has no cancel control yet (only switch_engine / reload_config / shutdown).
     },
@@ -581,15 +599,52 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   };
   const eventsQ = queryStore([...qk.calendar, 'pc-window'], () => sdk.calendar.list(calendarRange()));
   const googleQ = queryStore(qk.google, () => sdk.calendar.googleStatus());
+  const calendarsQ = queryStore(qk.calendars, () => sdk.calendar.calendars());
+  // calendar toggles flip the cached list first so the views react on the same frame; returns the undo
+  const patchCalendar = (calendarId: string, patch: Partial<GoogleCalendar>) => {
+    const prev = qc.getQueryData<GoogleCalendar[]>(qk.calendars);
+    if (prev) qc.setQueryData<GoogleCalendar[]>(qk.calendars, prev.map((c) => (c.calendar_id === calendarId ? { ...c, ...patch } : c)));
+    return () => {
+      if (prev) qc.setQueryData(qk.calendars, prev);
+    };
+  };
   const calendar: TarryClient['calendar'] = {
-    ...derived([eventsQ, googleQ], (e, g): CalendarState => ({
+    ...derived([eventsQ, googleQ, calendarsQ], (e, g, cs): CalendarState => ({
       events: e.data ?? [],
       googleConnected: g.data?.connected ?? false,
       googleEmail: g.data?.account?.google_email ?? null,
+      calendars: cs.data ?? [],
+      canListCalendars: g.data?.canListCalendars ?? true,
       loading: e.loading,
     })),
+    async setCalendarSelected(calendarId, selected) {
+      const undo = patchCalendar(calendarId, { selected });
+      try {
+        await sdk.calendar.setCalendarSelected(calendarId, selected);
+      } catch (e) {
+        undo();
+        throw e;
+      }
+      await invalidate(qk.calendar, qk.reminders);
+    },
+    async setCalendarHidden(calendarId, hidden) {
+      const undo = patchCalendar(calendarId, { hidden });
+      try {
+        await sdk.calendar.setCalendarHidden(calendarId, hidden);
+      } catch (e) {
+        undo();
+        throw e;
+      }
+    },
+    async syncNow() {
+      await sdk.calendar.syncNow();
+      await invalidate(qk.calendar, qk.reminders);
+    },
     async connectGoogle() {
       // tarry:// is registered by the deep-link plugin; the edge function redirects there after consent.
+      // a reconnect (e.g. to grant the calendar-list permission) is already "connected": wait for a NEW connection
+      const before = await sdk.calendar.googleStatus().catch(() => null);
+      const prevConnectedAt = before?.connected ? (before.account?.connected_at ?? null) : null;
       const url = await sdk.calendar.startGoogleOAuth('tarry://google-oauth');
       await nativeRaw.openExternal(url);
       // the consent happens in the browser: poll until the connection shows up (or give up after 3 minutes)
@@ -598,8 +653,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         await new Promise((r) => setTimeout(r, 3_000));
         await qc.invalidateQueries({ queryKey: qk.google });
         const s = await sdk.calendar.googleStatus().catch(() => null);
-        if (s?.connected) {
-          await invalidate(qk.calendar);
+        if (s?.connected && (prevConnectedAt === null || s.account?.connected_at !== prevConnectedAt)) {
+          await invalidate(qk.calendar, qk.google);
           return;
         }
       }
@@ -613,6 +668,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         allDay: draft.allDay,
         description: draft.description ?? null,
         location: draft.location ?? null,
+        calendarId: draft.calendarId,
       });
       await invalidate(qk.calendar, qk.reminders);
       return res.event;

@@ -10,6 +10,7 @@ import MemoryScreen from '@/app/memory';
 import ForceRelease from '@/app/force-release';
 import PairScreen from '@/app/pair';
 import TodoEdit from '@/app/todo-edit';
+import EventEdit from '@/app/event-edit';
 import ProfileScreen from '@/app/profile';
 import DevicesScreen from '@/app/devices';
 import { ReminderEditor } from '@/ui/ReminderEditor';
@@ -134,6 +135,20 @@ describe('todo', () => {
     expect(screen.queryByText('운동화 세탁')).toBeNull();
   });
 
+  it('sets a category from the row chip without opening the editor', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
+    const pushes = getMockRouter().push.mock.calls.length;
+    const milk = ports.todos.state.getSnapshot().todos.find((t) => t.title === '우유, 계란, 식빵 사기')!;
+    const life = ports.todos.state.getSnapshot().categories.find((c) => c.name === '개인')!;
+    await fireEvent.press(screen.getByTestId(`todo-category-${milk.id}`));
+    await fireEvent.press(await screen.findByTestId('todo-cat-개인'));
+    await waitFor(() => expect(ports.todos.state.getSnapshot().todos.find((t) => t.id === milk.id)?.category_id).toBe(life.id));
+    await fireEvent.press(screen.getByTestId(`todo-category-${milk.id}`));
+    await fireEvent.press(await screen.findByTestId('todo-cat-none'));
+    await waitFor(() => expect(ports.todos.state.getSnapshot().todos.find((t) => t.id === milk.id)?.category_id).toBeNull());
+    expect(getMockRouter().push.mock.calls.length).toBe(pushes);
+  });
+
   it('opens the editor from a row', async () => {
     const { ports } = await renderScreen(<TodoTab />);
     const first = ports.todos.state.getSnapshot().todos[0]!;
@@ -232,6 +247,88 @@ describe('calendar', () => {
     const before = screen.getByTestId('cal-title').props.children as string;
     await fireEvent.press(screen.getByTestId('cal-next'));
     expect(screen.getByTestId('cal-title').props.children).not.toBe(before);
+  });
+
+  it('saves an all-day event as its date (00:00 UTC, end exclusive), not the local time of the picker', async () => {
+    setMockParams({ date: new Date(2026, 11, 7).toISOString() });
+    const { ports } = await renderScreen(<EventEdit />, { googleConnected: true });
+    await fireEvent.changeText(screen.getByTestId('event-title-input'), '종일 테스트 일정');
+    await fireEvent(screen.getByTestId('all-day-switch'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('save-event'));
+    await waitFor(() => expect(ports.calendar.state.getSnapshot().events.some((e) => e.title === '종일 테스트 일정')).toBe(true));
+    const ev = ports.calendar.state.getSnapshot().events.find((e) => e.title === '종일 테스트 일정')!;
+    expect(ev).toMatchObject({ all_day: true, start_at: '2026-12-07T00:00:00.000Z', end_at: '2026-12-08T00:00:00.000Z' });
+  });
+});
+
+describe('google calendars (multi-calendar)', () => {
+  const WORK = 'work@group.calendar.google.com';
+  const HOLIDAY = 'ko.south_korea#holiday@group.v.calendar.google.com';
+
+  it('toggling a calendar off in Settings removes its events, on restores them', async () => {
+    const { ports } = await renderScreen(<SettingsTab />, { googleConnected: true });
+    const events = () => ports.calendar.state.getSnapshot().events;
+    expect(events().some((e) => e.calendar_id === WORK)).toBe(true);
+    expect(screen.getByText('읽기 전용')).toBeTruthy();
+    await fireEvent(screen.getByTestId(`calendar-toggle-${WORK}`), 'valueChange', false);
+    await waitFor(() => expect(events().some((e) => e.calendar_id === WORK)).toBe(false));
+    expect(events().some((e) => e.calendar_id === 'primary')).toBe(true);
+    await fireEvent(screen.getByTestId(`calendar-toggle-${WORK}`), 'valueChange', true);
+    await waitFor(() => expect(events().some((e) => e.calendar_id === WORK)).toBe(true));
+  });
+
+  it('hides a calendar from the Calendar tab filter (view only, still synced); the primary calendar stays locked', async () => {
+    const { ports } = await renderScreen(<CalendarTab />, { googleConnected: true });
+    const holiday = () => ports.calendar.state.getSnapshot().calendars.find((c) => c.calendar_id === HOLIDAY)!;
+    await fireEvent.press(screen.getByTestId('calendar-filter'));
+    expect(screen.getByTestId('calendar-filter-primary').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId(`calendar-filter-${HOLIDAY}`));
+    await waitFor(() => expect(holiday()).toMatchObject({ hidden: true, selected: true }));
+    expect(screen.getByTestId(`calendar-filter-${HOLIDAY}`).props.accessibilityState.checked).toBe(false);
+    expect(ports.calendar.state.getSnapshot().events.some((e) => e.calendar_id === HOLIDAY)).toBe(true);
+    await fireEvent.press(screen.getByTestId(`calendar-filter-${HOLIDAY}`));
+    await waitFor(() => expect(holiday().hidden).toBe(false));
+  });
+
+  it('syncs now with a toast', async () => {
+    await renderScreen(<SettingsTab />, { googleConnected: true });
+    await fireEvent.press(screen.getByTestId('sync-now'));
+    expect(await screen.findByText('캘린더를 동기화했어요')).toBeTruthy();
+  });
+
+  it('opens a reader-calendar event read-only (no save / delete)', async () => {
+    setMockParams({});
+    const { ports } = await renderScreen(<EventEdit />, { googleConnected: true });
+    const holiday = ports.calendar.state.getSnapshot().events.find((e) => e.calendar_id === HOLIDAY)!;
+    setMockParams({ id: holiday.id });
+    // re-render the screen with the id param (the mock router params are read on render)
+    await act(async () => {
+      await ports.calendar.syncNow();
+    });
+    expect(await screen.findByTestId('event-readonly-note')).toBeTruthy();
+    expect(screen.getByText('읽기 전용 캘린더라 태리에서 바꿀 수 없어요')).toBeTruthy();
+    expect(screen.queryByTestId('save-event')).toBeNull();
+    expect(screen.queryByTestId('delete-event')).toBeNull();
+    expect(screen.getByTestId('event-title-input').props.editable).toBe(false);
+  });
+
+  it('saves a new event to the chosen calendar', async () => {
+    setMockParams({ date: new Date(2026, 11, 7).toISOString() });
+    const { ports } = await renderScreen(<EventEdit />, { googleConnected: true });
+    expect(screen.queryByTestId(`calendar-chip-${HOLIDAY}`)).toBeNull(); // read-only calendars are not offered
+    await fireEvent.press(screen.getByTestId(`calendar-chip-${WORK}`));
+    await fireEvent.changeText(screen.getByTestId('event-title-input'), '회사 일정');
+    await fireEvent.press(screen.getByTestId('save-event'));
+    await waitFor(() => expect(ports.calendar.state.getSnapshot().events.some((e) => e.title === '회사 일정')).toBe(true));
+    expect(ports.calendar.state.getSnapshot().events.find((e) => e.title === '회사 일정')!.calendar_id).toBe(WORK);
+  });
+
+  it('shows the reconnect banner when the calendar-list permission is missing', async () => {
+    const { ports } = await renderScreen(<CalendarTab />, { googleConnected: true, canListCalendars: false });
+    expect(screen.getByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('reconnect-google'));
+    await waitFor(() => expect(ports.calendar.state.getSnapshot().canListCalendars).toBe(true));
+    await waitFor(() => expect(screen.queryByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).toBeNull());
   });
 });
 

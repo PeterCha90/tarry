@@ -20,6 +20,7 @@ import {
   type AgentJob,
   type Bookmark,
   type CalendarEvent,
+  type GoogleCalendar,
   type Conversation,
   type Device,
   type Message,
@@ -162,6 +163,15 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const conversationsQ = queryStore<Conversation[]>(qc, { queryKey: qk.conversations, queryFn: loadConversations });
   const pendingJobsQ = queryStore<AgentJob[]>(qc, { queryKey: [...qk.jobs, 'pending'], queryFn: () => client.jobs.listPending() });
   const googleQ = queryStore(qc, { queryKey: qk.google, queryFn: () => client.calendar.googleStatus() });
+  const calendarsQ = queryStore<GoogleCalendar[]>(qc, { queryKey: qk.calendars, queryFn: () => client.calendar.calendars() });
+  // calendar toggles flip the cached list first so the views react on the same frame; returns the undo
+  const patchCalendar = (calendarId: string, patch: Partial<GoogleCalendar>) => {
+    const prev = qc.getQueryData<GoogleCalendar[]>(qk.calendars);
+    if (prev) qc.setQueryData<GoogleCalendar[]>(qk.calendars, prev.map((c) => (c.calendar_id === calendarId ? { ...c, ...patch } : c)));
+    return () => {
+      if (prev) qc.setQueryData(qk.calendars, prev);
+    };
+  };
   const reminderDefaultsQ = queryStore<ReminderDefaults>(qc, { queryKey: qk.reminderDefaults, queryFn: () => client.reminders.getDefaults() });
   const allRemindersQ = queryStore<Reminder[]>(qc, {
     queryKey: [...qk.reminders, 'all'],
@@ -266,7 +276,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const messageStores = new Map<string, Store<ChatMessage[]>>();
   let ensuring: Promise<Conversation> | null = null;
 
-  const mapItem = (item: ChatItem, jobs: readonly AgentJob[]): ChatMessage => {
+  const mapItem = (item: ChatItem, jobs: readonly AgentJob[], rows: readonly Message[] = []): ChatMessage => {
+    const editedAt = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId)?.edited_at ?? null : null;
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
     if (attachments.length === 0 && item.attachmentTransferIds?.length) {
       // 메모장 notes keep their files on the message itself (no job)
@@ -293,6 +304,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       surfaceIds: item.surfaceIds,
       surfaces: item.surfaces,
       delivery: item.delivery === 'queued' ? 'queued' : item.delivery === 'failed' ? 'failed' : 'sent',
+      ...(editedAt ? { editedAt } : {}),
     };
   };
 
@@ -327,7 +339,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       const byMessage = new Map<string, UiSurface[]>();
       for (const row of data?.surfaces ?? []) byMessage.set(row.message_id, [...(byMessage.get(row.message_id) ?? []), row]);
       const mapped = items.map((item) => {
-        const msg = mapItem(item, jobs);
+        const msg = mapItem(item, jobs, data?.messages ?? []);
         const rows = item.messageId ? byMessage.get(item.messageId) : undefined;
         if (rows && item.surfaces) {
           const sig = rows.map((r) => `${r.id}:${r.updated_at}`).join('|');
@@ -393,10 +405,17 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   };
   const win = calendarWindow();
   const eventsQ = queryStore<CalendarEvent[]>(qc, { queryKey: qk.events(win.from, win.to), queryFn: () => client.calendar.list(win) });
-  const calendarState = derive<CalendarState>([googleQ, eventsQ], ([g, e]) => {
-    const gs = g as Snap<{ account: CalendarState['google'] }>;
+  const calendarState = derive<CalendarState>([googleQ, eventsQ, calendarsQ], ([g, e, c]) => {
+    const gs = g as Snap<{ account: CalendarState['google']; canListCalendars: boolean }>;
     const es = e as Snap<CalendarEvent[]>;
-    return { loading: gs.loading || (gs.data?.account ? es.loading : false), google: gs.data?.account ?? null, events: es.data ?? (EMPTY as CalendarEvent[]) };
+    const cs = c as Snap<GoogleCalendar[]>;
+    return {
+      loading: gs.loading || (gs.data?.account ? es.loading : false),
+      google: gs.data?.account ?? null,
+      events: es.data ?? (EMPTY as CalendarEvent[]),
+      calendars: cs.data ?? (EMPTY as GoogleCalendar[]),
+      canListCalendars: gs.data?.canListCalendars ?? true,
+    };
   });
 
   // ---- memory --------------------------------------------------------------------------------------------------------
@@ -610,6 +629,27 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
           return fail(describeError(e));
         }
       },
+      async editMessage(id, text) {
+        const trimmed = text.trim();
+        if (!trimmed) return fail('내용을 입력해 주세요');
+        const prefix = [...qk.chat, 'port'];
+        const snapshots = qc.getQueriesData<PortChatData>({ queryKey: prefix });
+        // optimistic: show the new text right away, roll back on failure
+        for (const [key, data] of snapshots) {
+          if (!data?.messages.some((m) => m.id === id)) continue;
+          qc.setQueryData<PortChatData>(key, { ...data, messages: data.messages.map((m) => (m.id === id ? { ...m, content: trimmed, edited_at: isoNow() } : m)) });
+        }
+        try {
+          const row = await client.chat.editMessage(id, trimmed);
+          for (const [key] of snapshots) {
+            qc.setQueryData<PortChatData | undefined>(key, (d) => (d ? { ...d, messages: d.messages.map((m) => (m.id === id ? row : m)) } : d));
+          }
+          return okVoid();
+        } catch (e) {
+          for (const [key, data] of snapshots) qc.setQueryData(key, data);
+          return fail(describeError(e));
+        }
+      },
       deleteConversation: (id) =>
         attempt(async () => {
           if (isNotes(id)) throw new Error('메모장은 지울 수 없어요');
@@ -776,6 +816,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
             description: input.description ?? null,
             location: input.location ?? null,
             reminders: offsetsToSpec(input.reminderOffsetsMin),
+            ...(input.calendarId ? { calendarId: input.calendarId } : {}),
           });
           await Promise.all([qc.invalidateQueries({ queryKey: qk.calendar }), invalidateReminders()]);
           return { event: res.event, plan: planOf(res.reminders) };
@@ -800,6 +841,32 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         attempt(async () => {
           await client.calendar.delete(id);
           await qc.invalidateQueries({ queryKey: qk.calendar });
+        }),
+      setCalendarSelected: (calendarId, selected) =>
+        attempt(async () => {
+          const undo = patchCalendar(calendarId, { selected });
+          try {
+            await client.calendar.setCalendarSelected(calendarId, selected);
+          } catch (e) {
+            undo();
+            throw e;
+          }
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.calendar }), qc.invalidateQueries({ queryKey: qk.google })]);
+        }),
+      setCalendarHidden: (calendarId, hidden) =>
+        attempt(async () => {
+          const undo = patchCalendar(calendarId, { hidden });
+          try {
+            await client.calendar.setCalendarHidden(calendarId, hidden);
+          } catch (e) {
+            undo();
+            throw e;
+          }
+        }),
+      syncNow: () =>
+        attempt(async () => {
+          await client.calendar.syncNow();
+          await Promise.all([qc.invalidateQueries({ queryKey: qk.calendar }), qc.invalidateQueries({ queryKey: qk.google })]);
         }),
     },
 

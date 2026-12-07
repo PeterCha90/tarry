@@ -26,6 +26,7 @@ export function mockOptionsFromSearch(search: string): MockOptions {
     signedIn: q.get('signedIn') === '1',
     core: core === 'online' || core === 'offline' || core === 'elsewhere' ? core : 'none',
     googleConnected: q.get('google') === '1',
+    canListCalendars: q.get('listcal') !== '0',
     demo: q.get('demo') !== '0',
     streamDelayMs: q.has('stream') ? Number(q.get('stream')) : undefined,
   };

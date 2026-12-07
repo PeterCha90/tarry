@@ -27,6 +27,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: 'sm' | 'md' | 'lg';
   icon?: IconName;
   loading?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
 };
 
 export function Button({ variant = 'secondary', size = 'md', icon, loading, children, className, disabled, type = 'button', ...rest }: ButtonProps) {
@@ -38,7 +39,7 @@ export function Button({ variant = 'secondary', size = 'md', icon, loading, chil
   );
 }
 
-export function IconButton({ icon, label, size = 18, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: number }) {
+export function IconButton({ icon, label, size = 18, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: number; ref?: React.Ref<HTMLButtonElement> }) {
   return (
     <button type="button" className={cx('icon-btn', className)} aria-label={label} title={label} {...rest}>
       <Icon name={icon} size={size} />

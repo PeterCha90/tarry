@@ -82,7 +82,7 @@ describe('bookmark logic', () => {
 });
 
 describe('calendar logic', () => {
-  const ev = (o: Partial<CalendarEvent>): CalendarEvent => ({ ...base, id: o.title ?? 'e', google_event_id: null, title: 'e', description: null, location: null, all_day: false, start_at: '', end_at: '', synced_at: null, ...o });
+  const ev = (o: Partial<CalendarEvent>): CalendarEvent => ({ ...base, id: o.title ?? 'e', google_event_id: null, calendar_id: 'primary', title: 'e', description: null, location: null, all_day: false, start_at: '', end_at: '', synced_at: null, ...o });
   it('builds a 6x7 month grid starting on Sunday', () => {
     const grid = monthGrid(new Date(2026, 11, 15));
     expect(grid).toHaveLength(42);
@@ -97,7 +97,8 @@ describe('calendar logic', () => {
     const day = new Date(2026, 11, 5);
     const events = [
       ev({ title: 'late', start_at: new Date(2026, 11, 5, 18).toISOString(), end_at: new Date(2026, 11, 5, 19).toISOString() }),
-      ev({ title: 'allday', all_day: true, start_at: new Date(2026, 11, 5).toISOString(), end_at: new Date(2026, 11, 6).toISOString() }),
+      // stored like synced rows: 00:00 UTC of the date, end exclusive
+      ev({ title: 'allday', all_day: true, start_at: '2026-12-05T00:00:00.000Z', end_at: '2026-12-06T00:00:00.000Z' }),
       ev({ title: 'early', start_at: new Date(2026, 11, 5, 8).toISOString(), end_at: new Date(2026, 11, 5, 9).toISOString() }),
       ev({ title: 'other', start_at: new Date(2026, 11, 6, 8).toISOString(), end_at: new Date(2026, 11, 6, 9).toISOString() }),
       ev({ title: 'overnight', start_at: new Date(2026, 11, 4, 23).toISOString(), end_at: new Date(2026, 11, 5, 1).toISOString() }),

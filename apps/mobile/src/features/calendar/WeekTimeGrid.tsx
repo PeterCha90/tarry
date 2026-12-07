@@ -4,6 +4,7 @@ import type { CalendarEvent } from '@tarry/shared';
 import { useTheme } from '@/theme';
 import { AppText } from '@/ui/primitives';
 import { WEEKDAYS_KO, formatEventRange, formatTime, sameDay } from '@/lib/format';
+import { tint } from './calendarColor';
 import { allDayByDay, hourLabel, initialScrollY, layoutDay, nowOffset, weekDays } from './calendarLogic';
 
 /** Mirrors the PC week view (apps/pc CalendarScreen TimeGrid): head, all-day row, scrolling 24h grid. */
@@ -15,9 +16,11 @@ interface Props {
   events: CalendarEvent[];
   onEvent: (ev: CalendarEvent) => void;
   onSlot: (day: Date, hour: number) => void;
+  /** Calendar colour of an event; null/absent = primary look. */
+  colorOf?: (ev: CalendarEvent) => string | null;
 }
 
-export function WeekTimeGrid({ cursor, events, onEvent, onSlot }: Props) {
+export function WeekTimeGrid({ cursor, events, onEvent, onSlot, colorOf }: Props) {
   const t = useTheme();
   const days = weekDays(cursor);
   const today = new Date();
@@ -79,7 +82,7 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot }: Props) {
                   accessibilityRole="button"
                   accessibilityLabel={`${e.title}, ${formatEventRange(e.start_at, e.end_at, true)}`}
                   onPress={() => onEvent(e)}
-                  style={{ backgroundColor: t.colors.primary, borderRadius: 5, paddingHorizontal: 3, paddingVertical: 1 }}
+                  style={{ backgroundColor: colorOf?.(e) ?? t.colors.primary, borderRadius: 5, paddingHorizontal: 3, paddingVertical: 1 }}
                 >
                   <AppText numberOfLines={1} weight="semibold" style={{ color: t.colors.primaryText, fontSize: 10, lineHeight: 14 }}>
                     {e.title}
@@ -103,7 +106,7 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot }: Props) {
             ))}
           </View>
           {days.map((d) => (
-            <DayColumn key={d.toISOString()} day={d} events={events} isToday={sameDay(d, today)} onEvent={onEvent} onSlot={onSlot} />
+            <DayColumn key={d.toISOString()} day={d} events={events} isToday={sameDay(d, today)} onEvent={onEvent} onSlot={onSlot} colorOf={colorOf} />
           ))}
         </View>
       </ScrollView>
@@ -111,7 +114,7 @@ export function WeekTimeGrid({ cursor, events, onEvent, onSlot }: Props) {
   );
 }
 
-const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlot }: { day: Date; events: CalendarEvent[]; isToday: boolean; onEvent: (e: CalendarEvent) => void; onSlot: (d: Date, h: number) => void }) {
+const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlot, colorOf }: { colorOf?: (e: CalendarEvent) => string | null; day: Date; events: CalendarEvent[]; isToday: boolean; onEvent: (e: CalendarEvent) => void; onSlot: (d: Date, h: number) => void }) {
   const t = useTheme();
   const [width, setWidth] = useState(0);
   const placed = layoutDay(events, day);
@@ -130,6 +133,7 @@ const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlo
       {placed.map((p) => {
         const short = p.height < 44;
         const colW = width / p.cols;
+        const color = colorOf?.(p.event) ?? null;
         return (
           <Pressable
             key={p.event.id}
@@ -147,8 +151,8 @@ const DayColumn = memo(function DayColumn({ day, events, isToday, onEvent, onSlo
               paddingVertical: short ? 0 : 2,
               borderRadius: 6,
               borderLeftWidth: 3,
-              borderLeftColor: t.colors.primary,
-              backgroundColor: t.colors.primarySubtle,
+              borderLeftColor: color ?? t.colors.primary,
+              backgroundColor: color ? tint(color) : t.colors.primarySubtle,
               overflow: 'hidden',
               justifyContent: short ? 'center' : 'flex-start',
             }}

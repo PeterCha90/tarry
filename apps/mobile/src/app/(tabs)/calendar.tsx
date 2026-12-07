@@ -5,10 +5,12 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import type { CalendarEvent } from '@tarry/shared';
 import { useCalendar } from '@/data/hooks';
 import { useTheme } from '@/theme';
-import { AppText, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
+import { AppText, Banner, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
 import { eventsOnDay, monthGrid, shiftCursor, weekRangeLabel, type CalendarView } from '@/features/calendar/calendarLogic';
+import { calendarColorOf, isCalendarShown, visibleEvents } from '@/features/calendar/calendarColor';
 import { WeekTimeGrid } from '@/features/calendar/WeekTimeGrid';
+import { CalendarFilterSheet } from '@/features/calendar/CalendarFilterSheet';
 import { WEEKDAYS_KO, formatDateShort, formatEventRange, formatMonth, sameDay, startOfDay } from '@/lib/format';
 import { haptic } from '@/native/haptics';
 
@@ -26,6 +28,7 @@ export default function CalendarTab() {
   const [view, setView] = useState<CalendarView>('month');
   const [cursor, setCursor] = useState(() => startOfDay(new Date()));
   const [connecting, setConnecting] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   // Notification tap: jump to the event's day.
   useEffect(() => {
@@ -65,11 +68,35 @@ export default function CalendarTab() {
 
   const title = view === 'day' ? formatDateShort(cursor) : view === 'week' ? weekRangeLabel(cursor) : formatMonth(cursor);
   const today = new Date();
-  const dayEvents = eventsOnDay(cal.events, cursor);
+  const events = visibleEvents(cal.events, cal.calendars);
+  const colorOf = calendarColorOf(cal.calendars);
+  const dayEvents = eventsOnDay(events, cursor);
 
   return (
     <Screen testID="calendar-screen">
-      <ScreenHeader title="Calendar" subtitle={cal.google?.google_email ?? undefined} right={<IconButton name="add" label="일정 추가" tone="primary" onPress={addEvent} testID="add-event" />} />
+      <ScreenHeader
+        title="Calendar"
+        subtitle={cal.google?.google_email ?? undefined}
+        right={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs }}>
+            {cal.calendars.length > 1 ? (
+              <IconButton name={cal.calendars.some((c) => !isCalendarShown(c)) ? 'funnel' : 'funnel-outline'} label="보이는 캘린더" onPress={() => setFilterOpen(true)} testID="calendar-filter" />
+            ) : null}
+            <IconButton name="add" label="일정 추가" tone="primary" onPress={addEvent} testID="add-event" />
+          </View>
+        }
+      />
+
+      {!cal.canListCalendars ? (
+        <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm }}>
+          <Banner
+            tone="info"
+            icon="information-circle"
+            text="다른 Google 캘린더도 가져오려면 다시 연결해 주세요"
+            action={<Button label="다시 연결" size="sm" variant="secondary" fullWidth={false} onPress={connect} loading={connecting} testID="reconnect-google" />}
+          />
+        </View>
+      ) : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.spacing.lg, gap: t.spacing.sm }}>
         <IconButton name="chevron-back" label="이전" onPress={() => setCursor((c) => shiftCursor(c, view, -1))} testID="cal-prev" />
@@ -88,20 +115,21 @@ export default function CalendarTab() {
       </View>
 
       {view === 'week' ? (
-        <WeekTimeGrid cursor={cursor} events={cal.events} onEvent={openEvent} onSlot={addEventAt} />
+        <WeekTimeGrid cursor={cursor} events={events} onEvent={openEvent} onSlot={addEventAt} colorOf={colorOf} />
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: t.spacing.xxxl }}>
-          {view === 'month' ? <MonthGrid cursor={cursor} events={cal.events} today={today} onSelect={setCursor} /> : null}
+          {view === 'month' ? <MonthGrid cursor={cursor} events={events} today={today} onSelect={setCursor} /> : null}
           <View style={{ padding: t.spacing.lg, gap: t.spacing.sm }}>
             {view === 'month' ? (
               <AppText variant="label" tone="muted" weight="bold">
                 {formatDateShort(cursor)}
               </AppText>
             ) : null}
-            {dayEvents.length === 0 ? <EmptyState icon="sunny-outline" title="이 날은 일정이 없어요" description="오른쪽 위 + 버튼이나 채팅으로 일정을 만들 수 있어요" /> : dayEvents.map((ev) => <EventCard key={ev.id} ev={ev} onPress={() => openEvent(ev)} />)}
+            {dayEvents.length === 0 ? <EmptyState icon="sunny-outline" title="이 날은 일정이 없어요" description="오른쪽 위 + 버튼이나 채팅으로 일정을 만들 수 있어요" /> : dayEvents.map((ev) => <EventCard key={ev.id} ev={ev} color={colorOf(ev)} onPress={() => openEvent(ev)} />)}
           </View>
         </ScrollView>
       )}
+      <CalendarFilterSheet visible={filterOpen} onClose={() => setFilterOpen(false)} calendars={cal.calendars} setHidden={cal.setCalendarHidden} setSelected={cal.setCalendarSelected} />
     </Screen>
   );
 }
@@ -157,13 +185,13 @@ function DayCell({ day, inMonth, selected, isToday, count, onPress, flexBasis = 
   );
 }
 
-function EventCard({ ev, onPress }: { ev: CalendarEvent; onPress: () => void }) {
+function EventCard({ ev, color, onPress }: { ev: CalendarEvent; color: string | null; onPress: () => void }) {
   const t = useTheme();
   return (
     <Animated.View entering={FadeIn.duration(180)}>
       <PressableScale testID={`event-${ev.id}`} accessibilityRole="button" accessibilityLabel={`${ev.title}, ${formatEventRange(ev.start_at, ev.end_at, ev.all_day)}`} onPress={onPress}>
         <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'center', padding: t.spacing.md }} padded={false}>
-          <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: t.colors.primary, marginLeft: 12, marginVertical: 12 }} />
+          <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: color ?? t.colors.primary, marginLeft: 12, marginVertical: 12 }} />
           <View style={{ flex: 1, paddingVertical: 12 }}>
             <AppText weight="semibold">{ev.title}</AppText>
             <AppText variant="caption" tone="muted">

@@ -48,6 +48,7 @@ export function useChat(conversationId: string) {
     send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[] }) =>
       chat.send({ conversationId, text, ...extra }),
     deleteConversation: () => chat.deleteConversation(conversationId),
+    editMessage: (id: string, text: string) => chat.editMessage(id, text),
     deleteMessagesBefore: (before: string) => chat.deleteMessagesBefore(conversationId, before),
   };
 }
@@ -87,7 +88,7 @@ export function useBookmarks() {
 export function useCalendar() {
   const { calendar } = usePorts();
   const state = useStore(calendar.state);
-  return { ...state, connected: state.google !== null, connectGoogle: calendar.connectGoogle, createEvent: calendar.createEvent, updateEvent: calendar.updateEvent, deleteEvent: calendar.deleteEvent };
+  return { ...state, connected: state.google !== null, connectGoogle: calendar.connectGoogle, createEvent: calendar.createEvent, updateEvent: calendar.updateEvent, deleteEvent: calendar.deleteEvent, setCalendarSelected: calendar.setCalendarSelected, setCalendarHidden: calendar.setCalendarHidden, syncNow: calendar.syncNow };
 }
 
 export function useMemory() {

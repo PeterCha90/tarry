@@ -89,7 +89,8 @@ export function useChat(conversationId: string | null) {
     [c, conversationId],
   );
   const cancel = useCallback(() => (conversationId ? c.chat.cancel(conversationId) : Promise.resolve()), [c, conversationId]);
-  return { ...state, send, cancel };
+  const editMessage = useCallback((id: string, text: string) => c.chat.editMessage(id, text), [c]);
+  return { ...state, send, cancel, editMessage };
 }
 
 export function useTodos() {
@@ -160,6 +161,9 @@ export function useCalendar() {
   return {
     ...state,
     connectGoogle: c.calendar.connectGoogle,
+    setCalendarSelected: c.calendar.setCalendarSelected,
+    setCalendarHidden: c.calendar.setCalendarHidden,
+    syncNow: c.calendar.syncNow,
     create: c.calendar.create,
     update: c.calendar.update,
     remove: c.calendar.remove,

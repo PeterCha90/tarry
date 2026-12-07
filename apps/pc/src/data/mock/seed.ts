@@ -2,11 +2,13 @@ import type {
   Bookmark,
   BookmarkCategory,
   CalendarEvent,
+  GoogleCalendar,
   Device,
   TodoCategory,
   Todo,
 } from '@tarry/shared';
 import type { MemoryItem } from '../ports';
+import { allDayRange, ymdLocal } from '@tarry/shared';
 
 export const MOCK_USER_ID = '00000000-0000-4000-8000-000000000001';
 export const THIS_DEVICE_ID = '00000000-0000-4000-8000-0000000000a1';
@@ -101,9 +103,10 @@ export function seedEvents(now: Date): CalendarEvent[] {
   };
   const t = iso(now);
   const mk = (n: number, title: string, s: Date, e: Date, extra: Partial<CalendarEvent> = {}): CalendarEvent => ({
-    id: `f1000000-0000-4000-8000-00000000000${n}`,
+    id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
     user_id: MOCK_USER_ID,
     google_event_id: `g-${n}`,
+    calendar_id: 'primary',
     title,
     description: null,
     location: null,
@@ -120,8 +123,28 @@ export function seedEvents(now: Date): CalendarEvent[] {
     mk(2, '치과 예약', at(1, 15), at(1, 16), { location: '강남 스마일치과' }),
     mk(3, '점심 약속 (지수)', at(2, 12, 30), at(2, 14)),
     mk(4, '제품 로드맵 리뷰', at(3, 14), at(3, 15, 30), { description: 'Q1 우선순위 논의' }),
-    mk(5, '가족 모임', at(5, 0), at(6, 0), { all_day: true }),
+    // all-day rows are stored at 00:00 UTC of their date (end exclusive), like real synced rows
+    mk(5, '가족 모임', at(5, 0), at(6, 0), { all_day: true, ...allDayRange(ymdLocal(at(5, 0))) }),
     mk(6, '독서 모임', at(-2, 19), at(-2, 21)),
+    // other calendars of the account (see seedCalendars)
+    mk(7, '디자인 싱크', at(1, 11), at(1, 12), { calendar_id: 'work@group.calendar.google.com' }),
+    mk(8, '분기 계획 워크숍', at(4, 10), at(4, 12, 30), { calendar_id: 'work@group.calendar.google.com', location: '본사 3층' }),
+    mk(9, '고객사 미팅', at(2, 16), at(2, 17), { calendar_id: 'work@group.calendar.google.com' }),
+    mk(10, '크리스마스', at(0, 0), at(1, 0), { calendar_id: 'ko.south_korea#holiday@group.v.calendar.google.com', all_day: true, ...allDayRange(ymdLocal(at(0, 0))) }),
+    mk(11, '신정 연휴', at(6, 0), at(7, 0), { calendar_id: 'ko.south_korea#holiday@group.v.calendar.google.com', all_day: true, ...allDayRange(ymdLocal(at(6, 0))) }),
+  ];
+}
+
+export const WORK_CALENDAR_ID = 'work@group.calendar.google.com';
+export const HOLIDAY_CALENDAR_ID = 'ko.south_korea#holiday@group.v.calendar.google.com';
+
+export function seedCalendars(now: Date): GoogleCalendar[] {
+  const t = iso(now);
+  const base = { user_id: MOCK_USER_ID, last_synced_at: t, sync_error: null, selected: true, hidden: false };
+  return [
+    { ...base, calendar_id: 'primary', summary: 'peter@gmail.com', color: null, access_role: 'owner', is_primary: true },
+    { ...base, calendar_id: WORK_CALENDAR_ID, summary: '회사', color: '#7986cb', access_role: 'writer', is_primary: false },
+    { ...base, calendar_id: HOLIDAY_CALENDAR_ID, summary: '대한민국의 휴일', color: '#0b8043', access_role: 'reader', is_primary: false },
   ];
 }
 

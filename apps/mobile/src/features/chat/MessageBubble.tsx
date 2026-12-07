@@ -10,6 +10,7 @@ import { formatTime } from '@/lib/format';
 import { describeWorkSteps } from '@/lib/workSteps';
 import { MarkdownText } from '@tarry/a2ui-native';
 import { SurfaceSlot } from './SurfaceSlot';
+import { canEditMessage } from './MessageActions';
 
 export interface AgentIdentity {
   name: string;
@@ -112,12 +113,23 @@ function AttachmentView({ a, mine }: { a: ChatAttachment; mine: boolean }) {
   );
 }
 
-export const MessageBubble = memo(function MessageBubble({ message, agent }: { message: ChatMessage; agent: AgentIdentity }) {
+export const MessageBubble = memo(function MessageBubble({ message, agent, onEdit }: { message: ChatMessage; agent: AgentIdentity; onEdit?: (m: ChatMessage) => void }) {
   const t = useTheme();
   const mine = message.role === 'user';
   const streaming = message.status === 'streaming';
   const steps = mine ? null : describeWorkSteps(message);
   const failed = message.status === 'error' || message.delivery === 'failed';
+  const editable = onEdit !== undefined && canEditMessage(message);
+  const editProps = editable
+    ? {
+        onLongPress: () => onEdit(message),
+        accessibilityHint: '길게 눌러 수정',
+        accessibilityActions: [{ name: 'edit', label: '수정' }],
+        onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
+          if (e.nativeEvent.actionName === 'edit') onEdit(message);
+        },
+      }
+    : null;
 
   return (
     <Animated.View entering={FadeInDown.duration(220)} style={[styles.row, mine ? styles.rowMine : styles.rowAgent]}>
@@ -129,8 +141,10 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
         ) : null}
         {steps?.mode === 'live' ? <WorkingLine label={steps.liveLabel} /> : null}
         {message.content.length > 0 || message.attachments.length > 0 || streaming ? (
-          <View
+          <Pressable
             testID={mine ? 'bubble-user' : 'bubble-agent'}
+            disabled={!editProps}
+            {...editProps}
             style={[
               styles.bubble,
               {
@@ -146,7 +160,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
               <AttachmentView key={a.id} a={a} mine={mine} />
             ))}
             {message.content.length > 0 && mine ? (
-              <AppText selectable style={{ color: t.colors.primaryText }}>
+              <AppText selectable={!editable} style={{ color: t.colors.primaryText }}>
                 {message.content}
               </AppText>
             ) : message.content.length > 0 ? (
@@ -158,7 +172,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
             ) : streaming && message.attachments.length === 0 ? (
               <TypingDots />
             ) : null}
-          </View>
+          </Pressable>
         ) : null}
         {steps?.mode === 'accordion' ? <WorkStepsAccordion calls={message.toolCalls} label={steps.label} errors={steps.errors} defaultOpen={steps.defaultOpen} /> : null}
         {message.surfaceIds.length > 0 ? <SurfaceSlot surfaceIds={message.surfaceIds} store={message.surfaces ?? null} fallbackText={message.content} /> : null}
@@ -182,6 +196,11 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
           {!streaming ? (
             <AppText variant="caption" tone="muted">
               {formatTime(message.createdAt)}
+            </AppText>
+          ) : null}
+          {mine && message.editedAt ? (
+            <AppText variant="caption" tone="muted">
+              수정됨
             </AppText>
           ) : null}
         </View>

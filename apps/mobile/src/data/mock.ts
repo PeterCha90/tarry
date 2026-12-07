@@ -5,7 +5,7 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
-import { planReminders, type Conversation, type Engine, type Todo, type CalendarEvent, type Device, type Bookmark } from '@tarry/shared';
+import { allDayRange, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark } from '@tarry/shared';
 import type {
   AuthState,
   BookmarksState,
@@ -35,6 +35,8 @@ export interface MockOptions {
   signedIn?: boolean;
   paired?: boolean;
   googleConnected?: boolean;
+  /** false = the Google connection lacks the calendar-list permission (only 'primary' syncs). Default true. */
+  canListCalendars?: boolean;
   /** Seed demo content. */
   seed?: boolean;
 }
@@ -216,16 +218,17 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const startOfToday = new Date(t0);
   startOfToday.setHours(0, 0, 0, 0);
   const sod = startOfToday.getTime();
-  const mkEvent = (title: string, startMs: number, durMin: number, location: string | null = null, allDay = false): CalendarEvent => ({
+  const mkEvent = (title: string, startMs: number, durMin: number, location: string | null = null, allDay = false, calendarId = 'primary'): CalendarEvent => ({
     id: uid(),
     user_id: userId,
+    calendar_id: calendarId,
     google_event_id: `g_${uid().slice(0, 8)}`,
     title,
     description: null,
     location,
     all_day: allDay,
-    start_at: iso(startMs),
-    end_at: iso(startMs + durMin * MIN),
+    // all-day rows are stored at 00:00 UTC of their date (end exclusive), like real synced rows
+    ...(allDay ? allDayRange(ymdLocal(new Date(startMs))) : { start_at: iso(startMs), end_at: iso(startMs + durMin * MIN) }),
     synced_at: iso(t0),
     created_at: iso(t0),
     updated_at: iso(t0),
@@ -236,7 +239,36 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       ? { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, last_synced_at: null, sync_error: null, connected_at: iso(t0), updated_at: iso(t0) }
       : null,
     events: [],
+    calendars: [],
+    canListCalendars: opts.canListCalendars ?? true,
   });
+  const mkCalendar = (calendar_id: string, summary: string, color: string | null, access_role: GoogleCalendar['access_role'], is_primary = false): GoogleCalendar => ({
+    user_id: userId,
+    calendar_id,
+    summary,
+    color,
+    access_role,
+    is_primary,
+    selected: true,
+    hidden: false,
+    last_synced_at: null,
+    sync_error: null,
+  });
+  const demoCalendars = (): GoogleCalendar[] =>
+    opts.canListCalendars === false
+      ? [mkCalendar('primary', 'peter@gmail.com', null, 'owner', true)]
+      : [
+          mkCalendar('primary', 'peter@gmail.com', null, 'owner', true),
+          mkCalendar('work@group.calendar.google.com', '회사', '#7986cb', 'writer'),
+          mkCalendar('ko.south_korea#holiday@group.v.calendar.google.com', '대한민국의 휴일', '#0b8043', 'reader'),
+        ];
+  // every event of every calendar; the store only shows those of selected calendars
+  let allEvents: CalendarEvent[] = [];
+  let calendars: GoogleCalendar[] = [];
+  const publishCalendar = () => {
+    const shown = new Set(calendars.filter((c) => c.selected).map((c) => c.calendar_id));
+    calendarStore.update((s) => ({ ...s, calendars, events: allEvents.filter((e) => shown.has(e.calendar_id)) }));
+  };
   const demoEvents = (): CalendarEvent[] =>
     seed
       ? [
@@ -245,9 +277,20 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           mkEvent('치과', sod + DAY + 15 * HOUR, 60, '강남 치과'),
           mkEvent('제품 회의', sod + 2 * DAY + 14 * HOUR, 60),
           mkEvent('엄마 생신', sod + 4 * DAY, 24 * 60, null, true),
+          ...(opts.canListCalendars === false
+            ? []
+            : [
+                mkEvent('분기 회고', sod + DAY + 11 * HOUR, 60, '회의실 3', false, 'work@group.calendar.google.com'),
+                mkEvent('팀 워크숍', sod + 3 * DAY + 10 * HOUR, 120, null, false, 'work@group.calendar.google.com'),
+                mkEvent('크리스마스', sod + 5 * DAY, 24 * 60, null, true, 'ko.south_korea#holiday@group.v.calendar.google.com'),
+              ]),
         ]
       : [];
-  if (opts.googleConnected) calendarStore.update((s) => ({ ...s, events: demoEvents() }));
+  if (opts.googleConnected) {
+    allEvents = demoEvents();
+    calendars = demoCalendars();
+    publishCalendar();
+  }
 
   // ---- memory ----------------------------------------------------------------
   const memoryItems: MemoryItem[] = seed
@@ -513,6 +556,17 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         messageStores.delete(id);
         return okVoid();
       },
+      async editMessage(id, text) {
+        const trimmed = text.trim();
+        if (!trimmed) return fail('내용을 입력해 주세요');
+        let found = false;
+        for (const store of messageStores.values()) {
+          if (!store.getSnapshot().some((m) => m.id === id && m.role === 'user')) continue;
+          found = true;
+          store.update((l) => l.map((m) => (m.id === id ? { ...m, content: trimmed, editedAt: iso(now()) } : m)));
+        }
+        return found ? okVoid() : fail('메시지를 찾을 수 없어요');
+      },
       async deleteMessagesBefore(id, before) {
         const cut = Date.parse(before);
         messagesOf(id).update((l) => l.filter((m) => Date.parse(m.createdAt) >= cut));
@@ -644,11 +698,16 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       state: calendarStore,
       async connectGoogle() {
         await wait(latency * 2);
+        allEvents = demoEvents();
+        calendars = demoCalendars();
         calendarStore.set({
           loading: false,
           google: { user_id: userId, google_email: 'peter@gmail.com', calendar_id: 'primary', channel_expires_at: null, last_synced_at: null, sync_error: null, connected_at: iso(now()), updated_at: iso(now()) },
-          events: demoEvents(),
+          events: [],
+          calendars: [],
+          canListCalendars: true,
         });
+        publishCalendar();
         return okVoid();
       },
       async createEvent(input) {
@@ -658,6 +717,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           id: uid(),
           user_id: userId,
           google_event_id: null,
+          calendar_id: input.calendarId ?? 'primary',
           title: input.title.trim(),
           description: input.description ?? null,
           location: input.location ?? null,
@@ -668,15 +728,17 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           created_at: iso(now()),
           updated_at: iso(now()),
         };
-        calendarStore.update((s) => ({ ...s, events: [...s.events, event] }));
+        allEvents = [...allEvents, event];
+        publishCalendar();
         if (input.reminderOffsetsMin) {
           remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`event:${event.id}`]: input.reminderOffsetsMin! } }));
         }
         return ok({ event, plan: planFor(event.start_at, offsetsFor(input.reminderOffsetsMin), 'start') });
       },
       async updateEvent(id, input) {
-        const prev = calendarStore.getSnapshot().events.find((e) => e.id === id);
+        const prev = allEvents.find((e) => e.id === id);
         if (!prev) return fail('일정을 찾을 수 없어요');
+        if (!isWritableCalendar(calendars.find((c) => c.calendar_id === prev.calendar_id) ?? { access_role: 'owner' })) return fail('읽기 전용 캘린더라 바꿀 수 없어요');
         const next: CalendarEvent = {
           ...prev,
           title: input.title?.trim() || prev.title,
@@ -687,14 +749,33 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           end_at: input.endAt ?? prev.end_at,
           updated_at: iso(now()),
         };
-        calendarStore.update((s) => ({ ...s, events: s.events.map((e) => (e.id === id ? next : e)) }));
+        allEvents = allEvents.map((e) => (e.id === id ? next : e));
+        publishCalendar();
         if (input.reminderOffsetsMin) {
           remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`event:${id}`]: input.reminderOffsetsMin! } }));
         }
         return ok({ event: next, plan: planFor(next.start_at, offsetsFor(remindersStore.getSnapshot().byTarget[`event:${id}`]), 'start') });
       },
       async deleteEvent(id) {
-        calendarStore.update((s) => ({ ...s, events: s.events.filter((e) => e.id !== id) }));
+        allEvents = allEvents.filter((e) => e.id !== id);
+        publishCalendar();
+        return okVoid();
+      },
+      async setCalendarSelected(calendarId, selected) {
+        await wait(latency);
+        calendars = calendars.map((c) => (c.calendar_id === calendarId ? { ...c, selected } : c));
+        publishCalendar();
+        return okVoid();
+      },
+      async setCalendarHidden(calendarId, hidden) {
+        calendars = calendars.map((c) => (c.calendar_id === calendarId ? { ...c, hidden } : c));
+        publishCalendar();
+        return okVoid();
+      },
+      async syncNow() {
+        await wait(latency);
+        calendars = calendars.map((c) => ({ ...c, last_synced_at: iso(now()) }));
+        publishCalendar();
         return okVoid();
       },
     },

@@ -160,7 +160,11 @@ a { color: var(--c-primary); }
 /* ---- page ---- */
 .page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .page-scroll { flex: 1; overflow: auto; padding: 4px 32px 32px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 28px 32px 16px; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 32px 14px; } /* the shell already leaves --titlebar-h above */
 .page-actions { display: flex; gap: 8px; align-items: center; }
 .toolbar { display: flex; align-items: center; gap: 12px; padding: 0 32px 14px; flex-wrap: wrap; }
+/* tabs + search on one row: the tabs keep their natural width, so when the row is too narrow the search and
+   filters wrap to a second line instead of hiding categories */
+.toolbar-tabs { flex: 1 1 auto; min-width: 0; }
+.toolbar-search { flex: 0 1 260px; min-width: 180px; margin-left: auto; }
 .divider { height: 1px; background: var(--c-border); border: 0; margin: 4px 0; }

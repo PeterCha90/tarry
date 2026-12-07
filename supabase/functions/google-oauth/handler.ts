@@ -27,8 +27,8 @@ export interface GoogleOAuthDeps {
   consumeState: (state: string) => Promise<OAuthState | null>;
   exchangeCode: (p: { code: string; verifier: string; redirectUri: string }) => Promise<TokenResponse>;
   /** encrypts + upserts google_accounts (fresh grant: clears sync token, channel and error) */
-  saveAccount: (userId: string, p: { refreshToken: string; email: string | null }) => Promise<void>;
-  /** initial sync + push channel; failures must not break the connect flow */
+  saveAccount: (userId: string, p: { refreshToken: string; email: string | null; grantedScopes: string | null }) => Promise<void>;
+  /** calendar discovery + initial sync + push channels; failures must not break the connect flow */
   afterConnect: (userId: string) => Promise<void>;
   disconnect: (userId: string) => Promise<void>;
   now?: () => number;
@@ -134,7 +134,7 @@ async function callback(deps: GoogleOAuthDeps, req: Request): Promise<Response> 
   if (!(tokens.scope ?? '').includes('calendar')) return fail('calendar_scope_missing');
 
   const email = emailFromIdToken(tokens.id_token);
-  await deps.saveAccount(saved.user_id, { refreshToken: tokens.refresh_token, email });
+  await deps.saveAccount(saved.user_id, { refreshToken: tokens.refresh_token, email, grantedScopes: tokens.scope ?? null });
   await deps.afterConnect(saved.user_id).catch((e) => console.error('initial calendar sync failed', e));
   return redirect(withResult(saved.redirect_uri, { status: 'success', ...(email ? { email } : {}) }));
 }

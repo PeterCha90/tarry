@@ -18,6 +18,8 @@ export interface EventFields {
 export interface EventRow extends EventFields {
   id: string;
   user_id: string;
+  /** Google calendar the event lives in ('primary' for the account's own calendar) */
+  calendar_id: string;
   google_event_id: string | null;
   synced_at: string | null;
   updated_at: string;

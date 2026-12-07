@@ -63,6 +63,11 @@ export interface ChatApi {
     conversationId: string | null,
     opts?: { before?: string | null; limit?: number },
   ): Promise<MessagePage>;
+  /**
+   * Edit the text of one of the user's own messages (chat or 메모장). The server stamps `edited_at`.
+   * In chat this does not ask the agent again: its earlier answer stays as it was.
+   */
+  editMessage(id: string, text: string): Promise<Message>;
   /** Persisted A2UI surfaces of messages (GUI-12 late join). */
   listSurfaces(messageIds: readonly string[]): Promise<UiSurface[]>;
   /**
@@ -196,6 +201,13 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
         .in('message_id', [...messageIds])
         .order('created_at', { ascending: true });
       return unwrap(res) as unknown as UiSurface[];
+    },
+
+    async editMessage(id, text) {
+      const content = text.trim();
+      if (!content) throw new TarryError('validation', '내용을 입력해 주세요');
+      const res = await supabase.from('messages').update({ content }).eq('id', id).eq('role', 'user').select('*').single();
+      return unwrap(res) as unknown as Message;
     },
 
     async sendMessage(input) {

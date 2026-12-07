@@ -9,6 +9,7 @@ import { AppText, Badge, Banner, Button, Card, ListRow, PressableScale, Screen, 
 import { AgentAvatar } from '@/ui/DogAvatar';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
+import { GoogleCalendarsSection } from '@/features/settings/GoogleCalendarsSection';
 import { subscriptionLabel } from '@/features/settings/subscription';
 import { haptic } from '@/native/haptics';
 import { resetAppState } from '@/state/app';
@@ -87,6 +88,8 @@ export default function SettingsTab() {
           <Separator />
           <ListRow icon="sparkles-outline" title="기억" subtitle="태리가 기억하는 것 보기·지우기" onPress={() => router.push('/memory')} testID="open-memory" />
         </Card>
+
+        <GoogleCalendarsSection />
 
         <SectionTitle>알림</SectionTitle>
         <Card padded={false}>

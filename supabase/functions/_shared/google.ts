@@ -8,7 +8,13 @@ export const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const GOOGLE_REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 export const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
-export const GOOGLE_SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events'];
+export const GOOGLE_SCOPES = [
+  'openid',
+  'email',
+  'https://www.googleapis.com/auth/calendar.events',
+  // lists the account's calendars (shared / work calendars)
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+];
 
 export interface GoogleOAuthConfig {
   clientId: string;
@@ -143,12 +149,30 @@ export interface CalendarPort {
   stopChannel(channelId: string, resourceId: string): Promise<void>;
 }
 
+export type AccessRole = 'owner' | 'writer' | 'reader' | 'freeBusyReader';
+
+/** One entry of calendarList. `id` is Google's calendar id (for the primary calendar an e-mail address). */
+export interface CalendarListItem {
+  id: string;
+  summary?: string;
+  summaryOverride?: string;
+  backgroundColor?: string;
+  accessRole: AccessRole;
+  primary?: boolean;
+  selected?: boolean;
+  deleted?: boolean;
+}
+
+export interface CalendarListPort {
+  /** every page of calendarList */
+  listCalendars(): Promise<CalendarListItem[]>;
+}
+
 export const TARRY_EVENT_PROP = 'tarry_event_id';
 
-export function createCalendarApi(accessToken: string, calendarId: string, fetchImpl: typeof fetch = fetch): CalendarPort {
-  const cal = `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}`;
-
-  async function call(method: string, url: string, body?: unknown, okMissing = false): Promise<Record<string, unknown> | null> {
+/** fetch wrapper: JSON in/out, GoogleApiError on failure, null for 404/410 when `okMissing` */
+function makeCall(accessToken: string, fetchImpl: typeof fetch) {
+  return async function call(method: string, url: string, body?: unknown, okMissing = false): Promise<Record<string, unknown> | null> {
     const res = await fetchImpl(url, {
       method,
       headers: { Authorization: `Bearer ${accessToken}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -160,7 +184,31 @@ export function createCalendarApi(accessToken: string, calendarId: string, fetch
     if (okMissing && (res.status === 404 || res.status === 410)) return null;
     const err = data.error as { errors?: { reason?: string }[]; message?: string } | undefined;
     throw new GoogleApiError(res.status, err?.errors?.[0]?.reason ?? String(res.status), err?.message);
-  }
+  };
+}
+
+export function createCalendarListApi(accessToken: string, fetchImpl: typeof fetch = fetch): CalendarListPort {
+  const call = makeCall(accessToken, fetchImpl);
+  return {
+    async listCalendars() {
+      const out: CalendarListItem[] = [];
+      let pageToken: string | undefined;
+      do {
+        const q = new URLSearchParams({ maxResults: '250' });
+        if (pageToken) q.set('pageToken', pageToken);
+        const data = await call('GET', `${CALENDAR_API}/users/me/calendarList?${q}`);
+        out.push(...((data?.items as CalendarListItem[] | undefined) ?? []));
+        pageToken = data?.nextPageToken as string | undefined;
+      } while (pageToken);
+      return out;
+    },
+  };
+}
+
+export function createCalendarApi(accessToken: string, calendarId: string, fetchImpl: typeof fetch = fetch): CalendarPort {
+  const cal = `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}`;
+
+  const call = makeCall(accessToken, fetchImpl);
 
   return {
     async listEvents({ syncToken, pageToken, timeMin }) {

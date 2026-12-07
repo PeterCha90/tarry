@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Todo } from '@tarry/shared';
@@ -7,6 +7,7 @@ import { useTheme } from '@/theme';
 import { AppText, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { ChipTabs } from '@/ui/ChipTabs';
 import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
+import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
 import { TodoRow } from '@/features/todo/TodoRow';
 import { ALL_TAB, visibleTodos, type TodoSort } from '@/features/todo/todoLogic';
@@ -23,6 +24,9 @@ export default function TodoTab() {
   const [hideDone, setHideDone] = useState(false);
   const [draft, setDraft] = useState('');
   const [manage, setManage] = useState(false);
+  // the todo whose category is being picked; kept after close so the sheet does not flicker while it slides out
+  const [picking, setPicking] = useState<Todo | null>(null);
+  const [pickOpen, setPickOpen] = useState(false);
   const now = Date.now();
 
   const activeTab = tab === ALL_TAB || todos.categories.some((c) => c.id === tab) ? tab : ALL_TAB;
@@ -39,6 +43,18 @@ export default function TodoTab() {
       haptic.light();
       toast.show({ message: planMessage('할 일을 추가했어요', res.value.plan), tone: 'success' });
     } else toast.show({ message: res.error, tone: 'danger' });
+  };
+
+  const openPicker = useCallback((todo: Todo) => {
+    setPicking(todo);
+    setPickOpen(true);
+  }, []);
+
+  const pickCategory = async (categoryId: string | null) => {
+    setPickOpen(false);
+    if (!picking || picking.category_id === categoryId) return;
+    const res = await todos.updateTodo(picking.id, { categoryId });
+    if (!res.ok) toast.show({ message: res.error, tone: 'danger' });
   };
 
   const onDelete = async (todo: Todo) => {
@@ -106,7 +122,8 @@ export default function TodoTab() {
           <TodoRow
             todo={item}
             now={now}
-            categoryName={activeTab === ALL_TAB ? categoryName(item.category_id) : null}
+            categoryName={categoryName(item.category_id)}
+            onPickCategory={todos.categories.length > 0 ? openPicker : undefined}
             highlighted={item.id === highlight}
             onToggle={(x) => void todos.setDone(x.id, !x.done)}
             onDelete={onDelete}
@@ -114,6 +131,15 @@ export default function TodoTab() {
           />
         )}
       />
+
+      <Sheet visible={pickOpen} onClose={() => setPickOpen(false)} title="카테고리 선택" testID="todo-category-sheet">
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm, paddingBottom: t.spacing.lg }}>
+          <Chip label="분류 없음" selected={picking?.category_id === null} onPress={() => void pickCategory(null)} testID="todo-cat-none" />
+          {todos.categories.map((c) => (
+            <Chip key={c.id} label={c.name} selected={picking?.category_id === c.id} onPress={() => void pickCategory(c.id)} testID={`todo-cat-${c.name}`} />
+          ))}
+        </View>
+      </Sheet>
 
       <CategoryManagerSheet
         visible={manage}

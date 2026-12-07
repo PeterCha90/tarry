@@ -39,6 +39,15 @@ export function TodoScreen() {
     await todos.create({ title, categoryId, dueAt: null });
   }
 
+  async function setCategory(todo: Todo, categoryId: string | null) {
+    if (todo.category_id === categoryId) return;
+    try {
+      await todos.update(todo.id, { category_id: categoryId });
+    } catch (e) {
+      toast.show(errMessage(e));
+    }
+  }
+
   return (
     <div className="page">
       <PageHeader
@@ -71,7 +80,6 @@ export function TodoScreen() {
               const tone = dueTone(t, now);
               const due = t.due_at ? new Date(t.due_at) : null;
               const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === t.id).length;
-              const cat = todos.categories.find((c) => c.id === t.category_id);
               return (
                 <li key={t.id} className={`todo${t.done ? ' todo-done' : ''}`}>
                   <button type="button" role="checkbox" aria-checked={t.done} aria-label={`${t.title} 완료`} className={`check${t.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(t.id, !t.done)}>
@@ -80,11 +88,20 @@ export function TodoScreen() {
                   <button type="button" className="todo-main" onClick={() => setEditing(t)}>
                     <span className="todo-title">{t.title}</span>
                     <span className="todo-meta">
-                      {cat && tab === ALL_TAB && <Badge>{cat.name}</Badge>}
                       {due && <Badge tone={tone} icon="clock">{relativeDay(due, now)} {formatTime(due)}</Badge>}
                       {rem > 0 && <Badge icon="bell">{rem}</Badge>}
                     </span>
                   </button>
+                  {todos.categories.length > 0 && (
+                    // a native select so the category is one click away, without opening the editor
+                    <span className={`todo-cat${t.category_id ? '' : ' is-empty'}`}>
+                      <select aria-label={`${t.title} 카테고리`} value={t.category_id ?? ''} onChange={(e) => void setCategory(t, e.target.value || null)}>
+                        <option value="">분류 없음</option>
+                        {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                      <Icon name="chevron-down" size={12} />
+                    </span>
+                  )}
                   <IconButton icon="trash" label={`${t.title} 삭제`} onClick={() => setToDelete(t)} />
                 </li>
               );

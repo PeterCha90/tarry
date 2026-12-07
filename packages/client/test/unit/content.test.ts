@@ -311,15 +311,35 @@ describe('calendar api', () => {
     expect(op(fake.calls[0] as Call, 'update')?.[0]).toEqual({ location: '강남', all_day: true });
   });
 
+  it('lists Google calendars with explicit columns, toggles sync and visibility', async () => {
+    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { ok: true } } : { data: [] }));
+    const ctx = makeCtx(fake);
+    const api = createCalendarApi(ctx, createRemindersApiFor(ctx));
+    expect(await api.calendars()).toEqual([]);
+    const list = fake.calls[0] as Call;
+    expect(list.name).toBe('google_calendars');
+    expect(op(list, 'select')?.[0]).toBe('user_id,calendar_id,summary,color,access_role,is_primary,selected,hidden,last_synced_at,sync_error');
+    await api.setCalendarSelected('work@group.calendar.google.com', false);
+    const upd = fake.calls[1] as Call;
+    expect(op(upd, 'update')?.[0]).toEqual({ selected: false });
+    expect(op(upd, 'eq')).toEqual(['calendar_id', 'work@group.calendar.google.com']);
+    // the DB trigger syncs just that calendar: no full sync from the client
+    expect(fake.calls).toHaveLength(2);
+    await api.setCalendarHidden('work@group.calendar.google.com', true);
+    expect(op(fake.calls[2] as Call, 'update')?.[0]).toEqual({ hidden: true });
+  });
+
   it('googleStatus reads the token-free view; startGoogleOAuth demands an https url', async () => {
     let reply: unknown = null;
     const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: reply } : { data: reply }));
     const ctx = makeCtx(fake);
     const api = createCalendarApi(ctx, createRemindersApiFor(ctx));
-    expect(await api.googleStatus()).toEqual({ connected: false, account: null });
+    expect(await api.googleStatus()).toEqual({ connected: false, account: null, canListCalendars: false });
     expect(fake.calls[0]?.name).toBe('google_accounts_public');
     reply = { user_id: 'user-1', google_email: 'a@gmail.com' };
-    expect((await api.googleStatus()).connected).toBe(true);
+    expect(await api.googleStatus()).toMatchObject({ connected: true, canListCalendars: false });
+    reply = { user_id: 'user-1', google_email: 'a@gmail.com', can_list_calendars: true };
+    expect((await api.googleStatus()).canListCalendars).toBe(true);
     reply = { url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' };
     expect(await api.startGoogleOAuth('tarry://oauth')).toMatch(/^https:\/\/accounts\.google\.com/);
     const startCall = fake.calls[fake.calls.length - 1] as Call;

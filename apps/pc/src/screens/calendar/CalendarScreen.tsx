@@ -1,13 +1,54 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CalendarEvent } from '@tarry/shared';
+import type { CSSProperties } from 'react';
+import { allDayDates, allDayRange, ymdLocal, type CalendarEvent, type GoogleCalendar } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { RemindersEditor } from '../../components/RemindersEditor';
-import { Banner, Button, Card, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Segmented, Switch, Textarea, errMessage, useToast } from '../../components/ui';
+import { Banner, Button, Card, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Textarea, errMessage, useToast } from '../../components/ui';
 import { useCalendar, useReminders } from '../../data/hooks';
 import { addDays, addMonths, formatTime, formatTime24, fromLocalInput, isSameDay, startOfDay, toLocalInput, weekdayKo } from '../../lib/format';
-import { eventsOnDay, isToday, layoutDay, monthMatrix, rangeLabel, weekDays, type CalendarView } from './calendarLogic';
+import { eventColor, eventsOnDay, isEventWritable, isToday, layoutDay, monthMatrix, rangeLabel, visibleEvents, weekDays, writableCalendars, type CalendarView } from './calendarLogic';
+import { CalendarFilter } from './CalendarFilter';
 
 const HOUR_PX = 52;
+
+/** Gives an event chip its calendar color (primary / unknown calendars keep the default look). */
+function colorProps(color: string | null): { className: string; style?: CSSProperties } {
+  return color ? { className: ' ev-cal', style: { '--ev-color': color } as CSSProperties } : { className: '' };
+}
+
+/** Banner + button shown while the Google connection cannot list calendars. */
+export function ReconnectBanner() {
+  const cal = useCalendar();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!cal.googleConnected || cal.canListCalendars) return null;
+  return (
+    <div className="cal-banner">
+    <Banner
+      tone="warning"
+      icon="alert"
+      action={
+        <Button
+          size="sm"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try { await cal.connectGoogle(); toast.show('다시 연결했어요'); }
+            catch (e) { setError(errMessage(e)); }
+            finally { setBusy(false); }
+          }}
+        >
+          다시 연결
+        </Button>
+      }
+    >
+      다른 Google 캘린더도 가져오려면 다시 연결해 주세요{error ? ` (${error})` : ''}
+    </Banner>
+    </div>
+  );
+}
 
 export function CalendarScreen() {
   const cal = useCalendar();
@@ -53,6 +94,7 @@ export function CalendarScreen() {
     );
   }
 
+  const events = visibleEvents(cal.events, cal.calendars);
   const step = (dir: -1 | 1) =>
     setAnchor((a) => (view === 'month' ? addMonths(a, dir) : addDays(a, dir * (view === 'week' ? 7 : 1))));
 
@@ -68,6 +110,7 @@ export function CalendarScreen() {
         title="Calendar"
         actions={<Button variant="primary" icon="plus" onClick={() => openNew(anchor)}>새 일정</Button>}
       />
+      <ReconnectBanner />
       <div className="toolbar">
         <div className="row">
           <IconButton icon="chevron-left" label="이전" onClick={() => step(-1)} />
@@ -76,14 +119,15 @@ export function CalendarScreen() {
         </div>
         <h2 className="cal-range" aria-live="polite">{rangeLabel(view, anchor)}</h2>
         <div className="grow" />
+        {cal.calendars.length > 1 && <CalendarFilter calendars={cal.calendars} setHidden={cal.setCalendarHidden} setSelected={cal.setCalendarSelected} />}
         <Segmented label="보기" value={view} onChange={setView} items={[{ id: 'month', label: '월' }, { id: 'week', label: '주' }, { id: 'day', label: '일' }]} />
       </div>
 
       <div className="cal-body">
         {view === 'month' ? (
-          <MonthView anchor={anchor} events={cal.events} onDay={(d) => openNew(d)} onEvent={(e) => setEditing({ event: e, start: new Date(e.start_at) })} onMore={(d) => { setAnchor(d); setView('day'); }} />
+          <MonthView anchor={anchor} events={events} calendars={cal.calendars} onDay={(d) => openNew(d)} onEvent={(e) => setEditing({ event: e, start: new Date(e.start_at) })} onMore={(d) => { setAnchor(d); setView('day'); }} />
         ) : (
-          <TimeGrid days={view === 'week' ? weekDays(anchor) : [startOfDay(anchor)]} events={cal.events} onSlot={(d, h) => openNew(d, h)} onEvent={(e) => setEditing({ event: e, start: new Date(e.start_at) })} />
+          <TimeGrid days={view === 'week' ? weekDays(anchor) : [startOfDay(anchor)]} events={events} calendars={cal.calendars} onSlot={(d, h) => openNew(d, h)} onEvent={(e) => setEditing({ event: e, start: new Date(e.start_at) })} />
         )}
       </div>
 
@@ -92,7 +136,7 @@ export function CalendarScreen() {
   );
 }
 
-function MonthView({ anchor, events, onDay, onEvent, onMore }: { anchor: Date; events: CalendarEvent[]; onDay: (d: Date) => void; onEvent: (e: CalendarEvent) => void; onMore: (d: Date) => void }) {
+function MonthView({ anchor, events, calendars, onDay, onEvent, onMore }: { anchor: Date; events: CalendarEvent[]; calendars: GoogleCalendar[]; onDay: (d: Date) => void; onEvent: (e: CalendarEvent) => void; onMore: (d: Date) => void }) {
   const rows = monthMatrix(anchor);
   return (
     <div className="month" role="grid" aria-label="월간 일정">
@@ -107,14 +151,17 @@ function MonthView({ anchor, events, onDay, onEvent, onMore }: { anchor: Date; e
             <div key={d.toISOString()} role="gridcell" className={`mcell${out ? ' mcell-out' : ''}${isToday(d) ? ' mcell-today' : ''}`} onDoubleClick={() => onDay(d)}>
               <button type="button" className="mcell-num" aria-label={`${d.getMonth() + 1}월 ${d.getDate()}일 일정 추가`} onClick={() => onDay(d)}>{d.getDate()}</button>
               <ul className="mcell-events">
-                {list.slice(0, 3).map((e) => (
+                {list.slice(0, 3).map((e) => {
+                  const col = colorProps(eventColor(e, calendars));
+                  return (
                   <li key={e.id}>
-                    <button type="button" className={`ev${e.all_day ? ' ev-allday' : ''}`} onClick={() => onEvent(e)} title={e.title}>
+                    <button type="button" className={`ev${e.all_day ? ' ev-allday' : ''}${col.className}`} style={col.style} onClick={() => onEvent(e)} title={e.title}>
                       {!e.all_day && <span className="ev-time">{formatTime24(new Date(e.start_at))}</span>}
                       <span className="truncate">{e.title}</span>
                     </button>
                   </li>
-                ))}
+                  );
+                })}
                 {list.length > 3 && <li><button type="button" className="ev-more" onClick={() => onMore(d)}>+{list.length - 3}개 더</button></li>}
               </ul>
             </div>
@@ -125,7 +172,7 @@ function MonthView({ anchor, events, onDay, onEvent, onMore }: { anchor: Date; e
   );
 }
 
-function TimeGrid({ days, events, onSlot, onEvent }: { days: Date[]; events: CalendarEvent[]; onSlot: (d: Date, hour: number) => void; onEvent: (e: CalendarEvent) => void }) {
+function TimeGrid({ days, events, calendars, onSlot, onEvent }: { days: Date[]; events: CalendarEvent[]; calendars: GoogleCalendar[]; onSlot: (d: Date, hour: number) => void; onEvent: (e: CalendarEvent) => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     scroller.current?.scrollTo({ top: 7.5 * HOUR_PX });
@@ -149,7 +196,7 @@ function TimeGrid({ days, events, onSlot, onEvent }: { days: Date[]; events: Cal
           <div className="muted small tgrid-label">종일</div>
           {allDay.map((list, i) => (
             <div key={i} className="tgrid-allday-cell">
-              {list.map((e) => <button key={e.id} type="button" className="ev ev-allday" onClick={() => onEvent(e)}><span className="truncate">{e.title}</span></button>)}
+              {list.map((e) => { const col = colorProps(eventColor(e, calendars)); return <button key={e.id} type="button" className={`ev ev-allday${col.className}`} style={col.style} onClick={() => onEvent(e)}><span className="truncate">{e.title}</span></button>; })}
             </div>
           ))}
         </div>
@@ -164,18 +211,21 @@ function TimeGrid({ days, events, onSlot, onEvent }: { days: Date[]; events: Cal
               {Array.from({ length: 24 }, (_, h) => (
                 <button key={h} type="button" className="tgrid-slot" style={{ height: HOUR_PX }} aria-label={`${d.getMonth() + 1}월 ${d.getDate()}일 ${h}시 일정 추가`} onClick={() => onSlot(d, h)} />
               ))}
-              {layoutDay(events, d).map((p) => (
+              {layoutDay(events, d).map((p) => {
+                const col = colorProps(eventColor(p.event, calendars));
+                return (
                 <button
                   key={p.event.id}
                   type="button"
-                  className={`tevent${p.height < 44 ? ' tevent-short' : ''}`}
-                  style={{ top: (p.top / 60) * HOUR_PX, height: (p.height / 60) * HOUR_PX - 2, left: `${(p.col / p.cols) * 100}%`, width: `calc(${100 / p.cols}% - 3px)` }}
+                  className={`tevent${p.height < 44 ? ' tevent-short' : ''}${col.className}`}
+                  style={{ ...col.style, top: (p.top / 60) * HOUR_PX, height: (p.height / 60) * HOUR_PX - 2, left: `${(p.col / p.cols) * 100}%`, width: `calc(${100 / p.cols}% - 3px)` }}
                   onClick={() => onEvent(p.event)}
                 >
                   <strong className="truncate">{p.event.title}</strong>
                   <span className="small">{formatTime(new Date(p.event.start_at))}</span>
                 </button>
-              ))}
+                );
+              })}
               {isSameDay(d, new Date()) && <div className="now-line" style={{ top: ((new Date().getHours() * 60 + new Date().getMinutes()) / 60) * HOUR_PX }} />}
             </div>
           ))}
@@ -193,19 +243,40 @@ function EventEditor({ event, start, onClose }: { event: CalendarEvent | null; s
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [startAt, setStartAt] = useState(toLocalInput(event?.start_at ?? start.toISOString()));
   const [endAt, setEndAt] = useState(toLocalInput(event?.end_at ?? new Date(start.getTime() + 3_600_000).toISOString()));
+  // all-day events are edited as dates (last date inclusive), never as local times: see @tarry/shared calendar
+  const initialDates = event?.all_day ? allDayDates(event) : { first: ymdLocal(start), last: ymdLocal(start) };
+  const [startDate, setStartDate] = useState(initialDates.first);
+  const [endDate, setEndDate] = useState(initialDates.last);
   const [location, setLocation] = useState(event?.location ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
   const [offsets, setOffsets] = useState<number[]>(() => (event ? rem.reminders.map((r) => r.offset_min) : [...rem.defaults.offsets_min]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const writableCals = writableCalendars(cal.calendars);
+  const [calendarId, setCalendarId] = useState(() => (writableCals.some((c) => c.calendar_id === 'primary') ? 'primary' : writableCals[0]?.calendar_id ?? 'primary'));
+  // events of read-only calendars are never pushed to Google, so Tarry cannot change them
+  const readOnly = event ? !isEventWritable(event, cal.calendars) : false;
+  const dis = readOnly;
 
-  const s = fromLocalInput(startAt);
-  const e = fromLocalInput(endAt);
+  const days = allDay && startDate && endDate && endDate >= startDate ? allDayRange(startDate, endDate) : null;
+  const s = allDay ? days?.start_at ?? null : fromLocalInput(startAt);
+  const e = allDay ? days?.end_at ?? null : fromLocalInput(endAt);
+
+  const toggleAllDay = (on: boolean) => {
+    if (on) {
+      // carry the dates over from the time fields
+      const first = startAt.slice(0, 10) || startDate;
+      setStartDate(first);
+      setEndDate(endAt.slice(0, 10) >= first ? endAt.slice(0, 10) : first);
+    }
+    setAllDay(on);
+  };
 
   async function save() {
     if (!title.trim()) return setError('제목을 입력해 주세요');
-    if (!s || !e) return setError('시작과 끝 시간을 입력해 주세요');
+    if (allDay && startDate && endDate && endDate < startDate) return setError('끝나는 날이 시작보다 빨라요');
+    if (!s || !e) return setError(allDay ? '시작과 끝 날짜를 입력해 주세요' : '시작과 끝 시간을 입력해 주세요');
     if (Date.parse(e) < Date.parse(s)) return setError('끝나는 시간이 시작보다 빨라요');
     setBusy(true);
     setError(null);
@@ -215,7 +286,7 @@ function EventEditor({ event, start, onClose }: { event: CalendarEvent | null; s
         await cal.update(event.id, draft);
         await rem.setForTarget('event', event.id, offsets);
       } else {
-        const created = await cal.create(draft);
+        const created = await cal.create({ ...draft, calendarId });
         await rem.setForTarget('event', created.id, offsets);
       }
       toast.show(event ? '일정을 저장했어요' : '일정을 만들었어요');
@@ -231,28 +302,47 @@ function EventEditor({ event, start, onClose }: { event: CalendarEvent | null; s
     <>
       <Modal
         open
-        title={event ? '일정 수정' : '새 일정'}
+        title={readOnly ? '일정' : event ? '일정 수정' : '새 일정'}
         onClose={onClose}
         width={540}
         footer={
-          <>
-            {event && <Button variant="ghost" className="foot-left" onClick={() => setConfirmDelete(true)}>삭제</Button>}
-            <Button variant="ghost" onClick={onClose}>취소</Button>
-            <Button variant="primary" loading={busy} onClick={() => void save()}>저장</Button>
-          </>
+          readOnly ? (
+            <Button variant="ghost" onClick={onClose}>닫기</Button>
+          ) : (
+            <>
+              {event && <Button variant="ghost" className="foot-left" onClick={() => setConfirmDelete(true)}>삭제</Button>}
+              <Button variant="ghost" onClick={onClose}>취소</Button>
+              <Button variant="primary" loading={busy} onClick={() => void save()}>저장</Button>
+            </>
+          )
         }
       >
+        {readOnly && <p className="muted small">읽기 전용 캘린더라 태리에서 바꿀 수 없어요</p>}
         <Field label="제목" htmlFor="ev-title" error={error}>
-          <Input id="ev-title" autoFocus value={title} maxLength={200} onChange={(ev) => setTitle(ev.target.value)} placeholder="일정 제목" />
+          <Input id="ev-title" autoFocus disabled={dis} value={title} maxLength={200} onChange={(ev) => setTitle(ev.target.value)} placeholder="일정 제목" />
         </Field>
-        <label className="row small"><Switch checked={allDay} onChange={setAllDay} label="종일" /> 종일</label>
-        <div className="grid-2">
-          <Field label="시작" htmlFor="ev-start"><Input id="ev-start" type="datetime-local" value={startAt} onChange={(ev) => setStartAt(ev.target.value)} /></Field>
-          <Field label="끝" htmlFor="ev-end"><Input id="ev-end" type="datetime-local" value={endAt} onChange={(ev) => setEndAt(ev.target.value)} /></Field>
-        </div>
-        <Field label="장소" htmlFor="ev-loc"><Input id="ev-loc" value={location} onChange={(ev) => setLocation(ev.target.value)} placeholder="선택" /></Field>
-        <Field label="메모" htmlFor="ev-desc"><Textarea id="ev-desc" value={description} onChange={(ev) => setDescription(ev.target.value)} placeholder="선택" /></Field>
-        <RemindersEditor offsets={offsets} onChange={setOffsets} targetAt={s} />
+        <label className="row small"><Switch checked={allDay} onChange={toggleAllDay} label="종일" disabled={dis} /> 종일</label>
+        {allDay ? (
+          <div className="grid-2">
+            <Field label="시작" htmlFor="ev-start"><Input disabled={dis} id="ev-start" type="date" value={startDate} onChange={(ev) => setStartDate(ev.target.value)} /></Field>
+            <Field label="끝" htmlFor="ev-end"><Input disabled={dis} id="ev-end" type="date" value={endDate} min={startDate} onChange={(ev) => setEndDate(ev.target.value)} /></Field>
+          </div>
+        ) : (
+          <div className="grid-2">
+            <Field label="시작" htmlFor="ev-start"><Input disabled={dis} id="ev-start" type="datetime-local" value={startAt} onChange={(ev) => setStartAt(ev.target.value)} /></Field>
+            <Field label="끝" htmlFor="ev-end"><Input disabled={dis} id="ev-end" type="datetime-local" value={endAt} onChange={(ev) => setEndAt(ev.target.value)} /></Field>
+          </div>
+        )}
+        <Field label="장소" htmlFor="ev-loc"><Input disabled={dis} id="ev-loc" value={location} onChange={(ev) => setLocation(ev.target.value)} placeholder="선택" /></Field>
+        <Field label="메모" htmlFor="ev-desc"><Textarea disabled={dis} id="ev-desc" value={description} onChange={(ev) => setDescription(ev.target.value)} placeholder="선택" /></Field>
+        {!event && writableCals.length > 1 && (
+          <Field label="캘린더" htmlFor="ev-cal">
+            <Select id="ev-cal" value={calendarId} onChange={(ev) => setCalendarId(ev.target.value)}>
+              {writableCals.map((c) => <option key={c.calendar_id} value={c.calendar_id}>{c.is_primary ? '내 캘린더' : c.summary}</option>)}
+            </Select>
+          </Field>
+        )}
+        {!readOnly && <RemindersEditor offsets={offsets} onChange={setOffsets} targetAt={s} />}
       </Modal>
       <ConfirmDialog
         open={confirmDelete}

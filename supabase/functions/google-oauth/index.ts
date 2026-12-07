@@ -1,5 +1,5 @@
 import { adminClient, makeAuthenticate } from '../_shared/auth.ts';
-import { ensureWatch, pull } from '../_shared/calendar-sync-core.ts';
+import { syncAccount } from '../_shared/calendar-sync-core.ts';
 import { googleConfig, makeSyncContext } from '../_shared/calendar-store.ts';
 import { hmacSha256, toB64Url } from '../_shared/crypto.ts';
 import { env, functionsPublicUrl, requireEnv } from '../_shared/env.ts';
@@ -36,12 +36,10 @@ Deno.serve(createHandler({
     const ctx = makeSyncContext(admin);
     const account = await ctx.store.getAccount(userId);
     if (!account) return;
-    await pull(ctx, account);
-    const fresh = (await ctx.store.getAccount(userId)) ?? account;
-    await ensureWatch(ctx, fresh, {
-      address: `${functionsPublicUrl()}/calendar-sync/webhook`,
-      channelToken,
-    }).catch((e) => console.warn('watch channel not created (poll fallback is active)', e));
+    // watch channels that cannot be created (local dev, Google refusing) are covered by the poll fallback
+    await syncAccount(ctx, account, {
+      watch: { address: `${functionsPublicUrl()}/calendar-sync/webhook`, channelToken },
+    });
   },
   disconnect: (userId) => disconnectGoogle(admin, userId),
 }));

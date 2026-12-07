@@ -276,4 +276,18 @@ describe('메모장 (notes conversation)', () => {
     expect(r.message.attachment_transfer_ids).toEqual(['t1', 't2']);
     expect(r.job).toBeNull();
   });
+
+  it('editMessage updates only the text of the user\'s own message and rejects empty text', async () => {
+    const fake = fakeSupabase(() => ({ data: { id: 'm1', role: 'user', content: '고친 문장', edited_at: '2026-12-07T09:00:00Z' } }));
+    const ctx = makeCtx(fake);
+    const chat = createChatApi(ctx, createJobsApi(ctx));
+    await expect(chat.editMessage('m1', '   ')).rejects.toMatchObject({ code: 'validation' });
+    expect(fake.calls).toHaveLength(0);
+    const m = await chat.editMessage('m1', '  고친 문장 ');
+    const call = fake.calls[0] as Call;
+    expect(call.name).toBe('messages');
+    expect(op(call, 'update')?.[0]).toEqual({ content: '고친 문장' });
+    expect(call.ops.filter((o) => o.m === 'eq').map((o) => o.a)).toEqual([['id', 'm1'], ['role', 'user']]);
+    expect(m.edited_at).toBe('2026-12-07T09:00:00Z');
+  });
 });

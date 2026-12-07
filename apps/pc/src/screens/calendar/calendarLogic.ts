@@ -1,4 +1,4 @@
-import type { CalendarEvent } from '@tarry/shared';
+import { isWritableCalendar, occursOnLocalDay, type CalendarEvent, type GoogleCalendar } from '@tarry/shared';
 import { addDays, isSameDay, startOfDay, startOfWeek } from '../../lib/format';
 
 export type CalendarView = 'month' | 'week' | 'day';
@@ -17,15 +17,9 @@ export function weekDays(anchor: Date): Date[] {
 
 /** Events that touch `day` (multi-day and all-day included). */
 export function eventsOnDay(events: CalendarEvent[], day: Date): CalendarEvent[] {
-  const s = startOfDay(day).getTime();
-  const e = s + 86_400_000;
+  // all-day events belong to their (UTC-stored) dates, timed ones to local-day overlap: see @tarry/shared calendar
   return events
-    .filter((ev) => {
-      const es = Date.parse(ev.start_at);
-      let ee = Date.parse(ev.end_at);
-      if (ee <= es) ee = es + 1; // zero-length events still show on their day
-      return es < e && ee > s;
-    })
+    .filter((ev) => occursOnLocalDay(ev, day))
     .sort((a, b) => Number(b.all_day) - Number(a.all_day) || Date.parse(a.start_at) - Date.parse(b.start_at));
 }
 
@@ -85,4 +79,29 @@ export function rangeLabel(view: CalendarView, anchor: Date): string {
 
 export function isToday(d: Date, now = new Date()): boolean {
   return isSameDay(d, now);
+}
+
+/** A calendar shows when it is synced and not hidden from view. */
+export const isCalendarShown = (c: Pick<GoogleCalendar, 'selected' | 'hidden'>) => c.selected && !c.hidden;
+
+/** Events whose calendar is shown (events of unknown calendars stay visible). */
+export function visibleEvents(events: CalendarEvent[], calendars: GoogleCalendar[]): CalendarEvent[] {
+  const hidden = new Set(calendars.filter((c) => !isCalendarShown(c)).map((c) => c.calendar_id));
+  return hidden.size === 0 ? events : events.filter((e) => !hidden.has(e.calendar_id));
+}
+
+/** The calendar's own color; null for the primary calendar and for unknown ones (they keep the default look). */
+export function eventColor(event: CalendarEvent, calendars: GoogleCalendar[]): string | null {
+  return calendars.find((c) => c.calendar_id === event.calendar_id)?.color ?? null;
+}
+
+/** Whether Tarry may edit/delete this event (unknown calendar = primary = writable). */
+export function isEventWritable(event: CalendarEvent, calendars: GoogleCalendar[]): boolean {
+  const c = calendars.find((x) => x.calendar_id === event.calendar_id);
+  return c ? isWritableCalendar(c) : true;
+}
+
+/** Calendars a new event can go to: writable and shown. */
+export function writableCalendars(calendars: GoogleCalendar[]): GoogleCalendar[] {
+  return calendars.filter((c) => c.selected && isWritableCalendar(c));
 }
