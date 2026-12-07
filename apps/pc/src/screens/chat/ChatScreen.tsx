@@ -1,17 +1,23 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { FloatingAgent } from '../../components/FloatingAgent';
 import { Banner, IconButton, errMessage, useToast } from '../../components/ui';
 import { useChat, useConversations, useCoreStatus, useProfile } from '../../data/hooks';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
+import { useColumnWidth } from '../../lib/useColumnWidth';
+import { ResizeHandle } from '../../components/ResizeHandle';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
 
 export const CONVS_COLLAPSED_KEY = 'tarry.pc.convsCollapsed';
+export const CONVS_WIDTH_KEY = 'tarry.pc.convsWidth';
+const CONVS_DEFAULT_W = 248;
+const CONVS_LIMITS = { min: 200, max: 380 };
 
 export function ChatScreen() {
   const [listCollapsed, setListCollapsed] = usePersistentFlag(CONVS_COLLAPSED_KEY, false);
+  const [convsW, setConvsW] = useColumnWidth(CONVS_WIDTH_KEY, CONVS_DEFAULT_W, CONVS_LIMITS);
   const { conversationId } = useParams();
   const navigate = useNavigate();
   const { conversations, createConversation, ensureConversation } = useConversations();
@@ -39,18 +45,31 @@ export function ChatScreen() {
   };
 
   return (
-    <div className="chat" data-convs={listCollapsed ? 'closed' : 'open'}>
+    <div className="chat" data-convs={listCollapsed ? 'closed' : 'open'} style={{ '--convs-w': `${convsW}px` } as CSSProperties}>
       {known ? <ChatPane conversationId={conversationId} /> : <div className="center-fill" />}
-      <IconButton
-        icon={listCollapsed ? 'chevron-left' : 'chevron-right'}
-        label={listCollapsed ? '대화 목록 펼치기' : '대화 목록 접기'}
-        aria-expanded={!listCollapsed}
-        aria-controls="conversation-list"
-        className="convs-toggle"
-        onClick={() => setListCollapsed(!listCollapsed)}
-      />
+      {listCollapsed ? (
+        <IconButton
+          icon="chevron-left"
+          label="대화 목록 펼치기"
+          aria-expanded={false}
+          aria-controls="conversation-list"
+          className="convs-toggle"
+          onClick={() => setListCollapsed(false)}
+        />
+      ) : (
+        <ResizeHandle
+          edge="left-of-right-column"
+          label="대화 목록 너비"
+          value={convsW}
+          fallback={CONVS_DEFAULT_W}
+          min={CONVS_LIMITS.min}
+          max={CONVS_LIMITS.max}
+          onChange={setConvsW}
+          className="col-resize-convs"
+        />
+      )}
       <div className="convs-wrap" id="conversation-list" hidden={listCollapsed}>
-        <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} />
+        <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} onCollapse={() => setListCollapsed(true)} />
       </div>
     </div>
   );
@@ -71,7 +90,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
     void chat.send(input).catch((e) => toast.show(`메시지를 보내지 못했어요: ${errMessage(e)}`, 'danger'));
 
   return (
-    <section className="chat-pane" aria-label={isNotes ? '메모장' : `채팅 · ${agentName}`}>
+    <section className="chat-pane" data-resize-room aria-label={isNotes ? '메모장' : `채팅 · ${agentName}`}>
       {offline && (
         <div className="chat-banner">
           <Banner tone="warning" icon="wifi-off" title="PC가 오프라인이에요">

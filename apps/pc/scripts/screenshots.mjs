@@ -105,6 +105,21 @@ await shot('chat-scrolled', `/chat?${IN}`, { height: 560 }, async (page) => {
 await shot('chat-steps-open', `/chat?${IN}`, {}, async (page) => {
   await page.locator('.work-toggle').first().click();
 });
+// drag the column edges: list wider by 80px, sidebar wider by 40px
+await shot('chat-resized', `/chat?${IN}`, {}, async (page) => {
+  for (const [name, dx] of [['대화 목록 너비', -80], ['사이드바 너비', 40]]) {
+    const box = await page.getByRole('separator', { name }).boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + 300;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y);
+    await page.mouse.move(x + dx, y);
+    await page.mouse.up();
+  }
+  const w = await page.evaluate(() => [localStorage.getItem('tarry.pc.sidebarWidth'), localStorage.getItem('tarry.pc.convsWidth')]);
+  console.log('resized widths (sidebar, list):', w.join(', '));
+});
 await shot('chat-streaming', `/chat?signedIn=1&core=online&stream=60`, {}, async (page) => {
   await page.getByLabel('메시지 입력').fill('https://tauri.app 나중에 볼래');
   await page.getByRole('button', { name: '보내기' }).click();

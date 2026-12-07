@@ -51,4 +51,35 @@ describe('collapsible layout', () => {
     await screen.findByRole('button', { name: '대화 목록 접기' });
     expect(container.querySelector('.titlebar-drag[data-tauri-drag-region]')).not.toBeNull();
   });
+
+  it('side columns resize from their edge (keyboard here), remember the width and reset on double-click', async () => {
+    const { user, container } = renderApp({ route: '/chat' });
+    const convs = await screen.findByRole('separator', { name: '대화 목록 너비' });
+    expect(convs).toHaveAttribute('aria-valuenow', '248');
+    convs.focus();
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(convs).toHaveAttribute('aria-valuenow', '280');
+    expect((container.querySelector('.chat') as HTMLElement).style.getPropertyValue('--convs-w')).toBe('280px');
+    expect(localStorage.getItem('tarry.pc.convsWidth')).toBe('280');
+    await user.dblClick(convs);
+    expect(convs).toHaveAttribute('aria-valuenow', '248');
+
+    const side = screen.getByRole('separator', { name: '사이드바 너비' });
+    side.focus();
+    for (let i = 0; i < 20; i++) await user.keyboard('{ArrowRight}');
+    expect(side).toHaveAttribute('aria-valuenow', '320'); // capped
+    await user.click(screen.getByRole('button', { name: '사이드바 접기' }));
+    expect(screen.queryByRole('separator', { name: '사이드바 너비' })).not.toBeInTheDocument();
+  });
+
+  it('the list header has no title or bulk delete; 기간별로 지우기 lives in Settings', async () => {
+    const { user } = renderApp({ route: '/chat' });
+    const list = await screen.findByRole('complementary', { name: '대화 목록' });
+    expect(list.querySelector('h3')).toBeNull();
+    expect(screen.queryByRole('button', { name: '기간별로 지우기' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: /설정/ }));
+    await user.click(await screen.findByRole('button', { name: '기간 선택' }));
+    expect(await screen.findByRole('dialog', { name: '기간별로 지우기' })).toBeInTheDocument();
+  });
 });
+

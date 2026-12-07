@@ -1,5 +1,8 @@
+import type { CSSProperties } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { usePersistentFlag } from '../lib/usePersistentFlag';
+import { useColumnWidth } from '../lib/useColumnWidth';
+import { ResizeHandle } from '../components/ResizeHandle';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, IconButton, StatusDot } from '../components/ui';
 import { useAuth, useCoreStatus, useProfile } from '../data/hooks';
@@ -15,6 +18,9 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
 ];
 
 export const SIDEBAR_COLLAPSED_KEY = 'tarry.pc.sidebarCollapsed';
+export const SIDEBAR_WIDTH_KEY = 'tarry.pc.sidebarWidth';
+const SIDEBAR_DEFAULT_W = 232;
+const SIDEBAR_LIMITS = { min: 200, max: 320 };
 
 export function CoreStatusBadge() {
   const core = useCoreStatus();
@@ -37,11 +43,17 @@ export function AppShell() {
   const { state, signOut } = useAuth();
   const { theme, setPref } = useTheme();
   const [collapsed, setCollapsed] = usePersistentFlag(SIDEBAR_COLLAPSED_KEY, false);
+  const [sidebarW, setSidebarW] = useColumnWidth(SIDEBAR_WIDTH_KEY, SIDEBAR_DEFAULT_W, SIDEBAR_LIMITS);
   const email = state.status === 'signedIn' ? state.user.email : '';
   return (
-    <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'}>
+    <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'} style={{ '--sidebar-w': `${sidebarW}px` } as CSSProperties}>
       <aside className="sidebar" aria-label="주 메뉴" id="app-sidebar">
-        <div className="sidebar-top">
+        <div className="brand">
+          <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={36} alt="" />
+          <div className="brand-text">
+            <strong>{profile?.agent.name ?? '태리'}</strong>
+            <span className="muted small">내 비서</span>
+          </div>
           <IconButton
             icon={collapsed ? 'chevron-right' : 'chevron-left'}
             label={collapsed ? '사이드바 펼치기' : '사이드바 접기'}
@@ -50,13 +62,6 @@ export function AppShell() {
             className="sidebar-toggle"
             onClick={() => setCollapsed(!collapsed)}
           />
-        </div>
-        <div className="brand">
-          <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={36} alt="" />
-          <div className="brand-text">
-            <strong>{profile?.agent.name ?? '태리'}</strong>
-            <span className="muted small">내 비서</span>
-          </div>
         </div>
         <nav className="nav">
           {NAV.map((n) => (
@@ -79,6 +84,18 @@ export function AppShell() {
           </div>
         </div>
       </aside>
+      {!collapsed && (
+        <ResizeHandle
+          edge="right-of-left-column"
+          label="사이드바 너비"
+          value={sidebarW}
+          fallback={SIDEBAR_DEFAULT_W}
+          min={SIDEBAR_LIMITS.min}
+          max={SIDEBAR_LIMITS.max}
+          onChange={setSidebarW}
+          className="col-resize-sidebar"
+        />
+      )}
       <main className="main">
         <Outlet />
       </main>

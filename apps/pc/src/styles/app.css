@@ -324,11 +324,14 @@
 .shell { grid-template-columns: var(--sidebar-w) 1fr; padding-top: var(--titlebar-h); box-sizing: border-box; }
 .shell[data-sidebar='collapsed'] { grid-template-columns: var(--sidebar-w-collapsed) 1fr; }
 .sidebar { overflow: hidden; }
-.sidebar-top { display: flex; justify-content: flex-end; padding: 6px 0 0; flex: none; }
-.brand { padding-top: 2px; }
+/* brand row carries the collapse toggle at its right end */
+.brand { padding: 14px 0 16px 10px; }
+.brand-text { flex: 1; overflow: hidden; }
+.brand-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand .sidebar-toggle { flex: none; }
 .shell[data-sidebar='collapsed'] .sidebar { padding-left: 8px; padding-right: 8px; }
-.shell[data-sidebar='collapsed'] .sidebar-top { justify-content: center; }
-.shell[data-sidebar='collapsed'] .brand { justify-content: center; padding-left: 0; padding-right: 0; }
+/* rail: the toggle sits above the avatar */
+.shell[data-sidebar='collapsed'] .brand { flex-direction: column-reverse; justify-content: center; gap: 8px; padding: 8px 0 16px; }
 .shell[data-sidebar='collapsed'] .brand-text,
 .shell[data-sidebar='collapsed'] .nav-item span,
 .shell[data-sidebar='collapsed'] .core-badge-text,
@@ -341,9 +344,22 @@
 .chat > .chat-pane, .chat > .center-fill { grid-column: 1; grid-row: 1; }
 .convs-wrap { grid-column: 2; grid-row: 1; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--c-border); background: var(--c-bg); }
 .convs-wrap[hidden] { display: none; }
-.convs-wrap .convs { flex: 1; border-right: 0; padding-top: 36px; }
-.convs-wrap .convs-head { padding-top: 4px; }
-.convs-toggle { position: absolute; top: 4px; right: 10px; z-index: 2; }
+/* list header: collapse toggle on the left, new conversation on the right (no title, no bulk delete) */
+.convs-wrap .convs { flex: 1; border-right: 0; }
+.convs-wrap .convs-head { padding: 16px 12px 10px 10px; }
+.convs-head > :last-child { margin-left: auto; }
+.convs-toggle { position: absolute; top: 16px; right: 12px; z-index: 2; }
+
+/* drag the column edges to resize the open side columns (double-click resets) */
+.shell { position: relative; }
+.col-resize { position: absolute; top: 0; bottom: 0; width: 9px; z-index: 6; cursor: col-resize; touch-action: none; }
+.col-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background 120ms ease; }
+.col-resize:hover::after, .col-resize:focus-visible::after, body.is-col-resizing .col-resize::after { left: 3px; width: 3px; background: var(--c-primary); opacity: 0.55; }
+.col-resize:focus-visible { outline: none; }
+.col-resize-sidebar { top: var(--titlebar-h); left: calc(var(--sidebar-w) - 5px); }
+.col-resize-convs { right: calc(var(--convs-w) - 5px); }
+body.is-col-resizing, body.is-col-resizing * { cursor: col-resize !important; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .col-resize::after { transition: none; } }
 
 /* ---- Floating agent (top centre of the chat pane; pupils follow the pointer) ---- */
 .floating-agent { position: absolute; top: 8px; left: 50%; z-index: 4; margin-left: -38px; pointer-events: none; }

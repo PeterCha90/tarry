@@ -9,6 +9,7 @@ import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useRe
 import { ENGINE_LABEL } from '../../lib/engines';
 import { formatDateKo } from '../../lib/format';
 import { useTheme, type ThemePref } from '../../theme/ThemeProvider';
+import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
 
@@ -35,6 +36,7 @@ const NAV: { id: string; label: string }[] = [
   { id: 's-notify', label: '알림' },
   { id: 's-keys', label: 'API 키' },
   { id: 's-folders', label: '작업 폴더' },
+  { id: 's-history', label: '대화 기록' },
   { id: 's-plan', label: '구독' },
   { id: 's-account', label: '계정' },
 ];
@@ -59,6 +61,7 @@ export function SettingsScreen() {
           <Section id="s-notify" icon="bell" title="알림 기본값" desc="마감이나 일정 앞에 이 시간만큼 먼저 알려드려요"><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title="엔진 API 키" desc="이 PC의 키체인에만 저장돼요"><ApiKeys /></Section>
           <Section id="s-folders" icon="folder" title="작업 폴더 허용 목록" desc="AI가 파일을 읽고 쓸 수 있는 폴더를 제한해요"><Workspace /></Section>
+          <Section id="s-history" icon="clock" title="대화 기록" desc="오래된 메시지를 한 번에 정리해요"><HistorySection /></Section>
           <Section id="s-plan" icon="card" title="구독"><PlanSection /></Section>
           <Section id="s-appearance" icon="sun" title="화면"><Appearance /></Section>
           {mock && (
@@ -231,6 +234,20 @@ function AccountSection() {
         onClose={() => { setOpen(false); setText(''); }}
         onConfirm={async () => { if (text.trim() !== '삭제') throw new Error('확인 문구가 맞지 않아요'); await deleteAccount({ deleteLocalMemory: true }); }}
       />
+    </div>
+  );
+}
+
+function HistorySection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>기간별로 지우기</strong>
+        <p className="muted small">선택한 기간보다 오래된 메시지를 모든 기기에서 지워요.</p>
+      </div>
+      <Button variant="ghost" onClick={() => setOpen(true)}>기간 선택</Button>
+      <PeriodDeleteDialog open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }
