@@ -1,3 +1,5 @@
+import type { Language } from '@tarry/shared';
+
 /** Date helpers for tool arguments (engines often send local times without an offset). */
 
 export function systemTimezone(): string {
@@ -58,8 +60,8 @@ export function ymdInTz(iso: string, tz: string): string {
 }
 
 /** "2026년 12월 5일 토요일 14:30 (Asia/Seoul, UTC+09:00)" line for the engine system prompt. */
-export function describeNow(now: Date, tz: string): string {
-  const fmt = new Intl.DateTimeFormat('ko-KR', { timeZone: tz, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' });
+export function describeNow(now: Date, tz: string, lang: Language = 'ko'): string {
+  const fmt = new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'ko-KR', { timeZone: tz, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' });
   const off = tzOffsetMs(now, tz) / 60000;
   const sign = off >= 0 ? '+' : '-';
   const abs = Math.abs(off);

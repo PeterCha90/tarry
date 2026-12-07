@@ -14,6 +14,8 @@ import {
   type EngineAdapter,
   type EngineInfo,
 } from './types.js';
+import { rt } from '../i18n.js';
+import type { Language } from '@tarry/shared';
 
 export class EngineManager {
   private readonly adapters: Map<Engine, EngineAdapter>;
@@ -67,7 +69,7 @@ export class EngineManager {
   }
   adapter(e: Engine): EngineAdapter {
     const a = this.adapters.get(e);
-    if (!a) throw new EngineError(`알 수 없는 엔진: ${e}`, 'unavailable');
+    if (!a) throw new EngineError(rt(undefined, 'unknownEngine', { engine: e }), 'unavailable');
     return a;
   }
 
@@ -93,12 +95,12 @@ export class EngineManager {
   private prepare(a: EngineAdapter, input: AdapterInput): AdapterInput {
     if (a.name === 'ollama') return { ...input, sessionId: null };
     if (a.supportsResume && input.sessionId) return { ...input, history: undefined };
-    const h = input.history?.length ? historyBlock(input.history) : '';
+    const h = input.history?.length ? historyBlock(input.history, input.lang) : '';
     return { ...input, history: undefined, prompt: composePrompt({ history: h, user: input.prompt }) };
   }
 
   /** Tool-less single completion (bookmark categorisation etc.). Returns the full answer text. */
-  async oneShot(engine: Engine, prompt: string, opts: { cwd: string; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
+  async oneShot(engine: Engine, prompt: string, opts: { cwd: string; signal?: AbortSignal; timeoutMs?: number; lang?: Language }): Promise<string> {
     await mkdir(opts.cwd, { recursive: true });
     let text = '';
     const sink: AdapterSink = {
@@ -117,7 +119,8 @@ export class EngineManager {
       const r = await this.adapter(engine).run(
         {
           prompt,
-          systemPrompt: '도구를 사용하지 말고 요청한 형식으로만 짧게 답하세요.',
+          systemPrompt: rt(opts.lang, 'oneShotSystem'),
+          lang: opts.lang,
           cwd: opts.cwd,
           mcp: null,
           tools: null,

@@ -1,13 +1,17 @@
 import type { OgMetadata } from '../net/og.js';
 import type { Sb } from '../supabase.js';
+import type { Language } from '@tarry/shared';
+import { rt } from '../i18n.js';
 
+/** Korean name of the fallback category; English accounts use `uncategorizedName('en')` ('Uncategorized'). */
 export const UNCATEGORIZED = '미분류';
+export const uncategorizedName = (lang?: Language): string => rt(lang, 'uncategorized');
 const CATEGORY_MAX = 40;
 
 /** Normalise a model/user supplied category ("개발 > React"): trim, collapse spaces, cap at 40 chars. */
-export function normalizeCategory(raw: string | null | undefined): string {
+export function normalizeCategory(raw: string | null | undefined, lang?: Language): string {
   const t = (raw ?? '').replace(/\s*[>/›»]\s*/g, ' > ').replace(/\s+/g, ' ').trim();
-  if (!t) return UNCATEGORIZED;
+  if (!t) return uncategorizedName(lang);
   return t.length > CATEGORY_MAX ? t.slice(0, CATEGORY_MAX).trim() : t;
 }
 
@@ -48,9 +52,9 @@ export interface SavedBookmark {
 export async function saveBookmark(
   sb: Sb,
   userId: string,
-  input: { url: string; meta?: Partial<OgMetadata>; title?: string | null; description?: string | null; category?: string | null },
+  input: { url: string; meta?: Partial<OgMetadata>; title?: string | null; description?: string | null; category?: string | null; lang?: Language },
 ): Promise<SavedBookmark> {
-  const category = normalizeCategory(input.category);
+  const category = normalizeCategory(input.category, input.lang);
   const { data: dup, error: dupErr } = await sb
     .from('bookmarks')
     .select('id,title,category_id')

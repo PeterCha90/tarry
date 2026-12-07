@@ -1,5 +1,7 @@
 import { mkdir, realpath } from 'node:fs/promises';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
+import { rt } from './i18n.js';
+import type { Language } from '@tarry/shared';
 
 export class WorkspaceError extends Error {
   constructor(message: string) {
@@ -37,6 +39,7 @@ export async function resolveWorkspace(
   requested: string | undefined | null,
   allowlist: readonly string[],
   assistantDir: string,
+  lang?: Language,
 ): Promise<ResolvedWorkspace> {
   if (!requested) {
     await mkdir(assistantDir, { recursive: true });
@@ -47,7 +50,7 @@ export async function resolveWorkspace(
     const r = await real(resolve(a));
     if (r) roots.push(r);
   }
-  if (roots.length === 0) throw new WorkspaceError('허용된 작업 폴더가 없어요');
+  if (roots.length === 0) throw new WorkspaceError(rt(lang, 'noWorkspaceAllowed'));
 
   let candidate: string | null = null;
   if (isAbsolute(requested)) candidate = await real(requested);
@@ -55,7 +58,7 @@ export async function resolveWorkspace(
     const byName = roots.find((r) => basename(r) === requested);
     candidate = byName ?? (await real(resolve(roots[0] as string, requested)));
   }
-  if (!candidate) throw new WorkspaceError('작업 폴더를 찾을 수 없어요');
-  if (!roots.some((r) => inside(r, candidate as string))) throw new WorkspaceError('허용되지 않은 작업 폴더예요');
+  if (!candidate) throw new WorkspaceError(rt(lang, 'workspaceNotFound'));
+  if (!roots.some((r) => inside(r, candidate as string))) throw new WorkspaceError(rt(lang, 'workspaceDenied'));
   return { cwd: candidate, name: basename(candidate) };
 }

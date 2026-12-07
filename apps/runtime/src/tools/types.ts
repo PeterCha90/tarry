@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type { Sb } from '../supabase.js';
 import type { OgMetadata } from '../net/og.js';
 import type { ConfirmBroker, RenderSession } from './render.js';
+import type { Language } from '@tarry/shared';
 
 export interface ToolResult {
   text: string;
@@ -24,6 +25,8 @@ export interface ToolContext {
   fetchOg(url: string): Promise<OgMetadata & { ok: boolean }>;
   /** How long confirm_action waits for the user. */
   confirmTimeoutMs: number;
+  /** The user's language: user-visible tool text and new category names follow it. Default Korean. */
+  lang?: Language;
 }
 
 export interface ToolDef<S extends z.ZodType = z.ZodType> {
