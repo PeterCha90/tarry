@@ -100,6 +100,42 @@ describe('chat', () => {
   });
 });
 
+describe('메모장 (notes conversation)', () => {
+  it('exists first in the list, is never opened by ensureConversation and cannot be deleted', async () => {
+    const c = mk();
+    const list = c.chat.conversations.getSnapshot();
+    expect(list[0]).toMatchObject({ kind: 'notes', title: '메모장' });
+    const opened = await c.chat.ensureConversation();
+    expect(opened.kind).toBe('chat');
+    const created = await c.chat.createConversation();
+    expect(c.chat.conversations.getSnapshot()[0]!.kind).toBe('notes');
+    expect(c.chat.conversations.getSnapshot()[1]!.id).toBe(created.id);
+    await expect(c.chat.deleteConversation(list[0]!.id)).rejects.toThrow('메모장');
+    expect(c.chat.conversations.getSnapshot().some((x) => x.kind === 'notes')).toBe(true);
+  });
+
+  it('ensureConversation creates a chat (not a second notes) when only 메모장 exists', async () => {
+    const c = mk({ demo: false });
+    expect(c.chat.conversations.getSnapshot().map((x) => x.kind)).toEqual(['notes']);
+    const a = await c.chat.ensureConversation();
+    const b = await c.chat.ensureConversation();
+    expect(a.kind).toBe('chat');
+    expect(b.id).toBe(a.id);
+    expect(c.chat.conversations.getSnapshot().filter((x) => x.kind === 'notes')).toHaveLength(1);
+  });
+
+  it('stores notes without any agent reply, queue entry or retitle', async () => {
+    const c = mk();
+    const notes = c.chat.conversations.getSnapshot()[0]!;
+    const store = c.chat.messages(notes.id);
+    await c.chat.send(notes.id, { text: '메모 하나', engine: 'claude-code' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(store.getSnapshot().messages.map((m) => m.role)).toEqual(['user']);
+    expect(store.getSnapshot().streaming).toBe(false);
+    expect(c.chat.conversations.getSnapshot()[0]!.title).toBe('메모장');
+  });
+});
+
 describe('devices', () => {
   it('force release needs a valid re-auth and unregisters the Core', async () => {
     const c = mk({ password: 'password1' });

@@ -5,7 +5,7 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
-import { planReminders, type Engine, type Todo, type CalendarEvent, type Device, type Bookmark } from '@tarry/shared';
+import { planReminders, type Conversation, type Engine, type Todo, type CalendarEvent, type Device, type Bookmark } from '@tarry/shared';
 import type {
   AuthState,
   BookmarksState,
@@ -261,8 +261,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const memoryUnavailable = () => ['unavailable', 'off', 'error'].includes(coreStore.getSnapshot().memoryStatus);
 
   // ---- chat ------------------------------------------------------------------
-  const conv = { id: uid(), user_id: userId, title: '새 대화', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
-  const conversationsStore = createStore([conv]);
+  const conv: Conversation = { id: uid(), user_id: userId, title: '새 대화', kind: 'chat', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
+  const notesConv: Conversation = { id: uid(), user_id: userId, title: '메모장', kind: 'notes', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
+  const conversationsStore = createStore<Conversation[]>([notesConv, conv]);
+  const insertChat = (c: Conversation) =>
+    conversationsStore.update((l) => {
+      const at = l.findIndex((x) => x.kind !== 'notes');
+      return at < 0 ? [...l, c] : [...l.slice(0, at), c, ...l.slice(at)];
+    });
   const messageStores = new Map<string, ReturnType<typeof createStore<ChatMessage[]>>>();
   const messagesOf = (id: string) => {
     let s = messageStores.get(id);
@@ -457,21 +463,22 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       conversations: conversationsStore,
       messages: (id) => messagesOf(id),
       async createConversation() {
-        const c = { id: uid(), user_id: userId, title: '새 대화', created_at: iso(now()), updated_at: iso(now()) };
-        conversationsStore.update((l) => [c, ...l]);
+        const c: Conversation = { id: uid(), user_id: userId, title: '새 대화', kind: 'chat', created_at: iso(now()), updated_at: iso(now()) };
+        insertChat(c);
         return c;
       },
       async ensureConversation() {
-        const existing = conversationsStore.getSnapshot()[0];
+        const existing = conversationsStore.getSnapshot().find((c) => c.kind !== 'notes');
         if (existing) return existing;
-        const c = { id: uid(), user_id: userId, title: '새 대화', created_at: iso(now()), updated_at: iso(now()) };
-        conversationsStore.update((l) => [c, ...l]);
+        const c: Conversation = { id: uid(), user_id: userId, title: '새 대화', kind: 'chat', created_at: iso(now()), updated_at: iso(now()) };
+        insertChat(c);
         return c;
       },
       async send({ conversationId, text, engine, attachments }) {
         const trimmed = text.trim();
         if (!trimmed && !(attachments?.length)) return fail('보낼 내용이 없어요');
-        const queued = !coreOnline;
+        const toNotes = conversationsStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes';
+        const queued = !coreOnline && !toNotes;
         const message = mkMsg({
           role: 'user',
           content: trimmed,
@@ -487,6 +494,10 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           })),
         });
         messagesOf(conversationId).update((l) => [...l, message]);
+        // 메모장: only store the note, the agent never answers
+        if (toNotes) {
+          return ok({ messageId: message.id });
+        }
         const job = { conversationId, messageId: message.id, text: trimmed, engine: engine ?? null };
         if (queued) {
           queuedJobs.push(job);
@@ -497,6 +508,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         return ok({ messageId: message.id });
       },
       async deleteConversation(id) {
+        if (conversationsStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') return fail('메모장은 지울 수 없어요');
         conversationsStore.update((l) => l.filter((c) => c.id !== id));
         messageStores.delete(id);
         return okVoid();

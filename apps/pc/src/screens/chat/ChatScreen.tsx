@@ -47,8 +47,11 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   const core = useCoreStatus();
   const { profile } = useProfile();
   const chat = useChat(conversationId);
+  const { conversations } = useConversations();
+  // 메모장 (notes-to-self): no agent, no engine, no offline queue
+  const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   const agentName = profile?.agent.name ?? '태리';
-  const offline = !core.coreOnline;
+  const offline = !core.coreOnline && !isNotes;
   const toast = useToast();
   // A failed send must be visible: the composer clears itself right away.
   const send = (input: Parameters<typeof chat.send>[0]) =>
@@ -58,10 +61,14 @@ function ChatPane({ conversationId }: { conversationId: string }) {
     <section className="chat-pane" aria-label="채팅">
       <header className="chat-head">
         <div className="grow">
-          <h2>{agentName}</h2>
-          <p className="muted small">{core.registered ? (core.coreOnline ? `${core.coreDeviceName ?? 'Core'}에서 일하고 있어요` : '지금은 쉬고 있어요') : 'Core가 필요해요'}</p>
+          <h2>{isNotes ? '메모장' : agentName}</h2>
+          <p className="muted small">
+            {isNotes
+              ? '나만 보는 메모장이에요. 태리는 여기서 답하지 않아요.'
+              : core.registered ? (core.coreOnline ? `${core.coreDeviceName ?? 'Core'}에서 일하고 있어요` : '지금은 쉬고 있어요') : 'Core가 필요해요'}
+          </p>
         </div>
-        <label className="engine-picker">
+        {!isNotes && <label className="engine-picker">
           <span className="muted small">엔진</span>
           <Select
             aria-label="엔진 선택"
@@ -72,7 +79,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             {core.availableEngines.length === 0 && <option value="">설치된 엔진 없음</option>}
             {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
           </Select>
-        </label>
+        </label>}
       </header>
 
       {offline && (
@@ -85,7 +92,12 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         </div>
       )}
 
-      {chat.messages.length === 0 ? (
+      {chat.messages.length === 0 && isNotes ? (
+        <div className="chat-empty">
+          <p className="chat-empty-title">나에게 남기는 메모</p>
+          <p className="muted">글이나 파일을 올려 두면 내 모든 기기에서 볼 수 있어요.</p>
+        </div>
+      ) : chat.messages.length === 0 ? (
         <div className="chat-empty">
           <p className="chat-empty-title">무엇을 도와드릴까요?</p>
           <div className="suggestions">
@@ -102,7 +114,9 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         offline={offline}
         streaming={chat.streaming}
         onCancel={() => void chat.cancel()}
-        onSend={(text, files) => send({ text, engine: core.engine, attachments: files })}
+        placeholder={isNotes ? '나에게 메모 남기기' : undefined}
+        hint={isNotes ? '메모는 태리에게 전달되지 않아요' : undefined}
+        onSend={(text, files) => send({ text, engine: isNotes ? null : core.engine, attachments: files })}
       />
     </section>
   );

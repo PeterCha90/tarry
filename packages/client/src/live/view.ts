@@ -27,6 +27,8 @@ export interface ChatItem {
   surfaceIds: string[];
   /** User messages: state of the job that answers it (offline queue notice). */
   delivery: DeliveryStatus | null;
+  /** Persisted `messages.attachment_transfer_ids` (메모장 notes carry their files here; chat uses the job payload). */
+  attachmentTransferIds?: string[];
   error: string | null;
   /** True while the text comes from the live stream rather than the DB row. */
   live: boolean;
@@ -101,6 +103,7 @@ export function buildChatItems(input: BuildChatItemsInput): ChatItem[] {
         surfaces: null,
         surfaceIds: [],
         delivery: deliveryOf(jobByMessage.get(m.id)),
+        ...(m.attachment_transfer_ids?.length ? { attachmentTransferIds: m.attachment_transfer_ids } : {}),
         error: jobByMessage.get(m.id)?.status === 'failed' ? (jobByMessage.get(m.id)?.error ?? null) : null,
         live: false,
       });

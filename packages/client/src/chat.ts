@@ -1,9 +1,11 @@
 import type { A2uiActionPayload, AgentJob, Conversation, Engine, Message, UiSurface } from '@tarry/shared';
-import { TarryError, toTarryError, unwrap, unwrapVoid } from './errors.js';
+import { TarryError, toTarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
 import type { JobsApi } from './jobs.js';
 import type { ClientContext } from './types.js';
 
 export const MESSAGE_PAGE_SIZE = 30;
+/** Title of the 메모장 conversation. */
+export const NOTES_TITLE = '메모장';
 
 export interface MessagePage {
   /** Oldest first (render order). */
@@ -22,7 +24,16 @@ export interface SendMessageInput {
 
 export interface SendMessageResult {
   message: Message;
-  job: AgentJob;
+  /** null for 메모장 (notes) messages: no job is submitted and the agent never answers. */
+  job: AgentJob | null;
+}
+
+export interface SendNoteInput {
+  /** The notes conversation (see `getOrCreateNotesConversation`). */
+  conversationId: string;
+  text: string;
+  /** `file_transfers` ids from `files.send`. */
+  attachmentTransferIds?: string[];
 }
 
 export interface SendAgentActionInput {
@@ -32,7 +43,15 @@ export interface SendAgentActionInput {
 }
 
 export interface ChatApi {
+  /** The 메모장 (kind 'notes') conversation always comes first, the rest newest-updated first. */
   listConversations(): Promise<Conversation[]>;
+  /**
+   * The user's single 메모장 (notes-to-self) conversation. Race-safe: the unique partial index
+   * `conversations_one_notes_per_user` decides, a losing insert re-reads the winner.
+   */
+  getOrCreateNotesConversation(): Promise<Conversation>;
+  /** Stores a note (text and/or files) in 메모장. Never creates a job; the agent does not answer. */
+  sendNote(input: SendNoteInput): Promise<SendMessageResult>;
   createConversation(title?: string | null): Promise<Conversation>;
   renameConversation(id: string, title: string): Promise<Conversation>;
   /** CHAT-8: delete one conversation (messages, surfaces and jobs cascade) on all devices. */
@@ -46,7 +65,10 @@ export interface ChatApi {
   ): Promise<MessagePage>;
   /** Persisted A2UI surfaces of messages (GUI-12 late join). */
   listSurfaces(messageIds: readonly string[]): Promise<UiSurface[]>;
-  /** Inserts the user message and a signed `agent_jobs` row (kind=chat). Rolls the message back if the job fails. */
+  /**
+   * Inserts the user message and a signed `agent_jobs` row (kind=chat). Rolls the message back if the job fails.
+   * In a notes conversation it only inserts the message (see `sendNote`) and returns `job: null`.
+   */
   sendMessage(input: SendMessageInput): Promise<SendMessageResult>;
   /** A2UI agent action (button press) -> `agent_jobs` row kind=chat with `{ action, surfaceId, context }`. */
   sendAgentAction(input: SendAgentActionInput): Promise<AgentJob>;
@@ -54,15 +76,76 @@ export interface ChatApi {
   requestEngineSwitch(input: { conversationId: string | null; from: Engine; to: Engine; summary?: string }): Promise<AgentJob>;
 }
 
+/** PostgREST / Postgres unique violation. */
+const isUniqueViolation = (e: unknown): boolean => {
+  const err = e as { code?: string; details?: unknown; message?: string } | null;
+  return err?.code === '23505' || /duplicate key|unique constraint/i.test(err?.message ?? '');
+};
+
+/** Notes first, then the order the server gave (updated_at desc). */
+export function notesFirst<T extends { kind?: string }>(list: readonly T[]): T[] {
+  return [...list.filter((c) => c.kind === 'notes'), ...list.filter((c) => c.kind !== 'notes')];
+}
+
 const toIso = (d: Date | string) => (d instanceof Date ? d.toISOString() : d);
 
 export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
   const { supabase, keyStore } = ctx;
 
+  const insertNote = async (input: SendNoteInput): Promise<SendMessageResult> => {
+    const text = input.text.trim();
+    if (!text && !input.attachmentTransferIds?.length) throw new TarryError('validation', 'empty message');
+    const key = await keyStore.getDeviceKey();
+    if (!key?.deviceId) throw new TarryError('device_not_registered');
+    const userId = await ctx.userId();
+    const res = await supabase
+      .from('messages')
+      .insert({
+        id: ctx.newId(),
+        user_id: userId,
+        conversation_id: input.conversationId,
+        role: 'user',
+        content: text,
+        engine: null,
+        device_id: key.deviceId,
+        status: 'complete',
+        ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
+      })
+      .select('*')
+      .single();
+    return { message: unwrap(res) as unknown as Message, job: null };
+  };
+
   return {
     async listConversations() {
       const res = await supabase.from('conversations').select('*').order('updated_at', { ascending: false });
-      return unwrap(res) as unknown as Conversation[];
+      return notesFirst(unwrap(res) as unknown as Conversation[]);
+    },
+
+    async getOrCreateNotesConversation() {
+      const read = async () =>
+        unwrapMaybe(await supabase.from('conversations').select('*').eq('kind', 'notes').limit(1).maybeSingle()) as unknown as Conversation | null;
+      const existing = await read();
+      if (existing) return existing;
+      const userId = await ctx.userId();
+      const ins = await supabase
+        .from('conversations')
+        .insert({ id: ctx.newId(), user_id: userId, kind: 'notes', title: NOTES_TITLE })
+        .select('*')
+        .single();
+      if (ins.error) {
+        // another device / tab created it between our read and insert: the unique index made us lose, use the winner
+        if (isUniqueViolation(ins.error)) {
+          const winner = await read();
+          if (winner) return winner;
+        }
+        unwrap(ins);
+      }
+      return ins.data as unknown as Conversation;
+    },
+
+    async sendNote(input) {
+      return insertNote(input);
     },
 
     async createConversation(title = null) {
@@ -118,6 +201,16 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
     async sendMessage(input) {
       const text = input.text.trim();
       if (!text && !input.attachmentTransferIds?.length) throw new TarryError('validation', 'empty message');
+      if (input.conversationId) {
+        const conv = unwrapMaybe(await supabase.from('conversations').select('kind').eq('id', input.conversationId).maybeSingle()) as { kind?: string } | null;
+        if (conv?.kind === 'notes') {
+          return insertNote({
+            conversationId: input.conversationId,
+            text,
+            ...(input.attachmentTransferIds?.length ? { attachmentTransferIds: input.attachmentTransferIds } : {}),
+          });
+        }
+      }
       const key = await keyStore.getDeviceKey();
       if (!key?.deviceId) throw new TarryError('device_not_registered');
       const userId = await ctx.userId();

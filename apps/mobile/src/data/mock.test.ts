@@ -88,7 +88,7 @@ describe('mock adapter: todos + reminders (NOTI-9)', () => {
 describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
   it('queues messages while the Core is offline and drains them in order when it returns', async () => {
     const { ports, controls } = make({ coreOnline: false });
-    const conv = ports.chat.conversations.getSnapshot()[0]!;
+    const conv = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
     const store = ports.chat.messages(conv.id);
     await ports.chat.send({ conversationId: conv.id, text: '첫 번째' });
     await ports.chat.send({ conversationId: conv.id, text: '두 번째' });
@@ -110,7 +110,7 @@ describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
 
   it('turns a link into a bookmark with a tool-call summary', async () => {
     const { ports } = make();
-    const conv = ports.chat.conversations.getSnapshot()[0]!;
+    const conv = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
     const before = ports.bookmarks.state.getSnapshot().bookmarks.length;
     await ports.chat.send({ conversationId: conv.id, text: 'https://example.org/post 나중에 읽기' });
     const reply = ports.chat.messages(conv.id).getSnapshot().at(-1)!;
@@ -123,7 +123,7 @@ describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
     jest.useFakeTimers();
     try {
       const { ports } = createMockPorts({ now: () => NOW, streamDelayMs: 10, latencyMs: 0 });
-      const conv = ports.chat.conversations.getSnapshot()[0]!;
+      const conv = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
       await ports.chat.send({ conversationId: conv.id, text: '안녕' });
       await jest.advanceTimersByTimeAsync(30);
       const mid = ports.chat.messages(conv.id).getSnapshot().at(-1)!;
@@ -133,6 +133,27 @@ describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('메모장: pinned first, never the default conversation, notes get no reply or queue entry, not deletable', async () => {
+    const { ports } = make({ coreOnline: false });
+    const list = ports.chat.conversations.getSnapshot();
+    expect(list[0]).toMatchObject({ kind: 'notes', title: '메모장' });
+    expect((await ports.chat.ensureConversation()).kind).toBe('chat');
+    const created = await ports.chat.createConversation();
+    expect(ports.chat.conversations.getSnapshot().map((c) => c.id).slice(0, 2)).toEqual([list[0]!.id, created.id]);
+
+    const notes = list[0]!;
+    const before = ports.chat.messages(notes.id).getSnapshot().length;
+    const sent = await ports.chat.send({ conversationId: notes.id, text: '장보기 메모', engine: 'claude-code' });
+    expect(sent.ok).toBe(true);
+    const msgs = ports.chat.messages(notes.id).getSnapshot();
+    expect(msgs).toHaveLength(before + 1);
+    expect(msgs.at(-1)).toMatchObject({ role: 'user', content: '장보기 메모', delivery: 'sent' });
+    expect(ports.core.state.getSnapshot().queueLength).toBe(0);
+
+    expect((await ports.chat.deleteConversation(notes.id)).ok).toBe(false);
+    expect(ports.chat.conversations.getSnapshot().some((c) => c.kind === 'notes')).toBe(true);
   });
 
   it('only lets available engines be selected', async () => {

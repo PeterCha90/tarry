@@ -67,6 +67,7 @@ export class JobProcessor {
       case 'chat': {
         const p = v.payload as ChatPayload;
         if (p.action?.action === 'confirm.approve' || p.action?.action === 'confirm.reject') return this.handleConfirm(p);
+        await this.assertNotNotes(v.job.conversation_id);
         return this.runChat(v, p, signal);
       }
       case 'memory_list':
@@ -88,7 +89,20 @@ export class JobProcessor {
           return { deleted: p.page_path };
         });
       case 'handoff':
+        await this.assertNotNotes(v.job.conversation_id);
         return this.handoffJob(v);
+    }
+  }
+
+  /**
+   * 메모장 (kind 'notes') is notes-to-self: the agent never answers there. Clients do not submit jobs for it,
+   * so a job that names one is a bug or abuse: fail it without touching an engine or writing any message.
+   */
+  private async assertNotNotes(conversationId: string | null): Promise<void> {
+    if (!conversationId) return;
+    const conv = await this.d.sb.from('conversations').select('kind').eq('id', conversationId).maybeSingle();
+    if (conv.data && (conv.data as { kind?: string }).kind === 'notes') {
+      throw new JobFailure('메모장에서는 태리가 답하지 않아요', 'notes_conversation');
     }
   }
 
@@ -144,8 +158,9 @@ export class JobProcessor {
    */
   private async retitle(conversationId: string | null, engine: Engine | null, cwd: string): Promise<void> {
     if (!conversationId) return;
-    const conv = await this.d.sb.from('conversations').select('title').eq('id', conversationId).maybeSingle();
+    const conv = await this.d.sb.from('conversations').select('title, kind').eq('id', conversationId).maybeSingle();
     if (conv.error || !conv.data) return;
+    if ((conv.data as { kind?: string }).kind === 'notes') return; // 메모장 keeps its fixed name
     const current = (conv.data.title as string | null) ?? null;
     const rows = await this.d.sb
       .from('messages')

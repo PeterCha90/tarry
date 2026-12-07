@@ -281,6 +281,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          kind: string
           title: string | null
           updated_at: string
           user_id: string
@@ -288,6 +289,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          kind?: string
           title?: string | null
           updated_at?: string
           user_id: string
@@ -295,6 +297,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          kind?: string
           title?: string | null
           updated_at?: string
           user_id?: string
@@ -512,6 +515,7 @@ export type Database = {
       }
       messages: {
         Row: {
+          attachment_transfer_ids: string[]
           content: string
           conversation_id: string | null
           created_at: string
@@ -526,6 +530,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          attachment_transfer_ids?: string[]
           content?: string
           conversation_id?: string | null
           created_at?: string
@@ -540,6 +545,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          attachment_transfer_ids?: string[]
           content?: string
           conversation_id?: string | null
           created_at?: string

@@ -107,10 +107,15 @@ export const AgentProfileSchema = z.object({
 });
 export type AgentProfile = z.infer<typeof AgentProfileSchema>;
 
+export const ConversationKindSchema = z.enum(['chat', 'notes']);
+export type ConversationKind = z.infer<typeof ConversationKindSchema>;
+
 export const ConversationSchema = z.object({
   id: UuidSchema,
   user_id: UuidSchema,
   title: z.string().nullable(),
+  /** 'notes' = 메모장 (notes-to-self, the agent never answers); at most one per user. */
+  kind: ConversationKindSchema,
   ...timestamps,
 });
 export type Conversation = z.infer<typeof ConversationSchema>;
@@ -126,6 +131,8 @@ export const MessageSchema = z.object({
   run_id: z.string().nullable(),
   status: MessageStatusSchema,
   surface_ids: z.array(z.string()),
+  /** File transfers attached to a message that has no job (메모장). Chat attachments live in the job payload. */
+  attachment_transfer_ids: z.array(UuidSchema),
   ...timestamps,
 });
 export type Message = z.infer<typeof MessageSchema>;
