@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import { Image as RNImage, ScrollView, Text, View, type TextStyle } from 'react-native';
+import { Image as RNImage, Linking, ScrollView, Text, View, type TextStyle } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { useDyn, useOpenUrl, useUiState } from '../context.js';
 import { hostOf, isHttps, useNow, useResolver } from '../hooks.js';
@@ -210,6 +210,19 @@ export const Markdown = memo(function Markdown({ c }: NodeProps<'Markdown'>) {
     <View style={{ gap: spacing.sm }}>
       {blocks.map((b, i) => (
         <MarkdownBlock key={i} block={b} onLink={openUrl} />
+      ))}
+    </View>
+  );
+});
+
+/** Safe Markdown for any text, chat bubbles included (outside a surface): links open in the system browser, https only. */
+export const MarkdownText = memo(function MarkdownText({ content, onLink }: { content: string; onLink?: (url: string) => void }) {
+  const blocks = useMemo(() => parseMarkdown(content), [content]);
+  const open = onLink ?? ((url: string) => void (isHttps(url) && Linking.openURL(url)));
+  return (
+    <View style={{ gap: spacing.sm }}>
+      {blocks.map((b, i) => (
+        <MarkdownBlock key={i} block={b} onLink={open} />
       ))}
     </View>
   );

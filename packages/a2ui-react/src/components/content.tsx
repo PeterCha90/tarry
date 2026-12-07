@@ -7,6 +7,7 @@ import { formatDate, formatDateTime, formatRelative, parseDate, useNow } from '.
 import { Icon as SvgIcon } from '../icons.js';
 import { ExternalLink } from '../external.js';
 import { Node } from '../node.js';
+import { themeVars, useResolvedTheme, type ThemeSetting } from '../theme.js';
 import {
   UiAvatar,
   UiAvatarGroup,
@@ -31,17 +32,38 @@ export function Heading({ c }: { c: ComponentOf<'Heading'> }) {
 /** Elements Markdown may render. Raw HTML is never parsed, and images are not allowed (no free external loads). */
 const MD_DISALLOWED = ['img', 'iframe', 'script', 'style', 'object', 'embed'];
 
-export function Markdown_({ c }: { c: ComponentOf<'Markdown'> }) {
-  const content = str(useDyn(c.content));
+/**
+ * Safe Markdown for any text (A2UI surfaces and chat bubbles): GFM, no raw HTML, no images,
+ * http(s) links only. `onOpenUrl` opens links outside a surface (e.g. the desktop shell's browser);
+ * inside a surface links go through the surface's `open.url` action instead.
+ */
+export function MarkdownText({ content, onOpenUrl, theme }: { content: string; onOpenUrl?: (url: string) => void; theme?: ThemeSetting }) {
+  // outside a surface nothing sets the --a2-* variables: pass `theme` to bring them along
+  const resolved = useResolvedTheme(theme ?? 'system');
   return (
-    <div className="a2-markdown">
+    <div className="a2-markdown" style={theme ? themeVars(resolved) : undefined}>
       <Markdown
         remarkPlugins={[remarkGfm]}
         disallowedElements={MD_DISALLOWED}
         unwrapDisallowed
         components={{
-          a: ({ href, children }) =>
-            href && /^https?:\/\//i.test(href) ? <ExternalLink url={href}>{children}</ExternalLink> : <span>{children}</span>,
+          a: ({ href, children }) => {
+            if (!href || !/^https?:\/\//i.test(href)) return <span>{children}</span>;
+            if (!onOpenUrl) return <ExternalLink url={href}>{children}</ExternalLink>;
+            return (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenUrl(href);
+                }}
+              >
+                {children}
+              </a>
+            );
+          },
           table: ({ children }) => (
             <div className="a2-table-wrap" tabIndex={0} role="region" aria-label="표">
               <table className="a2-table">{children}</table>
@@ -53,6 +75,10 @@ export function Markdown_({ c }: { c: ComponentOf<'Markdown'> }) {
       </Markdown>
     </div>
   );
+}
+
+export function Markdown_({ c }: { c: ComponentOf<'Markdown'> }) {
+  return <MarkdownText content={str(useDyn(c.content))} />;
 }
 
 export function Code({ c }: { c: ComponentOf<'Code'> }) {

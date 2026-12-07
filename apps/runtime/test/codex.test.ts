@@ -80,6 +80,9 @@ describe('CodexAdapter.run (fake CLI process)', () => {
     expect(res.sessionId).toBe('0199a213-81c0-7800-8aa1-bbab2a035a53');
     const rec = JSON.parse(readFileSync(out, 'utf8'));
     expect(rec.env).toMatchObject({ OPENAI_API_KEY: 'sk-openai', CODEX_API_KEY: 'sk-openai', TARRY_MCP_TOKEN: 'tok' });
+    // Tarry's own Codex home, never the user's ~/.codex (their plugins/hooks/MCP servers)
+    expect(rec.env.CODEX_HOME).toMatch(/codex-home$/);
+    expect(rec.env.CODEX_HOME).not.toMatch(/\/\.codex$/);
     expect(rec.stdin).toContain('<instructions>\nSYS\n</instructions>');
     expect(rec.stdin).toContain('우유 사기 추가');
   });

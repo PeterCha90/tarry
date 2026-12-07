@@ -1,5 +1,6 @@
+import { query as sdkQuery, type Options as SdkOptions, type PermissionMode } from '@anthropic-ai/claude-agent-sdk';
 import type { RuntimeConfig } from '../config.js';
-import { childEnv, probeVersion, resolveBinary, runProcess } from './process.js';
+import { childEnv, probeVersion, resolveBinary } from './process.js';
 import {
   clip,
   displayToolName,
@@ -148,31 +149,48 @@ export class ClaudeStreamParser {
   }
 }
 
-export function claudeArgs(config: RuntimeConfig, input: AdapterInput): string[] {
+/**
+ * Options for the Claude Agent SDK. Tarry drives Claude through the SDK (not a bare `claude -p`
+ * spawn) with the user's own API key: Agent SDK usage is what Anthropic's API credits cover,
+ * including the monthly credits of Max plans. The SDK still runs the user's installed `claude`
+ * binary (`pathToClaudeCodeExecutable`), unmodified, with its built-in login methods untouched.
+ */
+export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, exePath: string, abortController: AbortController): SdkOptions {
   const e = config.engines;
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
-  if (input.mcp) {
-    args.push(
-      '--mcp-config',
-      JSON.stringify({
-        mcpServers: { tarry: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } },
-      }),
-    );
-  }
   const allowed = [...e.claudeAllowedTools, ...(input.mcp ? ['mcp__tarry'] : [])];
-  if (allowed.length) args.push('--allowedTools', ...allowed);
-  if (e.claudePermissionMode) args.push('--permission-mode', e.claudePermissionMode);
-  if (e.claudeModel) args.push('--model', e.claudeModel);
-  if (input.systemPrompt) args.push('--append-system-prompt', input.systemPrompt);
-  if (input.sessionId) args.push('--resume', input.sessionId);
-  return args;
+  const mode: PermissionMode | undefined = e.claudePermissionMode === 'manual' ? 'default' : e.claudePermissionMode;
+  return {
+    abortController,
+    cwd: input.cwd,
+    pathToClaudeCodeExecutable: exePath,
+    // replaces the subprocess env: only the API key, never plan/OAuth credentials (see childEnv)
+    env: childEnv({ ANTHROPIC_API_KEY: e.anthropicApiKey }),
+    includePartialMessages: true,
+    // Load no filesystem settings: the user's ~/.claude (plugins such as claude-mem, hooks, output
+    // styles, model, CLAUDE.md) must not shape Tarry runs. Tarry passes what it needs explicitly.
+    settingSources: [],
+    // same prompt the CLI used (`-p --append-system-prompt`): Claude Code's preset plus Tarry's part
+    systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.systemPrompt ? { append: input.systemPrompt } : {}) },
+    ...(input.mcp
+      ? { mcpServers: { tarry: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } }
+      : {}),
+    ...(allowed.length ? { allowedTools: allowed } : {}),
+    ...(mode ? { permissionMode: mode } : {}),
+    ...(e.claudeModel ? { model: e.claudeModel } : {}),
+    ...(input.sessionId ? { resume: input.sessionId } : {}),
+  };
 }
+
+export type ClaudeQuery = (args: { prompt: string; options?: SdkOptions }) => AsyncIterable<unknown>;
 
 export class ClaudeAdapter implements EngineAdapter {
   readonly name = 'claude-code' as const;
   readonly supportsResume = true;
 
-  constructor(private readonly getConfig: () => RuntimeConfig) {}
+  constructor(
+    private readonly getConfig: () => RuntimeConfig,
+    private readonly queryImpl: ClaudeQuery = sdkQuery,
+  ) {}
 
   async detect(): Promise<EngineInfo> {
     const c = this.getConfig();
@@ -188,22 +206,37 @@ export class ClaudeAdapter implements EngineAdapter {
     const path = await resolveBinary(c.engines.claudePath, 'claude');
     if (!path) throw new EngineError('Claude Code가 설치돼 있지 않아요', 'unavailable');
     if (!c.engines.anthropicApiKey) throw new EngineError('Anthropic API 키가 설정되지 않았어요', 'auth');
+    if (input.signal.aborted) throw new EngineError('중단됐어요', 'aborted');
 
     const parser = new ClaudeStreamParser(sink);
-    const res = await runProcess({
-      cmd: path,
-      args: claudeArgs(c, input),
-      cwd: input.cwd,
-      env: childEnv({ ANTHROPIC_API_KEY: c.engines.anthropicApiKey }),
-      stdin: input.prompt,
-      signal: input.signal,
-      timeoutMs: c.engines.runTimeoutMs,
-      onLine: (l) => parser.feed(l),
-    });
-    if (parser.error) throw failure(parser.error, input);
-    if (!parser.sawResult) {
-      throw failure(res.stderrTail || `Claude Code가 결과 없이 종료됐어요 (code ${res.code})`, input);
+    const ac = new AbortController();
+    let stoppedBy: 'abort' | 'timeout' | null = null;
+    const onAbort = () => {
+      stoppedBy ??= 'abort';
+      ac.abort();
+    };
+    input.signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => {
+      stoppedBy ??= 'timeout';
+      ac.abort();
+    }, c.engines.runTimeoutMs);
+    try {
+      // SDK messages have the same shape as the CLI's stream-json lines
+      for await (const m of this.queryImpl({ prompt: input.prompt, options: claudeQueryOptions(c, input, path, ac) })) {
+        parser.feed(JSON.stringify(m));
+      }
+    } catch (e) {
+      if (stoppedBy === 'abort') throw new EngineError('중단됐어요', 'aborted');
+      if (stoppedBy === 'timeout') throw new EngineError('시간 제한을 넘겼어요', 'timeout');
+      throw failure(parser.error ?? (e instanceof Error ? e.message : String(e)), input);
+    } finally {
+      clearTimeout(timer);
+      input.signal.removeEventListener('abort', onAbort);
     }
+    if (stoppedBy === 'abort') throw new EngineError('중단됐어요', 'aborted');
+    if (stoppedBy === 'timeout') throw new EngineError('시간 제한을 넘겼어요', 'timeout');
+    if (parser.error) throw failure(parser.error, input);
+    if (!parser.sawResult) throw failure('Claude Code가 결과 없이 종료됐어요', input);
     return { sessionId: parser.sessionId, finalText: parser.finalText, usage: parser.usage };
   }
 }

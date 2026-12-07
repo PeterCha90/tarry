@@ -181,6 +181,11 @@ export interface ChatPort {
   conversations: Store<Conversation[]>;
   messages(conversationId: string): Store<ChatState>;
   createConversation(title?: string): Promise<Conversation>;
+  /**
+   * The conversation to open: `preferId` when it exists, else the newest one, else a new one.
+   * Asks the server instead of trusting the list store, which is still empty right after login.
+   */
+  ensureConversation(preferId?: string): Promise<Conversation>;
   deleteConversation(id: string): Promise<void>;
   /** CHAT-8: delete messages older than `before` across all conversations. */
   deleteBefore(before: Date): Promise<number>;

@@ -1,4 +1,6 @@
-import type { RuntimeConfig } from '../config.js';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { resolveStateDir, type RuntimeConfig } from '../config.js';
 import { childEnv, probeVersion, resolveBinary, runProcess } from './process.js';
 import {
   clip,
@@ -180,6 +182,13 @@ export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] 
   return args;
 }
 
+/** Isolated CODEX_HOME under the runtime state dir (sessions for `resume` live here too). */
+export async function codexHome(config: RuntimeConfig): Promise<string> {
+  const dir = join(resolveStateDir(config), 'codex-home');
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
 export class CodexAdapter implements EngineAdapter {
   readonly name = 'codex' as const;
   readonly supportsResume = true;
@@ -212,6 +221,9 @@ export class CodexAdapter implements EngineAdapter {
         OPENAI_API_KEY: c.engines.openaiApiKey,
         CODEX_API_KEY: c.engines.openaiApiKey,
         TARRY_MCP_TOKEN: input.mcp?.token,
+        // Tarry's own Codex home: the user's ~/.codex (plugins, hooks, MCP servers, AGENTS.md) stays out
+        // of Tarry runs; auth is the API key above, memory is Tarry's ai-memory.
+        CODEX_HOME: await codexHome(c),
       }),
       stdin,
       signal: input.signal,

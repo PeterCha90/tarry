@@ -49,6 +49,11 @@ export interface RuntimeControllerDeps {
   onRevoked(info: { reason: string | null; deviceId: string | null }): void;
   /** Optional Ollama model override (dev / e2e). */
   ollamaModel?: string;
+  /** True when memory is switched on for this Core (devices.memory_enabled). ai-memory is then
+   *  started before the runtime, because Rust hands the runtime the memory URL only at start. */
+  memoryWanted?(): boolean;
+  /** How long start() waits for ai-memory to become ready (ms). */
+  memoryWaitMs?: number;
   EventSourceImpl?: typeof EventSource;
   fetchImpl?: typeof fetch;
 }
@@ -79,6 +84,31 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
   let offAuth: (() => void) | null = null;
   let lastSyncedRefresh: string | null = null;
   let attached = false;
+  let offMemory: NativeUnsubscribe | null = null;
+  /** mcpUrl of ai-memory when the running runtime was started (null = started without memory). */
+  let runtimeMemoryUrl: string | null = null;
+
+  let memoryBooted = false;
+
+  /** Start ai-memory when it is wanted and wait (bounded) until it is ready or has failed.
+   *  Only on the first start of this app session: later the Settings switch owns it, and a
+   *  restart caused by switching memory off must not switch it back on from a stale device row. */
+  async function ensureMemory(): Promise<void> {
+    if (memoryBooted) return;
+    memoryBooted = true;
+    if (!deps.memoryWanted?.()) return;
+    try {
+      let snap = await native.memoryStart();
+      const deadline = Date.now() + (deps.memoryWaitMs ?? 20_000);
+      while (snap.status === 'starting' && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 250));
+        snap = await native.memoryStatus();
+      }
+      if (snap.status !== 'ready') log(`ai-memory: ${snap.status}${snap.message ? ` (${snap.message})` : ''}`);
+    } catch (e) {
+      log(`ai-memory start failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   const set = (patch: Partial<RuntimeView>) => store.set({ ...store.getSnapshot(), ...patch });
   const log = (line: string) => set({ logs: [...store.getSnapshot().logs, line].slice(-60) });
@@ -209,6 +239,14 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       if (attached) return;
       attached = true;
       offNative = await native.onRuntimeEvent(onNativeEvent);
+      // ai-memory switched on/off while the runtime runs: restart it so it gets (or drops) the memory URL
+      offMemory = await native.onMemoryEvent((m) => {
+        const url = m.status === 'ready' ? m.mcpUrl : null;
+        if (m.status === 'starting' || url === runtimeMemoryUrl) return;
+        if (store.getSnapshot().phase !== 'ready') return;
+        log(url ? 'ai-memory ready: restarting runtime' : 'ai-memory stopped: restarting runtime');
+        void api.restart().catch((e) => log(`restart failed: ${e instanceof Error ? e.message : String(e)}`));
+      });
       // adopt a runtime that is already running (webview reload while the sidecar lives on)
       const snap = await native.runtimeStatus();
       if (snap.revoked) void onStatus(snap.revoked);
@@ -230,6 +268,9 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       if (cur.phase === 'starting' || cur.phase === 'ready') return;
       set({ phase: 'starting', error: null, revokedReason: null });
       try {
+        await ensureMemory();
+        const mem = await native.memoryStatus().catch(() => null);
+        runtimeMemoryUrl = mem?.status === 'ready' ? mem.mcpUrl : null;
         await native.runtimeStart(await buildConfig());
       } catch (e) {
         set({ phase: 'error', error: e instanceof Error ? e.message : String(e) });
@@ -275,6 +316,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     dispose() {
       closeSse();
       offNative?.();
+      offMemory?.();
       offAuth?.();
     },
   };

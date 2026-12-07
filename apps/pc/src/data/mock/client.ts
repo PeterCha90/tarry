@@ -565,6 +565,14 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         chatStore(c.id);
         return c;
       },
+      async ensureConversation(preferId) {
+        const list = conversationStore.getSnapshot();
+        const found = (preferId ? list.find((c) => c.id === preferId) : undefined) ?? list[0];
+        if (found) return found;
+        const c = addConversation(null);
+        chatStore(c.id);
+        return c;
+      },
       async deleteConversation(id) {
         conversationStore.update((l) => l.filter((c) => c.id !== id));
         chatStores.delete(id);

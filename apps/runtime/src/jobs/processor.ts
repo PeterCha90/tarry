@@ -8,6 +8,7 @@ import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlo
 import { EngineManager } from '../engines/manager.js';
 import { EngineError, type HistoryMessage } from '../engines/types.js';
 import { categorizePrompt, handleLinkDrop, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
+import { fallbackTitle, parseTitle, shouldRetitle, titlePrompt, type TitleMessage } from '../intents/title.js';
 import { errMessage, type Logger } from '../log.js';
 import { McpGateway } from '../mcp/server.js';
 import { isNoMemoryRequest, MemoryService } from '../memory/service.js';
@@ -134,6 +135,47 @@ export class JobProcessor {
   private async agentName(): Promise<string> {
     const { data } = await this.d.sb.from('agent_profiles').select('name').eq('user_id', this.d.userId).maybeSingle();
     return data?.name?.trim() || DEFAULT_AGENT_NAME;
+  }
+
+  /**
+   * Give the conversation a title that summarizes it (after the first exchange, then at a few
+   * milestones). Runs after the reply, never blocks or fails the job. Without a usable engine
+   * an untitled conversation gets the first line of its first message instead.
+   */
+  private async retitle(conversationId: string | null, engine: Engine | null, cwd: string): Promise<void> {
+    if (!conversationId) return;
+    const conv = await this.d.sb.from('conversations').select('title').eq('id', conversationId).maybeSingle();
+    if (conv.error || !conv.data) return;
+    const current = (conv.data.title as string | null) ?? null;
+    const rows = await this.d.sb
+      .from('messages')
+      .select('role, content')
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: true })
+      .limit(80);
+    if (rows.error) return;
+    const msgs = (rows.data ?? [])
+      .filter((m) => (m.role === 'user' || m.role === 'agent') && typeof m.content === 'string' && m.content.trim())
+      .map((m) => ({ role: m.role as TitleMessage['role'], content: m.content as string }));
+    const userMsgs = msgs.filter((m) => m.role === 'user');
+    if (userMsgs.length === 0 || !shouldRetitle(current, userMsgs.length)) return;
+
+    let next: string | null = null;
+    if (engine && this.d.engines.isAvailable(engine)) {
+      try {
+        const answer = await this.d.engines.oneShot(engine, titlePrompt(msgs, await this.agentName()), { cwd, timeoutMs: 45_000 });
+        next = parseTitle(answer);
+      } catch (e) {
+        this.d.log.warn('conversation title failed', errMessage(e));
+      }
+    }
+    if (!next && !current?.trim()) next = fallbackTitle(userMsgs[0]!.content);
+    if (!next || next === current) return;
+    const up = await this.d.sb
+      .from('conversations')
+      .update({ title: next, updated_at: new Date().toISOString() })
+      .eq('id', conversationId);
+    if (up.error) this.d.log.warn('conversation title not saved', up.error.message);
   }
 
   /** Prompt text for the engine: the user's words, or a description of the A2UI action they triggered. */
@@ -291,6 +333,8 @@ export class JobProcessor {
       if (!emitter.fullText.trim() && content) emitter.appendText(content);
       await this.finalize(messageId, emitter.fullText, render, 'complete');
       emitter.runFinished({ messageId, engine: engine ?? null, surfaces: render.surfaceIds(), uiFallback: render.fellBackToText });
+      void this.retitle(convId, engine && this.d.engines.isAvailable(engine) ? engine : this.d.engines.current, ws.cwd)
+        .catch((e) => this.d.log.warn('conversation title failed', errMessage(e)));
       return {
         result: {
           run_id: runId,
@@ -306,6 +350,8 @@ export class JobProcessor {
       const msg = aborted ? '런타임이 중단되어 요청을 끝내지 못했어요' : errMessage(e);
       await this.finalize(messageId, emitter.fullText, render, 'error').catch(() => undefined);
       emitter.runError(msg, e instanceof EngineError ? e.code : 'failed');
+      // the engine just failed (credits, quota...): only name an untitled conversation from its first message
+      void this.retitle(convId, null, ws.cwd).catch(() => undefined);
       throw new JobFailure(msg, e instanceof EngineError ? e.code : 'failed');
     } finally {
       mcpHandle?.dispose();

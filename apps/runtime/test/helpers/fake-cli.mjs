@@ -21,6 +21,7 @@ writeFileSync(
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
       CODEX_API_KEY: process.env.CODEX_API_KEY,
       TARRY_MCP_TOKEN: process.env.TARRY_MCP_TOKEN,
+      CODEX_HOME: process.env.CODEX_HOME,
       LEAKED: process.env.ANTHROPIC_AUTH_TOKEN ?? process.env.CLAUDE_CODE_OAUTH_TOKEN,
     },
   }),

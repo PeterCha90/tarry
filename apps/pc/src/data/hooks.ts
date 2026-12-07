@@ -65,6 +65,7 @@ export function useConversations() {
   return {
     conversations,
     createConversation: c.chat.createConversation,
+    ensureConversation: c.chat.ensureConversation,
     deleteConversation: c.chat.deleteConversation,
     deleteBefore: c.chat.deleteBefore,
   };

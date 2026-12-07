@@ -8,6 +8,7 @@ import { AppText, Icon } from '@/ui/primitives';
 import { AgentAvatar } from '@/ui/DogAvatar';
 import { formatBytes } from '@/native/filePicker';
 import { formatTime } from '@/lib/format';
+import { MarkdownText } from '@tarry/a2ui-native';
 import { SurfaceSlot } from './SurfaceSlot';
 
 export interface AgentIdentity {
@@ -112,11 +113,16 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
             {message.attachments.map((a) => (
               <AttachmentView key={a.id} a={a} mine={mine} />
             ))}
-            {message.content.length > 0 ? (
-              <AppText selectable style={{ color: mine ? t.colors.primaryText : t.colors.text }}>
+            {message.content.length > 0 && mine ? (
+              <AppText selectable style={{ color: t.colors.primaryText }}>
                 {message.content}
-                {streaming ? <AppText tone="primary">▍</AppText> : null}
               </AppText>
+            ) : message.content.length > 0 ? (
+              // agent replies are Markdown
+              <View>
+                <MarkdownText content={message.content} />
+                {streaming ? <AppText tone="primary">▍</AppText> : null}
+              </View>
             ) : streaming && message.attachments.length === 0 ? (
               <TypingDots />
             ) : null}
