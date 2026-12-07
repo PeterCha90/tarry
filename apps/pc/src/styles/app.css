@@ -120,13 +120,15 @@
 .engine-picker { display: flex; align-items: center; gap: 8px; }
 .engine-picker .select { width: 150px; height: 34px; }
 .chat-banner { padding: 0 28px 8px; }
-.messages { flex: 1; min-height: 0; overflow: auto; padding: 8px 28px; }
+.chat-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.messages { flex: 1; min-height: 0; overflow: auto; padding: 88px 28px 8px; } /* top padding leaves room for the floating avatar */
 .msg-row { position: absolute; top: 0; left: 0; width: 100%; padding: 6px 0; }
 .msg { display: flex; gap: 10px; max-width: 820px; margin: 0 auto; }
 .msg-user { justify-content: flex-end; }
 .msg-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 78%; }
 .msg-user .msg-col { align-items: flex-end; }
 .msg-meta { display: flex; gap: 8px; align-items: baseline; font-size: var(--fs-label, 13px); }
+.msg-agent .msg-meta { padding-left: 4px; }
 .msg-time { font-size: 11px; }
 .bubble { padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 23px; }
 .bubble-user { background: var(--c-primary); color: var(--c-primary-text); border-bottom-right-radius: 6px; }
@@ -302,3 +304,17 @@
 
 .onboard-notice { position: fixed; top: 16px; left: 300px; right: 24px; z-index: 5; }
 .chat-surface { margin-top: 8px; max-width: 100%; }
+
+/* ---- Floating agent (top centre of the chat pane; pupils follow the pointer) ---- */
+.floating-agent { position: absolute; top: 8px; left: 50%; z-index: 4; margin-left: -38px; pointer-events: none; }
+.fa-scale { transform-origin: 50% 0; transition: transform 240ms cubic-bezier(0.2, 0.8, 0.3, 1), opacity 240ms ease; }
+.floating-agent.is-compact .fa-scale { transform: scale(0.62); opacity: 0.88; }
+.fa-bob { animation: fa-bob 4.2s ease-in-out infinite; }
+.fa-body { position: relative; border-radius: 50%; overflow: hidden; pointer-events: auto; cursor: default; box-shadow: 0 0 0 3px var(--c-surface), var(--shadow-md); transform-origin: 50% 100%; }
+.fa-body.is-bouncing { animation: fa-bounce 420ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+.fa-photo { position: relative; width: 100%; height: 100%; will-change: transform; }
+.fa-photo img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
+.fa-pupil { position: absolute; aspect-ratio: 1; border-radius: 50%; filter: blur(0.35px); will-change: transform; pointer-events: none; }
+@keyframes fa-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes fa-bounce { 0% { transform: scale(1, 1); } 30% { transform: scale(1.06, 0.92); } 60% { transform: scale(0.97, 1.05) translateY(-6px); } 100% { transform: scale(1, 1); } }
+@media (prefers-reduced-motion: reduce) { .fa-bob { animation: none; } .fa-scale { transition: none; } }

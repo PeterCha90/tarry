@@ -1,12 +1,18 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { Engine } from '@tarry/shared';
+import { FloatingAgent } from '../../components/FloatingAgent';
 import { Banner, Select, errMessage, useToast } from '../../components/ui';
 import { useChat, useConversations, useCoreStatus, useProfile } from '../../data/hooks';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
+
+/** 메모장 conversations (`kind === 'notes'`) have no agent taking part. */
+function isNotesConversation(c: object | undefined): boolean {
+  return (c as { kind?: string } | undefined)?.kind === 'notes';
+}
 
 export function ChatScreen() {
   const { conversationId } = useParams();
@@ -38,17 +44,18 @@ export function ChatScreen() {
   return (
     <div className="chat">
       <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} />
-      {known ? <ChatPane conversationId={conversationId} /> : <div className="center-fill" />}
+      {known ? <ChatPane conversationId={conversationId} isNotes={isNotesConversation(conversations.find((c) => c.id === conversationId))} /> : <div className="center-fill" />}
     </div>
   );
 }
 
-function ChatPane({ conversationId }: { conversationId: string }) {
+function ChatPane({ conversationId, isNotes }: { conversationId: string; isNotes: boolean }) {
   const core = useCoreStatus();
   const { profile } = useProfile();
   const chat = useChat(conversationId);
   const agentName = profile?.agent.name ?? '태리';
   const offline = !core.coreOnline;
+  const [scrolled, setScrolled] = useState(false);
   const toast = useToast();
   // A failed send must be visible: the composer clears itself right away.
   const send = (input: Parameters<typeof chat.send>[0]) =>
@@ -85,18 +92,23 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         </div>
       )}
 
-      {chat.messages.length === 0 ? (
-        <div className="chat-empty">
-          <p className="chat-empty-title">무엇을 도와드릴까요?</p>
-          <div className="suggestions">
-            {['내일 오후 3시 치과 일정 잡아줘', '금요일까지 보고서 쓰기 할 일 추가해줘', 'https://react.dev 나중에 볼래'].map((s) => (
-              <button key={s} type="button" className="suggestion" onClick={() => send({ text: s, engine: core.engine })}>{s}</button>
-            ))}
+      <div className="chat-stage">
+        {chat.messages.length === 0 ? (
+          <div className="chat-empty">
+            <p className="chat-empty-title">무엇을 도와드릴까요?</p>
+            <div className="suggestions">
+              {['내일 오후 3시 치과 일정 잡아줘', '금요일까지 보고서 쓰기 할 일 추가해줘', 'https://react.dev 나중에 볼래'].map((s) => (
+                <button key={s} type="button" className="suggestion" onClick={() => send({ text: s, engine: core.engine })}>{s}</button>
+              ))}
+            </div>
           </div>
-        </div>
-      ) : (
-        <MessageList messages={chat.messages} agentName={agentName} presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} />
-      )}
+        ) : (
+          <MessageList messages={chat.messages} agentName={agentName} onScrolled={setScrolled} />
+        )}
+        {!isNotes && profile && (
+          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} imageUrl={profile.agent.image_url} compact={scrolled} />
+        )}
+      </div>
 
       <Composer
         offline={offline}

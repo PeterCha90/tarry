@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { FlatList, KeyboardAvoidingView, Platform, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
-import { useChat, useCoreStatus, useProfile } from '@/data/hooks';
+import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
 import { useActiveConversationId } from '@/state/app';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Chip, Icon, IconButton, PressableScale, Screen } from '@/ui/primitives';
 import { AgentAvatar } from '@/ui/DogAvatar';
+import { FloatingAgent } from '@/ui/FloatingAgent';
+import { createGazeSource } from '@/lib/agentEyes';
 import { Composer } from '@/features/chat/Composer';
 import { EngineSheet } from '@/features/chat/EngineSheet';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
@@ -24,6 +26,11 @@ export default function ChatTab() {
   );
 }
 
+/** 메모장 conversations (`kind === 'notes'`) have no agent taking part. */
+function isNotesConversation(c: object | undefined): boolean {
+  return (c as { kind?: string } | undefined)?.kind === 'notes';
+}
+
 function ChatView({ conversationId }: { conversationId: string }) {
   const t = useTheme();
   const toast = useToast();
@@ -31,6 +38,16 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const core = useCoreStatus();
   const { agent } = useProfile();
   const [engineOpen, setEngineOpen] = useState(false);
+  const { conversations } = useConversations();
+  const isNotes = isNotesConversation(conversations.find((c) => c.id === conversationId));
+  const [scrolled, setScrolled] = useState(false);
+  // the floating avatar glances toward the last touch anywhere in the chat
+  const gaze = useRef(createGazeSource()).current;
+  const onTouch = (e: GestureResponderEvent) => gaze.set({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const next = e.nativeEvent.contentOffset.y > 24;
+    setScrolled((prev) => (prev === next ? prev : next));
+  };
 
   const identity: AgentIdentity = useMemo(() => ({ name: agent.name, presetId: agent.preset_id, imageUrl: agent.image_url }), [agent]);
   // Inverted list: newest first.
@@ -39,7 +56,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
 
   return (
     <ConversationIdContext.Provider value={conversationId}>
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} onTouchStart={onTouch} onTouchMove={onTouch}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.sm }}>
         <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={40} />
         <View style={{ flex: 1 }}>
@@ -84,6 +101,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
         </View>
       ) : null}
 
+      <View style={{ flex: 1 }}>
       <FlatList
         testID="message-list"
         data={data}
@@ -91,11 +109,14 @@ function ChatView({ conversationId }: { conversationId: string }) {
         keyExtractor={(m) => m.id}
         renderItem={({ item }) => <MessageBubble message={item} agent={identity} />}
         contentContainerStyle={{ paddingVertical: t.spacing.md, flexGrow: 1 }}
+        onScroll={onScroll}
+        scrollEventThrottle={64}
+        // inverted list: the footer sits at the visual top, below the floating avatar
+        ListFooterComponent={isNotes ? undefined : <View style={{ height: 72 }} />}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           <View style={{ transform: [{ scaleY: -1 }], flex: 1, alignItems: 'center', justifyContent: 'center', padding: t.spacing.xl, gap: t.spacing.md }}>
-            <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={88} />
             <AppText variant="h3">무엇을 도와드릴까요?</AppText>
             <View style={{ gap: t.spacing.sm, alignItems: 'center' }}>
               {SUGGESTIONS.map((s) => (
@@ -105,6 +126,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
           </View>
         }
       />
+      {isNotes ? null : <FloatingAgent name={agent.name} presetId={agent.preset_id} imageUrl={agent.image_url} gaze={gaze} compact={scrolled} />}
+      </View>
 
       <Composer
         onSend={async (text, attachments) => {

@@ -80,6 +80,11 @@ await shot('auth-dark', '/auth?stream=0', { scheme: 'dark' });
 
 await shot('chat', `/chat?${IN}`);
 await shot('chat-dark', `/chat?${IN}`, { scheme: 'dark' });
+// pupils follow the pointer: park it in a corner and let the easing settle
+await shot('chat-look-corner', `/chat?${IN}`, {}, async (page) => {
+  await page.mouse.move(60, 780);
+  await page.waitForTimeout(700);
+});
 await shot('chat-streaming', `/chat?signedIn=1&core=online&stream=60`, {}, async (page) => {
   await page.getByLabel('메시지 입력').fill('https://tauri.app 나중에 볼래');
   await page.getByRole('button', { name: '보내기' }).click();
