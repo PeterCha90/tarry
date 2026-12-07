@@ -5,6 +5,7 @@ import { errMessage } from '../log.js';
 import { normalizeDateTime, ymdInTz } from '../time.js';
 import { normalizeCategory, saveBookmark } from './bookmarks.js';
 import { defineTool, fail, ok, type ToolContext, type ToolDef } from './types.js';
+import { rt } from '../i18n.js';
 
 // ---- shared arg helpers ---------------------------------------------------
 
@@ -14,7 +15,7 @@ const limitArg = (def: number) => z.number().int().min(1).max(100).default(def);
 
 function dt(ctx: ToolContext, value: string, field: string): { iso: string } | { error: string } {
   const iso = normalizeDateTime(value, ctx.timezone);
-  return iso ? { iso } : { error: `${field}: 날짜 형식을 이해하지 못했어요 (${value})` };
+  return iso ? { iso } : { error: rt(ctx.lang, 'dateNotUnderstood', { field, value }) };
 }
 
 const json = (v: unknown) => JSON.stringify(v);
@@ -43,12 +44,12 @@ function allDayArgs(ctx: ToolContext, start: string, end: string | undefined): {
     const e = dateOf(end, 'end_at');
     if ('error' in e) return e;
     last = e.midnight && e.ymd > s.ymd ? prevYmd(e.ymd) : e.ymd;
-    if (last < s.ymd) return { error: 'end_at이 start_at보다 빨라요' };
+    if (last < s.ymd) return { error: rt(ctx.lang, 'endBeforeStart') };
   }
   try {
     return allDayRange(s.ymd, last);
   } catch {
-    return { error: `start_at: 날짜 형식을 이해하지 못했어요 (${start})` };
+    return { error: rt(ctx.lang, 'dateNotUnderstood', { field: 'start_at', value: start }) };
   }
 }
 
@@ -77,7 +78,7 @@ async function applyDefaultReminders(
 
 async function ensureTodoCategory(ctx: ToolContext, name: string): Promise<string | null> {
   const n = name.trim();
-  if (!n || n === '전체') return null;
+  if (!n || n === '전체' || n === 'All') return null;
   const { data: found } = await ctx.sb.from('todo_categories').select('id').eq('user_id', ctx.userId).eq('name', n).limit(1).maybeSingle();
   if (found) return found.id;
   const { data: last } = await ctx.sb
@@ -120,7 +121,7 @@ const createTodo = defineTool({
       .insert({ user_id: ctx.userId, title: a.title, due_at: dueIso, category_id: categoryId })
       .select('id,title,due_at')
       .single();
-    if (error) return fail(`할 일 저장 실패: ${error.message}`);
+    if (error) return fail(rt(ctx.lang, 'todoSaveFailed', { error: error.message }));
     const reminders = dueIso ? await applyDefaultReminders(ctx, { type: 'todo', id: data.id, at: dueIso, kind: 'due' }) : 0;
     return ok(json({ id: data.id, title: data.title, due_at: data.due_at, category: a.category ?? null, reminders }));
   },
@@ -149,7 +150,7 @@ const listTodos = defineTool({
       q = q.eq('category_id', cat.id);
     }
     const { data, error } = await q.order('due_at', { ascending: true, nullsFirst: false }).limit(a.limit);
-    if (error) return fail(`할 일 조회 실패: ${error.message}`);
+    if (error) return fail(rt(ctx.lang, 'todoReadFailed', { error: error.message }));
     const { data: cats } = await ctx.sb.from('todo_categories').select('id,name').eq('user_id', ctx.userId);
     const names = new Map((cats ?? []).map((c) => [c.id, c.name]));
     const todos = (data ?? []).map((t) => ({
@@ -168,7 +169,7 @@ const completeTodo = defineTool({
   description: '할 일을 완료 처리한다. id 또는 제목(일부)으로 지정한다. 제목이 여러 항목과 맞으면 후보를 돌려주니 id로 다시 호출한다.',
   schema: z.object({ id: z.guid().optional(), title: z.string().trim().min(1).optional() }),
   async handler(ctx, a) {
-    if (!a.id && !a.title) return fail('id 또는 title 중 하나가 필요해요');
+    if (!a.id && !a.title) return fail(rt(ctx.lang, 'idOrTitleNeeded'));
     let id = a.id;
     if (!id) {
       const { data, error } = await ctx.sb
@@ -178,13 +179,13 @@ const completeTodo = defineTool({
         .eq('done', false)
         .order('created_at', { ascending: false })
         .limit(200);
-      if (error) return fail(`할 일 조회 실패: ${error.message}`);
+      if (error) return fail(rt(ctx.lang, 'todoReadFailed', { error: error.message }));
       const needle = (a.title as string).toLowerCase();
       const hits = (data ?? []).filter((t) => t.title.toLowerCase().includes(needle));
       const exact = hits.filter((t) => t.title.toLowerCase() === needle);
       const pick = exact.length === 1 ? exact : hits;
-      if (pick.length === 0) return fail(`"${a.title}"에 맞는 미완료 할 일이 없어요`);
-      if (pick.length > 1) return fail(`여러 항목이 맞아요. id로 다시 지정하세요: ${json(pick.slice(0, 10))}`);
+      if (pick.length === 0) return fail(rt(ctx.lang, 'noOpenTodoMatches', { title: a.title ?? '' }));
+      if (pick.length > 1) return fail(rt(ctx.lang, 'manyTodosMatch', { list: json(pick.slice(0, 10)) }));
       id = (pick[0] as { id: string }).id;
     }
     const { data, error } = await ctx.sb
@@ -194,8 +195,8 @@ const completeTodo = defineTool({
       .eq('user_id', ctx.userId)
       .select('id,title')
       .maybeSingle();
-    if (error) return fail(`완료 처리 실패: ${error.message}`);
-    if (!data) return fail('해당 할 일을 찾을 수 없어요');
+    if (error) return fail(rt(ctx.lang, 'todoDoneFailed', { error: error.message }));
+    if (!data) return fail(rt(ctx.lang, 'todoNotFound'));
     return ok(json({ id: data.id, title: data.title, done: true }));
   },
 });
@@ -230,7 +231,7 @@ const createEvent = defineTool({
     } else {
       endIso = new Date(Date.parse(s.iso) + 3600_000).toISOString();
     }
-    if (Date.parse(endIso) < Date.parse(s.iso)) return fail('end_at이 start_at보다 빨라요');
+    if (Date.parse(endIso) < Date.parse(s.iso)) return fail(rt(ctx.lang, 'endBeforeStart'));
     return await insertEvent(ctx, a, s.iso, endIso);
   },
 });
@@ -254,7 +255,7 @@ async function insertEvent(
     })
     .select('id,title,start_at,end_at,all_day')
     .single();
-  if (error) return fail(`일정 저장 실패: ${error.message}`);
+  if (error) return fail(rt(ctx.lang, 'eventSaveFailed', { error: error.message }));
   const reminders = await applyDefaultReminders(ctx, { type: 'event', id: data.id, at: startIso, kind: 'start' });
   return ok(json({ ...forAgent(data), reminders }));
 }
@@ -284,7 +285,7 @@ const listEvents = defineTool({
       .lte('start_at', toIso.iso)
       .order('start_at', { ascending: true })
       .limit(a.limit);
-    if (error) return fail(`일정 조회 실패: ${error.message}`);
+    if (error) return fail(rt(ctx.lang, 'eventReadFailed', { error: error.message }));
     return ok(json({ count: data?.length ?? 0, events: (data ?? []).map(forAgent) }));
   },
 });
@@ -312,7 +313,8 @@ const saveBookmarkTool = defineTool({
       meta,
       title: a.title ?? null,
       description: a.description ?? null,
-      category: a.category ? normalizeCategory(a.category) : null,
+      category: a.category ? normalizeCategory(a.category, ctx.lang) : null,
+      lang: ctx.lang,
     });
     return ok(json(saved));
   },
@@ -336,7 +338,7 @@ const listBookmarks = defineTool({
       q = q.eq('category_id', cat.id);
     }
     const { data, error } = await q.order('created_at', { ascending: false }).limit(a.query ? 300 : a.limit);
-    if (error) return fail(`북마크 조회 실패: ${error.message}`);
+    if (error) return fail(rt(ctx.lang, 'bookmarkReadFailed', { error: error.message }));
     const needle = a.query?.toLowerCase();
     const rows = (data ?? [])
       .filter((b) => !needle || `${b.title ?? ''} ${b.url} ${b.description ?? ''}`.toLowerCase().includes(needle))
@@ -382,22 +384,22 @@ const confirmAction = defineTool({
     title: z.string().trim().min(1).max(100),
     description: z.string().trim().min(1).max(1000),
     risk: z.enum(['low', 'medium', 'high']).default('medium'),
-    confirm_label: z.string().trim().min(1).max(20).default('승인'),
-    cancel_label: z.string().trim().min(1).max(20).default('취소'),
+    confirm_label: z.string().trim().min(1).max(20).optional().describe('button label, default "승인" / "Approve" in the user\'s language'),
+    cancel_label: z.string().trim().min(1).max(20).optional().describe('button label, default "취소" / "Cancel" in the user\'s language'),
   }),
   async handler(ctx, a) {
     const { surfaceId, result } = ctx.render.confirmSurface({
       title: a.title,
       description: a.description,
       risk: a.risk,
-      confirm: a.confirm_label,
-      cancel: a.cancel_label,
+      confirm: a.confirm_label ?? rt(ctx.lang, 'confirmApprove'),
+      cancel: a.cancel_label ?? rt(ctx.lang, 'confirmCancel'),
     });
-    if (result.isError) return fail(`확인 카드를 만들 수 없어요: ${result.text}`);
+    if (result.isError) return fail(rt(ctx.lang, 'confirmCardFailed', { error: result.text }));
     const decision = await ctx.confirm.wait(surfaceId, ctx.confirmTimeoutMs, ctx.signal);
     return decision === 'approved'
       ? ok(json({ decision: 'approved', surfaceId }))
-      : fail(json({ decision, surfaceId, instruction: '실행하지 마세요.' }));
+      : fail(json({ decision, surfaceId, instruction: rt(ctx.lang, 'doNotRun') }));
   },
 });
 
@@ -418,13 +420,13 @@ export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);
 /** Validate args with the tool's zod schema, then run the handler. Never throws. */
 export async function callTool(ctx: ToolContext, name: string, rawArgs: unknown) {
   const def = TOOL_DEFS.find((t) => t.name === name);
-  if (!def) return fail(`알 수 없는 도구: ${name}`);
+  if (!def) return fail(rt(ctx.lang, 'unknownTool', { name }));
   const parsed = def.schema.safeParse(rawArgs ?? {});
-  if (!parsed.success) return fail(`인자 오류. 고쳐서 다시 호출하세요:\n${z.prettifyError(parsed.error)}`);
+  if (!parsed.success) return fail(rt(ctx.lang, 'badArguments', { error: z.prettifyError(parsed.error) }));
   try {
     return await def.handler(ctx, parsed.data);
   } catch (e) {
-    return fail(`${name} 실패: ${errMessage(e)}`);
+    return fail(rt(ctx.lang, 'toolFailed', { name, error: errMessage(e) }));
   }
 }
 

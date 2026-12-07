@@ -2,6 +2,8 @@ import type { Todo, TodoCategory } from '@tarry/shared';
 import { TarryError, unwrap, unwrapVoid } from './errors.js';
 import type { ReminderOutcome, ReminderSpec, RemindersApi } from './reminders.js';
 import type { ClientContext } from './types.js';
+import type { Language } from '@tarry/shared';
+import { tr } from './messages.js';
 
 export const ALL_CATEGORY = 'all' as const;
 export type TodoCategoryFilter = typeof ALL_CATEGORY | 'uncategorized' | string;
@@ -71,10 +73,10 @@ export interface TodosApi {
   delete(id: string): Promise<void>;
 }
 
-export function validateCategoryName(name: string): string {
+export function validateCategoryName(name: string, lang?: Language): string {
   const n = name.trim();
-  if (n.length < 1 || n.length > 40) throw new TarryError('validation', '카테고리 이름은 1~40자예요');
-  if (n === '전체') throw new TarryError('validation', '"전체"는 기본 탭 이름이라 쓸 수 없어요');
+  if (n.length < 1 || n.length > 40) throw new TarryError('validation', tr(lang, 'categoryNameLength'));
+  if (n === '전체' || n === 'All') throw new TarryError('validation', tr(lang, 'categoryAllReserved'));
   return n;
 }
 
@@ -92,7 +94,7 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
     },
 
     async createCategory(name) {
-      const clean = validateCategoryName(name);
+      const clean = validateCategoryName(name, ctx.language());
       const userId = await ctx.userId();
       const last = await supabase
         .from('todo_categories')
@@ -110,7 +112,7 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
     },
 
     async updateCategory(id, patch) {
-      const body = { ...patch, ...(patch.name !== undefined ? { name: validateCategoryName(patch.name) } : {}) };
+      const body = { ...patch, ...(patch.name !== undefined ? { name: validateCategoryName(patch.name, ctx.language()) } : {}) };
       const res = await supabase.from('todo_categories').update(body).eq('id', id).select('*').single();
       return unwrap(res) as unknown as TodoCategory;
     },
@@ -132,7 +134,7 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
 
     async create(input) {
       const title = input.title.trim();
-      if (!title) throw new TarryError('validation', '할 일 제목을 입력해 주세요');
+      if (!title) throw new TarryError('validation', tr(ctx.language(), 'todoTitleRequired'));
       const userId = await ctx.userId();
       const res = await supabase
         .from('todos')
@@ -156,7 +158,7 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
 
     async update(id, patch) {
       const body = { ...patch, ...(patch.title !== undefined ? { title: patch.title.trim() } : {}) };
-      if (body.title !== undefined && !body.title) throw new TarryError('validation', '할 일 제목을 입력해 주세요');
+      if (body.title !== undefined && !body.title) throw new TarryError('validation', tr(ctx.language(), 'todoTitleRequired'));
       const res = await supabase.from('todos').update(body).eq('id', id).select('*').single();
       return unwrap(res) as unknown as Todo;
     },

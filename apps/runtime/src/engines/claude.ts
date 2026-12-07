@@ -11,6 +11,8 @@ import {
   type EngineAdapter,
   type EngineInfo,
 } from './types.js';
+import { rt } from '../i18n.js';
+import type { Language } from '@tarry/shared';
 
 type J = Record<string, any>;
 
@@ -42,7 +44,7 @@ export class ClaudeStreamParser {
   private readonly blocks = new Map<number, { type: string; id?: string }>();
   private textStreamed = false;
 
-  constructor(private readonly sink: AdapterSink) {}
+  constructor(private readonly sink: AdapterSink, private readonly lang?: Language) {}
 
   feed(line: string): void {
     let o: J;
@@ -129,8 +131,8 @@ export class ClaudeStreamParser {
     if (!Array.isArray(content)) return;
     for (const b of content as J[]) {
       if (b.type === 'tool_result' && typeof b.tool_use_id === 'string') {
-        const text = clip(toolResultText(b.content));
-        this.sink.toolResult(b.tool_use_id, b.is_error ? `오류: ${text}` : text);
+        const text = clip(toolResultText(b.content), undefined, this.lang);
+        this.sink.toolResult(b.tool_use_id, b.is_error ? rt(this.lang, 'toolError', { text }) : text);
       }
     }
   }
@@ -207,11 +209,11 @@ export class ClaudeAdapter implements EngineAdapter {
   async run(input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
     const c = this.getConfig();
     const path = await resolveBinary(c.engines.claudePath, 'claude');
-    if (!path) throw new EngineError('Claude Code가 설치돼 있지 않아요', 'unavailable');
-    if (!c.engines.anthropicApiKey) throw new EngineError('Anthropic API 키가 설정되지 않았어요', 'auth');
-    if (input.signal.aborted) throw new EngineError('중단됐어요', 'aborted');
+    if (!path) throw new EngineError(rt(input.lang, 'claudeMissing'), 'unavailable');
+    if (!c.engines.anthropicApiKey) throw new EngineError(rt(input.lang, 'anthropicKeyMissing'), 'auth');
+    if (input.signal.aborted) throw new EngineError(rt(input.lang, 'aborted'), 'aborted');
 
-    const parser = new ClaudeStreamParser(sink);
+    const parser = new ClaudeStreamParser(sink, input.lang);
     const ac = new AbortController();
     let stoppedBy: 'abort' | 'timeout' | null = null;
     const onAbort = () => {
@@ -229,17 +231,17 @@ export class ClaudeAdapter implements EngineAdapter {
         parser.feed(JSON.stringify(m));
       }
     } catch (e) {
-      if (stoppedBy === 'abort') throw new EngineError('중단됐어요', 'aborted');
-      if (stoppedBy === 'timeout') throw new EngineError('시간 제한을 넘겼어요', 'timeout');
+      if (stoppedBy === 'abort') throw new EngineError(rt(input.lang, 'aborted'), 'aborted');
+      if (stoppedBy === 'timeout') throw new EngineError(rt(input.lang, 'timedOut'), 'timeout');
       throw failure(parser.error ?? (e instanceof Error ? e.message : String(e)), input);
     } finally {
       clearTimeout(timer);
       input.signal.removeEventListener('abort', onAbort);
     }
-    if (stoppedBy === 'abort') throw new EngineError('중단됐어요', 'aborted');
-    if (stoppedBy === 'timeout') throw new EngineError('시간 제한을 넘겼어요', 'timeout');
+    if (stoppedBy === 'abort') throw new EngineError(rt(input.lang, 'aborted'), 'aborted');
+    if (stoppedBy === 'timeout') throw new EngineError(rt(input.lang, 'timedOut'), 'timeout');
     if (parser.error) throw failure(parser.error, input);
-    if (!parser.sawResult) throw failure('Claude Code가 결과 없이 종료됐어요', input);
+    if (!parser.sawResult) throw failure(rt(input.lang, 'claudeNoResult'), input);
     return { sessionId: parser.sessionId, finalText: parser.finalText, usage: parser.usage };
   }
 }

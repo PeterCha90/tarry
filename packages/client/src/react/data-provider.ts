@@ -9,6 +9,7 @@ import type { SharedState } from '@tarry/shared';
 import { qk } from './keys.js';
 import { setBookmarkReadOptimistic } from './use-bookmarks.js';
 import { setTodoDoneOptimistic } from './use-todos.js';
+import { tr } from '../messages.js';
 
 // ---- entity handles (useSyncExternalStore-friendly) ------------------------------------------------------------
 
@@ -200,7 +201,7 @@ export function createTarryDataProvider(deps: DataProviderDeps): TarryDataProvid
             qc.getQueryData<Todo | null>(qk.todo(id)) ??
             qc.getQueryData<Todo[]>(qk.todoList)?.find((t) => t.id === id) ??
             (await client.todos.get(id));
-          if (!current) throw new TarryError('validation', '할 일을 찾을 수 없어요');
+          if (!current) throw new TarryError('validation', tr(client.language.get(), 'todoNotFound'));
           done = !current.done;
         }
         await setTodoDoneOptimistic(qc, client, id, done);
@@ -213,7 +214,7 @@ export function createTarryDataProvider(deps: DataProviderDeps): TarryDataProvid
           dueAt: str(ctx.dueAt) ?? null,
         });
         void qc.invalidateQueries({ queryKey: qk.todos });
-        return { ok: true, target: 'local', message: res.reminders?.confirmation ?? '할 일을 추가했어요' };
+        return { ok: true, target: 'local', message: res.reminders?.confirmation ?? tr(client.language.get(), 'todoAdded') };
       }
       case 'event.create': {
         const startAt = str(ctx.startAt);
@@ -228,7 +229,7 @@ export function createTarryDataProvider(deps: DataProviderDeps): TarryDataProvid
           location: str(ctx.location) ?? null,
         });
         void qc.invalidateQueries({ queryKey: qk.calendar });
-        return { ok: true, target: 'local', message: res.reminders.confirmation ?? '일정을 추가했어요' };
+        return { ok: true, target: 'local', message: res.reminders.confirmation ?? tr(client.language.get(), 'eventAdded') };
       }
       case 'event.update': {
         const id = str(ctx.eventId);
@@ -242,7 +243,7 @@ export function createTarryDataProvider(deps: DataProviderDeps): TarryDataProvid
           ...(typeof ctx.location === 'string' ? { location: ctx.location } : {}),
         });
         void qc.invalidateQueries({ queryKey: qk.calendar });
-        return { ok: true, target: 'local', message: '일정을 고쳤어요' };
+        return { ok: true, target: 'local', message: tr(client.language.get(), 'eventUpdated') };
       }
       case 'bookmark.markRead': {
         const id = str(ctx.bookmarkId);
@@ -385,7 +386,7 @@ export function createTarryDataProvider(deps: DataProviderDeps): TarryDataProvid
         void qc.invalidateQueries({ queryKey: qk.jobs });
         return { ok: true, target: 'agent', jobId: job.id };
       } catch (e) {
-        return { ok: false, target, error: e instanceof TarryError && e.code === 'validation' ? e.message : describeError(e) };
+        return { ok: false, target, error: e instanceof TarryError && e.code === 'validation' ? e.message : describeError(e, client.language.get()) };
       }
     },
   };

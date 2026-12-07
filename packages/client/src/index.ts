@@ -1,5 +1,7 @@
 export * from './types.js';
 export * from './errors.js';
+export * from './language.js';
+export { tr, type MessageKey } from './messages.js';
 export { uuidv4 } from './util.js';
 export * from './client.js';
 export * from './auth.js';

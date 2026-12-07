@@ -74,7 +74,8 @@ export const ProfileSchema = z.object({
   id: UuidSchema,
   email: z.string().nullable(),
   display_name: z.string().nullable(),
-  locale: z.string(),
+  /** 'ko' | 'en', or null while the user never chose (clients then follow the device language). */
+  locale: z.string().nullable(),
   ...timestamps,
 });
 export type Profile = z.infer<typeof ProfileSchema>;

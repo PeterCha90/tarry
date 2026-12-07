@@ -2,6 +2,8 @@ import type { Bookmark, BookmarkCategory } from '@tarry/shared';
 import { TarryError, unwrap, unwrapVoid } from './errors.js';
 import type { ClientContext } from './types.js';
 import { escapeLike, quoteFilterValue } from './util.js';
+import type { Language } from '@tarry/shared';
+import { tr } from './messages.js';
 
 export interface BookmarkQuery {
   /** `undefined`/'all' = every bookmark; `'uncategorized'` = BM-7 "미분류". */
@@ -50,9 +52,9 @@ export interface BookmarksApi {
   delete(id: string): Promise<void>;
 }
 
-const cleanName = (name: string): string => {
+const cleanName = (name: string, lang: Language): string => {
   const n = name.trim();
-  if (n.length < 1 || n.length > 40) throw new TarryError('validation', '카테고리 이름은 1~40자예요');
+  if (n.length < 1 || n.length > 40) throw new TarryError('validation', tr(lang, 'categoryNameLength'));
   return n;
 };
 
@@ -84,7 +86,7 @@ export function createBookmarksApi(ctx: ClientContext): BookmarksApi {
       const userId = await ctx.userId();
       const res = await supabase
         .from('bookmark_categories')
-        .insert({ id: ctx.newId(), user_id: userId, name: cleanName(name) })
+        .insert({ id: ctx.newId(), user_id: userId, name: cleanName(name, ctx.language()) })
         .select('*')
         .single();
       return unwrap(res) as unknown as BookmarkCategory;
@@ -93,7 +95,7 @@ export function createBookmarksApi(ctx: ClientContext): BookmarksApi {
     async renameCategory(id, name) {
       const res = await supabase
         .from('bookmark_categories')
-        .update({ name: cleanName(name) })
+        .update({ name: cleanName(name, ctx.language()) })
         .eq('id', id)
         .select('*')
         .single();
@@ -105,7 +107,7 @@ export function createBookmarksApi(ctx: ClientContext): BookmarksApi {
     },
 
     async mergeCategories(fromId, intoId) {
-      if (fromId === intoId) throw new TarryError('validation', '같은 카테고리예요');
+      if (fromId === intoId) throw new TarryError('validation', tr(ctx.language(), 'sameCategory'));
       const moved = unwrap(
         await supabase.from('bookmarks').update({ category_id: intoId }).eq('category_id', fromId).select('id'),
       );
@@ -126,10 +128,10 @@ export function createBookmarksApi(ctx: ClientContext): BookmarksApi {
       try {
         parsed = new URL(url.trim());
       } catch {
-        throw new TarryError('validation', '올바른 링크가 아니에요');
+        throw new TarryError('validation', tr(ctx.language(), 'invalidLink'));
       }
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new TarryError('validation', 'http(s) 링크만 저장할 수 있어요');
+        throw new TarryError('validation', tr(ctx.language(), 'httpLinkOnly'));
       }
       const userId = await ctx.userId();
       const res = await supabase

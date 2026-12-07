@@ -63,6 +63,7 @@ export function newClient(env: LocalEnv): TarryClient & { keys: ReturnType<typeo
     storage: memoryStorage(),
     keyStore: keys,
     relayUrl: '',
+    language: 'ko',
   });
   return Object.assign(client, { keys });
 }

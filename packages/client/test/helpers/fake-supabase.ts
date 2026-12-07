@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { generateKeyPair } from '@tarry/shared';
 import type { ClientContext, DeviceKeyRecord, KeyStore, TarryDb } from '../../src/types.js';
+import { createLanguageStore } from '../../src/language.js';
 
 export interface Op {
   m: string;
@@ -154,6 +155,7 @@ export function makeCtx(
   fake: FakeSupabase,
   over: Partial<ClientContext> & { keyStore?: KeyStore } = {},
 ): ClientContext {
+  const languageStore = createLanguageStore({ initial: 'ko', deviceLocales: () => ['ko-KR'] });
   return {
     supabase: fake.client,
     keyStore: over.keyStore ?? registeredKeyStore(),
@@ -162,6 +164,9 @@ export function makeCtx(
     userId: async () => 'user-1',
     newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`,
     now: () => Date.parse('2026-12-05T12:00:00.000Z'),
+    language: () => languageStore.get(),
+    languageStore,
+    deviceLocales: () => ['ko-KR'],
     ...over,
   };
 }
