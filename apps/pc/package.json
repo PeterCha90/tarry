@@ -28,9 +28,11 @@
     "@tauri-apps/plugin-autostart": "2.7.0",
     "@tauri-apps/plugin-deep-link": "2.6.3",
     "@tauri-apps/plugin-notification": "2.8.1",
+    "i18next": "27.2.11",
     "qrcode.react": "4.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-i18next": "18.0.3",
     "react-router": "8.5.3"
   },
   "devDependencies": {

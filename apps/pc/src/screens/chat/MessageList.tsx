@@ -1,5 +1,6 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
 import { Button, IconButton, errMessage, useToast } from '../../components/ui';
@@ -35,16 +36,18 @@ function stepIcon(c: ToolCallSummary) {
 
 /** One quiet line while the agent works and has not started answering. */
 function WorkingLine({ latest }: { latest: string | null }) {
+  const { t } = useTranslation();
   return (
     <p className="work-live" role="status">
       <span className="spinner" style={{ width: 11, height: 11 }} aria-hidden="true" />
-      <span className="work-live-text">작업 중이에요{latest ? ` · ${latest}` : ''}</span>
+      <span className="work-live-text">{t('chat.working')}{latest ? ` · ${latest}` : ''}</span>
     </p>
   );
 }
 
 /** Collapsed list of everything the agent did, under the final message. */
 function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]; label: string; defaultOpen: boolean; id: string }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const panel = `steps-${id}`;
   return (
@@ -54,7 +57,7 @@ function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]
         <span>{label}</span>
       </button>
       {open && (
-        <ul id={panel} className="work-list" aria-label="작업 내역">
+        <ul id={panel} className="work-list" aria-label={t('chat.workLog')}>
           {calls.map((c) => (
             <li key={c.id} className={`work-step work-${c.status}`} title={c.summary}>
               {stepIcon(c)}
@@ -69,6 +72,7 @@ function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]
 
 /** The bubble turned into a small editor: Enter saves, Shift+Enter newline, Esc cancels. */
 function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; width: number; onSave: (text: string) => Promise<void>; onCancel: () => void }) {
+  const { t } = useTranslation();
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -100,7 +104,7 @@ function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; w
       <textarea
         ref={ref}
         className="bubble-edit-input"
-        aria-label="메시지 수정"
+        aria-label={t('chat.editMessage')}
         rows={1}
         value={text}
         disabled={busy}
@@ -117,14 +121,15 @@ function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; w
         }}
       />
       <div className="bubble-edit-actions">
-        <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>취소</Button>
-        <Button size="sm" variant="primary" onClick={() => void save()} disabled={empty || busy} loading={busy}>저장</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>{t('common.cancel')}</Button>
+        <Button size="sm" variant="primary" onClick={() => void save()} disabled={empty || busy} loading={busy}>{t('common.save')}</Button>
       </div>
     </div>
   );
 }
 
 const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; agentName: string; onEdit?: (id: string, text: string) => Promise<void> }) {
+  const { t } = useTranslation();
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
   const native = useNative();
@@ -155,8 +160,8 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
             initial={m.content}
             width={editWidth}
             onCancel={() => setEditing(false)}
-            onSave={async (t) => {
-              await onEdit!(m.id, t);
+            onSave={async (txt) => {
+              await onEdit!(m.id, txt);
               setEditing(false);
             }}
           />
@@ -167,7 +172,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
               ref={pencilRef}
               icon="edit"
               size={14}
-              label="메시지 수정"
+              label={t('chat.editMessage')}
               className="bubble-edit-btn"
               onClick={() => {
                 setEditWidth(Math.max(260, bubbleRef.current?.offsetWidth ?? 0));
@@ -181,7 +186,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
                 ? m.content
                 : <MarkdownText content={m.content} theme={theme} onOpenUrl={(url) => void native.openExternal(url)} />
               : streaming
-                ? <span className="typing" aria-label="입력 중"><i /><i /><i /></span>
+                ? <span className="typing" aria-label={t('chat.typing')}><i /><i /><i /></span>
                 : null}
             {streaming && m.content && <span className="caret" aria-hidden="true" />}
           </div>
@@ -198,11 +203,11 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
         {m.surface_ids.map((sid) => (
           <A2uiSurfaceSlot key={sid} surfaceId={sid} messageId={m.id} store={m.surfaces ?? null} conversationId={m.conversation_id} />
         ))}
-        {m.status === 'error' && <p className="field-error">{m.error || '응답을 가져오지 못했어요. 다시 시도해 주세요.'}</p>}
-        {isUser && m.delivery === 'failed' && <p className="field-error">전달하지 못했어요{m.error ? `: ${m.error}` : ''}</p>}
+        {m.status === 'error' && <p className="field-error">{m.error || t('chat.responseFailed')}</p>}
+        {isUser && m.delivery === 'failed' && <p className="field-error">{t('chat.deliveryFailed')}{m.error ? `: ${m.error}` : ''}</p>}
         <span className="msg-time muted">
           {formatTime(new Date(m.created_at))}
-          {isUser && m.edited_at && <span className="msg-edited"> · 수정됨</span>}
+          {isUser && m.edited_at && <span className="msg-edited"> · {t('chat.edited')}</span>}
         </span>
       </div>
     </div>
@@ -210,17 +215,18 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
 });
 
 export function MessageList({ messages, agentName, onEdit }: { messages: ChatMessage[]; agentName: string; onEdit?: (id: string, text: string) => Promise<void> }) {
+  const { t } = useTranslation();
   const toast = useToast();
   const edit = useCallback(
     async (id: string, text: string) => {
       try {
         await onEdit?.(id, text);
       } catch (e) {
-        toast.show(errMessage(e, '메시지를 고치지 못했어요'), 'danger');
+        toast.show(errMessage(e, t('chat.editFailed')), 'danger');
         throw e;
       }
     },
-    [onEdit, toast],
+    [onEdit, toast, t],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -254,7 +260,7 @@ export function MessageList({ messages, agentName, onEdit }: { messages: ChatMes
 
   return (
     <>
-      <div ref={scrollRef} className="messages" role="log" aria-live="polite" aria-label="대화 내용">
+      <div ref={scrollRef} className="messages" role="log" aria-live="polite" aria-label={t('chat.messages')}>
         <div style={{ height: virt.getTotalSize(), position: 'relative', width: '100%' }}>
           {virt.getVirtualItems().map((v) => {
             const m = messages[v.index];

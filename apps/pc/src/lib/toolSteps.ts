@@ -1,5 +1,6 @@
 /** Grouping logic for the "작업 내역" accordion under an agent message. Pure, so it is unit-tested. */
 import type { ChatMessage, ToolCallSummary } from '../data/ports';
+import { t } from '../i18n';
 
 export interface ToolStepsView {
   total: number;
@@ -22,7 +23,7 @@ export function toolStepsView(m: Pick<ChatMessage, 'toolCalls' | 'content' | 'st
   const latest = (running ?? calls[calls.length - 1])?.summary ?? null;
   const hasText = m.content.trim().length > 0;
   const finished = m.status !== 'streaming';
-  const label = `작업 내역 ${total}개${errors ? ` · 오류 ${errors}개` : ''}`;
+  const label = errors ? t('toolSteps.labelWithErrors', { count: total, errors }) : t('toolSteps.label', { count: total });
   const mode = total === 0 ? 'none' : hasText || finished ? 'accordion' : 'live';
   return { total, errors, label, latest, mode, defaultOpen: mode === 'accordion' && !hasText && errors > 0 };
 }

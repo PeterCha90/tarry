@@ -6,6 +6,7 @@ import { LiveProvider } from '../data/live/LiveContext';
 import { NativeProvider, TarryDataProvider } from '../data/provider';
 import type { TarryClient } from '../data/ports';
 import type { NativeApi } from '../native/bridge';
+import { LanguageProvider } from '../i18n/LanguageProvider';
 import { ThemeProvider } from '../theme/ThemeProvider';
 
 /** Everything the screens need from context, minus the router (main.tsx / tests add it). */
@@ -26,7 +27,7 @@ export function AppProviders({
 }) {
   let tree = (
     <TarryDataProvider client={client} disposeOnUnmount={!live}>
-      {children}
+      <LanguageProvider>{children}</LanguageProvider>
     </TarryDataProvider>
   );
   if (surfaceRenderer) tree = <SurfaceRendererProvider renderer={surfaceRenderer}>{tree}</SurfaceRendererProvider>;
