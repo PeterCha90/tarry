@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useProfile } from '@/data/hooks';
-import { DOG_SPECS } from '@/assets/dogSpec';
+import { DOG_ART } from '@/assets/dogArt';
 import { useTheme } from '@/theme';
 import { AppText, Button, IconButton, PressableScale, Screen, ScreenHeader, SectionTitle, TextField } from '@/ui/primitives';
 import { AgentAvatar, DogAvatar } from '@/ui/DogAvatar';
@@ -82,8 +82,8 @@ export default function ProfileScreen() {
 
           <SectionTitle>기본 프로필</SectionTitle>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {DOG_SPECS.map((d) => (
-              <PresetTile key={d.id} id={d.id} name={d.name} selected={agent.preset_id === d.id && !agent.image_url} onPress={() => choosePreset(d.id)} />
+            {DOG_ART.map((d) => (
+              <PresetTile key={d.id} id={d.id} name={d.label} selected={agent.preset_id === d.id && !agent.image_url} onPress={() => choosePreset(d.id)} />
             ))}
           </View>
 
