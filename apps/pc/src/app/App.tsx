@@ -12,6 +12,7 @@ import { Onboarding } from '../screens/onboarding/Onboarding';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { TodoScreen } from '../screens/todo/TodoScreen';
 import { AppShell } from './AppShell';
+import { TitlebarDrag } from './TitlebarDrag';
 import { isOnboardingInProgress } from './onboardingFlag';
 
 function Loading() {
@@ -64,6 +65,8 @@ function useOpenScreen() {
 export function App() {
   useOpenScreen();
   return (
+    <>
+    <TitlebarDrag />
     <Routes>
       <Route element={<PublicOnly />}>
         <Route path="/auth" element={<AuthScreen />} />
@@ -84,5 +87,6 @@ export function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

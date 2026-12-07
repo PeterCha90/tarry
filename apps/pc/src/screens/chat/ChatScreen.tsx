@@ -1,14 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { Engine } from '@tarry/shared';
-import { Banner, Select, errMessage, useToast } from '../../components/ui';
+import { Banner, IconButton, Select, errMessage, useToast } from '../../components/ui';
 import { useChat, useConversations, useCoreStatus, useProfile } from '../../data/hooks';
+import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
 
+export const CONVS_COLLAPSED_KEY = 'tarry.pc.convsCollapsed';
+
 export function ChatScreen() {
+  const [listCollapsed, setListCollapsed] = usePersistentFlag(CONVS_COLLAPSED_KEY, false);
   const { conversationId } = useParams();
   const navigate = useNavigate();
   const { conversations, createConversation, ensureConversation } = useConversations();
@@ -36,9 +40,19 @@ export function ChatScreen() {
   };
 
   return (
-    <div className="chat">
-      <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} />
+    <div className="chat" data-convs={listCollapsed ? 'closed' : 'open'}>
       {known ? <ChatPane conversationId={conversationId} /> : <div className="center-fill" />}
+      <IconButton
+        icon={listCollapsed ? 'chevron-left' : 'chevron-right'}
+        label={listCollapsed ? '대화 목록 펼치기' : '대화 목록 접기'}
+        aria-expanded={!listCollapsed}
+        aria-controls="conversation-list"
+        className="convs-toggle"
+        onClick={() => setListCollapsed(!listCollapsed)}
+      />
+      <div className="convs-wrap" id="conversation-list" hidden={listCollapsed}>
+        <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} />
+      </div>
     </div>
   );
 }

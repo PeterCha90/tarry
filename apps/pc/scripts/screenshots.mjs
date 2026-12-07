@@ -80,6 +80,17 @@ await shot('auth-dark', '/auth?stream=0', { scheme: 'dark' });
 
 await shot('chat', `/chat?${IN}`);
 await shot('chat-dark', `/chat?${IN}`, { scheme: 'dark' });
+await shot('chat-collapsed', `/chat?${IN}`, {}, async (page) => {
+  await page.getByRole('button', { name: '사이드바 접기' }).click();
+  await page.getByRole('button', { name: '대화 목록 접기' }).click();
+});
+await shot('chat-collapsed-dark', `/chat?${IN}`, { scheme: 'dark' }, async (page) => {
+  await page.getByRole('button', { name: '사이드바 접기' }).click();
+  await page.getByRole('button', { name: '대화 목록 접기' }).click();
+});
+await shot('todo-rail', `/todo?${IN}`, {}, async (page) => {
+  await page.getByRole('button', { name: '사이드바 접기' }).click();
+});
 await shot('chat-streaming', `/chat?signedIn=1&core=online&stream=60`, {}, async (page) => {
   await page.getByLabel('메시지 입력').fill('https://tauri.app 나중에 볼래');
   await page.getByRole('button', { name: '보내기' }).click();
