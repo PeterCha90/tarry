@@ -432,8 +432,9 @@ export class JobProcessor {
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
     if (convId) await this.d.sessions.record(convId, a.engine, a.ws.cwd, res.sessionId);
 
-    // MEM-5: Ollama has no ai-memory hooks, so Tarry records the exchange itself.
-    if (a.engine === 'ollama' && useMemory && a.emitter.fullText.trim()) {
+    // MEM-5: Tarry's engines run without ai-memory hooks (and Claude's own auto-memory is off), so Tarry
+    // records the exchange itself, whichever engine answered.
+    if (useMemory && a.emitter.fullText.trim()) {
       const day = this.now().toISOString().slice(0, 10);
       void this.d.memory.writePage(scope, {
         path: `conversations/${day}/${a.emitter.ids.runId}.md`,

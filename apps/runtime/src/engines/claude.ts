@@ -164,11 +164,14 @@ export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, e
     cwd: input.cwd,
     pathToClaudeCodeExecutable: exePath,
     // replaces the subprocess env: only the API key, never plan/OAuth credentials (see childEnv)
-    env: childEnv({ ANTHROPIC_API_KEY: e.anthropicApiKey }),
+    // CLAUDE_* is stripped by childEnv, so the auto-memory switch is added after it. Tarry's memory is
+    // ai-memory only: Claude Code's own auto-memory (~/.claude/projects/<cwd>/memory/*.md) stays off.
+    env: { ...childEnv({ ANTHROPIC_API_KEY: e.anthropicApiKey }), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
     includePartialMessages: true,
     // Load no filesystem settings: the user's ~/.claude (plugins such as claude-mem, hooks, output
     // styles, model, CLAUDE.md) must not shape Tarry runs. Tarry passes what it needs explicitly.
     settingSources: [],
+    settings: { autoMemoryEnabled: false },
     // same prompt the CLI used (`-p --append-system-prompt`): Claude Code's preset plus Tarry's part
     systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.systemPrompt ? { append: input.systemPrompt } : {}) },
     ...(input.mcp
