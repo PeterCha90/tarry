@@ -318,7 +318,11 @@
 .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--tone-danger-solid); z-index: 3; pointer-events: none; }
 
 /* ---- memory ---- */
-.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; max-width: 860px; }
+/* One centered column for the search box and everything under it; same width as the Todo paper sheet */
+.memory-page { --memory-col: 640px; }
+.memory-page .toolbar > .grow,
+.memory-page .page-scroll > * { width: 100%; max-width: var(--memory-col); margin-left: auto; margin-right: auto; }
+.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .mem { display: flex; align-items: flex-start; gap: 14px; padding: 16px 12px 16px 18px; }
 .mem-icon { flex: none; width: 30px; height: 30px; margin-top: 1px; border-radius: 10px; display: grid; place-items: center; color: var(--c-primary); background: var(--c-surface-sunken); }
 .mem-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }

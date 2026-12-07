@@ -35,7 +35,7 @@ export function MemoryScreen() {
   const { view } = mem;
 
   return (
-    <div className="page">
+    <div className="page memory-page">
       <PageHeader title={t('nav.memory')} />
       <div className="toolbar">
         <div className="grow"><SearchInput value={mem.query} onChange={mem.setQuery} placeholder={t('memory.search')} label={t('memory.search')} disabled={!mem.readable} /></div>
