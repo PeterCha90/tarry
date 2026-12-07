@@ -13,6 +13,7 @@ const event = (over: Partial<CalendarEvent> = {}): CalendarEvent => ({
   ...base,
   id: 'e1',
   google_event_id: null,
+  calendar_id: 'primary',
   title: '팀 회의',
   description: null,
   location: '3층 회의실',

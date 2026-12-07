@@ -16,9 +16,9 @@ const todos: Todo[] = [
 ];
 
 const events: CalendarEvent[] = [
-  { ...meta, id: 'ev-1', google_event_id: null, title: '팀 주간 회의', description: null, location: '3층 회의실', all_day: false, start_at: iso(2 * HOUR), end_at: iso(3 * HOUR), synced_at: null },
-  { ...meta, id: 'ev-2', google_event_id: null, title: '고객사 미팅', description: null, location: '온라인', all_day: false, start_at: iso(2.5 * HOUR), end_at: iso(4 * HOUR), synced_at: null },
-  { ...meta, id: 'ev-3', google_event_id: null, title: '치과', description: null, location: '역삼역 근처', all_day: false, start_at: iso(27 * HOUR), end_at: iso(28 * HOUR), synced_at: null },
+  { ...meta, id: 'ev-1', google_event_id: null, calendar_id: 'primary', title: '팀 주간 회의', description: null, location: '3층 회의실', all_day: false, start_at: iso(2 * HOUR), end_at: iso(3 * HOUR), synced_at: null },
+  { ...meta, id: 'ev-2', google_event_id: null, calendar_id: 'primary', title: '고객사 미팅', description: null, location: '온라인', all_day: false, start_at: iso(2.5 * HOUR), end_at: iso(4 * HOUR), synced_at: null },
+  { ...meta, id: 'ev-3', google_event_id: null, calendar_id: 'primary', title: '치과', description: null, location: '역삼역 근처', all_day: false, start_at: iso(27 * HOUR), end_at: iso(28 * HOUR), synced_at: null },
 ];
 
 const bookmarks: Bookmark[] = [

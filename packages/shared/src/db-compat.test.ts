@@ -17,7 +17,9 @@ describe('database.types compatibility (compile-time)', () => {
     ok<Same<Omit<Tables<'devices'>, 'session_id'>, E.Device>>();
     ok<Same<Tables<'agent_profiles'>, E.AgentProfile>>();
     ok<Same<Tables<'conversations'>, E.Conversation>>();
-    ok<Same<Tables<'messages'>, E.Message>>();
+    // edited_at is optional in the entity so older rows / fixtures without it still type-check
+    ok<Same<Omit<Tables<'messages'>, 'edited_at'>, Omit<E.Message, 'edited_at'>>>();
+    ok<Same<{ edited_at: Tables<'messages'>['edited_at'] }, { edited_at: NonNullable<E.Message['edited_at']> | null }>>();
     ok<Same<Tables<'ui_surfaces'>, E.UiSurface>>();
     ok<Same<Tables<'agent_jobs'>, E.AgentJob>>();
     ok<Same<Tables<'todo_categories'>, E.TodoCategory>>();
@@ -28,6 +30,8 @@ describe('database.types compatibility (compile-time)', () => {
     ok<Same<Tables<'reminders'>, E.Reminder>>();
     ok<Same<Tables<'reminder_defaults'>, E.ReminderDefaults>>();
     ok<Same<Tables<'google_accounts'>, E.GoogleAccount>>();
+    // clients read only the granted columns (GOOGLE_CALENDAR_COLUMNS); sync state stays server side
+    ok<Same<Pick<Tables<'google_calendars'>, 'user_id' | 'calendar_id' | 'summary' | 'color' | 'access_role' | 'is_primary' | 'selected' | 'hidden' | 'last_synced_at' | 'sync_error'>, E.GoogleCalendar>>();
     ok<Same<Tables<'file_transfers'>, E.FileTransfer>>();
     ok<Same<Tables<'notifications'>, E.Notification>>();
     ok<Same<Tables<'subscriptions'>, E.Subscription>>();
