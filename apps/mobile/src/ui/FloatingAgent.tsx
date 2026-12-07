@@ -13,8 +13,6 @@ interface Props {
   imageUrl?: string | null;
   /** Touches elsewhere on the screen; the pupils glance toward the last one */
   gaze?: GazeSource;
-  /** Smaller and calmer while the list is scrolled */
-  compact?: boolean;
   size?: number;
 }
 
@@ -40,7 +38,7 @@ function Pupil({ frame, color, gx, gy, blink }: { frame: { left: number; top: nu
  * pupils drift on a slow idle loop and glance toward wherever the user last touched the screen.
  * All motion is Reanimated shared values (UI thread); the timers below only pick the next target.
  */
-export function FloatingAgent({ name, presetId, imageUrl, gaze, compact = false, size = 64 }: Props) {
+export function FloatingAgent({ name, presetId, imageUrl, gaze, size = 64 }: Props) {
   const t = useTheme();
   const reduce = useReducedMotion();
   const art = dogArtById(presetId);
@@ -53,11 +51,6 @@ export function FloatingAgent({ name, presetId, imageUrl, gaze, compact = false,
   const bob = useSharedValue(0);
   const sway = useSharedValue(0);
   const pop = useSharedValue(1);
-  const shrink = useSharedValue(1);
-
-  useEffect(() => {
-    shrink.value = withTiming(compact ? 0.78 : 1, { duration: 240 });
-  }, [compact, shrink]);
 
   // idle bob / photo sway (off under reduced motion)
   useEffect(() => {
@@ -127,13 +120,13 @@ export function FloatingAgent({ name, presetId, imageUrl, gaze, compact = false,
     };
   }, [eyes, size, reduce, gaze, gx, gy, blink]);
 
-  const outer = useAnimatedStyle(() => ({ opacity: 0.88 + 0.12 * ((shrink.value - 0.78) / 0.22), transform: [{ translateY: bob.value }, { scale: shrink.value * pop.value }] }));
+  const outer = useAnimatedStyle(() => ({ transform: [{ translateY: bob.value }, { scale: pop.value }] }));
   const photo = useAnimatedStyle(() => ({ transform: [{ rotate: `${sway.value}deg` }] }));
 
   const ring = 3;
   return (
     <View pointerEvents="box-none" style={styles.wrap}>
-    <Animated.View style={outer}>
+    <Animated.View pointerEvents="box-none" style={outer}>
       <Pressable
         accessible
         accessibilityRole="image"
