@@ -1,5 +1,5 @@
 import '@/native/polyfills';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StyleSheet } from 'react-native';
 import { TarryDataProvider, useAuth } from '@/data/hooks';
-import { ThemeProvider, useTheme } from '@/theme';
+import { ThemeProvider, useTheme, bootstrapThemePref } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
 import { configureNotifications } from '@/native/push';
 import { ClientEffects } from '@/native/ClientEffects';
@@ -68,6 +68,12 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
+  // the saved theme loads before the first frame; the splash stays up (hideAsync waits for RootNavigator)
+  const [themeReady, setThemeReady] = useState(false);
+  useEffect(() => {
+    void bootstrapThemePref().finally(() => setThemeReady(true));
+  }, []);
+  if (!themeReady) return null;
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
