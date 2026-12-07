@@ -91,6 +91,13 @@ pub fn run() {
             commands::set_app_icon_image,
             commands::reset_app_icon,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Tarry");
+        .build(tauri::generate_context!())
+        .expect("error while building Tarry")
+        .run(|app, event| {
+            // Managed state is not dropped on exit, so child processes started with
+            // std::process would outlive the app and hold ai-memory's data-dir lock.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<ai_memory::MemoryManager>().shutdown();
+            }
+        });
 }
