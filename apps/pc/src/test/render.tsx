@@ -14,11 +14,13 @@ export interface RenderAppOptions {
   mock?: MockOptions;
   native?: NativeApi;
   client?: TarryClient;
+  /** Keep localStorage (simulates an app restart). */
+  keepStorage?: boolean;
 }
 
 /** Full app (router + providers) on the in-memory adapter. */
 export function renderApp(opts: RenderAppOptions = {}) {
-  localStorage.clear();
+  if (!opts.keepStorage) localStorage.clear();
   setOnboardingInProgress(false);
   const client = opts.client ?? createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', googleConnected: true, ...opts.mock });
   const native = opts.native ?? createBrowserNative();

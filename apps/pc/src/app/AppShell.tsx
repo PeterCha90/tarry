@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router';
+import { usePersistentFlag } from '../lib/usePersistentFlag';
 import { Icon, type IconName } from '../components/Icon';
-import { Avatar, StatusDot } from '../components/ui';
+import { Avatar, IconButton, StatusDot } from '../components/ui';
 import { useAuth, useCoreStatus, useProfile } from '../data/hooks';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -12,6 +13,8 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/memory', label: '기억', icon: 'memory' },
   { to: '/settings', label: '설정', icon: 'settings' },
 ];
+
+export const SIDEBAR_COLLAPSED_KEY = 'tarry.pc.sidebarCollapsed';
 
 export function CoreStatusBadge() {
   const core = useCoreStatus();
@@ -33,11 +36,21 @@ export function AppShell() {
   const { profile } = useProfile();
   const { state, signOut } = useAuth();
   const { theme, setPref } = useTheme();
+  const [collapsed, setCollapsed] = usePersistentFlag(SIDEBAR_COLLAPSED_KEY, false);
   const email = state.status === 'signedIn' ? state.user.email : '';
   return (
-    <div className="shell">
-      <aside className="sidebar" aria-label="주 메뉴">
-        <div className="sidebar-drag" data-tauri-drag-region />
+    <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'}>
+      <aside className="sidebar" aria-label="주 메뉴" id="app-sidebar">
+        <div className="sidebar-top">
+          <IconButton
+            icon={collapsed ? 'chevron-right' : 'chevron-left'}
+            label={collapsed ? '사이드바 펼치기' : '사이드바 접기'}
+            aria-expanded={!collapsed}
+            aria-controls="app-sidebar"
+            className="sidebar-toggle"
+            onClick={() => setCollapsed(!collapsed)}
+          />
+        </div>
         <div className="brand">
           <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={36} alt="" />
           <div className="brand-text">
@@ -47,7 +60,7 @@ export function AppShell() {
         </div>
         <nav className="nav">
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-item${isActive ? ' nav-active' : ''}`}>
+            <NavLink key={n.to} to={n.to} aria-label={collapsed ? n.label : undefined} title={collapsed ? n.label : undefined} className={({ isActive }) => `nav-item${isActive ? ' nav-active' : ''}`}>
               <Icon name={n.icon} size={19} />
               <span>{n.label}</span>
             </NavLink>
