@@ -1,11 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Platform, View, type GestureResponderEvent } from 'react-native';
 import { router } from 'expo-router';
 import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
 import { useActiveConversationId } from '@/state/app';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Chip, Icon, IconButton, PressableScale, Screen } from '@/ui/primitives';
-import { AgentAvatar } from '@/ui/DogAvatar';
 import { FloatingAgent } from '@/ui/FloatingAgent';
 import { createGazeSource } from '@/lib/agentEyes';
 import { Composer } from '@/features/chat/Composer';
@@ -36,14 +35,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const { conversations } = useConversations();
   // 메모장 (notes-to-self): no agent, no engine, no offline queue
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
-  const [scrolled, setScrolled] = useState(false);
   // the floating avatar glances toward the last touch anywhere in the chat
   const gaze = useRef(createGazeSource()).current;
   const onTouch = (e: GestureResponderEvent) => gaze.set({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const next = e.nativeEvent.contentOffset.y > 24;
-    setScrolled((prev) => (prev === next ? prev : next));
-  };
 
   const identity: AgentIdentity = useMemo(() => ({ name: agent.name, presetId: agent.preset_id, imageUrl: agent.image_url }), [agent]);
   // Inverted list: newest first.
@@ -58,9 +52,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
           <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.surface, borderWidth: 1, borderColor: t.colors.border }}>
             <Icon name="pin" size={20} color={t.colors.primary} />
           </View>
-        ) : (
-          <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={40} />
-        )}
+        ) : null}
         <View style={{ flex: 1 }}>
           <AppText variant="h4" numberOfLines={1}>
             {isNotes ? '메모장' : agent.name}
@@ -119,10 +111,6 @@ function ChatView({ conversationId }: { conversationId: string }) {
         keyExtractor={(m) => m.id}
         renderItem={({ item }) => <MessageBubble message={item} agent={identity} />}
         contentContainerStyle={{ paddingVertical: t.spacing.md, flexGrow: 1 }}
-        onScroll={onScroll}
-        scrollEventThrottle={64}
-        // inverted list: the footer sits at the visual top, below the floating avatar
-        ListFooterComponent={isNotes ? undefined : <View style={{ height: 72 }} />}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
@@ -148,7 +136,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
           </View>
         }
       />
-      {isNotes ? null : <FloatingAgent name={agent.name} presetId={agent.preset_id} imageUrl={agent.image_url} gaze={gaze} compact={scrolled} />}
+      {isNotes ? null : <FloatingAgent name={agent.name} presetId={agent.preset_id} imageUrl={agent.image_url} gaze={gaze} />}
       </View>
 
       <Composer

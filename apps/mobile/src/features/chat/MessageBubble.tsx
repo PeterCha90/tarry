@@ -1,12 +1,13 @@
-import { memo, useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { memo, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTheme } from '@/theme';
 import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports';
 import { AppText, Icon } from '@/ui/primitives';
 import { formatBytes } from '@/native/filePicker';
 import { formatTime } from '@/lib/format';
+import { describeWorkSteps } from '@/lib/workSteps';
 import { MarkdownText } from '@tarry/a2ui-native';
 import { SurfaceSlot } from './SurfaceSlot';
 
@@ -36,16 +37,58 @@ export function TypingDots() {
   );
 }
 
-export function ToolCallChip({ call }: { call: ToolCallSummary }) {
+function StepDot({ status }: { status: ToolCallSummary['status'] }) {
   const t = useTheme();
-  const tone = call.status === 'error' ? t.tones.danger : call.status === 'done' ? t.tones.success : t.tones.info;
+  if (status === 'running') return <ActivityIndicator size="small" color={t.tones.info.solid} style={{ transform: [{ scale: 0.6 }], width: 12, height: 12 }} />;
+  const color = status === 'error' ? t.tones.danger.solid : t.colors.textMuted;
+  return <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color, marginHorizontal: 2.5 }} />;
+}
+
+/** Quiet single line while the agent is still working and has not started answering */
+export function WorkingLine({ label }: { label: string }) {
   return (
-    <View testID="tool-chip" accessibilityLabel={`${call.label} ${call.status === 'running' ? '진행 중' : call.status === 'done' ? '완료' : '실패'}`} style={[styles.toolChip, { backgroundColor: tone.bg, borderColor: tone.border, borderRadius: t.radius.full }]}>
-      {call.status === 'running' ? <ActivityIndicator size="small" color={tone.solid} style={{ transform: [{ scale: 0.7 }] }} /> : <Icon name={call.status === 'done' ? 'checkmark-circle' : 'alert-circle'} size={15} color={tone.solid} />}
-      <AppText variant="caption" weight="semibold" style={{ color: tone.fg, flexShrink: 1 }} numberOfLines={1}>
-        {call.label}
+    <View testID="working-line" accessibilityLiveRegion="polite" style={styles.workLine}>
+      <ActivityIndicator size="small" style={{ transform: [{ scale: 0.7 }] }} />
+      <AppText variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+        {label}
       </AppText>
     </View>
+  );
+}
+
+/** Collapsed row under the final answer; expands to one line per step */
+export function WorkStepsAccordion({ calls, label, errors, defaultOpen }: { calls: ToolCallSummary[]; label: string; errors: number; defaultOpen: boolean }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <Animated.View layout={LinearTransition.duration(180)} style={{ marginTop: 6, alignSelf: 'stretch' }}>
+      <Pressable
+        testID="work-steps-toggle"
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        hitSlop={6}
+        style={styles.workToggle}
+      >
+        <AppText variant="caption" tone={errors > 0 ? 'danger' : 'muted'} weight="semibold">
+          {label}
+        </AppText>
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={13} color={t.colors.textMuted} />
+      </Pressable>
+      {open ? (
+        <Animated.View testID="work-steps-list" entering={FadeInDown.duration(160)} exiting={FadeOut.duration(120)} style={styles.workList}>
+          {calls.map((c) => (
+            <View key={c.id} testID="work-step" style={styles.workStep}>
+              <StepDot status={c.status} />
+              <AppText variant="caption" tone={c.status === 'error' ? 'danger' : 'muted'} numberOfLines={1} style={{ flexShrink: 1 }}>
+                {c.label}
+              </AppText>
+            </View>
+          ))}
+        </Animated.View>
+      ) : null}
+    </Animated.View>
   );
 }
 
@@ -73,6 +116,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
   const t = useTheme();
   const mine = message.role === 'user';
   const streaming = message.status === 'streaming';
+  const steps = mine ? null : describeWorkSteps(message);
   const failed = message.status === 'error' || message.delivery === 'failed';
 
   return (
@@ -83,13 +127,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
             {agent.name}
           </AppText>
         ) : null}
-        {message.toolCalls.length > 0 ? (
-          <View style={{ gap: 6, marginBottom: 6, alignItems: 'flex-start', maxWidth: '100%' }}>
-            {message.toolCalls.map((c) => (
-              <ToolCallChip key={c.id} call={c} />
-            ))}
-          </View>
-        ) : null}
+        {steps?.mode === 'live' ? <WorkingLine label={steps.liveLabel} /> : null}
         {message.content.length > 0 || message.attachments.length > 0 || streaming ? (
           <View
             testID={mine ? 'bubble-user' : 'bubble-agent'}
@@ -122,6 +160,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
             ) : null}
           </View>
         ) : null}
+        {steps?.mode === 'accordion' ? <WorkStepsAccordion calls={message.toolCalls} label={steps.label} errors={steps.errors} defaultOpen={steps.defaultOpen} /> : null}
         {message.surfaceIds.length > 0 ? <SurfaceSlot surfaceIds={message.surfaceIds} store={message.surfaces ?? null} fallbackText={message.content} /> : null}
         <View style={styles.meta}>
           {mine && message.delivery === 'queued' ? (
@@ -156,7 +195,10 @@ const styles = StyleSheet.create({
   rowMine: { justifyContent: 'flex-end' },
   rowAgent: { justifyContent: 'flex-start' },
   bubble: { paddingHorizontal: 14, paddingVertical: 10, borderWidth: StyleSheet.hairlineWidth },
-  toolChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderWidth: StyleSheet.hairlineWidth },
+  workLine: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4, marginLeft: 2, maxWidth: '100%' },
+  workToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 4, paddingVertical: 2, alignSelf: 'flex-start' },
+  workList: { marginLeft: 4, marginTop: 2, gap: 3 },
+  workStep: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   file: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, marginBottom: 6 },
   meta: { flexDirection: 'row', gap: 8, marginTop: 3, marginHorizontal: 4, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
