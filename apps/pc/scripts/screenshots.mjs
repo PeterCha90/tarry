@@ -96,10 +96,14 @@ await shot('chat-look-corner', `/chat?${IN}`, {}, async (page) => {
   await page.mouse.move(60, 780);
   await page.waitForTimeout(700);
 });
-// scrolled: the shrunken avatar moves into the middle of the header, off the messages
+// scrolled: the avatar stays fixed at full size while messages pass underneath it
 await shot('chat-scrolled', `/chat?${IN}`, { height: 560 }, async (page) => {
   await page.locator('.messages').evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await page.waitForTimeout(400);
+});
+// work steps live in a collapsed accordion under the final message
+await shot('chat-steps-open', `/chat?${IN}`, {}, async (page) => {
+  await page.locator('.work-toggle').first().click();
 });
 await shot('chat-streaming', `/chat?signedIn=1&core=online&stream=60`, {}, async (page) => {
   await page.getByLabel('메시지 입력').fill('https://tauri.app 나중에 볼래');
@@ -124,6 +128,9 @@ await shot('calendar-gate', `/calendar?signedIn=1&core=online&stream=0`);
 await shot('memory', `/memory?${IN}`);
 await shot('memory-offline', `/memory?signedIn=1&core=offline&stream=0`);
 await shot('settings', `/settings?${IN}`);
+await shot('settings-engine', `/settings?${IN}`, { height: 700 }, async (page) => {
+  await page.locator('#s-engine').scrollIntoViewIfNeeded();
+});
 await shot('settings-devices', `/settings?${IN}`, { height: 1000 }, async (page) => {
   await page.locator('#s-devices').scrollIntoViewIfNeeded();
 });

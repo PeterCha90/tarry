@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import type { Engine } from '@tarry/shared';
 import { FloatingAgent } from '../../components/FloatingAgent';
-import { Banner, IconButton, Select, errMessage, useToast } from '../../components/ui';
+import { Banner, IconButton, errMessage, useToast } from '../../components/ui';
 import { useChat, useConversations, useCoreStatus, useProfile } from '../../data/hooks';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
-import { ENGINE_LABEL } from '../../lib/engines';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
@@ -67,7 +65,6 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   const agentName = profile?.agent.name ?? '태리';
   const offline = !core.coreOnline && !isNotes;
-  const [scrolled, setScrolled] = useState(false);
   const toast = useToast();
   // A failed send must be visible: the composer clears itself right away.
   const send = (input: Parameters<typeof chat.send>[0]) =>
@@ -84,18 +81,6 @@ function ChatPane({ conversationId }: { conversationId: string }) {
               : core.registered ? (core.coreOnline ? `${core.coreDeviceName ?? 'Core'}에서 일하고 있어요` : '지금은 쉬고 있어요') : 'Core가 필요해요'}
           </p>
         </div>
-        {!isNotes && <label className="engine-picker">
-          <span className="muted small">엔진</span>
-          <Select
-            aria-label="엔진 선택"
-            value={core.engine ?? ''}
-            disabled={core.availableEngines.length === 0}
-            onChange={(e) => void core.selectEngine(e.target.value as Engine)}
-          >
-            {core.availableEngines.length === 0 && <option value="">설치된 엔진 없음</option>}
-            {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
-          </Select>
-        </label>}
       </header>
 
       {offline && (
@@ -124,10 +109,10 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} onScrolled={setScrolled} />
+          <MessageList messages={chat.messages} agentName={agentName} />
         )}
         {!isNotes && profile && (
-          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} imageUrl={profile.agent.image_url} compact={scrolled} />
+          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} imageUrl={profile.agent.image_url} />
         )}
       </div>
 

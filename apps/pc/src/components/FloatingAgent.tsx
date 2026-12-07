@@ -1,24 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_DOG_ID, dogById } from '../assets/dogs';
-import { blinkScale, easeToward, headerLift, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward, type Box, type Point } from '../lib/agentEyes';
-
-/** Must match `.floating-agent.is-compact .fa-scale` in app.css. */
-const COMPACT_SCALE = 0.62;
-
-function textBox(el: Element): Box {
-  // a block element spans the whole row; measure its text instead
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  return range.getBoundingClientRect();
-}
+import { blinkScale, easeToward, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward, type Point } from '../lib/agentEyes';
 
 interface Props {
   name: string;
   presetId?: string | null;
   /** Uploaded photo: no eye positions, so the whole picture tilts toward the pointer instead. */
   imageUrl?: string | null;
-  /** Smaller and calmer while the message list is scrolled */
-  compact?: boolean;
   /** Displayed diameter in px */
   size?: number;
 }
@@ -29,7 +17,7 @@ const EASE_MS = 90;
  * The agent's face, floating at the top centre of the chat pane. Pupils are drawn on top of the
  * eye-less portrait and follow the pointer (no React re-render per frame: the loop writes styles).
  */
-export function FloatingAgent({ name, presetId, imageUrl, compact = false, size = 76 }: Props) {
+export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
   const dog = dogById(presetId) ?? dogById(DEFAULT_DOG_ID);
   const eyes = !imageUrl && dog?.baseSrc && dog.eyes ? dog.eyes : null;
   const src = imageUrl || (eyes ? dog!.baseSrc : dog?.src) || '';
@@ -37,33 +25,6 @@ export function FloatingAgent({ name, presetId, imageUrl, compact = false, size 
   const photoRef = useRef<HTMLDivElement>(null);
   const pupilRefs = useRef<(HTMLSpanElement | null)[]>([null, null]);
   const [bouncing, setBouncing] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  // Scrolled: shrink into the empty middle of the chat header so it never sits on top of messages.
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const head = root?.closest('.chat-pane')?.querySelector<HTMLElement>('.chat-head');
-    if (!root) return;
-    const place = () => {
-      const lift = compact && head
-        ? headerLift(
-            root.getBoundingClientRect(),
-            size * COMPACT_SCALE,
-            head.getBoundingClientRect(),
-            [...head.querySelectorAll('h2, p')].map(textBox).concat([...head.querySelectorAll('.engine-picker')].map((e) => e.getBoundingClientRect())),
-          )
-        : 0;
-      root.style.setProperty('--fa-lift', `${lift}px`);
-      if (lift) root.dataset.lifted = '';
-      else delete root.dataset.lifted;
-    };
-    place();
-    if (!compact || !head || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(place);
-    ro.observe(head);
-    return () => ro.disconnect();
-  }, [compact, size]);
-
   useEffect(() => {
     const body = bodyRef.current;
     if (!body || typeof window === 'undefined') return;
@@ -169,35 +130,33 @@ export function FloatingAgent({ name, presetId, imageUrl, compact = false, size 
   }, [eyes, size]);
 
   return (
-    <div ref={rootRef} className={`floating-agent${compact ? ' is-compact' : ''}`} role="img" aria-label={name}>
-      <div className="fa-scale">
-        <div className="fa-bob">
-          <div
-            ref={bodyRef}
-            className={`fa-body${bouncing ? ' is-bouncing' : ''}`}
-            style={{ width: size, height: size, background: dog?.bg }}
-            onClick={() => setBouncing(true)}
-            onAnimationEnd={(e) => {
-              if (e.animationName === 'fa-bounce') setBouncing(false);
-            }}
-          >
-            <div ref={photoRef} className="fa-photo">
-              <img src={src} alt="" aria-hidden="true" draggable={false} width={size} height={size} />
-              {eyes?.map((eye, i) => {
-                const b = pupilBox(eye);
-                return (
-                  <span
-                    key={i}
-                    ref={(el) => {
-                      pupilRefs.current[i] = el;
-                    }}
-                    className="fa-pupil"
-                    aria-hidden="true"
-                    style={{ left: `${b.left}%`, top: `${b.top}%`, width: `${b.width}%`, background: dog!.eyeColor }}
-                  />
-                );
-              })}
-            </div>
+    <div className="floating-agent" role="img" aria-label={name}>
+      <div className="fa-bob">
+        <div
+          ref={bodyRef}
+          className={`fa-body${bouncing ? ' is-bouncing' : ''}`}
+          style={{ width: size, height: size, background: dog?.bg }}
+          onClick={() => setBouncing(true)}
+          onAnimationEnd={(e) => {
+            if (e.animationName === 'fa-bounce') setBouncing(false);
+          }}
+        >
+          <div ref={photoRef} className="fa-photo">
+            <img src={src} alt="" aria-hidden="true" draggable={false} width={size} height={size} />
+            {eyes?.map((eye, i) => {
+              const b = pupilBox(eye);
+              return (
+                <span
+                  key={i}
+                  ref={(el) => {
+                    pupilRefs.current[i] = el;
+                  }}
+                  className="fa-pupil"
+                  aria-hidden="true"
+                  style={{ left: `${b.left}%`, top: `${b.top}%`, width: `${b.width}%`, background: dog!.eyeColor }}
+                />
+              );
+            })}
           </div>
         </div>
       </div>
