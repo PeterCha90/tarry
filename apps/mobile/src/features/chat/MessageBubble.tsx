@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports';
 import { AppText, Icon } from '@/ui/primitives';
@@ -29,8 +30,9 @@ function Dot({ index }: { index: number }) {
 }
 
 export function TypingDots() {
+  const tr = useTr();
   return (
-    <View accessibilityLabel="답변을 쓰는 중" style={{ flexDirection: 'row', gap: 5, paddingVertical: 8 }}>
+    <View accessibilityLabel={tr('chat.typing')} style={{ flexDirection: 'row', gap: 5, paddingVertical: 8 }}>
       {[0, 1, 2].map((i) => (
         <Dot key={i} index={i} />
       ))}
@@ -95,6 +97,7 @@ export function WorkStepsAccordion({ calls, label, errors, defaultOpen }: { call
 
 function AttachmentView({ a, mine }: { a: ChatAttachment; mine: boolean }) {
   const t = useTheme();
+  const tr = useTr();
   if (a.kind === 'image' && a.uri) {
     return <Image source={{ uri: a.uri }} style={{ width: 200, height: 150, borderRadius: t.radius.md, marginBottom: 6 }} contentFit="cover" accessibilityLabel={a.name} />;
   }
@@ -106,7 +109,7 @@ function AttachmentView({ a, mine }: { a: ChatAttachment; mine: boolean }) {
           {a.name}
         </AppText>
         <AppText variant="caption" style={{ color: mine ? t.colors.primaryText : t.colors.textMuted, opacity: 0.85 }}>
-          {a.transfer === 'expired' ? '파일 만료됨' : a.transfer === 'uploading' ? '보내는 중...' : formatBytes(a.size)}
+          {a.transfer === 'expired' ? tr('chat.fileExpired') : a.transfer === 'uploading' ? tr('chat.uploading') : formatBytes(a.size)}
         </AppText>
       </View>
     </View>
@@ -115,6 +118,7 @@ function AttachmentView({ a, mine }: { a: ChatAttachment; mine: boolean }) {
 
 export const MessageBubble = memo(function MessageBubble({ message, agent, onEdit }: { message: ChatMessage; agent: AgentIdentity; onEdit?: (m: ChatMessage) => void }) {
   const t = useTheme();
+  const tr = useTr();
   const mine = message.role === 'user';
   const streaming = message.status === 'streaming';
   const steps = mine ? null : describeWorkSteps(message);
@@ -123,8 +127,8 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
   const editProps = editable
     ? {
         onLongPress: () => onEdit(message),
-        accessibilityHint: '길게 눌러 수정',
-        accessibilityActions: [{ name: 'edit', label: '수정' }],
+        accessibilityHint: tr('chat.longPressEdit'),
+        accessibilityActions: [{ name: 'edit', label: tr('chat.edit') }],
         onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
           if (e.nativeEvent.actionName === 'edit') onEdit(message);
         },
@@ -181,7 +185,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
             <View testID="queued-indicator" style={styles.metaItem}>
               <Icon name="time-outline" size={12} color={t.tones.warning.solid} />
               <AppText variant="caption" style={{ color: t.tones.warning.fg }}>
-                PC를 기다리는 중
+                {tr('chat.waitingPc')}
               </AppText>
             </View>
           ) : null}
@@ -189,7 +193,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
             <View style={styles.metaItem}>
               <Icon name="alert-circle" size={12} color={t.tones.danger.solid} />
               <AppText variant="caption" tone="danger">
-                전송하지 못했어요
+                {tr('chat.sendFailed')}
               </AppText>
             </View>
           ) : null}
@@ -200,7 +204,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
           ) : null}
           {mine && message.editedAt ? (
             <AppText variant="caption" tone="muted">
-              수정됨
+              {tr('chat.edited')}
             </AppText>
           ) : null}
         </View>

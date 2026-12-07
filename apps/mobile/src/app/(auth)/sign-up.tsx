@@ -1,12 +1,14 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, TextInput } from 'react-native';
 import { router } from 'expo-router';
+import { useTr } from '@/i18n';
 import { useAuth } from '@/data/hooks';
 import { AuthShell } from '@/features/auth/AuthShell';
 import { AppText, Button, TextField } from '@/ui/primitives';
 import { haptic } from '@/native/haptics';
 
 export default function SignUp() {
+  const tr = useTr();
   const { signUp } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,8 +22,8 @@ export default function SignUp() {
 
   const submit = async () => {
     if (busy) return;
-    if (password.length < 8) return setError('비밀번호는 8자 이상이어야 해요');
-    if (password !== confirm) return setError('비밀번호가 서로 달라요');
+    if (password.length < 8) return setError(tr('auth.passwordTooShort'));
+    if (password !== confirm) return setError(tr('auth.passwordMismatch'));
     setBusy(true);
     setError(null);
     const res = await signUp(email, password);
@@ -36,18 +38,18 @@ export default function SignUp() {
 
   return (
     <AuthShell
-      title="태리와 시작해요"
-      subtitle="이메일로 간단히 가입할 수 있어요"
+      title={tr('auth.signUpTitle')}
+      subtitle={tr('auth.signUpSubtitle')}
       footer={
         <Pressable accessibilityRole="link" onPress={() => router.back()} hitSlop={8}>
           <AppText tone="muted">
-            이미 계정이 있나요? <AppText tone="primary" weight="semibold">로그인</AppText>
+            {tr('auth.haveAccount')} <AppText tone="primary" weight="semibold">{tr('auth.signIn')}</AppText>
           </AppText>
         </Pressable>
       }
     >
       <TextField
-        label="이메일"
+        label={tr('auth.email')}
         icon="mail-outline"
         value={email}
         onChangeText={setEmail}
@@ -61,11 +63,11 @@ export default function SignUp() {
         testID="email-input"
       />
       <TextField
-        label="비밀번호"
+        label={tr('auth.password')}
         icon="lock-closed-outline"
         value={password}
         onChangeText={setPassword}
-        placeholder="8자 이상"
+        placeholder={tr('auth.passwordHint')}
         secureTextEntry
         textContentType="newPassword"
         returnKeyType="next"
@@ -73,7 +75,7 @@ export default function SignUp() {
         testID="password-input"
       />
       <TextField
-        label="비밀번호 확인"
+        label={tr('auth.confirmPassword')}
         icon="checkmark-circle-outline"
         value={confirm}
         onChangeText={setConfirm}
@@ -81,10 +83,10 @@ export default function SignUp() {
         textContentType="newPassword"
         returnKeyType="go"
         onSubmitEditing={submit}
-        error={mismatch ? '비밀번호가 서로 달라요' : error}
+        error={mismatch ? tr('auth.passwordMismatch') : error}
         testID="confirm-input"
       />
-      <Button label="가입하고 코드 받기" onPress={submit} loading={busy} disabled={!email || !password || !confirm} testID="sign-up-button" />
+      <Button label={tr('auth.signUpAndGetCode')} onPress={submit} loading={busy} disabled={!email || !password || !confirm} testID="sign-up-button" />
     </AuthShell>
   );
 }

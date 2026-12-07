@@ -24,6 +24,7 @@ import type {
 } from './ports';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
+import { t } from '@/i18n';
 
 export interface MockOptions {
   now?: () => number;
@@ -416,30 +417,30 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       state: authStore,
       async signInWithPassword(email, password) {
         await wait();
-        if (!emailOk(email)) return fail('이메일 형식을 확인해 주세요');
-        if (password.length < 8) return fail('이메일 또는 비밀번호가 맞지 않아요');
+        if (!emailOk(email)) return fail(t('errors.emailFormat'));
+        if (password.length < 8) return fail(t('errors.badCredentials'));
         signIn(email.trim());
         return okVoid();
       },
       async signUp(email, password) {
         await wait();
-        if (!emailOk(email)) return fail('이메일 형식을 확인해 주세요');
-        if (password.length < 8) return fail('비밀번호는 8자 이상이어야 해요');
+        if (!emailOk(email)) return fail(t('errors.emailFormat'));
+        if (password.length < 8) return fail(t('auth.passwordTooShort'));
         return ok({ needsEmailConfirmation: true });
       },
       async requestEmailOtp(email) {
         await wait();
-        return emailOk(email) ? okVoid() : fail('이메일 형식을 확인해 주세요');
+        return emailOk(email) ? okVoid() : fail(t('errors.emailFormat'));
       },
       async verifyEmailOtp(email, code) {
         await wait();
-        if (code !== MOCK_CODE) return fail('코드가 맞지 않아요. 다시 확인해 주세요');
+        if (code !== MOCK_CODE) return fail(t('errors.codeWrong'));
         signIn(email.trim());
         return okVoid();
       },
       async handleAuthCallbackUrl(url) {
         await wait(0);
-        if (!url.includes('auth/callback')) return fail('알 수 없는 링크예요');
+        if (!url.includes('auth/callback')) return fail(t('errors.unknownLink'));
         signIn('peter@example.com');
         return okVoid();
       },
@@ -452,7 +453,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       state: devicesStore,
       async pairWithCode(code, device) {
         await wait();
-        if (code !== MOCK_CODE) return fail('코드가 맞지 않거나 만료됐어요. PC에서 새 코드를 만들어 주세요');
+        if (code !== MOCK_CODE) return fail(t('errors.pairCodeWrong'));
         const row: Device = {
           ...mobileSelf,
           id: uid(),
@@ -472,19 +473,19 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async revokeDevice(deviceId) {
         await wait();
         const target = devicesStore.getSnapshot().devices.find((d) => d.id === deviceId);
-        if (!target) return fail('기기를 찾을 수 없어요');
-        if (target.is_core) return fail('Core PC는 이전 또는 강제 해제로만 해제할 수 있어요');
+        if (!target) return fail(t('errors.deviceNotFound'));
+        if (target.is_core) return fail(t('errors.coreCantRevoke'));
         devicesStore.update((s) => ({ ...s, devices: s.devices.filter((d) => d.id !== deviceId) }));
         return okVoid();
       },
       async requestForceReleaseCode(password) {
         await wait();
-        if (password.length < 8) return fail('비밀번호가 맞지 않아요');
+        if (password.length < 8) return fail(t('errors.passwordWrong'));
         return okVoid();
       },
       async forceReleaseCore({ emailCode }) {
         await wait();
-        if (emailCode !== MOCK_CODE) return fail('인증 코드가 맞지 않아요');
+        if (emailCode !== MOCK_CODE) return fail(t('errors.authCodeWrong'));
         devicesStore.update((s) => ({
           ...s,
           devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
@@ -519,7 +520,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async send({ conversationId, text, engine, attachments }) {
         const trimmed = text.trim();
-        if (!trimmed && !(attachments?.length)) return fail('보낼 내용이 없어요');
+        if (!trimmed && !(attachments?.length)) return fail(t('errors.nothingToSend'));
         const toNotes = conversationsStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes';
         const queued = !coreOnline && !toNotes;
         const message = mkMsg({
@@ -551,21 +552,21 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         return ok({ messageId: message.id });
       },
       async deleteConversation(id) {
-        if (conversationsStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') return fail('메모장은 지울 수 없어요');
+        if (conversationsStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') return fail(t('errors.notesUndeletable'));
         conversationsStore.update((l) => l.filter((c) => c.id !== id));
         messageStores.delete(id);
         return okVoid();
       },
       async editMessage(id, text) {
         const trimmed = text.trim();
-        if (!trimmed) return fail('내용을 입력해 주세요');
+        if (!trimmed) return fail(t('errors.enterContent'));
         let found = false;
         for (const store of messageStores.values()) {
           if (!store.getSnapshot().some((m) => m.id === id && m.role === 'user')) continue;
           found = true;
           store.update((l) => l.map((m) => (m.id === id ? { ...m, content: trimmed, editedAt: iso(now()) } : m)));
         }
-        return found ? okVoid() : fail('메시지를 찾을 수 없어요');
+        return found ? okVoid() : fail(t('errors.messageNotFound'));
       },
       async deleteMessagesBefore(id, before) {
         const cut = Date.parse(before);
@@ -578,7 +579,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       state: todosStore,
       async createTodo(input) {
         const title = input.title.trim();
-        if (!title) return fail('할 일을 입력해 주세요');
+        if (!title) return fail(t('errors.enterTodo'));
         const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0);
         todosStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
         const offsets = input.dueAt ? offsetsFor(input.reminderOffsetsMin) : [];
@@ -589,7 +590,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async updateTodo(id, patch) {
         const prev = todosStore.getSnapshot().todos.find((t) => t.id === id);
-        if (!prev) return fail('할 일을 찾을 수 없어요');
+        if (!prev) return fail(t('errors.todoNotFound'));
         const next: Todo = {
           ...prev,
           title: patch.title !== undefined ? patch.title.trim() || prev.title : prev.title,
@@ -621,15 +622,15 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async createCategory(name) {
         const n = name.trim();
-        if (!n) return fail('카테고리 이름을 입력해 주세요');
-        if (todosStore.getSnapshot().categories.some((c) => c.name === n)) return fail('이미 있는 카테고리예요');
+        if (!n) return fail(t('errors.enterCategory'));
+        if (todosStore.getSnapshot().categories.some((c) => c.name === n)) return fail(t('errors.categoryExists'));
         const row = { id: uid(), user_id: userId, name: n, sort_order: todosStore.getSnapshot().categories.length, created_at: iso(now()), updated_at: iso(now()) };
         todosStore.update((s) => ({ ...s, categories: [...s.categories, row] }));
         return ok(row);
       },
       async renameCategory(id, name) {
         const n = name.trim();
-        if (!n) return fail('카테고리 이름을 입력해 주세요');
+        if (!n) return fail(t('errors.enterCategory'));
         todosStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
         return okVoid();
       },
@@ -646,12 +647,12 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     reminders: {
       state: remindersStore,
       async setDefaults(offsetsMin) {
-        if (offsetsMin.length > 5) return fail('알림은 최대 5개까지 설정할 수 있어요');
+        if (offsetsMin.length > 5) return fail(t('errors.maxReminders'));
         remindersStore.update((s) => ({ ...s, defaults: [...offsetsMin].sort((a, b) => b - a) }));
         return okVoid();
       },
       async setForTarget(type, id, offsetsMin) {
-        if (offsetsMin.length > 5) return fail('알림은 최대 5개까지 설정할 수 있어요');
+        if (offsetsMin.length > 5) return fail(t('errors.maxReminders'));
         remindersStore.update((s) => ({ ...s, byTarget: { ...s.byTarget, [`${type}:${id}`]: offsetsMin } }));
         return okVoid();
       },
@@ -661,7 +662,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       state: bookmarksStore,
       async add(url) {
         const u = url.trim();
-        if (!/^https?:\/\/\S+\.\S+/.test(u)) return fail('올바른 링크를 입력해 주세요');
+        if (!/^https?:\/\/\S+\.\S+/.test(u)) return fail(t('errors.badLink'));
         await wait();
         const bm = mkBm(u, u.replace(/^https?:\/\//, '').split('/')[0] ?? u, null, null, false, 0);
         bookmarksStore.update((s) => ({ ...s, bookmarks: [bm, ...s.bookmarks] }));
@@ -681,14 +682,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async createCategory(name) {
         const n = name.trim();
-        if (!n) return fail('카테고리 이름을 입력해 주세요');
+        if (!n) return fail(t('errors.enterCategory'));
         const row = { id: uid(), user_id: userId, name: n, created_at: iso(now()), updated_at: iso(now()) };
         bookmarksStore.update((s) => ({ ...s, categories: [...s.categories, row] }));
         return ok(row);
       },
       async renameCategory(id, name) {
         const n = name.trim();
-        if (!n) return fail('카테고리 이름을 입력해 주세요');
+        if (!n) return fail(t('errors.enterCategory'));
         bookmarksStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
         return okVoid();
       },
@@ -711,8 +712,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         return okVoid();
       },
       async createEvent(input) {
-        if (!input.title.trim()) return fail('제목을 입력해 주세요');
-        if (Date.parse(input.endAt) < Date.parse(input.startAt)) return fail('끝나는 시간이 시작보다 빠를 수 없어요');
+        if (!input.title.trim()) return fail(t('errors.enterTitle'));
+        if (Date.parse(input.endAt) < Date.parse(input.startAt)) return fail(t('errors.endBeforeStart'));
         const event: CalendarEvent = {
           id: uid(),
           user_id: userId,
@@ -737,8 +738,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async updateEvent(id, input) {
         const prev = allEvents.find((e) => e.id === id);
-        if (!prev) return fail('일정을 찾을 수 없어요');
-        if (!isWritableCalendar(calendars.find((c) => c.calendar_id === prev.calendar_id) ?? { access_role: 'owner' })) return fail('읽기 전용 캘린더라 바꿀 수 없어요');
+        if (!prev) return fail(t('errors.eventNotFound'));
+        if (!isWritableCalendar(calendars.find((c) => c.calendar_id === prev.calendar_id) ?? { access_role: 'owner' })) return fail(t('errors.readOnlyCalendar'));
         const next: CalendarEvent = {
           ...prev,
           title: input.title?.trim() || prev.title,
@@ -798,7 +799,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         memoryStore.set({ status: 'ready', items, query: q, error: null });
       },
       async remove(path) {
-        if (!coreOnline) return fail('PC가 오프라인이라 지울 수 없어요');
+        if (!coreOnline) return fail(t('errors.pcOfflineNoDelete'));
         await wait();
         const idx = memoryItems.findIndex((m) => m.path === path);
         if (idx >= 0) memoryItems.splice(idx, 1);
@@ -810,7 +811,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     profile: {
       state: profileStore,
       async updateAgent(input) {
-        if (input.name !== undefined && !input.name.trim()) return fail('이름을 입력해 주세요');
+        if (input.name !== undefined && !input.name.trim()) return fail(t('errors.enterName'));
         profileStore.update((s) => ({
           ...s,
           agent: {
@@ -829,7 +830,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async deleteAccount(password) {
         await wait();
-        if (password.length < 8) return fail('비밀번호가 맞지 않아요');
+        if (password.length < 8) return fail(t('errors.passwordWrong'));
         authStore.set({ status: 'signedOut', session: null });
         return okVoid();
       },

@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import { parsePairingInput } from '@tarry/client';
 import type { DevicePlatform } from '@tarry/shared';
+import { t } from '@/i18n';
 
 /**
  * Extracts the 6 digit pairing code from a scanned QR payload or typed text. The PC app renders exactly
@@ -21,5 +22,5 @@ export function currentPlatform(): DevicePlatform {
 
 /** Human friendly device name for the device list, e.g. "iPhone 18 Pro". */
 export function currentDeviceName(): string {
-  return Device.deviceName ?? Device.modelName ?? (Platform.OS === 'android' ? '내 Android' : '내 iPhone');
+  return Device.deviceName ?? Device.modelName ?? (Platform.OS === 'android' ? t('device.myAndroid') : t('device.myIphone'));
 }

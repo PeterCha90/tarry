@@ -216,8 +216,10 @@ export interface PlanSummary {
   schedule: PlannedReminder[];
   /** NOTI-9: dropped because their time is already past. */
   skippedCount: number;
-  /** "1시간 뒤 마감이에요" etc. */
+  /** "1시간 뒤 마감이에요" etc. (Korean, from @tarry/shared; show it through `i18n/sharedText`). */
   remainingText: string;
+  /** Milliseconds until the target; lets the UI build the sentence in the active language. */
+  remainingMs: number;
   targetPassed: boolean;
 }
 
@@ -226,6 +228,7 @@ export function summarizePlan(plan: ReminderPlan): PlanSummary {
     schedule: plan.schedule,
     skippedCount: plan.skipped.length,
     remainingText: plan.remainingText,
+    remainingMs: plan.remainingMs,
     targetPassed: plan.targetPassed,
   };
 }

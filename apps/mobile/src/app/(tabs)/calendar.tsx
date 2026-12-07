@@ -3,6 +3,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import type { CalendarEvent } from '@tarry/shared';
+import { useTr } from '@/i18n';
 import { useCalendar } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
@@ -11,17 +12,18 @@ import { eventsOnDay, monthGrid, shiftCursor, weekRangeLabel, type CalendarView 
 import { calendarColorOf, isCalendarShown, visibleEvents } from '@/features/calendar/calendarColor';
 import { WeekTimeGrid } from '@/features/calendar/WeekTimeGrid';
 import { CalendarFilterSheet } from '@/features/calendar/CalendarFilterSheet';
-import { WEEKDAYS_KO, formatDateShort, formatEventRange, formatMonth, sameDay, startOfDay } from '@/lib/format';
+import { formatDateShort, formatEventRange, formatMonth, sameDay, startOfDay, weekdaysShort } from '@/lib/format';
 import { haptic } from '@/native/haptics';
 
-const VIEWS: { key: CalendarView; label: string }[] = [
-  { key: 'month', label: '월' },
-  { key: 'week', label: '주' },
-  { key: 'day', label: '일' },
+const VIEWS: { key: CalendarView; label: 'calendar.month' | 'calendar.week' | 'calendar.day' }[] = [
+  { key: 'month', label: 'calendar.month' },
+  { key: 'week', label: 'calendar.week' },
+  { key: 'day', label: 'calendar.day' },
 ];
 
 export default function CalendarTab() {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const cal = useCalendar();
   const params = useLocalSearchParams<{ date?: string }>();
@@ -44,7 +46,7 @@ export default function CalendarTab() {
     setConnecting(false);
     if (res.ok) {
       haptic.success();
-      toast.show({ message: 'Google 캘린더를 연결했어요', tone: 'success' });
+      toast.show({ message: tr('calendar.connected'), tone: 'success' });
     } else toast.show({ message: res.error, tone: 'danger' });
   };
 
@@ -58,9 +60,9 @@ export default function CalendarTab() {
         <ScreenHeader title="Calendar" />
         <EmptyState
           icon="logo-google"
-          title="Google 캘린더를 연결해 주세요"
-          description="일정은 개인 Google 계정과 양방향으로 동기화돼요. Tarry에서 만든 일정은 Google 캘린더에도 들어가요."
-          action={<Button label="Google 계정 연결" icon="logo-google" onPress={connect} loading={connecting} fullWidth={false} testID="connect-google" />}
+          title={tr('calendar.connectTitle')}
+          description={tr('calendar.connectDesc')}
+          action={<Button label={tr('calendar.connectButton')} icon="logo-google" onPress={connect} loading={connecting} fullWidth={false} testID="connect-google" />}
         />
       </Screen>
     );
@@ -80,9 +82,9 @@ export default function CalendarTab() {
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs }}>
             {cal.calendars.length > 1 ? (
-              <IconButton name={cal.calendars.some((c) => !isCalendarShown(c)) ? 'funnel' : 'funnel-outline'} label="보이는 캘린더" onPress={() => setFilterOpen(true)} testID="calendar-filter" />
+              <IconButton name={cal.calendars.some((c) => !isCalendarShown(c)) ? 'funnel' : 'funnel-outline'} label={tr('calendar.visibleCalendars')} onPress={() => setFilterOpen(true)} testID="calendar-filter" />
             ) : null}
-            <IconButton name="add" label="일정 추가" tone="primary" onPress={addEvent} testID="add-event" />
+            <IconButton name="add" label={tr('calendar.addEvent')} tone="primary" onPress={addEvent} testID="add-event" />
           </View>
         }
       />
@@ -92,26 +94,26 @@ export default function CalendarTab() {
           <Banner
             tone="info"
             icon="information-circle"
-            text="다른 Google 캘린더도 가져오려면 다시 연결해 주세요"
-            action={<Button label="다시 연결" size="sm" variant="secondary" fullWidth={false} onPress={connect} loading={connecting} testID="reconnect-google" />}
+            text={tr('calendar.reconnectBanner')}
+            action={<Button label={tr('calendar.reconnect')} size="sm" variant="secondary" fullWidth={false} onPress={connect} loading={connecting} testID="reconnect-google" />}
           />
         </View>
       ) : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.spacing.lg, gap: t.spacing.sm }}>
-        <IconButton name="chevron-back" label="이전" onPress={() => setCursor((c) => shiftCursor(c, view, -1))} testID="cal-prev" />
+        <IconButton name="chevron-back" label={tr('calendar.prev')} onPress={() => setCursor((c) => shiftCursor(c, view, -1))} testID="cal-prev" />
         <AppText variant="h4" style={{ flex: 1, textAlign: 'center' }} testID="cal-title">
           {title}
         </AppText>
-        <IconButton name="chevron-forward" label="다음" onPress={() => setCursor((c) => shiftCursor(c, view, 1))} testID="cal-next" />
+        <IconButton name="chevron-forward" label={tr('calendar.next')} onPress={() => setCursor((c) => shiftCursor(c, view, 1))} testID="cal-next" />
       </View>
 
       <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.sm, alignItems: 'center' }}>
         {VIEWS.map((v) => (
-          <Chip key={v.key} label={v.label} selected={view === v.key} onPress={() => setView(v.key)} testID={`view-${v.key}`} />
+          <Chip key={v.key} label={tr(v.label)} selected={view === v.key} onPress={() => setView(v.key)} testID={`view-${v.key}`} />
         ))}
         <View style={{ flex: 1 }} />
-        <Chip label="오늘" onPress={() => setCursor(startOfDay(new Date()))} testID="cal-today" />
+        <Chip label={tr('common.today')} onPress={() => setCursor(startOfDay(new Date()))} testID="cal-today" />
       </View>
 
       {view === 'week' ? (
@@ -125,7 +127,7 @@ export default function CalendarTab() {
                 {formatDateShort(cursor)}
               </AppText>
             ) : null}
-            {dayEvents.length === 0 ? <EmptyState icon="sunny-outline" title="이 날은 일정이 없어요" description="오른쪽 위 + 버튼이나 채팅으로 일정을 만들 수 있어요" /> : dayEvents.map((ev) => <EventCard key={ev.id} ev={ev} color={colorOf(ev)} onPress={() => openEvent(ev)} />)}
+            {dayEvents.length === 0 ? <EmptyState icon="sunny-outline" title={tr('calendar.noEventsTitle')} description={tr('calendar.noEventsDesc')} /> : dayEvents.map((ev) => <EventCard key={ev.id} ev={ev} color={colorOf(ev)} onPress={() => openEvent(ev)} />)}
           </View>
         </ScrollView>
       )}
@@ -140,7 +142,7 @@ function MonthGrid({ cursor, events, today, onSelect }: { cursor: Date; events: 
   return (
     <View style={{ paddingHorizontal: t.spacing.sm }} testID="month-grid">
       <View style={{ flexDirection: 'row' }}>
-        {WEEKDAYS_KO.map((w, i) => (
+        {weekdaysShort().map((w, i) => (
           <View key={w} style={{ flex: 1, alignItems: 'center', paddingVertical: 6 }}>
             <AppText variant="caption" weight="semibold" style={{ color: i === 0 ? t.tones.danger.solid : t.colors.textMuted }}>
               {w}
@@ -159,11 +161,12 @@ function MonthGrid({ cursor, events, today, onSelect }: { cursor: Date; events: 
 
 function DayCell({ day, inMonth, selected, isToday, count, onPress, flexBasis = '14.285%' }: { day: Date; inMonth: boolean; selected: boolean; isToday: boolean; count: number; onPress: () => void; flexBasis?: `${number}%` }) {
   const t = useTheme();
+  const tr = useTr();
   return (
     <Pressable
       testID={`day-${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`}
       accessibilityRole="button"
-      accessibilityLabel={`${formatDateShort(day)}${count > 0 ? `, 일정 ${count}개` : ''}`}
+      accessibilityLabel={`${formatDateShort(day)}${count > 0 ? tr('calendar.eventCount', { count }) : ''}`}
       accessibilityState={{ selected }}
       onPress={() => {
         haptic.tap();

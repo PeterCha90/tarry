@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Tabs, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useTr } from '@/i18n';
 import { useDevices } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { haptic } from '@/native/haptics';
@@ -8,18 +9,19 @@ import { useAppState } from '@/state/app';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
-const TABS: { name: string; title: string; icon: IconName; iconFocused: IconName }[] = [
-  { name: 'index', title: '채팅', icon: 'chatbubble-ellipses-outline', iconFocused: 'chatbubble-ellipses' },
-  { name: 'todo', title: 'Todo', icon: 'checkmark-circle-outline', iconFocused: 'checkmark-circle' },
-  { name: 'bookmark', title: 'Bookmark', icon: 'bookmark-outline', iconFocused: 'bookmark' },
-  { name: 'calendar', title: 'Calendar', icon: 'calendar-outline', iconFocused: 'calendar' },
-  { name: 'settings', title: '설정', icon: 'settings-outline', iconFocused: 'settings' },
+const TABS: { name: string; title: 'tabs.chat' | 'tabs.todo' | 'tabs.bookmark' | 'tabs.calendar' | 'tabs.settings'; icon: IconName; iconFocused: IconName }[] = [
+  { name: 'index', title: 'tabs.chat', icon: 'chatbubble-ellipses-outline', iconFocused: 'chatbubble-ellipses' },
+  { name: 'todo', title: 'tabs.todo', icon: 'checkmark-circle-outline', iconFocused: 'checkmark-circle' },
+  { name: 'bookmark', title: 'tabs.bookmark', icon: 'bookmark-outline', iconFocused: 'bookmark' },
+  { name: 'calendar', title: 'tabs.calendar', icon: 'calendar-outline', iconFocused: 'calendar' },
+  { name: 'settings', title: 'tabs.settings', icon: 'settings-outline', iconFocused: 'settings' },
 ];
 
 export const unstable_settings = { anchor: 'index' };
 
 export default function TabsLayout() {
   const t = useTheme();
+  const tr = useTr();
   const { paired, loading } = useDevices();
   const { pairingSkipped } = useAppState();
   const needsPairing = !loading && !paired && !pairingSkipped;
@@ -46,7 +48,7 @@ export default function TabsLayout() {
           key={tab.name}
           name={tab.name}
           options={{
-            title: tab.title,
+            title: tr(tab.title),
             tabBarButtonTestID: `tab-${tab.name}`,
             tabBarIcon: ({ color, focused, size }) => <Ionicons name={focused ? tab.iconFocused : tab.icon} size={size} color={color as string} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />,
           }}

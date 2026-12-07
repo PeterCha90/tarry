@@ -5,6 +5,7 @@ import type { RelayClient as ClientRelay, RelayUploadInput } from '@tarry/client
 import { RelayClient, decryptBytes, encryptBytes, generateKey, keyFromBase64Url, keyToBase64Url } from '@tarry/relay/client';
 import type { FileTransfer } from '@tarry/shared';
 import { createReactNativeCryptoProvider } from './rnCrypto';
+import { t } from '@/i18n';
 
 const MAGIC = [0x54, 0x52, 0x59, 0x31]; // "TRY1", see @tarry/relay crypto
 
@@ -51,7 +52,7 @@ export function createAccountFileKey(auth: FileKeyAuth): FileKeyProvider {
       await auth.setUserMetadata({ [FILE_KEY_FIELD]: keyToBase64Url(generateKey({ provider })) });
       text = await read();
     }
-    if (!text) throw new Error('파일 암호화 키를 만들지 못했어요');
+    if (!text) throw new Error(t('errors.fileKey'));
     return keyFromBase64Url(text);
   };
   return async () => {

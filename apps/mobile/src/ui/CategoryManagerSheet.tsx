@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, TextInput, View } from 'react-native';
+import { useTr } from '@/i18n';
 import type { Result } from '@/data/ports';
 import { useTheme } from '@/theme';
 import { AppText, Button, Icon, IconButton, TextField } from './primitives';
@@ -30,6 +31,7 @@ export function CategoryManagerSheet({
   onDelete?: (id: string) => Promise<Result>;
 }) {
   const t = useTheme();
+  const tr = useTr();
   const toast = useToast();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -42,10 +44,10 @@ export function CategoryManagerSheet({
   };
 
   const confirmDelete = (c: CategoryLike) => {
-    Alert.alert(`"${c.name}" 카테고리를 삭제할까요?`, '안에 있는 항목은 지워지지 않고 카테고리 없음으로 옮겨져요.', [
-      { text: '취소', style: 'cancel' },
+    Alert.alert(tr('categories.deleteTitle', { name: c.name }), tr('categories.deleteBody'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: '삭제',
+        text: tr('common.delete'),
         style: 'destructive',
         onPress: async () => {
           const res = await onDelete?.(c.id);
@@ -62,8 +64,8 @@ export function CategoryManagerSheet({
           <RenameRow key={c.id} category={c} onRename={onRename} onDelete={onDelete ? () => confirmDelete(c) : undefined} />
         ))}
         <View style={{ flexDirection: 'row', gap: t.spacing.sm, alignItems: 'flex-start', marginTop: t.spacing.sm }}>
-          <TextField containerStyle={{ flex: 1 }} value={name} onChangeText={setName} placeholder="새 카테고리 이름" returnKeyType="done" onSubmitEditing={create} error={error} testID="new-category-input" />
-          <Button label="추가" onPress={create} fullWidth={false} disabled={!name.trim()} testID="add-category" style={{ minHeight: 50 }} />
+          <TextField containerStyle={{ flex: 1 }} value={name} onChangeText={setName} placeholder={tr('categories.newName')} returnKeyType="done" onSubmitEditing={create} error={error} testID="new-category-input" />
+          <Button label={tr('common.add')} onPress={create} fullWidth={false} disabled={!name.trim()} testID="add-category" style={{ minHeight: 50 }} />
         </View>
       </View>
     </Sheet>
@@ -72,6 +74,7 @@ export function CategoryManagerSheet({
 
 function RenameRow({ category, onRename, onDelete }: { category: CategoryLike; onRename: (id: string, name: string) => Promise<Result>; onDelete?: () => void }) {
   const t = useTheme();
+  const tr = useTr();
   const [value, setValue] = useState(category.name);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, backgroundColor: t.colors.surface, borderRadius: t.radius.md, borderWidth: 1, borderColor: t.colors.border, paddingHorizontal: 12 }}>
@@ -84,11 +87,11 @@ function RenameRow({ category, onRename, onDelete }: { category: CategoryLike; o
           if (v && v !== category.name) void onRename(category.id, v);
           else setValue(category.name);
         }}
-        accessibilityLabel={`${category.name} 이름 바꾸기`}
+        accessibilityLabel={tr('categories.rename', { name: category.name })}
         style={{ flex: 1, paddingVertical: 12, color: t.colors.text, fontSize: t.type.body.fontSize }}
         selectionColor={t.colors.primary}
       />
-      {onDelete ? <IconButton name="trash-outline" label={`${category.name} 삭제`} size={18} color={t.tones.danger.solid} onPress={onDelete} /> : <AppText variant="caption" tone="muted" />}
+      {onDelete ? <IconButton name="trash-outline" label={tr('categories.deleteLabel', { name: category.name })} size={18} color={t.tones.danger.solid} onPress={onDelete} /> : <AppText variant="caption" tone="muted" />}
     </View>
   );
 }

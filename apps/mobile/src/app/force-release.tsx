@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
+import { useTr } from '@/i18n';
 import { useDevices } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Icon, IconButton, Screen, ScreenHeader, TextField } from '@/ui/primitives';
@@ -16,6 +17,7 @@ type Step = 'password' | 'code' | 'done';
  */
 export default function ForceRelease() {
   const t = useTheme();
+  const tr = useTr();
   const { devices, requestForceReleaseCode, forceReleaseCore } = useDevices();
   const coreName = devices.find((d) => d.is_core && !d.revoked_at)?.name;
   const [step, setStep] = useState<Step>('password');
@@ -59,21 +61,21 @@ export default function ForceRelease() {
 
   return (
     <Screen edges={['top', 'bottom']} testID="force-release-screen">
-      <ScreenHeader title="Core PC 강제 해제" left={step !== 'done' ? <IconButton name="chevron-back" label="뒤로" onPress={() => router.back()} /> : undefined} />
+      <ScreenHeader title={tr('force.title')} left={step !== 'done' ? <IconButton name="chevron-back" label={tr('common.back')} onPress={() => router.back()} /> : undefined} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.lg }} keyboardShouldPersistTaps="handled">
           {step === 'password' ? (
             <>
-              <Banner tone="danger" icon="warning" text={`"${name}"의 연결을 강제로 끊어요. 해제된 PC는 다시 켜져도 요청을 받지 못하고, 이 계정의 토큰이 폐기돼요.`} />
-              <AppText tone="muted">본인 확인을 위해 비밀번호를 입력하고, 이메일로 받은 인증 코드를 한 번 더 확인할게요. (1/2)</AppText>
-              <TextField label="비밀번호" icon="lock-closed-outline" value={password} onChangeText={setPassword} secureTextEntry autoFocus error={error} returnKeyType="next" onSubmitEditing={sendCode} testID="force-password" />
-              <Button label="인증 코드 보내기" onPress={sendCode} loading={busy} disabled={password.length === 0} testID="send-release-code" />
+              <Banner tone="danger" icon="warning" text={tr('force.warning', { name })} />
+              <AppText tone="muted">{tr('force.step1')}</AppText>
+              <TextField label={tr('force.password')} icon="lock-closed-outline" value={password} onChangeText={setPassword} secureTextEntry autoFocus error={error} returnKeyType="next" onSubmitEditing={sendCode} testID="force-password" />
+              <Button label={tr('force.sendCode')} onPress={sendCode} loading={busy} disabled={password.length === 0} testID="send-release-code" />
             </>
           ) : null}
 
           {step === 'code' ? (
             <>
-              <AppText tone="muted">가입한 이메일로 6자리 인증 코드를 보냈어요. (2/2)</AppText>
+              <AppText tone="muted">{tr('force.step2')}</AppText>
               <CodeInput
                 value={code}
                 onChange={(v) => {
@@ -91,11 +93,11 @@ export default function ForceRelease() {
               ) : null}
               {__DEV__ && MOCK ? (
                 <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-                  목업 어댑터: 코드는 123456
+                  {tr('auth.mockCode')}
                 </AppText>
               ) : null}
-              <Button label="강제 해제" variant="danger" onPress={() => release()} loading={busy} disabled={code.length !== 6} testID="confirm-release" />
-              <Button label={cooldown > 0 ? `코드 다시 받기 (${cooldown}초)` : '코드 다시 받기'} variant="ghost" disabled={cooldown > 0 || busy} onPress={sendCode} />
+              <Button label={tr('force.release')} variant="danger" onPress={() => release()} loading={busy} disabled={code.length !== 6} testID="confirm-release" />
+              <Button label={cooldown > 0 ? tr('auth.resendCodeIn', { seconds: cooldown }) : tr('auth.resendCode')} variant="ghost" disabled={cooldown > 0 || busy} onPress={sendCode} />
             </>
           ) : null}
 
@@ -104,11 +106,11 @@ export default function ForceRelease() {
               <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: t.tones.success.bg, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="checkmark" size={40} color={t.tones.success.solid} />
               </View>
-              <AppText variant="h3">연결을 해제했어요</AppText>
+              <AppText variant="h3">{tr('force.doneTitle')}</AppText>
               <AppText tone="muted" style={{ textAlign: 'center' }}>
-                이제 새 PC에 Tarry를 설치하고 Core Device로 등록해 주세요. 기억 백업이 있다면 복구 키로 복원할 수 있어요.
+                {tr('force.doneBody')}
               </AppText>
-              <Button label="확인" onPress={() => router.dismissTo('/settings')} testID="release-ok" />
+              <Button label={tr('common.confirm')} onPress={() => router.dismissTo('/settings')} testID="release-ok" />
             </View>
           ) : null}
         </ScrollView>

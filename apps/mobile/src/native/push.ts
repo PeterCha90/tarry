@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
+import { t } from '@/i18n';
 
 export type PushRegistration =
   | { status: 'granted'; token: string }
@@ -27,7 +28,7 @@ export function configureNotifications(): void {
   });
   if (Platform.OS === 'android') {
     void Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
-      name: '마감/일정 알림',
+      name: t('reminders.channel'),
       importance: Notifications.AndroidImportance.HIGH,
       lightColor: '#E8833A',
     });
@@ -49,11 +50,11 @@ export function getEasProjectId(): string | null {
  * there is no valid Expo token: registration is skipped (dev log) and nothing is saved.
  */
 export async function registerForPush(): Promise<PushRegistration> {
-  if (!Device.isDevice) return { status: 'unavailable', reason: '시뮬레이터에서는 푸시를 받을 수 없어요' };
+  if (!Device.isDevice) return { status: 'unavailable', reason: t('errors.pushSimulator') };
   const projectId = getEasProjectId();
   if (!projectId) {
     if (__DEV__) console.log('[push] extra.eas.projectId is not configured: skipping Expo push token registration');
-    return { status: 'unavailable', reason: 'EAS projectId가 설정되지 않았어요' };
+    return { status: 'unavailable', reason: t('errors.pushNoProject') };
   }
   try {
     let { status } = await Notifications.getPermissionsAsync();
@@ -64,6 +65,6 @@ export async function registerForPush(): Promise<PushRegistration> {
     const token = await Notifications.getExpoPushTokenAsync({ projectId });
     return { status: 'granted', token: String(token.data) };
   } catch (e) {
-    return { status: 'unavailable', reason: e instanceof Error ? e.message : '푸시 토큰을 가져오지 못했어요' };
+    return { status: 'unavailable', reason: e instanceof Error ? e.message : t('errors.pushNoToken') };
   }
 }

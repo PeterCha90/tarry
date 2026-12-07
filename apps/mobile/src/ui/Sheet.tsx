@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText, IconButton } from './primitives';
 
@@ -30,6 +31,7 @@ export interface SheetProps {
 /** Bottom sheet: dimmed backdrop, quiet slide-up, keyboard aware, tap outside to dismiss. */
 export function Sheet({ visible, onClose, title, children, footer, testID }: SheetProps) {
   const t = useTheme();
+  const tr = useTr();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
@@ -51,7 +53,7 @@ export function Sheet({ visible, onClose, title, children, footer, testID }: She
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {shown ? (
           <Animated.View entering={FadeIn.duration(240)} exiting={FadeOut.duration(EXIT_MS)} style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.overlay }]}>
-            <Pressable style={styles.fill} onPress={onClose} accessibilityLabel="닫기" accessibilityRole="button" />
+            <Pressable style={styles.fill} onPress={onClose} accessibilityLabel={tr('common.close')} accessibilityRole="button" />
           </Animated.View>
         ) : null}
         <View style={styles.bottom} pointerEvents="box-none">
@@ -76,7 +78,7 @@ export function Sheet({ visible, onClose, title, children, footer, testID }: She
                   <AppText variant="h3" style={{ flex: 1 }} accessibilityRole="header">
                     {title}
                   </AppText>
-                  <IconButton name="close" label="닫기" onPress={onClose} tone="filled" size={18} />
+                  <IconButton name="close" label={tr('common.close')} onPress={onClose} tone="filled" size={18} />
                 </View>
               ) : null}
               <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.md }}>
