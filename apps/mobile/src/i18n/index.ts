@@ -1,3 +1,4 @@
+import { NativeModules } from 'react-native';
 import i18n from 'i18next';
 import { initReactI18next, useTranslation } from 'react-i18next';
 import ko from './ko';
@@ -24,10 +25,20 @@ export function resolveLanguage(value?: string | null, deviceLocales: readonly s
   return device ? (fromTag(device) ?? 'en') : DEFAULT_LANGUAGE;
 }
 
-/** Device language without a native module: Hermes' Intl follows the system language. */
+/**
+ * Device language without an extra native module. iOS: the system's preferred languages (Hermes' Intl only
+ * reports languages the app bundle declares); Android: the locale identifier; Intl as the last resort.
+ */
 export function detectDeviceLanguage(): Language {
   try {
-    return resolveLanguage(null, [Intl.DateTimeFormat().resolvedOptions().locale]);
+    const settings = NativeModules.SettingsManager?.settings as { AppleLanguages?: string[]; AppleLocale?: string } | undefined;
+    const tags = [
+      ...(settings?.AppleLanguages ?? []),
+      settings?.AppleLocale,
+      NativeModules.I18nManager?.localeIdentifier as string | undefined,
+      Intl.DateTimeFormat().resolvedOptions().locale,
+    ].filter((x): x is string => typeof x === 'string' && x.length > 0);
+    return resolveLanguage(null, tags);
   } catch {
     return DEFAULT_LANGUAGE;
   }
