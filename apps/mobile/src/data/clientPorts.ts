@@ -148,7 +148,18 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const todoCatsQ = queryStore(qc, { queryKey: qk.todoCategories, queryFn: () => client.todos.listCategories() });
   const bookmarksQ = queryStore<Bookmark[]>(qc, { queryKey: qk.bookmarkList, queryFn: () => client.bookmarks.list() });
   const bookmarkCatsQ = queryStore(qc, { queryKey: qk.bookmarkCategories, queryFn: () => client.bookmarks.listCategories() });
-  const conversationsQ = queryStore<Conversation[]>(qc, { queryKey: qk.conversations, queryFn: () => client.chat.listConversations() });
+  /** Conversation list with the account's 메모장 (notes) always present and first; it is created on first load. */
+  const loadConversations = async (): Promise<Conversation[]> => {
+    const list = await client.chat.listConversations();
+    if (list.some((c) => c.kind === 'notes')) return list;
+    try {
+      return [await client.chat.getOrCreateNotesConversation(), ...list];
+    } catch {
+      return list; // the notes pane is optional: never break the list because of it
+    }
+  };
+  const isNotes = (id: string) => qc.getQueryData<Conversation[]>(qk.conversations)?.some((c) => c.id === id && c.kind === 'notes') ?? false;
+  const conversationsQ = queryStore<Conversation[]>(qc, { queryKey: qk.conversations, queryFn: loadConversations });
   const pendingJobsQ = queryStore<AgentJob[]>(qc, { queryKey: [...qk.jobs, 'pending'], queryFn: () => client.jobs.listPending() });
   const googleQ = queryStore(qc, { queryKey: qk.google, queryFn: () => client.calendar.googleStatus() });
   const reminderDefaultsQ = queryStore<ReminderDefaults>(qc, { queryKey: qk.reminderDefaults, queryFn: () => client.reminders.getDefaults() });
@@ -257,6 +268,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
 
   const mapItem = (item: ChatItem, jobs: readonly AgentJob[]): ChatMessage => {
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
+    if (attachments.length === 0 && item.attachmentTransferIds?.length) {
+      // 메모장 notes keep their files on the message itself (no job)
+      attachments = item.attachmentTransferIds.map((id) => ({ id, name: '첨부 파일', mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+    }
     if (attachments.length === 0 && item.messageId && item.role === 'user') {
       const job = jobs.find((j) => j.message_id === item.messageId);
       const ids = (job?.payload as { attachment_transfer_ids?: unknown } | null)?.attachment_transfer_ids;
@@ -523,8 +538,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       ensureConversation() {
         // one in flight at a time: remounts / strict-mode effects must not create several empty conversations
         ensuring ??= (async () => {
-          const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: () => client.chat.listConversations(), staleTime: 0 });
-          const first = list[0];
+          const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: loadConversations, staleTime: 0 });
+          // never open 메모장 (notes) by default: the newest chat conversation, else a new one
+          const first = list.find((c) => c.kind !== 'notes');
           if (first) return first;
           const c = await client.chat.createConversation();
           await qc.invalidateQueries({ queryKey: qk.conversations });
@@ -572,12 +588,19 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
             const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}) });
             transferIds.push(transferId);
           }
-          const res = await client.chat.sendMessage({
-            conversationId,
-            text: trimmed || (files.length > 0 ? '파일을 보냈어요' : ''),
-            ...(engine ? { engine } : {}),
-            ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
-          });
+          // 메모장: store the note only (no job, no engine); the agent never answers there
+          const res = isNotes(conversationId)
+            ? await client.chat.sendNote({
+                conversationId,
+                text: trimmed,
+                ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+              })
+            : await client.chat.sendMessage({
+                conversationId,
+                text: trimmed || (files.length > 0 ? '파일을 보냈어요' : ''),
+                ...(engine ? { engine } : {}),
+                ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+              });
           if (files.length > 0) sentAttachments.set(res.message.id, localAtts.map((a) => ({ ...a, transfer: 'ready' as const })));
           await invalidateChat();
           dropPending();
@@ -589,6 +612,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       },
       deleteConversation: (id) =>
         attempt(async () => {
+          if (isNotes(id)) throw new Error('메모장은 지울 수 없어요');
           await client.chat.deleteConversation(id);
           messageStores.delete(id);
           await qc.invalidateQueries({ queryKey: qk.chat });

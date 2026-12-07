@@ -31,7 +31,8 @@ export function resetAppState(): void {
 export function useActiveConversationId(): string | null {
   const { activeConversationId } = useAppState();
   const { conversations, ensureConversation } = useConversations();
-  const current = conversations.find((c) => c.id === activeConversationId) ?? conversations[0] ?? null;
+  // default = the newest *chat* conversation; 메모장 (notes) is only open when picked explicitly
+  const current = conversations.find((c) => c.id === activeConversationId) ?? conversations.find((c) => c.kind !== 'notes') ?? null;
   useEffect(() => {
     // waits for the conversation list to load, so an existing account never gets a stray empty conversation
     if (!current) void ensureConversation();

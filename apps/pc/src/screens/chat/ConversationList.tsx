@@ -32,16 +32,28 @@ export function ConversationList({ activeId, onSelect, onCreate }: { activeId: s
           <li key={c.id}>
             <div className={`conv${c.id === activeId ? ' conv-active' : ''}`}>
               <button type="button" className="conv-main" onClick={() => onSelect(c.id)} aria-current={c.id === activeId ? 'page' : undefined}>
-                <span className="conv-title truncate">{c.title || '새 대화'}</span>
-                <span className="muted small">{relativeDay(new Date(c.updated_at))}</span>
+                {c.kind === 'notes' ? (
+                  // 메모장 is pinned at the top, always named 메모장 and cannot be deleted
+                  <>
+                    <span className="conv-title truncate"><Icon name="pin" size={13} aria-hidden="true" style={{ marginRight: 6, verticalAlign: '-2px' }} />메모장</span>
+                    <span className="muted small">나만 보는 메모</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="conv-title truncate">{c.title || '새 대화'}</span>
+                    <span className="muted small">{relativeDay(new Date(c.updated_at))}</span>
+                  </>
+                )}
               </button>
-              <button type="button" className="conv-del" aria-label={`${c.title || '새 대화'} 삭제`} onClick={() => setToDelete(c.id)}>
-                <Icon name="trash" size={14} />
-              </button>
+              {c.kind !== 'notes' && (
+                <button type="button" className="conv-del" aria-label={`${c.title || '새 대화'} 삭제`} onClick={() => setToDelete(c.id)}>
+                  <Icon name="trash" size={14} />
+                </button>
+              )}
             </div>
           </li>
         ))}
-        {conversations.length === 0 && <li className="muted small conv-empty">아직 대화가 없어요</li>}
+        {conversations.filter((c) => c.kind !== 'notes').length === 0 && <li className="muted small conv-empty">아직 대화가 없어요</li>}
       </ul>
 
       <ConfirmDialog
@@ -77,7 +89,7 @@ export function ConversationList({ activeId, onSelect, onCreate }: { activeId: s
           </>
         }
       >
-        <p className="muted">선택한 기간보다 오래된 메시지를 모든 기기에서 지워요.</p>
+        <p className="muted">선택한 기간보다 오래된 메시지를 모든 기기에서 지워요. 메모장의 오래된 메모도 함께 지워지고, 메모장 자체는 남아요.</p>
         <Select aria-label="삭제 기간" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {PERIODS.map((p) => <option key={p.days} value={p.days}>{p.label}</option>)}
         </Select>

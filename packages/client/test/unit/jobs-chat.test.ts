@@ -116,10 +116,10 @@ describe('chat api', () => {
       engine: 'codex',
       attachmentTransferIds: ['t1'],
     });
-    expect(fake.calls.map((c) => c.name)).toEqual(['messages', 'agent_jobs']);
+    expect(fake.calls.map((c) => c.name)).toEqual(['conversations', 'messages', 'agent_jobs']);
     expect(message).toMatchObject({ role: 'user', content: '안녕', conversation_id: 'conv-1', device_id: 'device-1', status: 'complete' });
-    expect(job.message_id).toBe(message.id);
-    expect(job.payload).toEqual({ prompt: '안녕', engine: 'codex', attachment_transfer_ids: ['t1'] });
+    expect(job!.message_id).toBe(message.id);
+    expect(job!.payload).toEqual({ prompt: '안녕', engine: 'codex', attachment_transfer_ids: ['t1'] });
   });
 
   it('rolls the message back when the job insert fails', async () => {
@@ -199,5 +199,81 @@ describe('chat api', () => {
     await expect(chat.requestEngineSwitch({ conversationId: 'c1', from: 'codex', to: 'codex' })).rejects.toMatchObject({
       code: 'validation',
     });
+  });
+});
+
+describe('메모장 (notes conversation)', () => {
+  const conv = (kind: 'chat' | 'notes', id = kind === 'notes' ? 'n1' : 'c1') => ({ id, kind, title: null, updated_at: '2026-12-05T10:00:00Z' });
+
+  it('listConversations puts the notes conversation first', async () => {
+    const fake = fakeSupabase(() => ({ data: [conv('chat', 'c2'), conv('chat', 'c1'), conv('notes')] }));
+    const ctx = makeCtx(fake);
+    const list = await createChatApi(ctx, createJobsApi(ctx)).listConversations();
+    expect(list.map((c) => c.id)).toEqual(['n1', 'c2', 'c1']);
+  });
+
+  it('getOrCreateNotesConversation returns the existing one without inserting', async () => {
+    const fake = fakeSupabase(() => ({ data: conv('notes') }));
+    const ctx = makeCtx(fake);
+    const c = await createChatApi(ctx, createJobsApi(ctx)).getOrCreateNotesConversation();
+    expect(c.id).toBe('n1');
+    expect(fake.calls).toHaveLength(1);
+    expect(op(fake.calls[0] as Call, 'eq')).toEqual(['kind', 'notes']);
+  });
+
+  it('getOrCreateNotesConversation creates it when missing', async () => {
+    const fake = fakeSupabase((call) => (op(call, 'insert') ? echoInsert(call) : { data: null }));
+    const ctx = makeCtx(fake);
+    const c = await createChatApi(ctx, createJobsApi(ctx)).getOrCreateNotesConversation();
+    expect(c).toMatchObject({ user_id: 'user-1', kind: 'notes', title: '메모장' });
+  });
+
+  it('getOrCreateNotesConversation re-reads the winner when the unique index rejects the insert (race)', async () => {
+    let reads = 0;
+    const fake = fakeSupabase((call) => {
+      if (op(call, 'insert')) return { error: { message: 'duplicate key value violates unique constraint "conversations_one_notes_per_user"', code: '23505' } };
+      return reads++ === 0 ? { data: null } : { data: conv('notes', 'winner') };
+    });
+    const ctx = makeCtx(fake);
+    const c = await createChatApi(ctx, createJobsApi(ctx)).getOrCreateNotesConversation();
+    expect(c.id).toBe('winner');
+  });
+
+  it('getOrCreateNotesConversation surfaces other insert errors', async () => {
+    const fake = fakeSupabase((call) => (op(call, 'insert') ? { error: { message: 'boom', code: '42501' } } : { data: null }));
+    const ctx = makeCtx(fake);
+    await expect(createChatApi(ctx, createJobsApi(ctx)).getOrCreateNotesConversation()).rejects.toBeInstanceOf(TarryError);
+  });
+
+  it('sendMessage into a notes conversation stores the message with its files and submits no job', async () => {
+    const fake = fakeSupabase((call) => (call.name === 'conversations' ? { data: { kind: 'notes' } } : echoInsert(call)));
+    const ctx = makeCtx(fake);
+    const { message, job } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({
+      conversationId: 'n1',
+      text: ' 메모 ',
+      engine: 'codex',
+      attachmentTransferIds: ['t1'],
+    });
+    expect(fake.calls.map((c) => c.name)).toEqual(['conversations', 'messages']);
+    expect(message).toMatchObject({
+      role: 'user',
+      status: 'complete',
+      content: '메모',
+      conversation_id: 'n1',
+      engine: null,
+      attachment_transfer_ids: ['t1'],
+    });
+    expect(job).toBeNull();
+  });
+
+  it('sendNote inserts directly and rejects empty notes', async () => {
+    const fake = fakeSupabase(echoInsert);
+    const ctx = makeCtx(fake);
+    const chat = createChatApi(ctx, createJobsApi(ctx));
+    await expect(chat.sendNote({ conversationId: 'n1', text: '  ' })).rejects.toMatchObject({ code: 'validation' });
+    const r = await chat.sendNote({ conversationId: 'n1', text: '', attachmentTransferIds: ['t1', 't2'] });
+    expect(fake.calls.map((c) => c.name)).toEqual(['messages']);
+    expect(r.message.attachment_transfer_ids).toEqual(['t1', 't2']);
+    expect(r.job).toBeNull();
   });
 });

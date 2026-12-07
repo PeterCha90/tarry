@@ -174,7 +174,7 @@ export interface ChatPort {
   /** Messages are ordered oldest -> newest. */
   messages(conversationId: string): Store<ChatMessage[]>;
   createConversation(): Promise<Conversation>;
-  /** The most recent conversation, or a new one when the account has none (waits for the list to load). */
+  /** The most recent *chat* conversation (never 메모장), or a new one when the account has none (waits for the list to load). */
   ensureConversation(): Promise<Conversation>;
   /** Inserts the user message and the signed `agent_jobs` row. */
   send(input: SendMessageInput): Promise<Result<{ messageId: string }>>;

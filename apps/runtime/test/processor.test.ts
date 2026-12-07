@@ -532,4 +532,44 @@ describe('crash recovery', () => {
   });
 });
 
+describe('메모장 (notes conversation) is never answered or retitled', () => {
+  it('fails a chat job for a notes conversation without calling an engine or writing messages', async () => {
+    let calls = 0;
+    const t = await setup({ engines: [new FakeEngine('claude-code', (_i, sink) => { calls++; sink.appendText('안녕'); })] });
+    t.db.seed('conversations', [{ id: 'n1', user_id: USER, kind: 'notes', title: '메모장' }]);
+    const v = job(t.db, 'chat', { prompt: '메모' }, { conversation: 'n1' });
+    await expect(t.proc.handle(v, sig)).rejects.toMatchObject({ name: 'JobFailure', code: 'notes_conversation' });
+    expect(calls).toBe(0);
+    expect(agentMsg(t.db)).toHaveLength(0);
+    expect(t.envelopes).toHaveLength(0);
+    await expect(t.proc.handle(job(t.db, 'handoff', { from_engine: 'claude-code', to_engine: 'codex' }, { conversation: 'n1' }), sig)).rejects.toMatchObject({ code: 'notes_conversation' });
+  });
+
+  it('still answers normal chat conversations', async () => {
+    const t = await setup();
+    t.db.seed('conversations', [{ id: 'c1', user_id: USER, kind: 'chat', title: null }]);
+    await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }, { conversation: 'c1' }), sig);
+    expect(agentMsg(t.db)).toHaveLength(1);
+  });
+
+  it('retitle skips notes conversations and never calls an engine', async () => {
+    let oneShots = 0;
+    const t = await setup();
+    (t.manager as any).oneShot = async () => { oneShots++; return '새 제목'; };
+    t.db.seed('conversations', [
+      { id: 'n1', user_id: USER, kind: 'notes', title: null },
+      { id: 'c1', user_id: USER, kind: 'chat', title: null },
+    ]);
+    t.db.seed('messages', [
+      { id: randomUUID(), user_id: USER, conversation_id: 'n1', role: 'user', content: '장보기', status: 'complete', created_at: NOW.toISOString() },
+      { id: randomUUID(), user_id: USER, conversation_id: 'c1', role: 'user', content: '장보기', status: 'complete', created_at: NOW.toISOString() },
+    ]);
+    await (t.proc as any).retitle('n1', 'claude-code', t.stateDir);
+    expect(t.db.tables.conversations!.find((c) => c.id === 'n1')!.title).toBeNull();
+    expect(oneShots).toBe(0);
+    await (t.proc as any).retitle('c1', null, t.stateDir);
+    expect(t.db.tables.conversations!.find((c) => c.id === 'c1')!.title).toBe('장보기');
+  });
+});
+
 void JobFailure;
