@@ -12,5 +12,6 @@ export { ThemeNameContext, getTheme, useTheme, type Theme } from './theme.js';
 export { MAX_GRID_COLUMNS } from './components/layout.js';
 export { nativeComponents } from './components/register.js';
 export { parseMarkdown, parseInline, type Block, type Inline } from './markdown.js';
+export { MarkdownText } from './components/content.js';
 export { filterTodos, sortTodos, filterBookmarks, eventsOnDay } from './logic.js';
 export { MOBILE_UNSUPPORTED } from '@tarry/a2ui';
