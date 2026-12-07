@@ -5,7 +5,7 @@ import Constants from 'expo-constants';
 import { agentName, useTr } from '@/i18n';
 import { useAuth, useCoreStatus, useMockControls, useProfile, useReminders, useSubscription } from '@/data/hooks';
 import { useTheme } from '@/theme';
-import { AppText, Badge, Banner, Button, Card, Icon, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
+import { AppText, type IconName, Badge, Banner, Button, Card, Icon, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
 import { AgentAvatar } from '@/ui/DogAvatar';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
@@ -16,11 +16,19 @@ import { resetAppState } from '@/state/app';
 import { reminderOffsetLabel } from '@/i18n/sharedText';
 import { useLanguage } from '@/i18n/language';
 import type { Language } from '@/i18n';
+import { useThemePref, type ThemePref } from '@/theme';
+
+const THEME_OPTIONS = [
+  { pref: 'system', icon: 'phone-portrait-outline', labelKey: 'settings.themeSystem' },
+  { pref: 'light', icon: 'sunny-outline', labelKey: 'settings.themeLight' },
+  { pref: 'dark', icon: 'moon-outline', labelKey: 'settings.themeDark' },
+] as const satisfies readonly { pref: ThemePref; icon: IconName; labelKey: string }[];
 
 export default function SettingsTab() {
   const t = useTheme();
   const tr = useTr();
   const { language, setLanguage } = useLanguage();
+  const { pref: themePref, setPref: setThemePref } = useThemePref();
   const toast = useToast();
   const { session, signOut } = useAuth();
   const { agent, deleteAccount } = useProfile();
@@ -108,6 +116,25 @@ export default function SettingsTab() {
                   void setLanguage(lang);
                 }}
                 testID={`language-${lang}`}
+              />
+            </View>
+          ))}
+        </Card>
+
+        <SectionTitle>{tr('settings.themeSection')}</SectionTitle>
+        <Card padded={false}>
+          {THEME_OPTIONS.map(({ pref, icon, labelKey }, i) => (
+            <View key={pref}>
+              {i > 0 ? <Separator /> : null}
+              <ListRow
+                icon={icon}
+                title={tr(labelKey)}
+                right={themePref === pref ? <Icon name="checkmark-circle" size={22} color={t.colors.primary} /> : undefined}
+                onPress={() => {
+                  haptic.tap();
+                  void setThemePref(pref);
+                }}
+                testID={`theme-${pref}`}
               />
             </View>
           ))}
