@@ -73,13 +73,14 @@ export default function Conversations() {
               }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: t.spacing.lg }}
             >
-              <Icon name="pin" size={22} color={item.id === currentId ? t.colors.primary : t.colors.textMuted} />
               <View style={{ flex: 1 }}>
                 <AppText weight="semibold">메모장</AppText>
                 <AppText variant="caption" tone="muted">
                   나만 보는 메모
                 </AppText>
               </View>
+              {/* pin at the right end, like the PC list */}
+              <Icon name="pin" size={20} color={item.id === currentId ? t.colors.primary : t.colors.textMuted} />
             </PressableScale>
           </Card>
         ) : (

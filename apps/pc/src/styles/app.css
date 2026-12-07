@@ -114,6 +114,8 @@
 .conv:hover .conv-del, .conv-del:focus-visible { opacity: 1; }
 .conv-del:hover { color: var(--tone-danger-solid); background: var(--tone-danger-bg); }
 .conv-empty { padding: 12px; }
+/* 메모장: the pin sits at the right end of the row (where other rows show delete), not on its own line */
+.conv-pin { width: 28px; height: 28px; margin-right: 4px; display: grid; place-items: center; color: var(--c-primary); flex: none; }
 .chat-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .chat-head { display: flex; align-items: center; gap: 16px; padding: 24px 28px 12px; }
 .engine-picker { display: flex; align-items: center; gap: 8px; }

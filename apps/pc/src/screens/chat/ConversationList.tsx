@@ -35,7 +35,7 @@ export function ConversationList({ activeId, onSelect, onCreate }: { activeId: s
                 {c.kind === 'notes' ? (
                   // 메모장 is pinned at the top, always named 메모장 and cannot be deleted
                   <>
-                    <span className="conv-title truncate"><Icon name="pin" size={13} aria-hidden="true" style={{ marginRight: 6, verticalAlign: '-2px' }} />메모장</span>
+                    <span className="conv-title truncate">메모장</span>
                     <span className="muted small">나만 보는 메모</span>
                   </>
                 ) : (
@@ -45,6 +45,11 @@ export function ConversationList({ activeId, onSelect, onCreate }: { activeId: s
                   </>
                 )}
               </button>
+              {c.kind === 'notes' && (
+                <span className="conv-pin" title="고정된 메모장" aria-hidden="true">
+                  <Icon name="pin" size={14} />
+                </span>
+              )}
               {c.kind !== 'notes' && (
                 <button type="button" className="conv-del" aria-label={`${c.title || '새 대화'} 삭제`} onClick={() => setToDelete(c.id)}>
                   <Icon name="trash" size={14} />
