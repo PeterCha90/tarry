@@ -64,6 +64,14 @@ export function relativeDay(d: Date, now: Date = new Date()): string {
   return formatDateKo(d);
 }
 
+/** "오늘 오후 4:45", "12월 5일 (금) 오후 4:45"; another year: "2025년 12월 5일 (금)". null for an invalid date. */
+export function formatWhenKo(iso: string, now: Date = new Date()): string | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  if (d.getFullYear() !== now.getFullYear()) return `${d.getFullYear()}년 ${formatDateKo(d)}`;
+  return `${relativeDay(d, now)} ${formatTime(d)}`;
+}
+
 /** Local `YYYY-MM-DDTHH:mm` for <input type="datetime-local">. */
 export function toLocalInput(iso: string | null | undefined): string {
   if (!iso) return '';

@@ -5,7 +5,7 @@ import { RemindersEditor } from '../../components/RemindersEditor';
 import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, errMessage, useToast } from '../../components/ui';
 import { useReminders, useTodos } from '../../data/hooks';
 import { formatDateKo, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
-import { ALL_TAB, countByCategory, dueTone, selectTodos, type TodoSort } from './todoLogic';
+import { ALL_TAB, countByCategory, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
 
 export function TodoScreen() {
   const todos = useTodos();
@@ -22,6 +22,11 @@ export function TodoScreen() {
 
   const counts = useMemo(() => countByCategory(todos.todos, hideDone), [todos.todos, hideDone]);
   const visible = useMemo(() => selectTodos(todos.todos, { categoryId: tab, sort, hideDone }), [todos.todos, tab, sort, hideDone]);
+  // the page resets whenever the tab / sort / hideDone view changes (state is keyed by the view)
+  const viewKey = `${tab}|${sort}|${hideDone}`;
+  const [pageState, setPageState] = useState({ key: viewKey, page: 0 });
+  const paged = paginate(visible, pageState.key === viewKey ? pageState.page : 0);
+  const goPage = (page: number) => setPageState({ key: viewKey, page });
   const hasUncategorized = todos.todos.some((t) => t.category_id === null);
 
   const tabs = [
@@ -67,47 +72,65 @@ export function TodoScreen() {
       </div>
 
       <div className="page-scroll">
-        <form className="quick-add" onSubmit={(e) => void quickAdd(e)}>
-          <Icon name="plus" size={18} />
-          <input aria-label="할 일 빠르게 추가" placeholder="할 일을 입력하고 Enter" value={quick} onChange={(e) => setQuick(e.target.value)} />
-        </form>
+        <div className="paper-stack">
+          <span className="paper-tape" aria-hidden="true" />
+          <svg className="paper-clip" viewBox="0 0 22 56" width="22" height="56" aria-hidden="true" focusable="false">
+            <path d="M7 40V12a4 4 0 0 1 8 0v32a7.5 7.5 0 0 1-15 0V14" transform="translate(3 2)" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div className="paper-sheet">
+            <form className="quick-add" onSubmit={(e) => void quickAdd(e)}>
+              <span className="quick-add-mark"><Icon name="plus" size={18} /></span>
+              <input aria-label="할 일 빠르게 추가" placeholder="할 일을 입력하고 Enter" value={quick} onChange={(e) => setQuick(e.target.value)} />
+            </form>
 
-        {visible.length === 0 ? (
-          <EmptyState icon="todo" title={todos.todos.length === 0 ? '아직 할 일이 없어요' : '보여줄 할 일이 없어요'} hint={hideDone ? '완료한 항목은 숨겨져 있어요.' : '위 입력창이나 채팅으로 할 일을 추가해 보세요.'} />
-        ) : (
-          <ul className="todo-list">
-            {visible.map((t) => {
-              const tone = dueTone(t, now);
-              const due = t.due_at ? new Date(t.due_at) : null;
-              const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === t.id).length;
-              return (
-                <li key={t.id} className={`todo${t.done ? ' todo-done' : ''}`}>
-                  <button type="button" role="checkbox" aria-checked={t.done} aria-label={`${t.title} 완료`} className={`check${t.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(t.id, !t.done)}>
-                    {t.done && <Icon name="check" size={14} strokeWidth={3} />}
-                  </button>
-                  <button type="button" className="todo-main" onClick={() => setEditing(t)}>
-                    <span className="todo-title">{t.title}</span>
-                    <span className="todo-meta">
-                      {due && <Badge tone={tone} icon="clock">{relativeDay(due, now)} {formatTime(due)}</Badge>}
-                      {rem > 0 && <Badge icon="bell">{rem}</Badge>}
-                    </span>
-                  </button>
-                  {todos.categories.length > 0 && (
-                    // a native select so the category is one click away, without opening the editor
-                    <span className={`todo-cat${t.category_id ? '' : ' is-empty'}`}>
-                      <select aria-label={`${t.title} 카테고리`} value={t.category_id ?? ''} onChange={(e) => void setCategory(t, e.target.value || null)}>
-                        <option value="">분류 없음</option>
-                        {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                      <Icon name="chevron-down" size={12} />
-                    </span>
-                  )}
-                  <IconButton icon="trash" label={`${t.title} 삭제`} onClick={() => setToDelete(t)} />
-                </li>
-              );
-            })}
-          </ul>
-        )}
+            {visible.length === 0 ? (
+              <div className="paper-empty">
+                <EmptyState icon="todo" title={todos.todos.length === 0 ? '아직 할 일이 없어요' : '보여줄 할 일이 없어요'} hint={hideDone ? '완료한 항목은 숨겨져 있어요.' : '위 입력창이나 채팅으로 할 일을 추가해 보세요.'} />
+              </div>
+            ) : (
+              <ul className={`todo-list${paged.pageCount > 1 ? ' is-paged' : ''}`}>
+                {paged.items.map((t) => {
+                  const tone = dueTone(t, now);
+                  const due = t.due_at ? new Date(t.due_at) : null;
+                  const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === t.id).length;
+                  return (
+                    <li key={t.id} className={`todo${t.done ? ' todo-done' : ''}`}>
+                      <button type="button" role="checkbox" aria-checked={t.done} aria-label={`${t.title} 완료`} className={`check${t.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(t.id, !t.done)}>
+                        {t.done && <Icon name="check" size={14} strokeWidth={3} />}
+                      </button>
+                      <button type="button" className="todo-main" onClick={() => setEditing(t)}>
+                        <span className="todo-title">{t.title}</span>
+                        <span className="todo-meta">
+                          {due && <Badge tone={tone} icon="clock">{relativeDay(due, now)} {formatTime(due)}</Badge>}
+                          {rem > 0 && <Badge icon="bell">{rem}</Badge>}
+                        </span>
+                      </button>
+                      {todos.categories.length > 0 && (
+                        // a native select so the category is one click away, without opening the editor
+                        <span className={`todo-cat${t.category_id ? '' : ' is-empty'}`}>
+                          <select aria-label={`${t.title} 카테고리`} value={t.category_id ?? ''} onChange={(e) => void setCategory(t, e.target.value || null)}>
+                            <option value="">분류 없음</option>
+                            {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          </select>
+                          <Icon name="chevron-down" size={12} />
+                        </span>
+                      )}
+                      <IconButton className="todo-trash" icon="trash" label={`${t.title} 삭제`} onClick={() => setToDelete(t)} />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {paged.pageCount > 1 && (
+              <nav className="paper-pager" aria-label="페이지">
+                <IconButton icon="chevron-left" label="이전 페이지" size={16} disabled={paged.page === 0} onClick={() => goPage(paged.page - 1)} />
+                <span className="paper-pager-count" aria-live="polite">{paged.page + 1} / {paged.pageCount}</span>
+                <IconButton icon="chevron-right" label="다음 페이지" size={16} disabled={paged.page >= paged.pageCount - 1} onClick={() => goPage(paged.page + 1)} />
+              </nav>
+            )}
+          </div>
+        </div>
       </div>
 
       {editing && (

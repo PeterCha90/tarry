@@ -5,13 +5,20 @@ import type { JobsApi } from './jobs.js';
 import type { ClientContext } from './types.js';
 import { isPlainObject } from './util.js';
 
+export type MemoryKind = 'conversation' | 'handoff' | 'note';
+export type MemoryTrust = 'operator_authored' | 'tool_result' | 'model_generated';
+
 /** One ai-memory page as shown on the 기억 screen (MEM-6). Fields the runtime does not send stay undefined. */
 export interface MemoryPage {
   pagePath: string;
+  /** A readable title: the page's own, else the first sentence of its text (never the file name). */
   title?: string;
+  /** Plain text (markdown marks and HTML entities removed), without the part used as the title. */
   excerpt?: string;
   updatedAt?: string;
   project?: string;
+  kind: MemoryKind;
+  trust?: MemoryTrust;
 }
 
 export interface MemoryListResult {
@@ -41,16 +48,69 @@ export function parseMemoryResult(result: unknown): MemoryListResult {
     const pagePath = [raw.page_path, raw.pagePath, raw.path].find((v): v is string => typeof v === 'string');
     if (!pagePath) continue;
     const pick = (...keys: string[]) => keys.map((k) => raw[k]).find((v): v is string => typeof v === 'string');
+    const trust = pick('trust', 'trust_class');
     pages.push({
       pagePath,
-      title: pick('title', 'name'),
-      excerpt: pick('excerpt', 'snippet', 'summary', 'content'),
+      ...titleAndExcerpt(pagePath, pick('title', 'name'), pick('excerpt', 'snippet', 'summary', 'content', 'text')),
       updatedAt: pick('updated_at', 'updatedAt'),
       project: pick('project'),
+      kind: memoryKind(pagePath),
+      ...(trust && TRUSTS.has(trust) ? { trust: trust as MemoryTrust } : {}),
     });
   }
   const cursor = isPlainObject(result) && typeof result.cursor === 'string' ? result.cursor : null;
   return { pages, cursor };
+}
+
+const TRUSTS = new Set(['operator_authored', 'tool_result', 'model_generated']);
+
+/** Tarry writes conversations under `conversations/` and engine handoffs under `handoffs/`. */
+export function memoryKind(pagePath: string): MemoryKind {
+  const parts = pagePath.split('/');
+  if (parts.includes('conversations')) return 'conversation';
+  if (parts.includes('handoffs')) return 'handoff';
+  return 'note';
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", '#x27': "'" };
+
+/** Markdown → one line of plain text for a list row. */
+export function plainMemoryText(s: string): string {
+  return s
+    .replace(/&(amp|lt|gt|quot|apos|#39|#x27);/g, (m, k: string) => ENTITIES[k] ?? m)
+    // memory_query marks the matched words
+    .replace(/<\/?mark>/gi, '')
+    .replace(/^\s{0,3}(#{1,6}|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/(\*\*|__|`)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TITLE_MAX = 80;
+
+/**
+ * Pages Tarry wrote before it gave them an `# H1` are titled with their file name (a run id). Those get the first
+ * sentence of their text as the title instead, and the excerpt continues after it.
+ */
+function titleAndExcerpt(pagePath: string, rawTitle: string | undefined, rawExcerpt: string | undefined): { title?: string; excerpt?: string } {
+  const excerpt = rawExcerpt ? plainMemoryText(rawExcerpt) : '';
+  const stem = (pagePath.split('/').pop() ?? '').replace(/\.md$/i, '');
+  const title = rawTitle ? plainMemoryText(rawTitle) : '';
+  if (title && title !== stem && !RUN_ID.test(title)) {
+    // an excerpt that repeats the title adds nothing
+    const rest = excerpt.startsWith(title) ? excerpt.slice(title.length).trim() : excerpt;
+    return { title, ...(rest ? { excerpt: rest } : {}) };
+  }
+  if (!excerpt) return {};
+  const body = excerpt.replace(/^…\s*/, '');
+  const sentence = (/^(.+?[.!?。？！])(\s|$)/u.exec(body)?.[1] ?? body).trim();
+  if (sentence.length > TITLE_MAX) {
+    // too long for a title: show its start as the title and keep the whole text below it
+    return { title: `${sentence.slice(0, TITLE_MAX - 1).trimEnd()}…`, excerpt: body };
+  }
+  const rest = body.slice(sentence.length).trim();
+  return { title: sentence, ...(rest ? { excerpt: rest } : {}) };
 }
 
 export function createMemoryApi(ctx: ClientContext, jobs: JobsApi): MemoryApi {

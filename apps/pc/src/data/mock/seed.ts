@@ -159,11 +159,12 @@ export function seedDevices(now: Date, coreIsThis: boolean): Device[] {
 }
 
 export function seedMemories(now: Date): MemoryItem[] {
-  const mk = (n: number, title: string, content: string, project: string, trust: MemoryItem['trust'], hAgo: number): MemoryItem => ({
+  const mk = (n: number, title: string, content: string, project: string, trust: MemoryItem['trust'], hAgo: number, kind: MemoryItem['kind'] = 'note'): MemoryItem => ({
     id: `m-${n}`,
     title,
     content,
     project,
+    kind,
     trust,
     updatedAt: iso(addH(now, -hAgo)),
   });
@@ -173,5 +174,6 @@ export function seedMemories(now: Date): MemoryItem[] {
     mk(3, 'tarry 저장소 작업 메모', 'pnpm 워크스페이스. 테스트는 vitest, Rust는 cargo test. 커밋 메시지는 한글 가능.', 'tarry/tarry', 'tool_result', 8),
     mk(4, '북마크 분류 습관', '"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'tarry/assistant', 'model_generated', 120),
     mk(5, '선호하는 엔진', '코드 리뷰는 Claude Code, 빠른 질문은 Ollama를 즐겨 쓴다.', 'tarry/assistant', 'model_generated', 200),
+    mk(6, '내일 오전 일정 알려줘', '내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'assistant', 'operator_authored', 2, 'conversation'),
   ];
 }

@@ -2,13 +2,26 @@ import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { Badge, Banner, Button, ConfirmDialog, EmptyState, IconButton, PageHeader, SearchInput, Spinner, useToast } from '../../components/ui';
 import { useCoreStatus, useMemory } from '../../data/hooks';
+import type { IconName } from '../../components/Icon';
 import type { MemoryItem } from '../../data/ports';
-import { relativeDay } from '../../lib/format';
+import { formatWhenKo } from '../../lib/format';
 
-const TRUST: Record<MemoryItem['trust'], { label: string; tone: 'success' | 'info' | 'warning' }> = {
+const TRUST: Record<NonNullable<MemoryItem['trust']>, { label: string; tone: 'success' | 'info' | 'warning' }> = {
   operator_authored: { label: '내가 알려준 것', tone: 'success' },
   tool_result: { label: '도구 결과', tone: 'info' },
   model_generated: { label: 'AI가 정리', tone: 'warning' },
+};
+
+const KIND: Record<MemoryItem['kind'], { label: string; icon: IconName }> = {
+  conversation: { label: '대화', icon: 'chat' },
+  handoff: { label: '엔진 인수인계', icon: 'refresh' },
+  note: { label: '메모', icon: 'memory' },
+};
+
+/** `assistant` is the chat itself; other projects are workspace folders worth naming. */
+const projectLabel = (p: string) => {
+  const name = p.split('/').pop() ?? '';
+  return name && name !== 'assistant' ? name : null;
 };
 
 /** MEM-6: list / search / delete. Memory lives only on the Core PC, so offline = read disabled. */
@@ -52,23 +65,29 @@ export function MemoryScreen() {
             <EmptyState icon="memory" title={mem.query ? '검색 결과가 없어요' : '아직 기억한 게 없어요'} hint={mem.query ? '다른 단어로 찾아보세요.' : '대화하다가 "이건 기억해 줘"라고 말해 보세요.'} />
           ) : (
             <ul className="mem-list">
-              {mem.items.map((m) => (
-                <li key={m.id} className="mem card">
-                  <div className="mem-main">
-                    <div className="row">
-                      <Icon name="memory" size={16} />
-                      <h3>{m.title}</h3>
+              {mem.items.map((m) => {
+                const kind = KIND[m.kind];
+                const project = projectLabel(m.project);
+                const when = m.updatedAt ? formatWhenKo(m.updatedAt) : null;
+                // Tarry writes conversation records itself, so their trust class says nothing to the reader
+                const trust = m.trust && m.kind !== 'conversation' ? TRUST[m.trust] : null;
+                return (
+                  <li key={m.id} className="mem card">
+                    <span className="mem-icon" aria-hidden><Icon name={kind.icon} size={16} /></span>
+                    <div className="mem-main">
+                      <h3 className="mem-title">{m.title}</h3>
+                      {m.content && <p className="mem-content">{m.content}</p>}
+                      <div className="mem-meta small">
+                        <Badge>{kind.label}</Badge>
+                        {project && <Badge tone="info">{project}</Badge>}
+                        {trust && <Badge tone={trust.tone}>{trust.label}</Badge>}
+                        {when && <time className="muted" dateTime={m.updatedAt ?? undefined}>{when}</time>}
+                      </div>
                     </div>
-                    <p className="mem-content">{m.content}</p>
-                    <div className="row small">
-                      <Badge>{m.project}</Badge>
-                      <Badge tone={TRUST[m.trust].tone}>{TRUST[m.trust].label}</Badge>
-                      <span className="muted">{relativeDay(new Date(m.updatedAt))}</span>
-                    </div>
-                  </div>
-                  <IconButton icon="trash" label={`${m.title} 삭제`} onClick={() => setToDelete(m)} />
-                </li>
-              ))}
+                    <IconButton icon="trash" label={`${m.title} 삭제`} onClick={() => setToDelete(m)} />
+                  </li>
+                );
+              })}
             </ul>
           )
         )}
