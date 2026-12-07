@@ -30,6 +30,7 @@ function Section({ icon, title, desc, children, id }: { icon: IconName; title: s
 const NAV: { id: string; label: string }[] = [
   { id: 's-profile', label: '프로필' },
   { id: 's-devices', label: '기기' },
+  { id: 's-engine', label: 'AI 엔진' },
   { id: 's-core', label: 'Core PC' },
   { id: 's-notify', label: '알림' },
   { id: 's-keys', label: 'API 키' },
@@ -85,7 +86,7 @@ function EngineSection() {
     <div className="setting-row">
       <div className="grow">
         <strong>사용할 엔진</strong>
-        <p className="muted small">태리가 답할 때 쓰는 엔진이에요. 이 PC에 설치된 엔진만 보여요.</p>
+        <p className="muted small">이 PC에 설치된 엔진만 보여요.</p>
       </div>
       <Select aria-label="AI 엔진" className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
         {core.availableEngines.length === 0 && <option value="">설치된 엔진 없음</option>}
