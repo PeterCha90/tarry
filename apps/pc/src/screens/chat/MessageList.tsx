@@ -2,7 +2,6 @@ import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
-import { Avatar } from '../../components/ui';
 import type { ChatMessage, ToolCallSummary } from '../../data/ports';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { formatBytes, formatTime } from '../../lib/format';
@@ -40,14 +39,13 @@ function ToolCalls({ calls }: { calls: ToolCallSummary[] }) {
   );
 }
 
-const Bubble = memo(function Bubble({ m, agentName, presetId, imageUrl }: { m: ChatMessage; agentName: string; presetId?: string | null; imageUrl?: string | null }) {
+const Bubble = memo(function Bubble({ m, agentName }: { m: ChatMessage; agentName: string }) {
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
   const native = useNative();
   const { theme } = useTheme();
   return (
     <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}`} data-status={m.status}>
-      {!isUser && <Avatar presetId={presetId} imageUrl={imageUrl} size={32} />}
       <div className="msg-col">
         {!isUser && (
           <div className="msg-meta">
@@ -86,9 +84,11 @@ const Bubble = memo(function Bubble({ m, agentName, presetId, imageUrl }: { m: C
   );
 });
 
-export function MessageList({ messages, agentName, presetId, imageUrl }: { messages: ChatMessage[]; agentName: string; presetId?: string | null; imageUrl?: string | null }) {
+export function MessageList({ messages, agentName, onScrolled }: { messages: ChatMessage[]; agentName: string; /** true once the list is scrolled away from the top */ onScrolled?: (scrolled: boolean) => void }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const onScrolledRef = useRef(onScrolled);
+  onScrolledRef.current = onScrolled;
 
   const virt = useVirtualizer({
     count: messages.length,
@@ -112,6 +112,7 @@ export function MessageList({ messages, agentName, presetId, imageUrl }: { messa
     if (!el) return;
     const onScroll = () => {
       stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      onScrolledRef.current?.(el.scrollTop > 24);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
@@ -125,7 +126,7 @@ export function MessageList({ messages, agentName, presetId, imageUrl }: { messa
           if (!m) return null;
           return (
             <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
-              <Bubble m={m} agentName={agentName} presetId={presetId} imageUrl={imageUrl} />
+              <Bubble m={m} agentName={agentName} />
             </div>
           );
         })}

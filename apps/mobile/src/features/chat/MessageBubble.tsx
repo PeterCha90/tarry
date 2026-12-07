@@ -5,7 +5,6 @@ import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withDelay, with
 import { useTheme } from '@/theme';
 import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports';
 import { AppText, Icon } from '@/ui/primitives';
-import { AgentAvatar } from '@/ui/DogAvatar';
 import { formatBytes } from '@/native/filePicker';
 import { formatTime } from '@/lib/format';
 import { MarkdownText } from '@tarry/a2ui-native';
@@ -78,12 +77,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent }: { m
 
   return (
     <Animated.View entering={FadeInDown.duration(220)} style={[styles.row, mine ? styles.rowMine : styles.rowAgent]}>
-      {!mine ? (
-        <View style={{ marginRight: t.spacing.sm, marginTop: 2 }}>
-          <AgentAvatar presetId={agent.presetId} imageUrl={agent.imageUrl} size={32} />
-        </View>
-      ) : null}
-      <View style={{ maxWidth: '82%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
+      <View style={{ maxWidth: '86%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
         {!mine ? (
           <AppText variant="caption" tone="muted" weight="semibold" style={{ marginBottom: 3, marginLeft: 4 }}>
             {agent.name}

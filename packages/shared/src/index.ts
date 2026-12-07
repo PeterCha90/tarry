@@ -12,3 +12,4 @@ export * as tokens from './tokens/index.js';
 // from here because entities.ts already exports a compatible `Json`.
 export type { Database, Tables, TablesInsert, TablesUpdate, Enums, CompositeTypes } from './database.types.js';
 export { Constants as DatabaseConstants } from './database.types.js';
+export * from './dog-presets.js';
