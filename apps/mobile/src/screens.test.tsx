@@ -218,6 +218,7 @@ describe('calendar', () => {
     expect(await screen.findByTestId('month-grid')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('view-week'));
     expect(screen.getByTestId('week-strip')).toBeTruthy();
+    expect(screen.getAllByLabelText(/시 일정 추가$/).length).toBe(7 * 24);
     await fireEvent.press(screen.getByTestId('view-day'));
     expect(screen.queryByTestId('month-grid')).toBeNull();
   });
