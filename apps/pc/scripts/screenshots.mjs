@@ -96,6 +96,11 @@ await shot('chat-look-corner', `/chat?${IN}`, {}, async (page) => {
   await page.mouse.move(60, 780);
   await page.waitForTimeout(700);
 });
+// scrolled: the shrunken avatar moves into the middle of the header, off the messages
+await shot('chat-scrolled', `/chat?${IN}`, { height: 560 }, async (page) => {
+  await page.locator('.messages').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForTimeout(400);
+});
 await shot('chat-streaming', `/chat?signedIn=1&core=online&stream=60`, {}, async (page) => {
   await page.getByLabel('메시지 입력').fill('https://tauri.app 나중에 볼래');
   await page.getByRole('button', { name: '보내기' }).click();

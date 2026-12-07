@@ -57,3 +57,22 @@ export function tiltToward(centre: Point, pointer: Point | null, maxDeg = 7, max
   const ny = Math.max(-1, Math.min(1, (pointer.y - centre.y) / reachPx));
   return { rotX: -ny * maxDeg, rotY: nx * maxDeg, tx: nx * maxPx, ty: ny * maxPx };
 }
+
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * How far to move the shrunken floating avatar up so it sits in the middle of the chat header
+ * (instead of over the messages). 0 when the header has no free room in the middle, e.g. a narrow
+ * window where the title or the engine picker reaches the centre.
+ */
+export function headerLift(agent: Box, compactSize: number, head: Box, blockers: readonly Box[], gap = 12): number {
+  const cx = agent.left + agent.width / 2;
+  const half = compactSize / 2 + gap;
+  if (blockers.some((b) => b.width > 0 && b.left < cx + half && b.left + b.width > cx - half)) return 0;
+  return Math.round(head.top + head.height / 2 - (agent.top + compactSize / 2));
+}

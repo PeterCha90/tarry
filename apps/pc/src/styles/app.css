@@ -335,7 +335,9 @@
 /* ---- Floating agent (top centre of the chat pane; pupils follow the pointer) ---- */
 .floating-agent { position: absolute; top: 8px; left: 50%; z-index: 4; margin-left: -38px; pointer-events: none; }
 .fa-scale { transform-origin: 50% 0; transition: transform 240ms cubic-bezier(0.2, 0.8, 0.3, 1), opacity 240ms ease; }
-.floating-agent.is-compact .fa-scale { transform: scale(0.62); opacity: 0.88; }
+.floating-agent.is-compact .fa-scale { transform: translateY(var(--fa-lift, 0px)) scale(0.62); opacity: 0.88; }
+/* lifted into the empty middle of the chat header: nothing underneath, so no fading */
+.floating-agent.is-compact[data-lifted] .fa-scale { opacity: 1; }
 .fa-bob { animation: fa-bob 4.2s ease-in-out infinite; }
 .fa-body { position: relative; border-radius: 50%; overflow: hidden; pointer-events: auto; cursor: default; box-shadow: 0 0 0 3px var(--c-surface), var(--shadow-md); transform-origin: 50% 100%; }
 .fa-body.is-bouncing { animation: fa-bounce 420ms cubic-bezier(0.3, 0.7, 0.4, 1); }

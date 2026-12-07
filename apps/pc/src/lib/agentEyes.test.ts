@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DOG_PRESET_META } from '@tarry/shared';
-import { blinkScale, easeToward, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward } from './agentEyes';
+import { blinkScale, easeToward, headerLift, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward } from './agentEyes';
 
 describe('pupilBox', () => {
   it('centres a pupil on the eye fractions', () => {
@@ -83,5 +83,20 @@ describe('tiltToward', () => {
     expect(t.rotX).toBeCloseTo(7);
     expect(t.tx).toBeCloseTo(4);
     expect(t.ty).toBeCloseTo(-4);
+  });
+});
+
+describe('headerLift', () => {
+  const agent = { left: 462, top: 120, width: 76, height: 76 };
+  const head = { left: 260, top: 40, width: 480, height: 68 };
+  it('moves the compact avatar to the header centre', () => {
+    // compact 48px: centre at 120 + 24 -> header centre 74
+    expect(headerLift(agent, 48, head, [{ left: 288, top: 52, width: 150, height: 40 }])).toBe(-70);
+  });
+  it('stays put when the title reaches the middle', () => {
+    expect(headerLift(agent, 48, head, [{ left: 288, top: 52, width: 230, height: 40 }])).toBe(0);
+  });
+  it('ignores empty boxes', () => {
+    expect(headerLift(agent, 48, head, [{ left: 480, top: 52, width: 0, height: 0 }])).toBe(-70);
   });
 });

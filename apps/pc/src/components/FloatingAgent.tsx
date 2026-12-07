@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_DOG_ID, dogById } from '../assets/dogs';
-import { blinkScale, easeToward, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward, type Point } from '../lib/agentEyes';
+import { blinkScale, easeToward, headerLift, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward, type Box, type Point } from '../lib/agentEyes';
+
+/** Must match `.floating-agent.is-compact .fa-scale` in app.css. */
+const COMPACT_SCALE = 0.62;
+
+function textBox(el: Element): Box {
+  // a block element spans the whole row; measure its text instead
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getBoundingClientRect();
+}
 
 interface Props {
   name: string;
@@ -27,6 +37,32 @@ export function FloatingAgent({ name, presetId, imageUrl, compact = false, size 
   const photoRef = useRef<HTMLDivElement>(null);
   const pupilRefs = useRef<(HTMLSpanElement | null)[]>([null, null]);
   const [bouncing, setBouncing] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Scrolled: shrink into the empty middle of the chat header so it never sits on top of messages.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const head = root?.closest('.chat-pane')?.querySelector<HTMLElement>('.chat-head');
+    if (!root) return;
+    const place = () => {
+      const lift = compact && head
+        ? headerLift(
+            root.getBoundingClientRect(),
+            size * COMPACT_SCALE,
+            head.getBoundingClientRect(),
+            [...head.querySelectorAll('h2, p')].map(textBox).concat([...head.querySelectorAll('.engine-picker')].map((e) => e.getBoundingClientRect())),
+          )
+        : 0;
+      root.style.setProperty('--fa-lift', `${lift}px`);
+      if (lift) root.dataset.lifted = '';
+      else delete root.dataset.lifted;
+    };
+    place();
+    if (!compact || !head || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(place);
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [compact, size]);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -133,7 +169,7 @@ export function FloatingAgent({ name, presetId, imageUrl, compact = false, size 
   }, [eyes, size]);
 
   return (
-    <div className={`floating-agent${compact ? ' is-compact' : ''}`} role="img" aria-label={name}>
+    <div ref={rootRef} className={`floating-agent${compact ? ' is-compact' : ''}`} role="img" aria-label={name}>
       <div className="fa-scale">
         <div className="fa-bob">
           <div
