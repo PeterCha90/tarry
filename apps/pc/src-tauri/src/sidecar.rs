@@ -170,6 +170,14 @@ impl RuntimeManager {
         let spawned = app
             .shell()
             .sidecar(SIDECAR_NAME)
+            // GUI launches (Dock, Finder, login items) get a bare PATH; give the runtime the same
+            // search dirs engine detection uses, or it cannot find `claude` / `codex` in ~/.local/bin etc.
+            .map(|cmd| {
+                cmd.env(
+                    "PATH",
+                    crate::engines::search_path(std::env::var_os("PATH"), std::env::var_os("HOME").map(std::path::PathBuf::from)),
+                )
+            })
             .and_then(|cmd| cmd.spawn());
         let (mut rx, mut child) = match spawned {
             Ok(v) => v,

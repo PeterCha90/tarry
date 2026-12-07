@@ -131,6 +131,10 @@
 .bubble { padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 23px; }
 .bubble-user { background: var(--c-primary); color: var(--c-primary-text); border-bottom-right-radius: 6px; }
 .bubble-agent { background: var(--c-surface); border: 1px solid var(--c-border); border-top-left-radius: 6px; box-shadow: var(--shadow-sm); }
+/* agent replies are Markdown: block elements bring their own spacing, so drop pre-wrap and trim the outer margins */
+.bubble-agent .a2-markdown { white-space: normal; }
+.bubble-agent .a2-markdown > :first-child { margin-top: 0; }
+.bubble-agent .a2-markdown > :last-child { margin-bottom: 0; }
 .caret { display: inline-block; width: 7px; height: 16px; margin-left: 2px; vertical-align: -2px; background: var(--c-primary); border-radius: 2px; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .typing { display: inline-flex; gap: 4px; align-items: center; height: 18px; }

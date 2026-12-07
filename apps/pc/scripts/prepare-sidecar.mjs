@@ -83,3 +83,12 @@ if (existsSync(built)) {
   console.warn('[prepare-sidecar] no runtime binary: falling back to the placeholder (ensure-sidecars)');
   execSync('node scripts/ensure-sidecars.mjs', { cwd: join(here, '..'), stdio: 'inherit' });
 }
+
+// ai-memory (optional memory sidecar): pinned, checksum-verified release next to the runtime.
+// A failed download keeps the build going; the app then reports memory as unavailable.
+try {
+  execSync('node scripts/fetch-ai-memory.mjs', { cwd: join(here, '..'), stdio: 'inherit' });
+} catch {
+  console.warn('[prepare-sidecar] ai-memory fetch failed; falling back to the placeholder (ensure-sidecars)');
+  execSync('node scripts/ensure-sidecars.mjs', { cwd: join(here, '..'), stdio: 'inherit' });
+}

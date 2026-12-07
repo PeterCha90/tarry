@@ -276,6 +276,11 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     settings,
     getDeviceId: () => deviceId.getSnapshot(),
     ...(env.ollamaModel ? { ollamaModel: env.ollamaModel } : {}),
+    // read lazily: devicesQ is created below and only consulted when the runtime starts
+    memoryWanted: () => {
+      const id = deviceId.getSnapshot();
+      return (devicesQ.getSnapshot().data ?? []).some((d) => d.id === id && d.memory_enabled === true);
+    },
     onRevoked: () => {
       persistDeviceId(storage, deviceId, null);
       void qc.invalidateQueries({ queryKey: qk.devices });
@@ -380,6 +385,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return ids;
   };
 
+  let ensuringConversation: Promise<Conversation> | null = null;
   const chat: TarryClient['chat'] = {
     conversations,
     messages: messagesStore,
@@ -387,6 +393,20 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       const c = await sdk.chat.createConversation(title ?? null);
       await invalidate(qk.conversations);
       return c;
+    },
+    ensureConversation(preferId) {
+      // one in flight at a time: remounts / strict-mode effects must not create several empty conversations
+      ensuringConversation ??= (async () => {
+        const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: () => sdk.chat.listConversations(), staleTime: 0 });
+        const found = (preferId ? list.find((c) => c.id === preferId) : undefined) ?? list[0];
+        if (found) return found;
+        const c = await sdk.chat.createConversation(null);
+        await invalidate(qk.conversations);
+        return c;
+      })().finally(() => {
+        ensuringConversation = null;
+      });
+      return ensuringConversation;
     },
     async deleteConversation(id) {
       await sdk.chat.deleteConversation(id);

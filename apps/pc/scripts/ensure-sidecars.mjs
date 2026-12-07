@@ -25,10 +25,12 @@ if (triple.includes('windows')) {
     console.warn(`[ensure-sidecars] ${exe} missing: build @tarry/runtime for Windows first.`);
   }
 } else {
-  const target = join(root, `tarry-runtime-${triple}`);
-  if (!existsSync(target)) {
-    copyFileSync(join(root, 'tarry-runtime-placeholder.sh'), target);
-    chmodSync(target, 0o755);
-    console.log(`[ensure-sidecars] created placeholder ${target}`);
+  for (const name of ['tarry-runtime', 'ai-memory']) {
+    const target = join(root, `${name}-${triple}`);
+    if (!existsSync(target)) {
+      copyFileSync(join(root, `${name}-placeholder.sh`), target);
+      chmodSync(target, 0o755);
+      console.log(`[ensure-sidecars] created placeholder ${target}`);
+    }
   }
 }

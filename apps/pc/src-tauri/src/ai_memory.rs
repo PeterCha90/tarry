@@ -97,15 +97,15 @@ pub fn find_binary(
     which::which_in("ai-memory", Some(path), cwd).ok()
 }
 
+/// Verified against ai-memory 3.7.3: `serve` has no `--host`/`--port`, only `--bind <addr:port>`.
+/// The bearer token comes from the `AI_MEMORY_AUTH_TOKEN` env var (see `start`).
 pub fn build_args(port: u16, data_dir: &Path) -> Vec<String> {
     vec![
         "serve".into(),
         "--transport".into(),
         "http".into(),
-        "--host".into(),
-        "127.0.0.1".into(),
-        "--port".into(),
-        port.to_string(),
+        "--bind".into(),
+        format!("127.0.0.1:{port}"),
         "--data-dir".into(),
         data_dir.display().to_string(),
     ]
@@ -218,8 +218,8 @@ impl MemoryManager {
 
         let spawn = Command::new(&bin)
             .args(build_args(port, &data_dir))
-            .env("AI_MEMORY_TOKEN", &token)
-            .env("AI_MEMORY_BEARER_TOKEN", &token)
+            .env("AI_MEMORY_AUTH_TOKEN", &token)
+            .env("AI_MEMORY_DATA_DIR", &data_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -344,10 +344,10 @@ mod tests {
     #[test]
     fn args_bind_loopback_only() {
         let args = build_args(4242, Path::new("/tmp/d"));
-        let i = args.iter().position(|a| a == "--host").unwrap();
-        assert_eq!(args[i + 1], "127.0.0.1");
-        assert!(args.contains(&"4242".to_string()));
-        assert!(!args.iter().any(|a| a == "0.0.0.0"));
+        let i = args.iter().position(|a| a == "--bind").unwrap();
+        assert_eq!(args[i + 1], "127.0.0.1:4242");
+        assert!(!args.iter().any(|a| a == "--host" || a == "--port"));
+        assert!(!args.iter().any(|a| a.contains("0.0.0.0")));
     }
 
     #[test]

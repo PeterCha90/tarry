@@ -3,3 +3,4 @@
 /binaries/tarry-runtime-*
 !/binaries/tarry-runtime-placeholder.sh
 /binaries/ai-memory-*
+!/binaries/ai-memory-placeholder.sh

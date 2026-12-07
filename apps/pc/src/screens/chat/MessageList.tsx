@@ -7,6 +7,9 @@ import type { ChatMessage, ToolCallSummary } from '../../data/ports';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { formatBytes, formatTime } from '../../lib/format';
 import type { Engine } from '@tarry/shared';
+import { MarkdownText } from '@tarry/a2ui-react';
+import { useNative } from '../../data/provider';
+import { useTheme } from '../../theme/ThemeProvider';
 
 const FALLBACK_HEIGHT = 640;
 const FALLBACK_WIDTH = 760;
@@ -40,6 +43,8 @@ function ToolCalls({ calls }: { calls: ToolCallSummary[] }) {
 const Bubble = memo(function Bubble({ m, agentName, presetId, imageUrl }: { m: ChatMessage; agentName: string; presetId?: string | null; imageUrl?: string | null }) {
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
+  const native = useNative();
+  const { theme } = useTheme();
   return (
     <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}`} data-status={m.status}>
       {!isUser && <Avatar presetId={presetId} imageUrl={imageUrl} size={32} />}
@@ -53,7 +58,13 @@ const Bubble = memo(function Bubble({ m, agentName, presetId, imageUrl }: { m: C
         {!isUser && <ToolCalls calls={m.toolCalls} />}
         {(m.content || streaming || isUser) && (
           <div className={`bubble ${isUser ? 'bubble-user' : 'bubble-agent'}${streaming ? ' bubble-streaming' : ''}`}>
-            {m.content || (streaming ? <span className="typing" aria-label="입력 중"><i /><i /><i /></span> : null)}
+            {m.content
+              ? isUser
+                ? m.content
+                : <MarkdownText content={m.content} theme={theme} onOpenUrl={(url) => void native.openExternal(url)} />
+              : streaming
+                ? <span className="typing" aria-label="입력 중"><i /><i /><i /></span>
+                : null}
             {streaming && m.content && <span className="caret" aria-hidden="true" />}
           </div>
         )}
