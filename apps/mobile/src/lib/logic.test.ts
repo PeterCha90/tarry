@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
 import { DOG_ART, dogArtById } from '@/assets/dogArt';
-import { formatAgo, formatDue, formatEventRange, formatTime, hostOf, isUrl } from './format';
+import { formatAgo, formatDue, formatEventRange, formatTime, formatWhen, hostOf, isUrl } from './format';
 import { planMessage } from './planMessage';
 import { visibleTodos, dueState } from '@/features/todo/todoLogic';
 import { visibleBookmarks } from '@/features/bookmark/bookmarkLogic';
@@ -32,6 +32,15 @@ describe('format', () => {
     expect(isUrl('https://a.co/x')).toBe(true);
     expect(isUrl('hello')).toBe(false);
     expect(formatAgo(new Date(NOW - 5 * 60_000).toISOString(), NOW)).toBe('5분 전');
+  });
+  it('dates memories, with the year only when it differs', () => {
+    expect(formatWhen(new Date(2026, 11, 5, 8, 15).toISOString(), NOW)).toBe('오늘 오전 8:15');
+    expect(formatWhen(new Date(2026, 11, 4, 16, 45).toISOString(), NOW)).toBe('어제 오후 4:45');
+    expect(formatWhen(new Date(2026, 10, 30, 9, 0).toISOString(), NOW)).toBe('11월 30일 (월) 오전 9:00');
+    expect(formatWhen(new Date(2025, 11, 31, 9, 0).toISOString(), NOW)).toBe('2025년 12월 31일 (수)');
+    expect(formatWhen('', NOW)).toBeNull();
+    expect(formatWhen(null, NOW)).toBeNull();
+    expect(formatWhen('not a date', NOW)).toBeNull();
   });
 });
 

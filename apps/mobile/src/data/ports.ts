@@ -324,7 +324,10 @@ export interface MemoryItem {
   title: string;
   snippet: string;
   project: string;
-  updatedAt: string;
+  /** Tarry's own chat records, engine handoffs, or anything else ai-memory holds. */
+  kind: 'conversation' | 'handoff' | 'note';
+  /** null when ai-memory did not say (search hits outside the recent window). */
+  updatedAt: string | null;
 }
 
 export interface MemoryState {

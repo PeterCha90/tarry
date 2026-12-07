@@ -76,7 +76,8 @@ export function formatWhen(iso: string, now: Date = new Date()): string | null {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
   if (d.getFullYear() !== now.getFullYear()) {
-    return currentLanguage() === 'ko' ? `${d.getFullYear()}년 ${formatDate(d)}` : `${formatDate(d)}, ${d.getFullYear()}`;
+    if (currentLanguage() === 'ko') return `${d.getFullYear()}년 ${formatDate(d)}`;
+    return new Intl.DateTimeFormat(intlLocale(), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(d);
   }
   return `${relativeDay(d, now)} ${formatTime(d)}`;
 }

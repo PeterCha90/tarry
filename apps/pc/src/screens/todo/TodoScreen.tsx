@@ -123,10 +123,10 @@ export function TodoScreen() {
             )}
 
             {paged.pageCount > 1 && (
-              <nav className="paper-pager" aria-label={t('todo.pager')}>
-                <IconButton icon="chevron-left" label={t('todo.prevPage')} size={16} disabled={paged.page === 0} onClick={() => goPage(paged.page - 1)} />
+              <nav className="paper-pager" aria-label={t('todo.pages')}>
+                <IconButton icon="chevron-left" label={t('todo.pagePrev')} size={16} disabled={paged.page === 0} onClick={() => goPage(paged.page - 1)} />
                 <span className="paper-pager-count" aria-live="polite">{paged.page + 1} / {paged.pageCount}</span>
-                <IconButton icon="chevron-right" label={t('todo.nextPage')} size={16} disabled={paged.page >= paged.pageCount - 1} onClick={() => goPage(paged.page + 1)} />
+                <IconButton icon="chevron-right" label={t('todo.pageNext')} size={16} disabled={paged.page >= paged.pageCount - 1} onClick={() => goPage(paged.page + 1)} />
               </nav>
             )}
           </div>
