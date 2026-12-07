@@ -48,7 +48,7 @@ export function SettingsScreen() {
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
     <div className="page">
-      <PageHeader title="설정" subtitle="비서와 기기를 내 방식대로 맞춰요" />
+      <PageHeader title="설정" />
       <div className="settings">
         <nav className="settings-nav" aria-label="설정 바로가기">
           {NAV.map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{n.label}</button>)}

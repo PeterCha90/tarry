@@ -70,7 +70,7 @@ export function BookmarkScreen() {
 
   return (
     <div className="page">
-      <PageHeader title="Bookmark" subtitle="나중에 볼 링크를 태리가 정리해 둬요" actions={<Button icon="folder" onClick={() => setCatsOpen(true)}>카테고리</Button>} />
+      <PageHeader title="Bookmark" actions={<Button icon="folder" onClick={() => setCatsOpen(true)}>카테고리</Button>} />
 
       <div className="toolbar">
         <div className="grow"><Tabs label="북마크 카테고리" items={tabs} value={tab} onChange={setTab} /></div>
