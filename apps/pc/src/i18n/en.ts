@@ -238,18 +238,6 @@ export const en: Messages = {
     unlinkTitle: 'Unlink this device?',
     unlinked: 'Device unlinked',
   },
-  dogs: {
-    beagle: 'Beagle',
-    collie: 'Border Collie',
-    corgi: 'Corgi',
-    dachshund: 'Dachshund',
-    dalmatian: 'Dalmatian',
-    golden: 'Golden Retriever',
-    husky: 'Husky',
-    poodle: 'Poodle',
-    pug: 'Pug',
-    shiba: 'Shiba Inu',
-  },
   engineKey: {
     deleted: 'API key deleted',
     inKeychain: 'Saved in keychain',

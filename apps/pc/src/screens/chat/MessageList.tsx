@@ -129,7 +129,7 @@ function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; w
 }
 
 const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; agentName: string; onEdit?: (id: string, text: string) => Promise<void> }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
   const native = useNative();
@@ -184,7 +184,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit }: { m: ChatMessage; 
             {m.content
               ? isUser
                 ? m.content
-                : <MarkdownText content={m.content} theme={theme} onOpenUrl={(url) => void native.openExternal(url)} />
+                : <MarkdownText content={m.content} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} onOpenUrl={(url) => void native.openExternal(url)} />
               : streaming
                 ? <span className="typing" aria-label={t('chat.typing')}><i /><i /><i /></span>
                 : null}

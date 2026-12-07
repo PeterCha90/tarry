@@ -237,18 +237,6 @@ export const ko = {
     unlinkTitle: '기기 연동을 해제할까요?',
     unlinked: '기기 연동을 해제했어요',
   },
-  dogs: {
-    beagle: '비글',
-    collie: '보더 콜리',
-    corgi: '코기',
-    dachshund: '닥스훈트',
-    dalmatian: '달마시안',
-    golden: '골든 리트리버',
-    husky: '허스키',
-    poodle: '푸들',
-    pug: '퍼그',
-    shiba: '시바',
-  },
   engineKey: {
     deleted: 'API 키를 삭제했어요',
     inKeychain: '키체인에 저장됨',

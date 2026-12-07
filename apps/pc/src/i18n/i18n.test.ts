@@ -117,13 +117,13 @@ describe('localized helpers', () => {
     expect(toolStepsView({ toolCalls: calls(3, 1), content: 'a', status: 'complete' }).label).toBe('3 steps · 1 failed');
   });
 
-  it('shared text wrapper: Korean from @tarry/shared, English locally', async () => {
+  it('shared text wrapper follows the UI language', async () => {
     expect(remainingText(90 * 60_000, 'due')).toBe('1시간 30분 뒤 마감이에요');
     expect(offsetLabel(0)).toBe('정각');
     expect(offsetLabel(120)).toBe('2시간 전');
     await applyLanguage('en', false);
-    expect(remainingText(90 * 60_000, 'due')).toBe('Due in 1 hr 30 min');
-    expect(remainingText(30 * 60_000, 'start')).toBe('Starts in 30 min');
+    expect(remainingText(90 * 60_000, 'due')).toBe('Due in 1 hour 30 minutes');
+    expect(remainingText(30 * 60_000, 'start')).toBe('Starts in 30 minutes');
     expect(remainingText(0, 'due')).toBe('Already past due');
     expect(offsetLabel(0)).toBe('At time');
     expect(offsetLabel(1440)).toBe('1 day before');
