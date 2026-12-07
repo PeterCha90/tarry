@@ -100,4 +100,19 @@ describe('account file key', () => {
     // sanity: the RN provider is the one in use on the phone
     expect(createReactNativeCryptoProvider().subtle).toBeDefined();
   });
+  it('sends the retain header only for uploads that ask for it (메모장)', async () => {
+    const key = generateKey();
+    const { auth } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });
+    const seen: Array<Record<string, string>> = [];
+    const fetchStub = (async (_url: string, init?: { headers?: Record<string, string> | Headers }) => {
+      const h = init?.headers;
+      seen.push(h instanceof Headers ? Object.fromEntries(h.entries()) : Object.fromEntries(Object.entries(h ?? {}).map(([k, v]) => [k.toLowerCase(), v])));
+      return new Response(JSON.stringify({ id: 't1', size: 1, expires_at: new Date().toISOString() }), { status: 201, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    const { relay } = createRelayFiles({ baseUrl: 'http://relay.test', getToken: async () => 'tok', getFileKey: createAccountFileKey(auth), fetch: fetchStub });
+    await relay.upload({ data: new Uint8Array([1]), fileName: 'a.txt', retain: true });
+    await relay.upload({ data: new Uint8Array([1]), fileName: 'b.txt' });
+    expect(seen[0]?.['x-tarry-retain']).toBe('1');
+    expect(seen[1]?.['x-tarry-retain']).toBeUndefined();
+  });
 });

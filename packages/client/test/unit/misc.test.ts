@@ -202,6 +202,15 @@ describe('files', () => {
     await expect(api.send({ data: { arrayBuffer: async () => new ArrayBuffer(0), size: MAX_FILE_BYTES + 1 }, fileName: 'big' })).rejects.toMatchObject({ code: 'file_too_large' });
   });
 
+  it('send passes retain to the relay only when asked (메모장 files stay until the TTL)', async () => {
+    const r = relay();
+    const api = createFilesApi(makeCtx(fakeSupabase(), { relay: r }));
+    await api.send({ data: new Uint8Array(1), fileName: 'n.md', retain: true });
+    expect(r.upload).toHaveBeenLastCalledWith(expect.objectContaining({ retain: true }));
+    await api.send({ data: new Uint8Array(1), fileName: 'n.md' });
+    expect(r.upload.mock.calls.at(-1)?.[0]).not.toHaveProperty('retain');
+  });
+
   it('send without a relay reports relay_unavailable', async () => {
     const api = createFilesApi(makeCtx(fakeSupabase(), { relay: null }));
     await expect(api.send({ data: new Uint8Array(1), fileName: 'x' })).rejects.toMatchObject({ code: 'relay_unavailable' });

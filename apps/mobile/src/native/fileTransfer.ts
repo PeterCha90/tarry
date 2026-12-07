@@ -93,10 +93,10 @@ const toBytes = async (data: RelayUploadInput['data']): Promise<Uint8Array> => {
 export function createRelayFiles(options: RelayFilesOptions): { relay: ClientRelay; raw: RelayClient } {
   const raw = new RelayClient({ baseUrl: options.baseUrl, getToken: options.getToken, ...(options.fetch ? { fetch: options.fetch } : {}) });
   const relay: ClientRelay = {
-    async upload({ data, fileName, mimeType }) {
+    async upload({ data, fileName, mimeType, retain }) {
       const key = await options.getFileKey();
       const sealed = await encryptBytes(key, await toBytes(data), { provider });
-      const info = await raw.uploadFile(sealed, { fileName, ...(mimeType ? { mimeType } : {}) });
+      const info = await raw.uploadFile(sealed, { fileName, ...(mimeType ? { mimeType } : {}), ...(retain ? { retain: true } : {}) });
       return { id: info.id };
     },
     async download(transferId) {

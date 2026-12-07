@@ -9,6 +9,8 @@ export interface SendFileInput {
   data: BinaryLike;
   fileName: string;
   mimeType?: string;
+  /** Keep the file downloadable until the relay's 72 h TTL (메모장), instead of deleting it once all devices got it. */
+  retain?: boolean;
 }
 
 export interface FileReceipt {
@@ -62,6 +64,7 @@ export function createFilesApi(ctx: ClientContext): FilesApi {
         data: input.data,
         fileName: input.fileName,
         ...(input.mimeType ? { mimeType: input.mimeType } : {}),
+        ...(input.retain ? { retain: true } : {}),
         ...(key?.deviceId ? { uploaderDeviceId: key.deviceId } : {}),
       };
       try {

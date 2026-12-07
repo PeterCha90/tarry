@@ -37,6 +37,8 @@ export interface RelayUploadInput {
   mimeType?: string;
   /** Device that uploads (so the relay can exclude it from the ACK set). */
   uploaderDeviceId?: string;
+  /** Keep the file on the relay until its TTL even after every device downloaded it (메모장 attachments). */
+  retain?: boolean;
 }
 
 export interface RelayTransfer {
