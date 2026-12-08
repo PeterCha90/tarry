@@ -19,6 +19,7 @@ import { SessionStore } from '../sessions.js';
 import type { Sb } from '../supabase.js';
 import { systemTimezone } from '../time.js';
 import { ConfirmBroker, RenderSession } from '../tools/render.js';
+import type { Catalog } from '../catalog/registry.js';
 import type { ToolContext } from '../tools/types.js';
 import { resolveWorkspace, WorkspaceError } from '../workspace.js';
 import { JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
@@ -36,6 +37,7 @@ export interface ProcessorDeps {
   memory: MemoryService;
   sessions: SessionStore;
   confirm: ConfirmBroker;
+  catalog: Catalog;
   fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   now?: () => Date;
   confirmTimeoutMs?: number;
@@ -356,6 +358,7 @@ export class JobProcessor {
       signal,
       render,
       confirm: this.d.confirm,
+      catalog: this.d.catalog,
       fetchOg: this.d.fetchOg,
       confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
       lang,
