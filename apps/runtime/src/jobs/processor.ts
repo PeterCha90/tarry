@@ -19,6 +19,7 @@ import { SessionStore } from '../sessions.js';
 import type { Sb } from '../supabase.js';
 import { systemTimezone } from '../time.js';
 import { ConfirmBroker, RenderSession } from '../tools/render.js';
+import { NO_CAPABILITIES, type RunCapabilities } from '../catalog/active.js';
 import type { Catalog } from '../catalog/registry.js';
 import type { ToolContext } from '../tools/types.js';
 import { resolveWorkspace, WorkspaceError } from '../workspace.js';
@@ -414,6 +415,16 @@ export class JobProcessor {
     }
   }
 
+  /** A registry problem never fails a chat run: it goes ahead without skills or MCP servers. */
+  private async prepareCapabilities(): Promise<RunCapabilities> {
+    try {
+      return await this.d.catalog.prepareRun();
+    } catch (e) {
+      this.d.log.warn('could not prepare skills and MCP servers for this run', { error: errMessage(e) });
+      return NO_CAPABILITIES;
+    }
+  }
+
   private async engineTurn(a: {
     v: VerifiedJob;
     p: ChatPayload;
@@ -455,6 +466,7 @@ export class JobProcessor {
     const sessionId = convId ? this.d.sessions.sessionFor(convId, a.engine, a.ws.cwd) : null;
     const agentName = await this.agentName(a.lang);
     const now = this.now();
+    const capabilities = await this.prepareCapabilities();
     const systemPrompt = buildSystemPrompt({
       agentName,
       now,
@@ -462,6 +474,8 @@ export class JobProcessor {
       workspaceName: a.ws.name,
       memoryEnabled: useMemory,
       lang: a.lang,
+      ...(a.engine === 'ollama' ? { skills: capabilities.skills } : {}),
+      egoHint: !capabilities.egoBrowser && a.v.deviceId === this.d.deviceId,
     });
     // the name and the clock also ride with the message: a resumed session never sees a new system prompt
     const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });
@@ -469,7 +483,7 @@ export class JobProcessor {
 
     const res = await this.d.engines.run(
       a.engine,
-      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang },
+      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang, capabilities },
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);

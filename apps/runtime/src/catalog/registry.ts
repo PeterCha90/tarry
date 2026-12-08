@@ -11,6 +11,7 @@ import type {
 } from '@tarry/shared';
 import { errMessage, type Logger } from '../log.js';
 import { codexSupports } from '../engines/codexConfig.js';
+import { buildPluginRoot, type RunCapabilities, type RunSkill } from './active.js';
 import { detectEgo, EGO_SKILL_NAME, findMcp, findSkills } from './discover.js';
 import { defaultDownload, githubOrigin, parseGithubSource, stageGithubSkill } from './github.js';
 import { parseSkillMd } from './skillmd.js';
@@ -55,6 +56,7 @@ export class Catalog {
   // Replaced wholesale (never cleared) so a sync skillDir() never sees a half-built map.
   private egoDirs = new Map<string, string>();
   private egoLoaded = false;
+  private egoChecked = false;
 
   constructor(private readonly o: CatalogOptions) {}
 
@@ -63,21 +65,48 @@ export class Catalog {
   list(): Promise<CatalogView> {
     return this.serialize(async () => {
       const reg = await this.load();
-      if (!reg.skills[EGO_SKILL_NAME] && !reg.egoDismissed) {
-        const ego = await detectEgo(this.o.homeDir, this.o.pathEnv ?? process.env.PATH);
-        if (ego) {
-          reg.skills[EGO_SKILL_NAME] = { enabled: true, source: 'ego', origin: ego.dir, installedAt: new Date().toISOString() };
-          this.rememberEgo(reg);
-          await this.save(reg);
-          this.notify();
-        }
-      }
+      await this.autoAddEgo(reg);
       const found = await this.findElsewhere(reg);
       return {
         skills: await Promise.all(Object.entries(reg.skills).map(([name, e]) => this.skillView(name, e))),
         mcp: Object.entries(reg.mcp).map(([name, e]) => mcpView(name, e)),
         found,
         builtin: [],
+      };
+    });
+  }
+
+  /**
+   * What the next engine run may use. Reads only the registry and the enabled skills' SKILL.md files (no
+   * scan of the PC), so it is cheap enough to call before every run.
+   */
+  prepareRun(): Promise<RunCapabilities> {
+    return this.serialize(async () => {
+      const reg = await this.load();
+      // One PATH scan per Catalog instance: list() repeats it, a chat run must not.
+      if (!this.egoChecked) {
+        await this.autoAddEgo(reg).catch((e) => this.o.log.warn('ego detection failed', { error: errMessage(e) }));
+      }
+      const skills: RunSkill[] = [];
+      for (const [name, e] of Object.entries(reg.skills)) {
+        if (!e.enabled || !NAME_RE.test(name)) continue;
+        const dir = this.skillDir(name);
+        try {
+          const md = parseSkillMd(await readFile(join(dir, 'SKILL.md'), 'utf8'));
+          skills.push({ name, description: md.description, dir });
+        } catch {
+          // folder gone or SKILL.md unreadable: list() reports it as missing, the run just goes without it
+        }
+      }
+      const mcpServers: Record<string, McpServerSpec> = {};
+      for (const [name, { enabled, source: _s, installedAt: _i, ...spec }] of Object.entries(reg.mcp)) {
+        if (enabled && name !== RESERVED_MCP) mcpServers[name] = spec as McpServerSpec;
+      }
+      return {
+        pluginRoot: await buildPluginRoot(this.o.stateDir, skills, this.o.log),
+        skills,
+        mcpServers,
+        egoBrowser: skills.some((s) => s.name === EGO_SKILL_NAME),
       };
     });
   }
@@ -260,6 +289,18 @@ export class Catalog {
     } catch {
       // Missing or broken file means no ego entries; load() deals with a broken file later.
     }
+  }
+
+  /** Adds the ego skill to the registry when it is installed and the user has not removed it. */
+  private async autoAddEgo(reg: Registry): Promise<void> {
+    this.egoChecked = true;
+    if (reg.skills[EGO_SKILL_NAME] || reg.egoDismissed) return;
+    const ego = await detectEgo(this.o.homeDir, this.o.pathEnv ?? process.env.PATH);
+    if (!ego) return;
+    reg.skills[EGO_SKILL_NAME] = { enabled: true, source: 'ego', origin: ego.dir, installedAt: new Date().toISOString() };
+    this.rememberEgo(reg);
+    await this.save(reg);
+    this.notify();
   }
 
   private rememberEgo(reg: Registry): void {
