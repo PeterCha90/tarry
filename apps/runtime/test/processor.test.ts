@@ -730,4 +730,63 @@ describe('메모장 (notes conversation) is never answered or retitled', () => {
   });
 });
 
+describe('slash commands in chat', () => {
+  const enabledPdf = (): Catalog =>
+    ({
+      prepareRun: async () => ({ pluginRoot: '/p', skills: [{ name: 'pdf', description: 'PDFs', dir: '/s/pdf' }], mcpServers: {}, egoBrowser: false }),
+      list: async () => ({ skills: [], mcp: [], found: { skills: [], mcp: [] }, builtin: [] }),
+    }) as unknown as Catalog;
+
+  it('answers /mcp without an engine', async () => {
+    const t = await setup({ engines: [] });
+    const out = await t.proc.handle(job(t.db, 'chat', { prompt: ' /MCP ' }, { conversation: 'c1' }), sig);
+    const msg = agentMsg(t.db)[0]!;
+    expect(msg.status).toBe('complete');
+    expect(msg.content).toContain('MCP 서버');
+    expect(msg.content).toContain('- tarry · 기본 제공 · 도구 ');
+    expect(msg.engine).toBeNull();
+    expect((out as any).result.intent).toBe('command');
+    expect(types(t.envelopes)).toContain('RUN_FINISHED');
+  });
+
+  it('never calls an engine for /mcp', async () => {
+    const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('x'));
+    const t = await setup({ engines: [claude] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '/mcp' }, { conversation: 'c1' }), sig);
+    expect(claude.calls).toHaveLength(0);
+  });
+
+  it('keeps /mcp out of engine history', async () => {
+    const ollama = new FakeEngine('ollama', (_i, s) => s.appendText('ok'));
+    const t = await setup({ engines: [ollama] });
+    const at = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
+    t.db.seed('messages', [
+      { id: randomUUID(), user_id: USER, conversation_id: 'c1', role: 'user', content: '/mcp', status: 'complete', created_at: at(-9000) },
+      { id: randomUUID(), user_id: USER, conversation_id: 'c1', role: 'agent', content: 'MCP 서버\n- tarry · 기본 제공 · 도구 9개', status: 'complete', created_at: at(-8000) },
+      { id: randomUUID(), user_id: USER, conversation_id: 'c1', role: 'user', content: 'hi', status: 'complete', created_at: at(-7000) },
+    ]);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'next' }, { conversation: 'c1' }), sig);
+    expect(ollama.calls[0]!.history).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it('rewrites /<skill> for the engine and keeps the typed text in memory', async () => {
+    const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('done'));
+    const t = await setup({ engines: [claude], memory: true, catalog: enabledPdf() });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '/pdf summarize a.pdf' }), sig);
+    expect(claude.calls[0]!.prompt).toContain('tarry-skills:pdf');
+    expect(claude.calls[0]!.prompt).toContain('summarize a.pdf');
+    await new Promise((r) => setTimeout(r, 10));
+    const write = t.transport.calls.find((x) => x.name === 'memory_write_page')!;
+    expect(String(write.args.body)).toContain('## 사용자\n/pdf summarize a.pdf');
+  });
+
+  it('leaves unknown commands alone', async () => {
+    const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('ok'));
+    const t = await setup({ engines: [claude], catalog: enabledPdf() });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '/nope hi' }), sig);
+    expect(claude.calls[0]!.prompt.endsWith('/nope hi')).toBe(true);
+    expect(claude.calls[0]!.prompt).not.toContain('tarry-skills');
+  });
+});
+
 void JobFailure;

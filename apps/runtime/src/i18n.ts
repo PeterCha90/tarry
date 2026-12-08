@@ -101,6 +101,24 @@ const M = {
   badArguments: { ko: '인자 오류. 고쳐서 다시 호출하세요:\n{error}', en: 'Invalid arguments. Fix them and call again:\n{error}' },
   toolFailed: { ko: '{name} 실패: {error}', en: '{name} failed: {error}' },
   rendered: { ko: '렌더링했어요: {ids}', en: 'Rendered: {ids}' },
+
+  // /mcp reply and /<skill> rewrite (chat)
+  mcpHeader: { ko: 'MCP 서버', en: 'MCP servers' },
+  mcpBuiltin: { ko: '- tarry · 기본 제공 · 도구 {n}개', en: '- tarry · built in · {n} tools' },
+  mcpBuiltinNoCount: { ko: '- tarry · 기본 제공', en: '- tarry · built in' },
+  mcpConnected: { ko: '- {name} · {type} · 연결됨, 도구 {n}개', en: '- {name} · {type} · connected, {n} tools' },
+  mcpFailed: { ko: '- {name} · {type} · 실패: {reason}', en: '- {name} · {type} · failed: {reason}' },
+  mcpOff: { ko: '- {name} · {type} · 꺼짐', en: '- {name} · {type} · off' },
+  mcpPlain: { ko: '- {name} · {type}', en: '- {name} · {type}' },
+  skillRunClaude: {
+    ko: '`tarry-skills:{name}` 스킬을 Skill 도구로 실행해서 이 요청을 처리해 줘.\n\n{rest}',
+    en: 'Use the Skill tool to run the `tarry-skills:{name}` skill for this request.\n\n{rest}',
+  },
+  skillRunCodex: { ko: '`{name}` 스킬을 써서 이 요청을 처리해 줘.\n\n{rest}', en: 'Use the `{name}` skill for this request.\n\n{rest}' },
+  skillRunOllama: {
+    ko: '다음 스킬 지침을 따라 줘 ({name}):\n\n{body}\n\n요청:\n{rest}',
+    en: 'Follow these skill instructions ({name}):\n\n{body}\n\nRequest:\n{rest}',
+  },
 } as const satisfies Record<string, Record<Language, string>>;
 
 export type RtKey = keyof typeof M;
