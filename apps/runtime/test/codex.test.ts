@@ -85,7 +85,7 @@ describe('CodexAdapter.run (fake CLI process)', () => {
     process.env.FAKE_FIXTURE = new URL('./fixtures/codex-mixed.jsonl', import.meta.url).pathname;
     process.env.FAKE_EXIT = '0';
     const sink = new RecordingSink();
-    const res = await new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'sk-openai' } })).run(
+    const res = await new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'sk-openai' }, stateDir: dir })).run(
       { prompt: '우유 사기 추가', systemPrompt: 'SYS', cwd: dir, mcp: { url: 'http://127.0.0.1:1/mcp', token: 'tok' }, tools: null, signal: new AbortController().signal },
       sink,
     );
@@ -105,7 +105,7 @@ describe('CodexAdapter.run (fake CLI process)', () => {
     process.env.FAKE_FIXTURE = new URL('./fixtures/codex-failed.jsonl', import.meta.url).pathname;
     process.env.FAKE_EXIT = '1';
     await expect(
-      new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'x' } })).run(
+      new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'x' }, stateDir: dir })).run(
         { prompt: 'x', systemPrompt: '', cwd: dir, mcp: null, tools: null, signal: new AbortController().signal },
         new RecordingSink(),
       ),
