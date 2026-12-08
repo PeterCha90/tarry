@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import type {
   SkillView,
 } from '@tarry/shared';
 import { errMessage, type Logger } from '../log.js';
+import { detectEgo, EGO_SKILL_NAME, findMcp, findSkills } from './discover.js';
 import { parseSkillMd } from './skillmd.js';
 import { CatalogError, NAME_RE, type Registry, type RegistryMcp, registrySchema } from './types.js';
 
@@ -32,6 +34,8 @@ export interface CatalogOptions {
   stateDir: string;
   log: Logger;
   download?: (url: string) => Promise<Buffer>;
+  /** PATH used to look for ego-browser; defaults to process.env.PATH. */
+  pathEnv?: string;
 }
 
 interface SkillSwap {
@@ -45,6 +49,10 @@ const suffix = () => randomBytes(6).toString('hex');
 export class Catalog {
   private chain: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
+  // skillDir() is synchronous, so ego folders are remembered from the last registry load or list().
+  // Replaced wholesale (never cleared) so a sync skillDir() never sees a half-built map.
+  private egoDirs = new Map<string, string>();
+  private egoLoaded = false;
 
   constructor(private readonly o: CatalogOptions) {}
 
@@ -53,16 +61,29 @@ export class Catalog {
   list(): Promise<CatalogView> {
     return this.serialize(async () => {
       const reg = await this.load();
+      if (!reg.skills[EGO_SKILL_NAME] && !reg.egoDismissed) {
+        const ego = await detectEgo(this.o.homeDir, this.o.pathEnv ?? process.env.PATH);
+        if (ego) {
+          reg.skills[EGO_SKILL_NAME] = { enabled: true, source: 'ego', origin: ego.dir, installedAt: new Date().toISOString() };
+          this.rememberEgo(reg);
+          await this.save(reg);
+          this.notify();
+        }
+      }
+      const found = await this.findElsewhere(reg);
       return {
         skills: await Promise.all(Object.entries(reg.skills).map(([name, e]) => this.skillView(name, e))),
         mcp: Object.entries(reg.mcp).map(([name, e]) => mcpView(name, e)),
-        found: { skills: [], mcp: [] },
+        found,
         builtin: [],
       };
     });
   }
 
   skillDir(name: string): string {
+    if (!this.egoLoaded) this.loadEgoDirsSync();
+    const ego = this.egoDirs.get(name);
+    if (ego) return ego;
     return join(this.o.agentDir, 'skills', name);
   }
 
@@ -119,6 +140,10 @@ export class Catalog {
         const entry = reg.skills[name];
         if (!entry) throw new CatalogError(`Skill "${name}" not found`, 'not_found');
         delete reg.skills[name];
+        if (entry.source === 'ego') {
+          reg.egoDismissed = true;
+          this.rememberEgo(reg);
+        }
         return entry;
       },
       // Runs inside the serialized step once the registry is saved. Renaming (not deleting) here frees the
@@ -142,6 +167,18 @@ export class Catalog {
         this.o.log.warn('could not remove skill folder', { name, error: errMessage(e) }),
       );
     });
+  }
+
+  async importFound(kind: 'skill' | 'mcp', name: string): Promise<SkillView | McpView> {
+    if (kind === 'skill') {
+      const hit = (await findSkills(this.o.homeDir)).find((s) => s.name === name);
+      if (!hit) throw new CatalogError(`No skill "${name}" found on this PC`, 'not_found');
+      const staged = await this.stageSkill(hit.path);
+      return this.commitSkill({ ...staged, source: 'claude-code' });
+    }
+    const hit = (await findMcp(this.o.homeDir)).find((m) => m.name === name);
+    if (!hit) throw new CatalogError(`No MCP server "${name}" found on this PC`, 'not_found');
+    return this.addMcp(name, hit.spec, { source: 'claude-code' });
   }
 
   // --- MCP -----------------------------------------------------------------
@@ -193,15 +230,35 @@ export class Catalog {
       const result = await fn(reg);
       await this.save(reg);
       await afterSave?.(result);
-      for (const cb of this.listeners) {
-        try {
-          cb();
-        } catch (e) {
-          this.o.log.warn('catalog change listener failed', { error: errMessage(e) });
-        }
-      }
+      this.notify();
       return result;
     });
+  }
+
+  private notify(): void {
+    for (const cb of this.listeners) {
+      try {
+        cb();
+      } catch (e) {
+        this.o.log.warn('catalog change listener failed', { error: errMessage(e) });
+      }
+    }
+  }
+
+  /** skillDir() is sync and may be the first call on a new instance, so read the file directly. */
+  private loadEgoDirsSync(): void {
+    this.egoLoaded = true;
+    try {
+      this.rememberEgo(registrySchema.parse(JSON.parse(readFileSync(this.registryFile, 'utf8'))));
+    } catch {
+      // Missing or broken file means no ego entries; load() deals with a broken file later.
+    }
+  }
+
+  private rememberEgo(reg: Registry): void {
+    this.egoDirs = new Map(
+      Object.entries(reg.skills).flatMap(([name, e]): Array<[string, string]> => (e.source === 'ego' ? [[name, e.origin]] : [])),
+    );
   }
 
   private get registryFile(): string {
@@ -209,21 +266,28 @@ export class Catalog {
   }
 
   private async load(): Promise<Registry> {
+    this.egoLoaded = true;
     let text: string;
     try {
       text = await readFile(this.registryFile, 'utf8');
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return emptyRegistry();
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.egoDirs = new Map();
+        return emptyRegistry();
+      }
       throw e;
     }
     try {
-      return registrySchema.parse(JSON.parse(text));
+      const reg = registrySchema.parse(JSON.parse(text));
+      this.rememberEgo(reg);
+      return reg;
     } catch (e) {
       const broken = `${this.registryFile}.broken-${Date.now()}`;
       const moved = await rename(this.registryFile, broken).then(
         () => true,
         () => false,
       );
+      this.egoDirs = new Map();
       this.o.log.warn('registry file unreadable, starting empty', { moved: moved ? broken : null, error: errMessage(e) });
       return emptyRegistry();
     }
@@ -239,6 +303,15 @@ export class Catalog {
       await rm(tmp, { force: true });
       throw e;
     }
+  }
+
+  private async findElsewhere(reg: Registry): Promise<CatalogView['found']> {
+    const [skills, mcp] = await Promise.all([findSkills(this.o.homeDir), findMcp(this.o.homeDir)]);
+    return {
+      skills: skills.filter((s) => !reg.skills[s.name]),
+      // The spec carries secrets, so it is stripped before leaving the catalog.
+      mcp: mcp.filter((m) => !reg.mcp[m.name] && m.name !== RESERVED_MCP).map(({ spec: _spec, ...m }) => m),
+    };
   }
 
   private async skillView(name: string, e: Registry['skills'][string]): Promise<SkillView> {

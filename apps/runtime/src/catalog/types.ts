@@ -36,6 +36,8 @@ const skillSource = z.enum(['local', 'github', 'claude-code', 'ego']);
 
 export const registrySchema = z.object({
   v: z.literal(1),
+  // Set when the user removes the auto-detected ego skill so detection does not bring it back.
+  egoDismissed: z.boolean().optional(),
   skills: z.record(
     z.string(),
     z.object({ enabled: z.boolean(), source: skillSource, origin: z.string(), installedAt: z.string() }),
