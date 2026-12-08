@@ -27,7 +27,7 @@ export class EngineManager {
     private readonly log: Logger,
     adapters?: EngineAdapter[],
   ) {
-    const list = adapters ?? [new ClaudeAdapter(getConfig), new CodexAdapter(getConfig, log), new OllamaAdapter(getConfig)];
+    const list = adapters ?? [new ClaudeAdapter(getConfig), new CodexAdapter(getConfig, log), new OllamaAdapter(getConfig, log)];
     this.adapters = new Map(list.map((a) => [a.name, a]));
   }
 

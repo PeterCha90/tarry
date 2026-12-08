@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OllamaAdapter, ndjson, ollamaToolDefs } from '../src/engines/ollama.js';
 import { testConfig } from './helpers/config.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
@@ -139,5 +141,78 @@ describe('OllamaAdapter', () => {
       expect.arrayContaining(['render_ui', 'create_todo', 'list_todos', 'complete_todo', 'create_event', 'list_events', 'save_bookmark', 'list_bookmarks', 'confirm_action']),
     );
     for (const t of ollamaToolDefs()) expect((t.function.parameters as any).type).toBe('object');
+  });
+});
+
+describe('OllamaAdapter with registry MCP servers', () => {
+  const FIXTURE = fileURLToPath(new URL('./fixtures/mcp-tools-server.mjs', import.meta.url));
+  // unique per test file run, so parallel test files cannot be mistaken for leftovers
+  const MARKER = `ollama-test-${process.pid}`;
+  const caps = {
+    pluginRoot: null,
+    skills: [],
+    egoBrowser: false,
+    mcpServers: { demo: { type: 'stdio' as const, command: process.execPath, args: [FIXTURE, `--marker=${MARKER}`] } },
+  };
+  const echoCall = JSON.stringify({
+    model: 'qwen3:8b',
+    message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'mcp__demo__echo', arguments: { text: 'hello' } } }] },
+    done: false,
+  }) + '\n' + JSON.stringify({ model: 'qwen3:8b', message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop' }) + '\n';
+  const children = () => {
+    try {
+      return execFileSync('pgrep', ['-f', MARKER], { encoding: 'utf8' }).trim();
+    } catch {
+      return '';
+    }
+  };
+  // a connect that was aborted mid-handshake lets the child exit on its own a few ms later
+  const gone = () => vi.waitFor(() => expect(children()).toBe(''), { timeout: 3000, interval: 50 });
+  const run = (url: string, capabilities: typeof caps | undefined, signal = new AbortController().signal) => {
+    const { ctx } = makeToolContext();
+    const sink = new RecordingSink();
+    const p = new OllamaAdapter(() => testConfig({ engines: { ollamaUrl: url } })).run(
+      { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: ctx, signal, capabilities },
+      sink,
+    );
+    return { p, sink };
+  };
+
+  it("offers registry MCP tools next to Tarry's own", async () => {
+    const o = await fakeOllama(() => ({ body: fx('ollama-final-text.ndjson') }));
+    await run(o.url, caps).p;
+    const names = o.requests[0].tools.map((t: any) => t.function.name);
+    expect(names).toContain('create_todo');
+    expect(names).toContain('mcp__demo__echo');
+  });
+
+  it('routes a bridged tool call and feeds the result back', async () => {
+    const o = await fakeOllama((_b, n) => ({ body: n === 1 ? echoCall : fx('ollama-final-text.ndjson') }));
+    const { p, sink } = run(o.url, caps);
+    await p;
+    expect(o.requests[1].messages.at(-1)).toMatchObject({ role: 'tool', tool_name: 'mcp__demo__echo' });
+    expect(o.requests[1].messages.at(-1).content).toContain('hello');
+    expect(sink.kinds().filter((k) => k.startsWith('tool'))).toEqual(['toolStart', 'toolArgs', 'toolEnd', 'toolResult']);
+  });
+
+  it('works without capabilities', async () => {
+    const o = await fakeOllama(() => ({ body: fx('ollama-final-text.ndjson') }));
+    await run(o.url, undefined).p;
+    expect(o.requests[0].tools.map((t: any) => t.function.name).some((n: string) => n.startsWith('mcp__'))).toBe(false);
+  });
+
+  it('closes the bridge when the run ends and when it is aborted', async () => {
+    const o = await fakeOllama(() => ({ body: fx('ollama-final-text.ndjson') }));
+    await run(o.url, caps).p;
+    await gone();
+
+    const failing = await fakeOllama(() => ({ status: 500, body: 'nope' }));
+    await expect(run(failing.url, caps).p).rejects.toThrow();
+    await gone();
+
+    const ac = new AbortController();
+    ac.abort();
+    await expect(run(o.url, caps, ac.signal).p).rejects.toThrow();
+    await gone();
   });
 });
