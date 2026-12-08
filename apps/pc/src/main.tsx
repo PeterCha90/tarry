@@ -5,6 +5,8 @@ import { App } from './app/App';
 import { AppProviders } from './app/AppProviders';
 import { createTarryClient, mockOptionsFromSearch } from './data/client';
 import { createNative } from './native/bridge';
+// Pretendard ships inside the app (one variable font file), so text looks the same on every computer
+import 'pretendard/dist/web/variable/pretendardvariable.css';
 import './styles/base.css';
 import './styles/app.css';
 

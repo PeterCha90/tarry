@@ -274,8 +274,6 @@ export const en: Messages = {
   },
   live: {
     googleIncomplete: 'The Google connection was not completed. Please try again.',
-    imageSize: 'Please upload an image of 5 MB or less',
-    imageTypes: 'Only png, jpg and webp images can be uploaded',
     notesNoDelete: 'Notes cannot be deleted',
     pcNotRegistered: 'This PC is not registered yet',
   },
@@ -319,8 +317,6 @@ export const en: Messages = {
     bmOffline: 'Offline, so sorting is waiting',
     conv1: 'React 19 migration',
     conv2: 'Planning this week',
-    imageOnly: 'Only image files can be uploaded',
-    imageRead: 'Could not read the image',
     memoryOff: 'Memory is turned off',
     msg1: 'Organize what I need to do this week',
     needContent: 'Please enter some content',
@@ -455,12 +451,6 @@ export const en: Messages = {
   },
   profile: {
     image: 'Profile image',
-    imageChanged: 'Profile image updated',
-    myImage: 'My image',
-    resetDefault: 'Back to a default dog',
-    upload: 'Upload',
-    uploadOwn: 'Upload my own image',
-    uploading: 'Uploading image...',
   },
   recovery: {
     confirmIntro: 'Re-enter the two groups below. The key disappears from the screen at this step.',

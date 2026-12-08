@@ -3,6 +3,7 @@ import { Alert, TextInput, View } from 'react-native';
 import { useTr } from '@/i18n';
 import type { Result } from '@/data/ports';
 import { useTheme } from '@/theme';
+import { sans } from '@/theme/fonts';
 import { AppText, Button, Icon, IconButton, TextField } from './primitives';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
@@ -88,7 +89,7 @@ function RenameRow({ category, onRename, onDelete }: { category: CategoryLike; o
           else setValue(category.name);
         }}
         accessibilityLabel={tr('categories.rename', { name: category.name })}
-        style={{ flex: 1, paddingVertical: 12, color: t.colors.text, fontSize: t.type.body.fontSize }}
+        style={{ flex: 1, paddingVertical: 12, color: t.colors.text, fontFamily: sans.regular, fontSize: t.type.body.fontSize }}
         selectionColor={t.colors.primary}
       />
       {onDelete ? <IconButton name="trash-outline" label={tr('categories.deleteLabel', { name: category.name })} size={18} color={t.tones.danger.solid} onPress={onDelete} /> : <AppText variant="caption" tone="muted" />}

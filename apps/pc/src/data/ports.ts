@@ -130,8 +130,6 @@ export interface ProfileState {
 export interface ProfilePort extends Store<ProfileState | null> {
   setAgentName(name: string): Promise<void>;
   setPreset(presetId: string): Promise<void>;
-  /** Upload a custom image (PROF-2); the adapter resolves it to an `image_url`. */
-  uploadImage(file: File): Promise<void>;
   setDisplayName(name: string): Promise<void>;
 }
 

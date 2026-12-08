@@ -12,7 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
-import { textStyle, themedStyles, type Theme } from './theme.js';
+import { textStyle, themedStyles, type Theme, sans } from './theme.js';
 import { ICON_LABELS_BY_LANG, useI18n } from './i18n.js';
 
 /** Icon allow-list (docs/UI-CATALOG.md `Icon`) mapped to glyphs. Text glyphs keep the bundle free of icon fonts. */
@@ -117,7 +117,7 @@ const useSheetStyles = themedStyles((t) => ({
     backgroundColor: t.colors.borderStrong,
     marginBottom: spacing.md,
   },
-  title: { ...textStyle(t, 'h4', { fontWeight: '600' }), paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  title: { ...textStyle(t, 'h4', { fontFamily: sans.semibold }), paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   body: { paddingHorizontal: spacing.lg },
 }));
 
@@ -205,5 +205,5 @@ export const Touch = memo(function Touch({
 });
 
 export function labelStyle(t: Theme): TextStyle {
-  return textStyle(t, 'label', { color: t.colors.textMuted, fontWeight: '500' });
+  return textStyle(t, 'label', { color: t.colors.textMuted, fontFamily: sans.medium });
 }

@@ -165,7 +165,7 @@ describe('English formatting', () => {
     const call = (status: 'running' | 'done' | 'error') => ({ id: status, name: 'create_todo', label: 'Creating a todo', status });
     const view = describeWorkSteps({ toolCalls: [call('done'), call('error')], content: 'ok', status: 'complete' });
     expect(view.label).toBe('2 steps · 1 error');
-    expect(describeWorkSteps({ toolCalls: [call('running')], content: '', status: 'streaming' }).liveLabel).toBe('Working on it · Creating a todo');
+    expect(describeWorkSteps({ toolCalls: [call('running')], content: '', status: 'streaming' }).mode).toBe('live');
     expect(subscriptionLabel(null)).toMatchObject({ label: 'None', detail: 'No subscription info' });
   });
 

@@ -114,11 +114,12 @@ describe('Core onboarding wizard (PRD 8.1)', () => {
     expect((await native.runtimeStatus()).state).toBe('ready');
   });
 
-  it('the profile picker offers 10 dog presets plus upload', async () => {
+  it('the profile picker offers 10 dog presets and no upload', async () => {
     const { user } = renderApp({ route: '/settings' });
     const group = await screen.findByRole('radiogroup', { name: '프로필 이미지' });
     expect(within(group).getAllByRole('radio')).toHaveLength(10);
-    expect(within(group).getByRole('button', { name: '내 이미지 올리기' })).toBeInTheDocument();
+    expect(within(group).queryByRole('button')).toBeNull();
+    expect(document.querySelector('input[type="file"][data-testid="profile-file"]')).toBeNull();
     await user.click(within(group).getByRole('radio', { name: '허스키' }));
     expect(within(group).getByRole('radio', { name: '허스키' })).toHaveAttribute('aria-checked', 'true');
   });

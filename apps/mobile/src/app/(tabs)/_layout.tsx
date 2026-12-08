@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTr } from '@/i18n';
 import { useDevices } from '@/data/hooks';
 import { useTheme } from '@/theme';
+import { sans } from '@/theme/fonts';
 import { haptic } from '@/native/haptics';
 import { useAppState } from '@/state/app';
 
@@ -39,7 +40,7 @@ export default function TabsLayout() {
         tabBarActiveTintColor: t.colors.primary,
         tabBarInactiveTintColor: t.colors.textMuted,
         tabBarStyle: { backgroundColor: t.colors.surface, borderTopColor: t.colors.border },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarLabelStyle: { fontSize: 11, fontFamily: sans.semibold },
         sceneStyle: { backgroundColor: t.colors.bg },
       }}
     >

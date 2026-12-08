@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTr } from '@/i18n';
 import type { OutgoingAttachment } from '@/data/ports';
 import { useTheme } from '@/theme';
+import { sans } from '@/theme/fonts';
 import { AppText, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
@@ -68,7 +69,7 @@ export function Composer({ onSend, placeholder, bottomInset = false }: { onSend:
             selectionColor={t.colors.primary}
             multiline
             maxLength={4000}
-            style={[styles.input, { color: t.colors.text, fontSize: t.type.body.fontSize }]}
+            style={[styles.input, { color: t.colors.text, fontFamily: sans.regular, fontSize: t.type.body.fontSize }]}
           />
         </View>
         <IconButton name="arrow-up" label={tr('chat.send')} tone={canSend ? 'primary' : 'filled'} color={canSend ? undefined : t.colors.textMuted} onPress={send} testID="send-button" />

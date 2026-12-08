@@ -134,7 +134,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (
-          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} imageUrl={profile.agent.image_url} />
+          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} />
         )}
       </div>
 

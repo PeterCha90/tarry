@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, View, type GestureResponderEvent } from 'react-native';
 import { router } from 'expo-router';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -7,14 +7,21 @@ import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hoo
 import { useActiveConversationId } from '@/state/app';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Chip, Icon, IconButton, Screen } from '@/ui/primitives';
-import { FloatingAgent } from '@/ui/FloatingAgent';
+import { AGENT_RING, AGENT_SIZE, FloatingAgent } from '@/ui/FloatingAgent';
+import { describeActivity } from '@/lib/agentActivity';
 import { createGazeSource } from '@/lib/agentEyes';
 import { Composer } from '@/features/chat/Composer';
 import { useMessageEditing } from '@/features/chat/MessageActions';
 import { ChatTopFade, CHAT_FADE_HEIGHT } from '@/features/chat/ChatTopFade';
+import { useSteadyActivity } from '@/features/chat/useSteadyActivity';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
+
+/** The avatar's full height (portrait + ring); half of it overlaps the header row. */
+const AGENT_FULL = AGENT_SIZE + AGENT_RING * 2;
+/** Nudge below the exact half-and-half line, so the face sits a touch lower than the name. */
+const AGENT_DROP = 5;
 
 export default function ChatTab() {
   const conversationId = useActiveConversationId();
@@ -42,7 +49,11 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const onTouch = (e: GestureResponderEvent) => gaze.set({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
 
   const agentLabel = agentName(agent.name);
-  const identity: AgentIdentity = useMemo(() => ({ name: agentLabel, presetId: agent.preset_id, imageUrl: agent.image_url }), [agent, agentLabel]);
+  const identity: AgentIdentity = useMemo(() => ({ name: agentLabel, presetId: agent.preset_id }), [agent.preset_id, agentLabel]);
+  // what the agent is doing right now: drives the prop inside the avatar and the short line under it
+  const activity = useSteadyActivity(useMemo(() => (isNotes ? null : describeActivity(chat.messages)), [chat.messages, isNotes]));
+  // the avatar floats over the header's bottom edge, half on the name row and half on the chat
+  const [headerHeight, setHeaderHeight] = useState(56);
   // Inverted list: newest first.
   const data = useMemo(() => [...chat.messages].reverse(), [chat.messages]);
   const offline = !core.online && !isNotes;
@@ -64,34 +75,31 @@ function ChatView({ conversationId }: { conversationId: string }) {
     <ConversationIdContext.Provider value={conversationId}>
     <GestureDetector gesture={openList}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} onTouchStart={onTouch} onTouchMove={onTouch}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.sm }}>
+      <View
+        onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingTop: 2, paddingBottom: t.spacing.sm }}
+      >
         {isNotes ? (
           <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.surface, borderWidth: 1, borderColor: t.colors.border }}>
             <Icon name="pin" size={20} color={t.colors.primary} />
           </View>
         ) : null}
         <View style={{ flex: 1 }}>
-          <AppText variant="h4" numberOfLines={1}>
+          {/* the agent's name stops short of the avatar in the middle of the row */}
+          <AppText variant="h4" numberOfLines={1} testID="chat-title" style={isNotes ? undefined : { maxWidth: '50%', paddingRight: AGENT_FULL / 2 - 8 }}>
             {isNotes ? tr('chat.notes') : agentLabel}
           </AppText>
           {isNotes ? (
             <AppText variant="caption" tone="muted" testID="notes-subtitle">
               {tr('chat.notesSubtitle')}
             </AppText>
-          ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <View testID="core-dot" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: offline ? t.status.offline : t.status.online }} />
-            <AppText variant="caption" tone="muted" testID="core-status-text">
-              {!core.hasCore ? tr('chat.noPc') : offline ? tr('chat.pcOffline') : tr('chat.pcOnline')}
-            </AppText>
-          </View>
-          )}
+          ) : null}
         </View>
         <IconButton name="albums-outline" label={tr('chat.conversations')} onPress={() => router.push('/conversations')} testID="conversations-button" />
       </View>
 
       {offline ? (
-        <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm }}>
+        <View style={{ paddingHorizontal: t.spacing.lg, paddingTop: AGENT_FULL / 2 + AGENT_DROP + t.spacing.xs, paddingBottom: t.spacing.sm }}>
           <Banner
             tone="warning"
             icon="cloud-offline-outline"
@@ -140,8 +148,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
         }
       />
       <ChatTopFade />
-      {isNotes ? null : <FloatingAgent name={agentLabel} presetId={agent.preset_id} imageUrl={agent.image_url} gaze={gaze} />}
       </View>
+      {/* over the header and the list, so it straddles the name row */}
+      {isNotes ? null : <FloatingAgent name={agentLabel} presetId={agent.preset_id} gaze={gaze} activity={activity} top={headerHeight - AGENT_FULL / 2 + AGENT_DROP} />}
 
       <Composer
         {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}

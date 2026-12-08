@@ -77,12 +77,3 @@ export async function takePhoto(): Promise<Picked> {
     value: { name: a.fileName ?? `photo-${Date.now()}.jpg`, uri: a.uri, mimeType: a.mimeType ?? 'image/jpeg', size: a.fileSize ?? null, kind: 'image' },
   };
 }
-
-/** Square-cropped image for the agent profile picture (PROF-2). */
-export async function pickAvatarImage(): Promise<Result<string | null>> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) return { ok: false, error: t('errors.photoPermission') };
-  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.85 });
-  if (res.canceled) return { ok: true, value: null };
-  return { ok: true, value: res.assets[0]?.uri ?? null };
-}

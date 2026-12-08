@@ -2,14 +2,12 @@ import type { ChatMessage, ToolCallSummary } from '@/data/ports';
 import { t } from '@/i18n';
 
 export interface WorkStepsView {
-  /** 'live' = quiet "working" line (no answer text yet); 'accordion' = collapsed row under the answer */
+  /** 'live' = still working with no answer text yet (nothing shown; the accordion waits); 'accordion' = collapsed row under the answer */
   mode: 'none' | 'live' | 'accordion';
   total: number;
   errors: number;
   /** "작업 내역 N개" (+ " · 오류 M개") */
   label: string;
-  /** "작업 중이에요 · <latest step>" for the live line */
-  liveLabel: string;
   defaultOpen: boolean;
 }
 
@@ -27,8 +25,7 @@ export function describeWorkSteps(message: Pick<ChatMessage, 'toolCalls' | 'cont
   const calls = message.toolCalls;
   const total = calls.length;
   const errors = calls.filter((c) => c.status === 'error').length;
-  const latest = latestStep(calls);
-  const base = { total, errors, label: stepsLabel(total, errors), liveLabel: latest ? t('chat.workingWith', { step: latest.label }) : t('chat.working') };
+  const base = { total, errors, label: stepsLabel(total, errors) };
   if (total === 0) return { ...base, mode: 'none', defaultOpen: false };
   const hasText = message.content.trim().length > 0;
   const working = message.status === 'streaming' || calls.some((c) => c.status === 'running');

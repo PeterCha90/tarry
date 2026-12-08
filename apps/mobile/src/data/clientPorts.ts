@@ -37,6 +37,7 @@ import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
 import { currentPlatform } from '@/native/pairing';
 import { readLocalFile } from '@/native/fileTransfer';
+import { presetOnlyAgent } from './agentProfile';
 import {
   summarizePlan,
   type AuthState,
@@ -455,7 +456,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   // ---- profile ---------------------------------------------------------------------------------------------------------
 
   const profileState = derive<ProfileState>([profileQ, userProfileQ], ([a, p]) => {
-    const agent = (a as Snap<ProfileState['agent']>).data;
+    const stored = (a as Snap<ProfileState['agent']>).data;
+    const agent = stored ? presetOnlyAgent(stored) : stored;
     const prof = (p as Snap<Profile | null>).data ?? null;
     return {
       loading: !agent && (a as Snap<unknown>).loading,
@@ -936,12 +938,6 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           if (input.name !== undefined) await client.profile.setName(input.name);
           if (input.presetId !== undefined) await client.profile.setPreset(input.presetId as never);
-          if (input.imageUri !== undefined) {
-            const bytes = await readLocalFile(input.imageUri);
-            const ext = input.imageUri.split('?')[0]?.split('.').pop()?.toLowerCase();
-            const contentType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-            await client.profile.uploadAvatar({ data: bytes, contentType });
-          }
           await qc.invalidateQueries({ queryKey: qk.profile });
         }),
       updateDisplayName: (name) =>

@@ -8,7 +8,7 @@ export type {
   PickedFile,
   TarryDataProvider,
 } from './types.js';
-export { ThemeNameContext, getTheme, useTheme, type Theme } from './theme.js';
+export { ThemeNameContext, getTheme, sans, useTheme, type SansWeight, type Theme } from './theme.js';
 export { MAX_GRID_COLUMNS } from './components/layout.js';
 export { nativeComponents } from './components/register.js';
 export { parseMarkdown, parseInline, type Block, type Inline } from './markdown.js';

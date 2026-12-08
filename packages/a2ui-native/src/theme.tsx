@@ -59,12 +59,26 @@ export { gap, radius, spacing };
 
 export const monoFont = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
 
+/**
+ * Pretendard, one font file per weight. React Native picks a face by family name: a custom family combined with
+ * `fontWeight` gives a synthetic (smeared) bold on Android, so text styles set `fontFamily: sans.<weight>` and
+ * never `fontWeight`. The names are the fonts' PostScript names; the host app loads the four files under these
+ * names before the first screen (apps/mobile/src/theme/fonts.ts).
+ */
+export const sans = {
+  regular: 'Pretendard-Regular',
+  medium: 'Pretendard-Medium',
+  semibold: 'Pretendard-SemiBold',
+  bold: 'Pretendard-Bold',
+} as const;
+export type SansWeight = keyof typeof sans;
+
 type Scale = keyof typeof typography.scale;
 
 /** Typography preset (size + line height) from the shared tokens. */
 export function textStyle(theme: Theme, scale: Scale, extra?: TextStyle): TextStyle {
   const s = typography.scale[scale];
-  return { fontSize: s.fontSize, lineHeight: s.lineHeight, color: theme.colors.text, ...extra };
+  return { fontFamily: sans.regular, fontSize: s.fontSize, lineHeight: s.lineHeight, color: theme.colors.text, ...extra };
 }
 
 /**

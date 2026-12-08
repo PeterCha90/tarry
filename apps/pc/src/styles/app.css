@@ -86,7 +86,6 @@
 .dog-option:hover { background: var(--c-surface-sunken); transform: translateY(-2px); }
 .dog-active { border-color: var(--c-primary); background: var(--c-primary-subtle); color: var(--c-text); }
 .dog-check { position: absolute; top: 4px; right: 6px; width: 20px; height: 20px; border-radius: 50%; background: var(--c-primary); color: var(--c-primary-text); display: grid; place-items: center; }
-.dog-upload-icon { width: 72px; height: 72px; border-radius: 50%; border: 2px dashed var(--c-border-strong); display: grid; place-items: center; color: var(--c-text-muted); }
 .pairing { display: flex; gap: 28px; align-items: center; background: var(--c-surface-sunken); border: 1px solid var(--c-border); border-radius: 16px; padding: 24px; }
 .qr-box { position: relative; width: 212px; height: 212px; background: #fff; border-radius: 14px; display: grid; place-items: center; box-shadow: var(--shadow-sm); flex: none; }
 .qr-expired svg { opacity: 0.15; }

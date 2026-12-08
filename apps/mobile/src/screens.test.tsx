@@ -77,7 +77,8 @@ describe('chat', () => {
   it('shows the offline banner and marks queued messages, then clears when the PC returns', async () => {
     const { controls } = await renderScreen(<ChatTab />, { coreOnline: false });
     expect(screen.getByText(/PC가 오프라인이에요/)).toBeTruthy();
-    expect(screen.getByTestId('core-status-text').props.children).toBe('PC 오프라인');
+    // the header no longer repeats the PC status; the banner carries it
+    expect(screen.queryByTestId('core-status-text')).toBeNull();
     await fireEvent.changeText(screen.getByTestId('composer-input'), '나중에 처리해 줘');
     await fireEvent.press(screen.getByTestId('send-button'));
     expect(await screen.findByTestId('queued-indicator')).toBeTruthy();
@@ -511,5 +512,10 @@ describe('settings & profile', () => {
     await fireEvent.changeText(screen.getByTestId('agent-name-input'), '초코');
     await fireEvent.press(screen.getByTestId('save-profile'));
     await waitFor(() => expect(ports.profile.state.getSnapshot().agent.name).toBe('초코'));
+  });
+
+  it('has no upload-your-own-photo control for the agent', async () => {
+    await renderScreen(<ProfileScreen />);
+    expect(screen.queryByTestId('upload-avatar')).toBeNull();
   });
 });

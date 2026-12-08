@@ -25,7 +25,7 @@ import {
 } from '../format.js';
 import { hostOf, isHttps, useNow } from '../hooks.js';
 import { dueTone, eventTimeLabel, eventsOnDay, filterBookmarks, filterTodos, overlaps, type TodoFilter } from '../logic.js';
-import { textStyle, themedStyles, toneColors } from '../theme.js';
+import { textStyle, themedStyles, toneColors, sans } from '../theme.js';
 import type { NodeProps, TarryDataProvider } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { DatePickerSheet } from './DatePickerSheet.js';
@@ -41,7 +41,7 @@ const useStyles = themedStyles((t) => ({
     backgroundColor: t.colors.surface,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  title: textStyle(t, 'body', { fontWeight: '600' }),
+  title: textStyle(t, 'body', { fontFamily: sans.semibold }),
   body: textStyle(t, 'body'),
   muted: textStyle(t, 'label', { color: t.colors.textMuted }),
   caption: textStyle(t, 'caption', { color: t.colors.textMuted }),
@@ -55,7 +55,7 @@ const useStyles = themedStyles((t) => ({
     backgroundColor: t.colors.surface,
   },
   btn: { minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  btnText: textStyle(t, 'body', { fontWeight: '600' }),
+  btnText: textStyle(t, 'body', { fontFamily: sans.semibold }),
   chip: {
     minHeight: 36,
     paddingHorizontal: spacing.md,
@@ -69,7 +69,7 @@ const useStyles = themedStyles((t) => ({
     gap: spacing.xs,
   },
   chipText: textStyle(t, 'label'),
-  dayHeader: textStyle(t, 'label', { fontWeight: '700', color: t.colors.textMuted, paddingTop: spacing.xs }),
+  dayHeader: textStyle(t, 'label', { fontFamily: sans.bold, color: t.colors.textMuted, paddingTop: spacing.xs }),
   eventRow: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.xs },
   eventBar: { width: 3, borderRadius: 2, backgroundColor: t.colors.primary },
   thumb: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: t.colors.surfaceSunken },
@@ -568,7 +568,7 @@ export const MiniCalendar = memo(function MiniCalendar({ c }: NodeProps<'MiniCal
                 label={tx.dayWithEvent(cell.date.getMonth(), cell.date.getDate(), marked)}
                 style={[s.calCell, isToday ? { backgroundColor: t.colors.primarySubtle } : null]}
               >
-                <Text style={[s.body, !cell.inMonth ? { color: t.colors.borderStrong } : null, isToday ? { color: t.colors.primary, fontWeight: '700' } : null]}>
+                <Text style={[s.body, !cell.inMonth ? { color: t.colors.borderStrong } : null, isToday ? { color: t.colors.primary, fontFamily: sans.bold } : null]}>
                   {cell.date.getDate()}
                 </Text>
                 <View style={{ width: 5, height: 5, borderRadius: 3, marginTop: 1, backgroundColor: marked ? t.colors.primary : 'transparent' }} />
@@ -763,7 +763,7 @@ export const ReminderEditor = memo(function ReminderEditor({ c }: NodeProps<'Rem
               </Touch>
             ))}
             <Touch onPress={addCustom} disabled={amount === '' || full} label={tx.addCustomReminder} style={[s.chip, { backgroundColor: t.colors.primary, borderColor: t.colors.primary }]}>
-              <Text style={[s.chipText, { color: t.colors.primaryText, fontWeight: '600' }]}>{tx.add}</Text>
+              <Text style={[s.chipText, { color: t.colors.primaryText, fontFamily: sans.semibold }]}>{tx.add}</Text>
             </Touch>
           </View>
           <Text style={s.caption}>{tx.customHint(word)}</Text>

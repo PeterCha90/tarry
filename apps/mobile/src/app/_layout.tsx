@@ -9,6 +9,7 @@ import { StyleSheet } from 'react-native';
 import { TarryDataProvider, useAuth } from '@/data/hooks';
 import { bootstrapCalendarView } from '@/features/calendar/viewPref';
 import { ThemeProvider, useTheme, bootstrapThemePref } from '@/theme';
+import { loadFonts } from '@/theme/fonts';
 import { ToastProvider } from '@/ui/Toast';
 import { LaunchSplash } from '@/ui/LaunchSplash';
 import { configureNotifications } from '@/native/push';
@@ -85,10 +86,10 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-  // the saved theme loads before the first frame; the native splash stays up until LaunchSplash draws
+  // the saved theme and the fonts load before the first frame; the native splash stays up until LaunchSplash draws
   const [themeReady, setThemeReady] = useState(false);
   useEffect(() => {
-    void Promise.all([bootstrapThemePref(), bootstrapCalendarView()]).finally(() => setThemeReady(true));
+    void Promise.all([bootstrapThemePref(), bootstrapCalendarView(), loadFonts()]).finally(() => setThemeReady(true));
   }, []);
   if (!themeReady) return null;
   return (

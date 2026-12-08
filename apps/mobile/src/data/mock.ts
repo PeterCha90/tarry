@@ -58,6 +58,13 @@ const DAY = 86_400_000;
 const MOCK_USER_ID = '00000000-0000-4000-8000-000000000001';
 const MOCK_CODE = '123456';
 
+/** Demo chat: words that make the mock agent "use" a tool of each kind (search / read / code / think). */
+const DEMO_TOOLS: { match: RegExp; name: string; label: string }[] = [
+  { match: /(검색|찾아|search|find)/i, name: 'WebSearch', label: '웹 검색' },
+  { match: /(읽어|읽고|살펴|read)/i, name: 'Read', label: '파일 읽기' },
+  { match: /(코드|코딩|code|script)/i, name: 'Bash', label: '명령 실행' },
+];
+
 export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; controls: MockControls } {
   const now = opts.now ?? Date.now;
   const streamDelay = opts.streamDelayMs ?? 30;
@@ -370,6 +377,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     const toolId = uid();
     let reply: string;
     let tool: { name: string; label: string } | null = null;
+    // demo only: a keyword keeps a matching tool running for a few seconds, so each avatar animation can be seen
+    const demo = url || todoMatch ? null : DEMO_TOOLS.find((d) => d.match.test(job.text)) ?? null;
     if (url) {
       const bm = addBookmarkFromChat(url);
       tool = { name: 'save_bookmark', label: `북마크 저장 · ${bm.title ?? url}` };
@@ -380,6 +389,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       tool = { name: 'create_todo', label: `할 일 만들기 · ${title}` };
       reply = `"${title}" 할 일에 추가했어요.`;
     } else {
+      if (demo) tool = { name: demo.name, label: demo.label };
       reply = `알겠어요! "${job.text}" 에 대해 도와드릴게요. 지금은 목업 응답이라 실제 AI는 연결되지 않았어요.`;
     }
     const agentId = uid();
@@ -400,7 +410,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       patch((m) => ({ ...m, content: reply, status: 'complete', toolCalls: m.toolCalls.map((t) => ({ ...t, status: 'done' as const })) }));
       return;
     }
-    await wait(streamDelay * 6);
+    // a tool runs briefly; a plain reply is thought over for a moment first
+    await wait(streamDelay * (demo ? 110 : tool ? 6 : 40));
     patch((m) => ({ ...m, toolCalls: m.toolCalls.map((t) => ({ ...t, status: 'done' as const })) }));
     const chars = [...reply];
     for (let i = 0; i < chars.length; i += 3) {
@@ -840,8 +851,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           agent: {
             ...s.agent,
             name: input.name !== undefined ? input.name.trim() : s.agent.name,
-            preset_id: input.presetId ?? (input.imageUri ? null : s.agent.preset_id),
-            image_url: input.imageUri ?? (input.presetId ? null : s.agent.image_url),
+            preset_id: input.presetId ?? s.agent.preset_id,
+            image_url: null,
             updated_at: iso(now()),
           },
         }));

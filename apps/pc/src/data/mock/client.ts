@@ -584,17 +584,6 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async setPreset(presetId) {
         profileStore.update((p) => p && { ...p, agent: { ...p.agent, preset_id: presetId, image_url: null, updated_at: ts() } });
       },
-      async uploadImage(file) {
-        if (!file.type.startsWith('image/')) throw new Error(tr('mock.imageOnly'));
-        if (file.size > 5 * 1024 * 1024) throw new Error(tr('live.imageSize'));
-        const url = await new Promise<string>((resolve, reject) => {
-          const r = new FileReader();
-          r.onload = () => resolve(String(r.result));
-          r.onerror = () => reject(new Error(tr('mock.imageRead')));
-          r.readAsDataURL(file);
-        });
-        profileStore.update((p) => p && { ...p, agent: { ...p.agent, image_url: url, preset_id: null, updated_at: ts() } });
-      },
       async setDisplayName(name) {
         profileStore.update((p) => p && { ...p, displayName: name.trim() || null });
       },

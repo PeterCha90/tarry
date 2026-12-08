@@ -3,7 +3,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { makeAction, useAction, useProviderRead, useUiState } from '../context.js';
 import { engineName } from '../logic.js';
-import { textStyle, themedStyles, toneColors, monoFont } from '../theme.js';
+import { textStyle, themedStyles, toneColors, monoFont, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { useI18n } from '../i18n.js';
@@ -17,13 +17,13 @@ const useStyles = themedStyles((t) => ({
     borderColor: t.colors.border,
     backgroundColor: t.colors.surface,
   },
-  title: textStyle(t, 'body', { fontWeight: '600' }),
+  title: textStyle(t, 'body', { fontFamily: sans.semibold }),
   body: textStyle(t, 'body'),
   muted: textStyle(t, 'label', { color: t.colors.textMuted }),
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   btnRow: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
   btn: { minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  btnText: textStyle(t, 'body', { fontWeight: '600' }),
+  btnText: textStyle(t, 'body', { fontFamily: sans.semibold }),
   diffLine: { fontFamily: monoFont, fontSize: 12, lineHeight: 18, paddingHorizontal: spacing.sm },
 }));
 
@@ -217,9 +217,9 @@ export const DiffView = memo(function DiffView({ c }: NodeProps<'DiffView'>) {
           {c.filename}
         </Text>
         <Text style={s.muted}>
-          <Text style={{ color: t.tones.success.fg }}>{`+${stats.add}`}</Text>
+          <Text style={{ fontFamily: sans.regular, color: t.tones.success.fg }}>{`+${stats.add}`}</Text>
           {'  '}
-          <Text style={{ color: t.tones.danger.fg }}>{`-${stats.del}`}</Text>
+          <Text style={{ fontFamily: sans.regular, color: t.tones.danger.fg }}>{`-${stats.del}`}</Text>
         </Text>
       </View>
       <ScrollView horizontal nestedScrollEnabled>

@@ -273,8 +273,6 @@ export const ko = {
   },
   live: {
     googleIncomplete: 'Google 연결이 끝나지 않았어요. 다시 시도해 주세요',
-    imageSize: '5MB 이하의 이미지를 올려 주세요',
-    imageTypes: 'png, jpg, webp 이미지만 올릴 수 있어요',
     notesNoDelete: '메모장은 지울 수 없어요',
     pcNotRegistered: '이 PC가 아직 등록되지 않았어요',
   },
@@ -318,8 +316,6 @@ export const ko = {
     bmOffline: '오프라인이라 분류를 기다리고 있어요',
     conv1: 'React 19 마이그레이션',
     conv2: '이번 주 계획 세우기',
-    imageOnly: '이미지 파일만 올릴 수 있어요',
-    imageRead: '이미지를 읽지 못했어요',
     memoryOff: '기억 기능이 꺼져 있어요',
     msg1: '이번 주에 해야 할 일 정리해줘',
     needContent: '내용을 입력해 주세요',
@@ -454,12 +450,6 @@ export const ko = {
   },
   profile: {
     image: '프로필 이미지',
-    imageChanged: '프로필 이미지를 바꿨어요',
-    myImage: '내 이미지',
-    resetDefault: '기본 강아지로 되돌리기',
-    upload: '직접 올리기',
-    uploadOwn: '내 이미지 올리기',
-    uploading: '이미지를 올리는 중이에요...',
   },
   recovery: {
     confirmIntro: '아래 두 묶음을 다시 입력해 주세요. 화면에서 키는 이 단계에서 사라져요.',
