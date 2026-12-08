@@ -29,6 +29,19 @@
 .auth-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; }
 .auth-title h1 { font-size: 26px; line-height: 34px; }
 .auth-title p { margin-top: 4px; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--c-text-muted); font-size: var(--fs-label, 13px); }
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--c-border); }
+.auth-oauth { display: flex; flex-direction: column; gap: 10px; }
+.btn-oauth { width: 100%; font-size: 15px; }
+.btn-oauth-google { background: #fff; border-color: var(--c-border-strong); color: #1f1f1f; }
+.btn-oauth-google:hover:not(:disabled) { background: #f6f6f6; }
+.btn-oauth-apple { background: #000; border-color: #000; color: #fff; }
+.btn-oauth-apple:hover:not(:disabled) { background: #1c1c1c; }
+:root[data-theme='dark'] .btn-oauth-google { background: var(--c-surface); color: var(--c-text); }
+:root[data-theme='dark'] .btn-oauth-google:hover:not(:disabled) { background: var(--c-surface-sunken); }
+:root[data-theme='dark'] .btn-oauth-apple { background: #fff; border-color: #fff; color: #000; }
+:root[data-theme='dark'] .btn-oauth-apple:hover:not(:disabled) { background: #e8e8e8; }
+.btn-oauth .spinner { border-color: currentColor; border-top-color: transparent; opacity: 0.7; }
 .auth-alt { display: flex; justify-content: space-between; gap: 12px; }
 .link-btn { background: none; border: 0; padding: 4px 0; color: var(--c-primary-hover); font-weight: 600; font-size: var(--fs-label, 13px); }
 .link-btn:hover:not(:disabled) { text-decoration: underline; }
@@ -153,8 +166,6 @@
 .typing i:nth-child(2) { animation-delay: 0.15s; }
 .typing i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
-.work-live { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; margin: 0; padding: 2px 4px; font-size: 12.5px; color: var(--c-text-muted); }
-.work-live-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .work-steps { align-self: flex-start; max-width: 100%; display: flex; flex-direction: column; gap: 4px; }
 .work-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 2px 6px 2px 2px; border: 0; background: none; border-radius: 8px; font: inherit; font-size: 12px; color: var(--c-text-muted); cursor: pointer; }
 .work-toggle:hover { color: var(--c-text); }
@@ -267,6 +278,9 @@
 .foot-left { margin-right: auto; color: var(--tone-danger-solid); }
 
 /* ---- bookmark ---- */
+/* the link field sits clear of the cards under it; an error stays close to the field it is about */
+.bm-add { margin-bottom: 20px; }
+.bm-add-error { margin: -12px 0 16px; }
 .bm-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 16px; }
 .bm-card { overflow: hidden; display: flex; flex-direction: column; transition: transform var(--motion-base, 200ms), box-shadow var(--motion-base, 200ms); }
 .bm-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
@@ -425,9 +439,310 @@ body.is-col-resizing, body.is-col-resizing * { cursor: col-resize !important; us
 .fa-body.is-bouncing { animation: fa-bounce 420ms cubic-bezier(0.3, 0.7, 0.4, 1); }
 .fa-photo { position: relative; width: 100%; height: 100%; will-change: transform; }
 .fa-photo img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
-.fa-pupil { position: absolute; aspect-ratio: 1; border-radius: 50%; filter: blur(0.35px); will-change: transform; pointer-events: none; }
-@keyframes fa-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.fa-eye { position: absolute; aspect-ratio: 1; pointer-events: none; }
+.fa-pupil { position: absolute; inset: 0; border-radius: 50%; filter: blur(0.35px); will-change: transform; pointer-events: none; }
+.fa-prop { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+@keyframes fa-bob { to { transform: translateY(-3px); } }
 @keyframes fa-bounce { 0% { transform: scale(1, 1); } 30% { transform: scale(1.06, 0.92); } 60% { transform: scale(0.97, 1.05) translateY(-6px); } 100% { transform: scale(1, 1); } }
+@keyframes fa-status-in { from { opacity: 0; transform: translate(-50%, -4px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* Status pill under the avatar, tucked over its bottom edge like a name tag. It never takes clicks. */
+.fa-status-region { position: absolute; left: 50%; top: calc(100% - 10px); width: 0; height: 0; pointer-events: none; }
+.fa-status {
+  position: absolute; left: 0; top: 0; transform: translateX(-50%); max-width: min(240px, 60vw);
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 11px 4px 9px; border: 1px solid var(--c-border); border-radius: 999px; background: var(--c-surface); color: var(--c-text);
+  font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(42, 38, 34, 0.1); pointer-events: none;
+}
+/* the spinner leads the sentence; only the sentence gives way when the pill is too narrow */
+.fa-status-spinner { flex: none; width: 11px; height: 11px; }
+.fa-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/*
+ * "At work": the props and pupil scripts mirror apps/web (globals.css, "Working dogs") and apps/mobile.
+ * Rules outside the motion query are the still pose people who asked for less motion see (base.css would
+ * otherwise squash every looping animation to 0.01ms and make it flicker).
+ * Pupil shifts are percentages of the pupil's own width: 50% is one pupil radius. Prop distances are in the
+ * SVG's 100 x 100 units. The idle bob needs no still pose: its reduced-motion rule below turns it off.
+ */
+.fa-gaze-think {
+  transform: translate(0, -10%);
+}
+.fa-gaze-search,
+.fa-gaze-read,
+.fa-gaze-code,
+.fa-gaze-write {
+  transform: translate(0, 10%);
+}
+/* SVG parts turn and scale around the middle of the picture, as the apps' full-size layers do */
+.fa-search-arc,
+.fa-search-sweep,
+.fa-book,
+.fa-page,
+.fa-bubble,
+.fa-bracket,
+.fa-pencil,
+.fa-pencil-jitter {
+  transform-box: view-box;
+  transform-origin: 50px 50px;
+}
+.fa-ink {
+  transform-box: view-box;
+  transform-origin: 25px 85px;
+  transform: scaleX(0.6);
+}
+.fa-pencil {
+  transform: translateX(18px);
+}
+.fa-page,
+.fa-bracket {
+  opacity: 0;
+}
+.fa-dot {
+  opacity: 0.7;
+}
+
+/* up at the thought bubble, drifting */
+@keyframes fa-gaze-think {
+  from {
+    transform: translate(16%, -16%);
+  }
+  to {
+    transform: translate(4%, -16%);
+  }
+}
+/* following the magnifier from side to side */
+@keyframes fa-gaze-search {
+  from {
+    transform: translate(-21%, 11%);
+  }
+  to {
+    transform: translate(21%, 11%);
+  }
+}
+/* across a line of text, then back to the start of the next one */
+@keyframes fa-gaze-read {
+  0% {
+    transform: translate(-18%, 17%);
+    animation-timing-function: linear;
+  }
+  85.5% {
+    transform: translate(18%, 17%);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translate(-18%, 17%);
+  }
+}
+/* following the pencil along the line it writes */
+@keyframes fa-gaze-write {
+  0% {
+    transform: translate(-6%, 18%);
+    animation-timing-function: linear;
+  }
+  83.9% {
+    transform: translate(18%, 18%);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translate(-6%, 18%);
+  }
+}
+/* down at the keys, darting between two spots */
+@keyframes fa-gaze-code {
+  0%,
+  22.8% {
+    transform: translate(-3%, 18%);
+  }
+  32.5%,
+  62.3% {
+    transform: translate(-13%, 18%);
+  }
+  71.9%,
+  90.4% {
+    transform: translate(12%, 18%);
+  }
+  100% {
+    transform: translate(-3%, 18%);
+  }
+}
+@keyframes fa-search-sweep {
+  from {
+    transform: translateX(-19px) rotate(-8deg);
+  }
+  to {
+    transform: translateX(19px) rotate(8deg);
+  }
+}
+/* the magnifier lifts a little in the middle of each pass */
+@keyframes fa-search-arc {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes fa-book {
+  from {
+    transform: translateY(0) rotate(-1.5deg);
+  }
+  to {
+    transform: translateY(-1.5px) rotate(1.5deg);
+  }
+}
+/* a page turns over the spine every three seconds */
+@keyframes fa-page {
+  0%,
+  82.8% {
+    opacity: 0;
+    transform: translateY(0) scaleX(1);
+  }
+  85.4% {
+    opacity: 1;
+  }
+  91.4% {
+    transform: translateY(-3px) scaleX(0);
+  }
+  97.4% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0) scaleX(-1);
+  }
+}
+@keyframes fa-ink {
+  0% {
+    transform: scaleX(0);
+    animation-timing-function: linear;
+  }
+  83.9% {
+    transform: scaleX(1);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+@keyframes fa-pencil {
+  0% {
+    transform: translateX(0);
+    animation-timing-function: linear;
+  }
+  83.9% {
+    transform: translateX(30px);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes fa-pencil-jitter {
+  from {
+    transform: translateY(-1.2px);
+  }
+  to {
+    transform: translateY(1.2px);
+  }
+}
+@keyframes fa-float {
+  to {
+    transform: translateY(-1.4px);
+  }
+}
+@keyframes fa-dot {
+  0%,
+  42.7%,
+  100% {
+    opacity: 0.25;
+  }
+  21.3% {
+    opacity: 1;
+  }
+}
+@keyframes fa-glow {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fa-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fa-bob {
+    animation: fa-bob 2100ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .fa-status {
+    animation: fa-status-in 200ms ease-out;
+  }
+  .fa-gaze-think {
+    animation: fa-gaze-think 1800ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .fa-gaze-search {
+    animation: fa-gaze-search 1100ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .fa-gaze-read {
+    animation: fa-gaze-read 1520ms infinite;
+  }
+  .fa-gaze-write {
+    animation: fa-gaze-write 1550ms infinite;
+  }
+  .fa-gaze-code {
+    animation: fa-gaze-code 2280ms ease-out infinite;
+  }
+  .fa-search-sweep {
+    animation: fa-search-sweep 1100ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .fa-search-arc {
+    animation: fa-search-arc 1100ms ease-in-out infinite;
+  }
+  .fa-book {
+    animation: fa-book 1900ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .fa-page {
+    animation: fa-page 3020ms ease-in-out infinite;
+  }
+  .fa-ink {
+    animation: fa-ink 1550ms infinite;
+  }
+  .fa-pencil {
+    animation: fa-pencil 1550ms infinite;
+  }
+  .fa-pencil-jitter {
+    animation: fa-pencil-jitter 217ms ease-in-out infinite alternate;
+  }
+  .fa-bubble {
+    animation: fa-float 1700ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .fa-dot {
+    opacity: 0.25;
+    animation: fa-dot 1500ms linear infinite;
+  }
+  .fa-logo {
+    animation: fa-glow 900ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .fa-bracket {
+    animation: fa-rise 1400ms linear infinite;
+  }
+}
 @media (prefers-reduced-motion: reduce) { .fa-bob { animation: none; } }
 
 /* ---- overlay scrollbars (chat messages + conversation list) ----

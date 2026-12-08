@@ -16,7 +16,7 @@ import { createRealtimeHub, type RealtimeHub } from './realtime.js';
 import { createRemindersApi, type RemindersApi } from './reminders.js';
 import { createSubscriptionApi, type SubscriptionApi } from './subscription.js';
 import { createTodosApi, type TodosApi } from './todos.js';
-import type { AuthStorage, ClientContext, KeyStore, RelayClient, TarryDb } from './types.js';
+import type { AuthStorage, ClientContext, KeyStore, OAuthSupport, RelayClient, TarryDb } from './types.js';
 import { uuidv4 } from './util.js';
 
 export interface CreateTarryClientOptions {
@@ -129,6 +129,39 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
       ? createFetchRelayClient({ relayUrl: options.relayUrl, getToken: getRelayToken, fetch: options.fetch })
       : null);
 
+  // Google / Apple sign-in: the browser hands back a one-time code, which only the client that asked can redeem
+  const oauth: OAuthSupport | undefined = options.supabaseUrl
+    ? {
+        createFlowClient: () =>
+          createClient<Database>(options.supabaseUrl, options.anonKey, {
+            auth: {
+              flowType: 'pkce',
+              // memory only; also keeps it apart from the main client's storage key
+              persistSession: false,
+              storageKey: `${options.storageKey ?? 'tarry'}.oauth`,
+              autoRefreshToken: false,
+              detectSessionInUrl: false,
+            },
+            global: options.fetch ? { fetch: options.fetch } : undefined,
+          }),
+        async providerEnabled(provider) {
+          try {
+            const res = await Promise.race([
+              (options.fetch ?? fetch)(`${options.supabaseUrl.replace(/\/+$/, '')}/auth/v1/settings`, {
+                headers: { apikey: options.anonKey },
+              }),
+              new Promise<null>((r) => setTimeout(() => r(null), 4_000)),
+            ]);
+            if (!res?.ok) return null;
+            const on = ((await res.json()) as { external?: Record<string, unknown> } | null)?.external?.[provider];
+            return typeof on === 'boolean' ? on : null;
+          } catch {
+            return null;
+          }
+        },
+      }
+    : undefined;
+
   const ctx: ClientContext = {
     supabase,
     keyStore: options.keyStore,
@@ -140,6 +173,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     language: () => languageStore.get(),
     languageStore,
     deviceLocales: options.deviceLocales ?? detectDeviceLocales,
+    ...(oauth ? { oauth } : {}),
   };
 
   const auth = createAuthApi(ctx);

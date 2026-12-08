@@ -55,6 +55,12 @@ export interface AuthPort extends Store<AuthState> {
   /** Sends a 6-digit email code (sign-in by OTP). */
   requestOtp(email: string): Promise<void>;
   verifyOtp(email: string, code: string): Promise<void>;
+  /**
+   * Google / Apple sign-in through the system browser. Resolves `{ cancelled: true }` when the person backed out
+   * (refused at the provider, or started another attempt): show nothing. `{ cancelled: false }` once signed in.
+   * Rejects with a localized message on a real failure.
+   */
+  signInWithProvider(provider: 'google' | 'apple'): Promise<{ cancelled: boolean }>;
   signOut(): Promise<void>;
   /** Re-auth for force release (PRD 4.2): verifies the password and mails a code. */
   requestReauthCode(password: string): Promise<void>;

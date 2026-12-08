@@ -381,13 +381,12 @@ describe('google calendars', () => {
     await waitFor(() => expect(client.calendar.getSnapshot().events.some((e) => e.calendar_id === WORK)).toBe(true));
   });
 
-  it('hides a calendar right from the Calendar toolbar (view only, instant); the primary calendar cannot be hidden', async () => {
+  it('hides a calendar right from the Calendar toolbar (view only, instant)', async () => {
     const { user, client } = renderApp({ route: '/calendar' });
     const holidayCal = () => client.calendar.getSnapshot().calendars.find((c) => c.summary === '대한민국의 휴일')!;
     expect(await screen.findByText('크리스마스')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '캘린더' }));
     const panel = screen.getByRole('group', { name: '보이는 캘린더' });
-    expect(within(panel).getByRole('checkbox', { name: '내 캘린더' })).toBeDisabled();
     await user.click(within(panel).getByRole('checkbox', { name: '대한민국의 휴일' }));
     expect(screen.queryByText('크리스마스')).not.toBeInTheDocument();
     expect(holidayCal()).toMatchObject({ hidden: true, selected: true }); // still synced
@@ -397,6 +396,25 @@ describe('google calendars', () => {
     expect(screen.getByText('크리스마스')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('group', { name: '보이는 캘린더' })).not.toBeInTheDocument();
+  });
+
+  it('hides the person\'s own calendar from the toolbar too (view only, still synced)', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    const mine = () => client.calendar.getSnapshot().calendars.find((c) => c.is_primary)!;
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '캘린더' }));
+    const panel = screen.getByRole('group', { name: '보이는 캘린더' });
+    const box = within(panel).getByRole('checkbox', { name: '내 캘린더' });
+    expect(box).toBeEnabled();
+    await user.click(box);
+    expect(screen.queryByText('팀 스탠드업')).not.toBeInTheDocument();
+    expect(screen.getByText('크리스마스')).toBeInTheDocument(); // other calendars stay
+    expect(mine()).toMatchObject({ hidden: true, selected: true });
+    expect(client.calendar.getSnapshot().events.some((e) => e.title === '팀 스탠드업')).toBe(true);
+    expect(screen.getByRole('button', { name: '캘린더 · 1개 숨김' })).toBeInTheDocument();
+    await user.click(within(panel).getByRole('checkbox', { name: '내 캘린더' }));
+    expect(screen.getByText('팀 스탠드업')).toBeInTheDocument();
+    expect(mine().hidden).toBe(false);
   });
 
   it('lists calendars with a read-only tag and syncs on demand', async () => {

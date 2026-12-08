@@ -35,6 +35,13 @@ describe('agent activity on the floating avatar', () => {
     expect(within(screen.getByTestId('agent-status')).getByText(label)).toBeTruthy();
   });
 
+  it('spins a small spinner in front of the status text', async () => {
+    await renderScreen(<FloatingAgent name="태리" presetId="dog-01" activity={{ kind: 'code', label: '코드를 만지고 있어요', key: 'm:code' }} />);
+    const pill = screen.getByTestId('agent-status');
+    expect(within(pill).getByTestId('agent-status-spinner')).toBeTruthy();
+    expect(within(pill).getByText('코드를 만지고 있어요')).toBeTruthy();
+  });
+
   it('is just the face when idle', async () => {
     await renderScreen(<FloatingAgent name="태리" presetId="dog-01" activity={null} />);
     expect(screen.queryByTestId('agent-status')).toBeNull();

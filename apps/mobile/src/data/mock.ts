@@ -18,13 +18,15 @@ import type {
   ProfileState,
   RemindersState,
   Result,
+  SupportState,
   TarryPorts,
   TodosState,
   PlanSummary,
 } from './ports';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
-import { t } from '@/i18n';
+import { SUPPORT_TIERS } from './supportTiers';
+import { currentLanguage, t } from '@/i18n';
 
 export interface MockOptions {
   now?: () => number;
@@ -430,6 +432,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     void jobs.reduce((p, j) => p.then(() => runJob(j)), Promise.resolve());
   }
 
+  const supportStore = createStore<SupportState>({ status: 'idle', tiers: SUPPORT_TIERS.map((x) => ({ id: x.id, price: null })) });
+
   // ---- assemble ports --------------------------------------------------------
   const ports: TarryPorts = {
     auth: {
@@ -456,6 +460,11 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         if (code !== MOCK_CODE) return fail(t('errors.codeWrong'));
         signIn(email.trim());
         return okVoid();
+      },
+      async signInWithProvider(provider) {
+        await wait();
+        signIn(provider === 'apple' ? 'peter@icloud.example' : 'peter@example.com');
+        return ok({ cancelled: false });
       },
       async handleAuthCallbackUrl(url) {
         await wait(0);
@@ -880,6 +889,23 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         created_at: iso(t0 - 2 * DAY),
         updated_at: iso(t0 - 2 * DAY),
       }),
+    },
+
+    support: {
+      state: supportStore,
+      async load() {
+        if (supportStore.getSnapshot().status === 'ready') return;
+        supportStore.set({ ...supportStore.getSnapshot(), status: 'loading' });
+        await wait();
+        supportStore.set({ status: 'ready', tiers: SUPPORT_TIERS.map((x) => ({ id: x.id, price: x.fallback[currentLanguage()] })) });
+      },
+      async buy() {
+        await wait();
+        return ok({ outcome: 'purchased' as const });
+      },
+      async release() {
+        supportStore.set({ status: 'idle', tiers: SUPPORT_TIERS.map((x) => ({ id: x.id, price: null })) });
+      },
     },
   };
 

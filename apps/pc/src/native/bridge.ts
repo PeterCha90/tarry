@@ -104,6 +104,11 @@ export interface NativeApi {
   setAutostart(enabled: boolean): Promise<void>;
   /** `tarry://...` callbacks (email confirmation / OAuth). */
   onDeepLink(cb: (url: string) => void): Promise<NativeUnsubscribe>;
+  /**
+   * Like `onDeepLink` but only for links that arrive AFTER subscribing: the link the app was launched with
+   * is not replayed. Use it for flows that must not mistake an old link for their own (OAuth return).
+   */
+  onNewDeepLink(cb: (url: string) => void): Promise<NativeUnsubscribe>;
   /** Dock icon (macOS) / window icon (Windows) follows the agent profile. No-op elsewhere. */
   setAppIcon(spec: AppIconSpec): Promise<void>;
   /** Restore the default app icon. */
@@ -189,6 +194,10 @@ export async function createTauriNative(): Promise<NativeApi> {
       const d = await import('@tauri-apps/plugin-deep-link');
       const initial = await d.getCurrent();
       initial?.forEach(cb);
+      return d.onOpenUrl((urls) => urls.forEach(cb));
+    },
+    onNewDeepLink: async (cb) => {
+      const d = await import('@tauri-apps/plugin-deep-link');
       return d.onOpenUrl((urls) => urls.forEach(cb));
     },
     setAppIcon: (spec) =>
@@ -382,6 +391,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       autostart = v;
     },
     onDeepLink: async () => () => {},
+    onNewDeepLink: async () => () => {},
     setAppIcon: async (spec) => {
       opts.onAppIcon?.(spec);
     },

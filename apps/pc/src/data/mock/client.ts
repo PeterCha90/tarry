@@ -515,6 +515,11 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         if (code !== OTP) throw new Error(tr('mock.badCode'));
         signIn(email);
       },
+      async signInWithProvider(provider) {
+        await sleep(latency > 0 ? latency : 300);
+        signIn(`${provider}.demo@example.com`);
+        return { cancelled: false };
+      },
       async signOut() {
         authStore.set({ status: 'signedOut' });
       },

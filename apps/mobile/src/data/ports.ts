@@ -55,6 +55,9 @@ export interface AuthState {
   session: AuthSession | null;
 }
 
+/** Sign-in through another account. Each one must also be switched on in the Supabase project. */
+export type SignInProvider = 'google' | 'apple';
+
 export interface AuthPort {
   state: Store<AuthState>;
   signInWithPassword(email: string, password: string): Promise<Result>;
@@ -62,6 +65,11 @@ export interface AuthPort {
   /** Sends a 6 digit one-time code to the email (sign-in or sign-up confirmation). */
   requestEmailOtp(email: string): Promise<Result>;
   verifyEmailOtp(email: string, code: string): Promise<Result>;
+  /**
+   * Opens the provider's consent page in the system auth sheet and signs in when it comes back.
+   * `cancelled` = the person closed the sheet or said no: not an error, nothing to show.
+   */
+  signInWithProvider(provider: SignInProvider): Promise<Result<{ cancelled: boolean }>>;
   /** Deep link `tarry://auth/callback?...` (magic link, OAuth return). */
   handleAuthCallbackUrl(url: string): Promise<Result>;
   signOut(): Promise<void>;
@@ -381,6 +389,27 @@ export interface SubscriptionPort {
   state: Store<Subscription | null>;
 }
 
+// ---- support (tip jar) -----------------------------------------------------
+
+export type SupportTierId = 'coffee' | 'meal' | 'chicken';
+
+export interface SupportState {
+  /** `unavailable` = the store cannot be reached (or has none of the products). */
+  status: 'idle' | 'loading' | 'ready' | 'unavailable';
+  /** `price` is the store's localized price, null until the store answers. */
+  tiers: { id: SupportTierId; price: string | null }[];
+}
+
+export interface SupportPort {
+  state: Store<SupportState>;
+  /** Connects to the store and reads the prices. Safe to call again. */
+  load(): Promise<void>;
+  /** One-time consumable; nothing is unlocked. `cancelled` is not an error, `pending` waits for an approval. */
+  buy(id: SupportTierId): Promise<Result<{ outcome: 'purchased' | 'cancelled' | 'pending' }>>;
+  /** Closes the store connection (the screen closed). */
+  release(): Promise<void>;
+}
+
 // ---- aggregate -------------------------------------------------------------
 
 export interface TarryPorts {
@@ -395,4 +424,5 @@ export interface TarryPorts {
   memory: MemoryPort;
   profile: ProfilePort;
   subscription: SubscriptionPort;
+  support: SupportPort;
 }

@@ -210,10 +210,40 @@ describe('url intent helpers', () => {
   it('extracts and trims urls', () => {
     expect(extractUrls('이거 봐 https://react.dev/learn, 그리고 (https://a.com/x?y=1).')).toEqual(['https://react.dev/learn', 'https://a.com/x?y=1']);
   });
-  it('treats link-only (or "save this") messages as link drops, not questions', () => {
+  it('saves a link by itself when it comes alone', () => {
     expect(isLinkDrop('https://react.dev/learn')).toBe(true);
-    expect(isLinkDrop('나중에 볼 거 https://react.dev/learn')).toBe(true);
-    expect(isLinkDrop('이 글 읽고 요약해줘 https://react.dev/learn 핵심만 정리해서 알려줘')).toBe(false);
+    expect(isLinkDrop('https://react.dev/learn\nhttps://a.com/x')).toBe(true);
     expect(isLinkDrop('링크 없음')).toBe(false);
+  });
+  it.each([
+    '나중에 볼 거 https://react.dev/learn',
+    'https://react.dev/learn 북마크로 저장해줘',
+    'https://react.dev/learn 저장',
+    'https://react.dev/learn 이거 기억해둬',
+    'https://react.dev/learn 나중에 볼게',
+    'https://react.dev/learn 나중에 읽을게요.',
+    'save this https://react.dev/learn',
+    'https://react.dev/learn read later',
+    'bookmark https://react.dev/learn',
+  ])('saves a link by itself when the person asks to keep it: %s', (text) => {
+    expect(isLinkDrop(text)).toBe(true);
+  });
+  it.each([
+    'https://github.com/meta/astryx 이거 리액트 전용이지?',
+    'https://react.dev/learn 이게 뭐야',
+    'https://react.dev/learn 요약해줘',
+    'what is this https://react.dev/learn',
+    'https://react.dev/learn 이거',
+    // a save word inside a question or a refusal is not a request to save
+    'https://react.dev/learn 이거 저장했었나?',
+    '이거 저장했었나 https://react.dev/learn?',
+    'https://react.dev/learn 이거 저장했었나',
+    'https://react.dev/learn 저장하지 마',
+    "don't save https://react.dev/learn",
+    'did I save https://react.dev/learn',
+    'https://react.dev/learn 나중에 알려줘',
+    '이 글 읽고 요약해줘 https://react.dev/learn 핵심만 정리해서 알려줘',
+  ])('leaves a link with a question or another request to the assistant: %s', (text) => {
+    expect(isLinkDrop(text)).toBe(false);
   });
 });

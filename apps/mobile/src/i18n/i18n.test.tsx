@@ -183,8 +183,12 @@ describe('screens in English', () => {
     await renderScreen(<SettingsTab />);
     expect(screen.getByText('설정')).toBeTruthy();
     expect(screen.getByText('언어 / Language')).toBeTruthy();
+    expect(screen.getByTestId('language-ko').props.accessibilityRole).toBe('radio');
+    expect(screen.getByTestId('language-ko').props.accessibilityState?.checked).toBe(true);
+    expect(screen.getByTestId('language-en').props.accessibilityState?.checked).toBe(false);
     await fireEvent.press(screen.getByTestId('language-en'));
     expect(await screen.findByText('Settings')).toBeTruthy();
+    expect(screen.getByTestId('language-en').props.accessibilityState?.checked).toBe(true);
     expect(screen.getByText('Sign out')).toBeTruthy();
     expect(screen.getByText('Default reminders')).toBeTruthy();
     await waitFor(() => expect(port.value).toBe('en'));

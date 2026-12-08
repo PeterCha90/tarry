@@ -32,18 +32,10 @@ function stepIcon(c: ToolCallSummary) {
   return <Icon name={c.status === 'error' ? 'alert' : 'wrench'} size={12} />;
 }
 
-/** One quiet line while the agent works and has not started answering. */
-function WorkingLine({ latest }: { latest: string | null }) {
-  const { t } = useTranslation();
-  return (
-    <p className="work-live" role="status">
-      <span className="spinner" style={{ width: 11, height: 11 }} aria-hidden="true" />
-      <span className="work-live-text">{t('chat.working')}{latest ? ` · ${latest}` : ''}</span>
-    </p>
-  );
-}
-
-/** Collapsed list of everything the agent did, under the final message. */
+/**
+ * Collapsed list of everything the agent did, under the final message.
+ * While the agent is still working nothing is drawn here: the floating avatar's status pill says what it is doing.
+ */
 function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]; label: string; defaultOpen: boolean; id: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
@@ -217,7 +209,6 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
             <strong>{agentName}</strong>
           </div>
         )}
-        {steps?.mode === 'live' && <WorkingLine latest={steps.latest} />}
         {editing && canEdit ? (
           <BubbleEditor
             initial={m.content}

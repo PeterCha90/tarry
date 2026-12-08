@@ -13,6 +13,12 @@ const waitFor = async (cond: () => boolean, ms = 500) => {
 };
 
 describe('mock auth', () => {
+  it('signs in through a provider after a short delay', async () => {
+    const c = createMockClient({ signedIn: false });
+    await expect(c.auth.signInWithProvider('google')).resolves.toEqual({ cancelled: false });
+    expect(c.auth.getSnapshot().status).toBe('signedIn');
+  });
+
   it('rejects bad credentials and accepts valid ones', async () => {
     const c = mk({ signedIn: false });
     await expect(c.auth.signInWithPassword('nope', 'password1')).rejects.toThrow('이메일 형식');

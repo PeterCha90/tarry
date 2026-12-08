@@ -1,5 +1,5 @@
 import { Appearance, Text } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import SettingsTab from '@/app/(tabs)/settings';
 import { renderScreen } from '@/test/utils';
 import { ThemeProvider, useTheme } from '@/theme';
@@ -89,6 +89,15 @@ describe('theme preference', () => {
     expect(screen.getByText('테마 / Theme')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('theme-dark'));
     expect(store.get(THEME_PREF_KEY)).toBe('dark');
+  });
+
+  it('settings: the theme is one row of three choices, with the chosen one marked', async () => {
+    await renderScreen(<SettingsTab />);
+    const checked = (pref: string) => screen.getByTestId(`theme-${pref}`).props.accessibilityState?.checked;
+    expect(screen.getByTestId('theme-dark').props.accessibilityRole).toBe('radio');
+    expect([checked('system'), checked('light'), checked('dark')]).toEqual([true, false, false]);
+    await fireEvent.press(screen.getByTestId('theme-dark'));
+    await waitFor(() => expect([checked('system'), checked('light'), checked('dark')]).toEqual([false, false, true]));
   });
 });
 

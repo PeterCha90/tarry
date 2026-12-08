@@ -27,6 +27,8 @@ export type TarryErrorCode =
   | 'too_many_attempts'
   | 'core_changed'
   | 'invalid_redirect_uri'
+  | 'provider_disabled'
+  | 'oauth_cancelled'
   | 'function_unavailable'
   | 'validation'
   | 'timeout'
@@ -127,6 +129,7 @@ export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): 
     case 'too_many_attempts':
     case 'timeout':
     case 'file_too_large':
+    case 'provider_disabled':
       return tr(lang, `e_${code}`);
     default:
       return tr(lang, 'e_unknown');

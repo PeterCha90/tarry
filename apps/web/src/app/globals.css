@@ -1,0 +1,451 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+/* Titles: a small cut of Jua holding only the glyphs our headings use (scripts/build-title-font.py). */
+@font-face {
+  font-family: 'Tarry Title';
+  src: url('/fonts/TarryTitle.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * Same palette as the apps' light theme (packages/shared/src/tokens/colors.ts): warm paper, one orange.
+ * The site is always light, also on a device set to dark: the dog pictures and the paper colour are the brand.
+ */
+:root {
+  color-scheme: light;
+  --c-bg: #fbf8f4;
+  --c-surface: #ffffff;
+  --c-sunken: #f3eee7;
+  --c-text: #2a2622;
+  --c-muted: #6f675d;
+  --c-border: #e7e0d6;
+  --c-primary: #e8833a;
+  --c-primary-hover: #d2711f;
+  /* text on the orange: dark brown reads at 6:1, white would be under 3:1 */
+  --c-on-primary: #1f1308;
+  --c-primary-soft: #fdebda;
+  /* the orange as text on paper (the plain orange is too light to read) */
+  --c-primary-ink: #b85a14;
+  --c-shadow: 42 38 34;
+  --font-sans: 'Pretendard Variable', Pretendard, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --font-title: 'Tarry Title', var(--font-sans);
+}
+
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-sunken: var(--c-sunken);
+  --color-ink: var(--c-text);
+  --color-muted: var(--c-muted);
+  --color-line: var(--c-border);
+  --color-primary: var(--c-primary);
+  --color-primary-hover: var(--c-primary-hover);
+  --color-on-primary: var(--c-on-primary);
+  --color-primary-soft: var(--c-primary-soft);
+  --color-primary-ink: var(--c-primary-ink);
+  --font-sans: var(--font-sans);
+  --font-title: var(--font-title);
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* Korean breaks between words, not inside them */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* One soft shadow for raised things, tinted to the page instead of plain black */
+.lift {
+  box-shadow:
+    0 1px 2px rgb(var(--c-shadow) / 0.06),
+    0 12px 32px -12px rgb(var(--c-shadow) / 0.18);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* the hero arrives in order: headline, text, buttons, film */
+  .enter {
+    animation: rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(var(--i, 0) * 90ms);
+  }
+  /* sections rise as they scroll into view, where the browser can tie an animation to scrolling */
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+}
+
+/*
+ * Working dogs (components/WorkingDog.tsx): the apps' "at work" avatar, moved by CSS alone.
+ * The rules outside the motion query are the still pose that people who asked for less motion see.
+ * Pupil shifts are percentages of the pupil's own width: 50% is one pupil radius, the unit the apps use.
+ * Prop distances are in the SVG's 100 x 100 units. `--wd-delay` (set per dog) keeps a row out of step.
+ */
+.wd-pupil {
+  position: absolute;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.wd-pupil > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+}
+.wd-gaze-think {
+  transform: translate(0, -10%);
+}
+.wd-gaze-search,
+.wd-gaze-read,
+.wd-gaze-code,
+.wd-gaze-write {
+  transform: translate(0, 10%);
+}
+/* SVG parts turn and scale around the middle of the picture, as the apps' full-size layers do */
+.wd-search-arc,
+.wd-search-sweep,
+.wd-book,
+.wd-page,
+.wd-bubble,
+.wd-bracket,
+.wd-pencil,
+.wd-pencil-jitter {
+  transform-box: view-box;
+  transform-origin: 50px 50px;
+}
+.wd-ink {
+  transform-box: view-box;
+  transform-origin: 25px 85px;
+  transform: scaleX(0.6);
+}
+.wd-pencil {
+  transform: translateX(18px);
+}
+.wd-page,
+.wd-bracket {
+  opacity: 0;
+}
+.wd-dot {
+  opacity: 0.7;
+}
+
+@keyframes wd-bob {
+  to {
+    transform: translateY(-3px);
+  }
+}
+@keyframes wd-blink {
+  0%,
+  95% {
+    transform: scaleY(1);
+  }
+  97.5% {
+    transform: scaleY(0.1);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+/* up at the thought bubble, drifting */
+@keyframes wd-gaze-think {
+  from {
+    transform: translate(16%, -16%);
+  }
+  to {
+    transform: translate(4%, -16%);
+  }
+}
+/* following the magnifier from side to side */
+@keyframes wd-gaze-search {
+  from {
+    transform: translate(-21%, 11%);
+  }
+  to {
+    transform: translate(21%, 11%);
+  }
+}
+/* across a line of text, then back to the start of the next one */
+@keyframes wd-gaze-read {
+  0% {
+    transform: translate(-18%, 17%);
+    animation-timing-function: linear;
+  }
+  85.5% {
+    transform: translate(18%, 17%);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translate(-18%, 17%);
+  }
+}
+/* following the pencil along the line it writes */
+@keyframes wd-gaze-write {
+  0% {
+    transform: translate(-6%, 18%);
+    animation-timing-function: linear;
+  }
+  83.9% {
+    transform: translate(18%, 18%);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translate(-6%, 18%);
+  }
+}
+/* down at the keys, darting between two spots */
+@keyframes wd-gaze-code {
+  0%,
+  22.8% {
+    transform: translate(-3%, 18%);
+  }
+  32.5%,
+  62.3% {
+    transform: translate(-13%, 18%);
+  }
+  71.9%,
+  90.4% {
+    transform: translate(12%, 18%);
+  }
+  100% {
+    transform: translate(-3%, 18%);
+  }
+}
+@keyframes wd-search-sweep {
+  from {
+    transform: translateX(-19px) rotate(-8deg);
+  }
+  to {
+    transform: translateX(19px) rotate(8deg);
+  }
+}
+/* the magnifier lifts a little in the middle of each pass */
+@keyframes wd-search-arc {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes wd-book {
+  from {
+    transform: translateY(0) rotate(-1.5deg);
+  }
+  to {
+    transform: translateY(-1.5px) rotate(1.5deg);
+  }
+}
+/* a page turns over the spine every three seconds */
+@keyframes wd-page {
+  0%,
+  82.8% {
+    opacity: 0;
+    transform: translateY(0) scaleX(1);
+  }
+  85.4% {
+    opacity: 1;
+  }
+  91.4% {
+    transform: translateY(-3px) scaleX(0);
+  }
+  97.4% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0) scaleX(-1);
+  }
+}
+@keyframes wd-ink {
+  0% {
+    transform: scaleX(0);
+    animation-timing-function: linear;
+  }
+  83.9% {
+    transform: scaleX(1);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+@keyframes wd-pencil {
+  0% {
+    transform: translateX(0);
+    animation-timing-function: linear;
+  }
+  83.9% {
+    transform: translateX(30px);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes wd-pencil-jitter {
+  from {
+    transform: translateY(-1.2px);
+  }
+  to {
+    transform: translateY(1.2px);
+  }
+}
+@keyframes wd-float {
+  to {
+    transform: translateY(-1.4px);
+  }
+}
+@keyframes wd-dot {
+  0%,
+  42.7%,
+  100% {
+    opacity: 0.25;
+  }
+  21.3% {
+    opacity: 1;
+  }
+}
+@keyframes wd-glow {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes wd-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wd {
+    animation: wd-bob 2100ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .wd-pupil > i {
+    animation: wd-blink var(--wd-blink, 4200ms) linear infinite;
+  }
+  .wd-gaze-think {
+    animation: wd-gaze-think 1800ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .wd-gaze-search {
+    animation: wd-gaze-search 1100ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .wd-gaze-read {
+    animation: wd-gaze-read 1520ms infinite;
+  }
+  .wd-gaze-write {
+    animation: wd-gaze-write 1550ms infinite;
+  }
+  .wd-gaze-code {
+    animation: wd-gaze-code 2280ms ease-out infinite;
+  }
+  .wd-search-sweep {
+    animation: wd-search-sweep 1100ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .wd-search-arc {
+    animation: wd-search-arc 1100ms ease-in-out infinite;
+  }
+  .wd-book {
+    animation: wd-book 1900ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .wd-page {
+    animation: wd-page 3020ms ease-in-out infinite;
+  }
+  .wd-ink {
+    animation: wd-ink 1550ms infinite;
+  }
+  .wd-pencil {
+    animation: wd-pencil 1550ms infinite;
+  }
+  .wd-pencil-jitter {
+    animation: wd-pencil-jitter 217ms ease-in-out infinite alternate;
+  }
+  .wd-bubble {
+    animation: wd-float 1700ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .wd-dot {
+    opacity: 0.25;
+    animation: wd-dot 1500ms linear infinite;
+  }
+  .wd-logo {
+    animation: wd-glow 900ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
+  .wd-bracket {
+    animation: wd-rise 1400ms linear infinite;
+  }
+  /* after the shorthands above, which would otherwise reset the delay: each dog starts at its own point in the loop */
+  .wd,
+  .wd-pupil,
+  .wd-pupil > i,
+  .wd-prop * {
+    animation-delay: var(--wd-delay, 0ms);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* the + of a closed question turns into a x when it opens */
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details[open] .faq-mark {
+  transform: rotate(45deg);
+}

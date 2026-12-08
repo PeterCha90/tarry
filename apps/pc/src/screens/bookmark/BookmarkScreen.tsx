@@ -81,12 +81,12 @@ export function BookmarkScreen() {
       </div>
 
       <div className="page-scroll">
-        <form className="quick-add" onSubmit={(e) => void add(e)}>
+        <form className="quick-add bm-add" onSubmit={(e) => void add(e)}>
           <Icon name="link" size={18} />
           <input aria-label={t('bookmark.addLink')} placeholder={t('bookmark.addPlaceholder')} value={url} onChange={(e) => { setUrl(e.target.value); setAddError(null); }} disabled={adding} />
           {adding && <span className="spinner" style={{ width: 16, height: 16 }} />}
         </form>
-        {addError && <p className="field-error" role="alert" style={{ marginBottom: 12 }}>{addError}</p>}
+        {addError && <p className="field-error bm-add-error" role="alert">{addError}</p>}
 
         {visible.length === 0 ? (
           <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? t('bookmark.emptyNone') : t('bookmark.emptyFiltered')} hint={t('bookmark.emptyHint')} />
