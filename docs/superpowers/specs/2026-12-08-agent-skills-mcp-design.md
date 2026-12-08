@@ -102,7 +102,8 @@ To find a skill by name, Claude Code and Codex can use their built-in web search
 
 ## Risks
 
-- Codex skill folder and http header support under an isolated `CODEX_HOME` are unverified.
+- Codex reads `$CODEX_HOME/skills` (deprecated location) and takes streamable-HTTP headers as `http_headers`; both come from the Codex source via documentation lookup, not from a live run. The folder name and key name are constants in `codexConfig.ts`.
+- `workspace-write` denies network by default, so ego-browser works on Claude Code only; the Codex sandbox is not widened.
 - Claude Code's sandbox depends on OS support; with `failIfUnavailable` it stops the run rather than running Bash unsandboxed.
 - A skill installed by chat can carry scripts. The approval card and the Settings warning are the only gate; Tarry does not scan skill contents.
 - `registry.json` holds MCP tokens in a 0600 file, like `~/.claude.json` does, not in the keychain.
