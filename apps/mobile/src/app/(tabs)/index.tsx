@@ -11,6 +11,7 @@ import { FloatingAgent } from '@/ui/FloatingAgent';
 import { createGazeSource } from '@/lib/agentEyes';
 import { Composer } from '@/features/chat/Composer';
 import { useMessageEditing } from '@/features/chat/MessageActions';
+import { ChatTopFade, CHAT_FADE_HEIGHT } from '@/features/chat/ChatTopFade';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
@@ -46,8 +47,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const data = useMemo(() => [...chat.messages].reverse(), [chat.messages]);
   const offline = !core.online && !isNotes;
 
-  // swipe left anywhere in the chat -> the conversation list slides in from the right (swipe right closes it, the
-  // stack's own back gesture). Vertical drags fail fast so the message list keeps scrolling normally.
+  // swipe left anywhere in the chat -> the conversation drawer slides in from the right (swipe right or a tap on
+  // the blurred strip closes it). Vertical drags fail fast so the message list keeps scrolling normally.
   const openList = usePanGesture({
     activeOffsetX: -24,
     failOffsetX: 24,
@@ -111,6 +112,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
         keyExtractor={(m) => m.id}
         renderItem={({ item }) => <MessageBubble message={item} agent={identity} onEdit={editing.onEdit} onFileMenu={editing.onFileMenu} />}
         contentContainerStyle={{ paddingVertical: t.spacing.md, flexGrow: 1 }}
+        // inverted: the footer is the visual top, so the oldest message can scroll clear of the fade band
+        ListFooterComponent={data.length > 0 ? <View style={{ height: CHAT_FADE_HEIGHT - t.spacing.md }} /> : undefined}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
@@ -136,6 +139,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
           </View>
         }
       />
+      <ChatTopFade />
       {isNotes ? null : <FloatingAgent name={agentLabel} presetId={agent.preset_id} imageUrl={agent.image_url} gaze={gaze} />}
       </View>
 

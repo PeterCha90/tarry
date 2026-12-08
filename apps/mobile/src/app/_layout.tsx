@@ -74,7 +74,8 @@ function RootNavigator() {
           <Stack.Screen name="profile" />
           <Stack.Screen name="reminder-settings" />
           <Stack.Screen name="force-release" />
-          <Stack.Screen name="conversations" />
+          {/* drawer over the chat: the chat stays rendered underneath (blurred), the screen animates itself */}
+          <Stack.Screen name="conversations" options={{ presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }} />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
       </Stack>
