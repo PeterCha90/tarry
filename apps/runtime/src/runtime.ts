@@ -199,7 +199,7 @@ export class Runtime {
       catalog: this.catalog,
       sb: this.sb,
       deviceId: this.deviceId,
-      lang: () => this.processor.language(),
+      lang: () => this.language(),
       log,
     });
 

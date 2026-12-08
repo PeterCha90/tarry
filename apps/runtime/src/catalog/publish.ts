@@ -6,7 +6,17 @@ import type { Sb } from '../supabase.js';
 import type { Catalog } from './registry.js';
 
 const DESC_MAX = 200;
-const clip = (s: string) => (s.length > DESC_MAX ? s.slice(0, DESC_MAX) : s);
+const MAX_SKILLS = 200;
+const MAX_MCP = 50;
+
+// Postgres jsonb rejects lone surrogates and U+0000, which would make every write fail for as long as the string exists.
+const wellFormed = (s: string) => s.replace(/\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
+const clip = (s: string) => {
+  const cps = Array.from(wellFormed(s));
+  return cps.length > DESC_MAX ? cps.slice(0, DESC_MAX).join('') : cps.join('');
+};
+const enabledFirst = <T extends { enabled: boolean }>(xs: T[], max: number) =>
+  xs.length <= max ? xs : [...xs.filter((x) => x.enabled), ...xs.filter((x) => !x.enabled)].slice(0, max);
 
 /** Names, types and flags only: no URLs, commands, args, env or headers ever reach the device row. */
 export function toAgentCatalog(view: CatalogView, lang: Language): AgentCatalog {
@@ -14,10 +24,16 @@ export function toAgentCatalog(view: CatalogView, lang: Language): AgentCatalog 
     v: 1,
     commands: [{ name: 'mcp', description: rt(lang, 'cmdMcp') }],
     // The schema has no "missing" flag, so a skill whose folder is gone must not look selectable.
-    skills: view.skills
-      .filter((s) => !s.missing)
-      .map((s) => ({ name: s.name, description: clip(s.description), enabled: s.enabled })),
-    mcp: view.mcp.map((m) => ({ name: m.name, type: m.type, enabled: m.enabled })),
+    skills: enabledFirst(
+      view.skills
+        .filter((s) => !s.missing)
+        .map((s) => ({ name: wellFormed(s.name), description: clip(s.description), enabled: s.enabled })),
+      MAX_SKILLS,
+    ),
+    mcp: enabledFirst(
+      view.mcp.map((m) => ({ name: wellFormed(m.name), type: m.type, enabled: m.enabled })),
+      MAX_MCP,
+    ),
   };
   return AgentCatalogSchema.parse(out);
 }
@@ -49,8 +65,14 @@ export function startCatalogPublisher(o: {
         try {
           const next = toAgentCatalog(await o.catalog.list(), await o.lang());
           if (stopped || isDeepStrictEqual(next, last)) continue;
-          const { error } = await o.sb.from('devices').update({ agent_catalog: next as unknown as Json }).eq('id', o.deviceId);
+          const { data, error } = await o.sb
+            .from('devices')
+            .update({ agent_catalog: next as unknown as Json })
+            .eq('id', o.deviceId)
+            .select('id');
           if (error) throw new Error(error.message);
+          // An update that matches no row reports no error, so without this the catalog would look published.
+          if (!data || data.length === 0) throw new Error('device row not found');
           last = next;
         } catch (e) {
           if (!stopped) o.log.debug('agent catalog publish failed', { error: errMessage(e) });
