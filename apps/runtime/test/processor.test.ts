@@ -283,7 +283,18 @@ describe('skills and MCP servers per run', () => {
     await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'ollama' }), sig);
     await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'claude-code' }), sig);
     expect(ollama.calls[0]!.systemPrompt).toContain('/a (Does a)');
-    expect(claude.calls[0]!.systemPrompt).not.toContain('/a');
+    expect(claude.calls[0]!.systemPrompt).not.toContain('/a (Does a)');
+  });
+
+  it('words the skill line in Korean and in English', async () => {
+    const ollama = new FakeEngine('ollama', (_i, sink) => sink.appendText('ok'));
+    const t = await setup({ engines: [ollama], catalog: fakeCatalog(caps()) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(ollama.calls[0]!.systemPrompt).toContain('사용할 수 있는 스킬: /a (Does a). 사용자가 /<name>으로 시작하면 그 스킬을 따른다.');
+    const en = await setup({ engines: [new FakeEngine('ollama', (_i, sink) => sink.appendText('ok'))], catalog: fakeCatalog(caps()) });
+    en.db.seed('profiles', [{ id: USER, locale: 'en' }]);
+    await en.proc.handle(job(en.db, 'chat', { prompt: 'x' }), sig);
+    expect((en.engines[0] as FakeEngine).calls[0]!.systemPrompt).toContain('Available skills: /a (Does a). When the user starts a message with /<name>, follow that skill.');
   });
 
   it('hints at ego lite only on this PC and only when it is missing', async () => {
