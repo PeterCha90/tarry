@@ -48,8 +48,8 @@ const suffix = () => randomBytes(6).toString('hex');
 export class Catalog {
   private chain: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
-  // skillDir() is synchronous, so the ego folder is remembered from the last registry load.
-  private egoDir: string | undefined;
+  // skillDir() is synchronous, so ego folders are remembered from the last registry load or list().
+  private readonly egoDirs = new Map<string, string>();
 
   constructor(private readonly o: CatalogOptions) {}
 
@@ -62,7 +62,7 @@ export class Catalog {
         const ego = await detectEgo(this.o.homeDir, this.o.pathEnv ?? process.env.PATH);
         if (ego) {
           reg.skills[EGO_SKILL_NAME] = { enabled: true, source: 'ego', origin: ego.dir, installedAt: new Date().toISOString() };
-          this.egoDir = ego.dir;
+          this.egoDirs.set(EGO_SKILL_NAME, ego.dir);
           await this.save(reg);
         }
       }
@@ -77,7 +77,8 @@ export class Catalog {
   }
 
   skillDir(name: string): string {
-    if (name === EGO_SKILL_NAME && this.egoDir) return this.egoDir;
+    const ego = this.egoDirs.get(name);
+    if (ego) return ego;
     return join(this.o.agentDir, 'skills', name);
   }
 
@@ -221,8 +222,8 @@ export class Catalog {
     }
     try {
       const reg = registrySchema.parse(JSON.parse(text));
-      const ego = reg.skills[EGO_SKILL_NAME];
-      if (ego?.source === 'ego') this.egoDir = ego.origin;
+      this.egoDirs.clear();
+      for (const [name, e] of Object.entries(reg.skills)) if (e.source === 'ego') this.egoDirs.set(name, e.origin);
       return reg;
     } catch (e) {
       const broken = `${this.registryFile}.broken-${Date.now()}`;

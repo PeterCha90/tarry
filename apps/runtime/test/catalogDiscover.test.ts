@@ -101,6 +101,14 @@ describe('ego-browser', () => {
     const dir = await installEgo();
     expect((await cat.list()).skills).toMatchObject([{ name: 'ego-browser', source: 'ego', enabled: true, origin: dir }]);
     expect(cat.skillDir('ego-browser')).toBe(dir);
+    expect((await cat.list()).skills[0]).toMatchObject({ description: 'Browse' });
+    expect((await cat.list()).skills[0]?.missing).toBeUndefined();
+    const fresh = new Catalog({ agentDir, homeDir, stateDir: homeDir, log: nullLogger, pathEnv: '' });
+    await fresh.list();
+    expect(fresh.skillDir('ego-browser')).toBe(dir);
+    await fresh.removeSkill('ego-browser');
+    expect(await readFile(join(dir, 'SKILL.md'), 'utf8')).toContain('Browse');
+    await cat.list();
     await cat.setEnabled('skill', 'ego-browser', false);
     expect((await cat.list()).skills[0]).toMatchObject({ enabled: false });
   });
