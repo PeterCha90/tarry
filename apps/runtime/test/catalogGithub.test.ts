@@ -196,6 +196,26 @@ describe('install from GitHub', () => {
     expect(await ghTemps()).toEqual(before);
   });
 
+  it('opens nested mode-000 folders: installs a clean tree and leaves nothing behind', async () => {
+    const before = await ghTemps();
+    const entries: RawEntry[] = [
+      { name: 'r-1/', type: '5', mode: 0o755 },
+      { name: 'r-1/SKILL.md', type: '0', mode: 0o644, data: skillMd('pdf') },
+      { name: 'r-1/a/', type: '5', mode: 0 },
+      { name: 'r-1/a/b/', type: '5', mode: 0 },
+      { name: 'r-1/a/b/f', type: '0', mode: 0, data: 'deep' },
+    ];
+    const ok = catWith(rawTar(entries));
+    await ok.cat.installSkill('github.com/acme/skills');
+    expect(await readFile(join(agentDir, 'skills', 'pdf', 'a', 'b', 'f'), 'utf8')).toBe('deep');
+    expect(await ghTemps()).toEqual(before);
+
+    const bad = catWith(rawTar([...entries, { name: 'r-1/a/b/evil', type: '2', mode: 0o777, link: '/etc' }]));
+    const err = await code(bad.cat.installSkill('github.com/acme/skills', { replace: true }));
+    expect((err as CatalogError).code).toBe('unsafe_archive');
+    expect(await ghTemps()).toEqual(before);
+  });
+
   it('cleans up the temp folder when the archive is refused', async () => {
     const before = await ghTemps();
     const bad = catWith(await archive({ 'r-1/pdf/SKILL.md': skillMd('pdf') }, { links: { 'r-1/pdf/evil': '/etc' } }));
@@ -242,6 +262,13 @@ describe('install from GitHub', () => {
     ]);
     const err = await code(catWith(buf).cat.installSkill('github.com/acme/skills'));
     expect((err as CatalogError).code).toBe('unsafe_archive');
+  });
+
+  it('ignores a non-positive tar timeout', async () => {
+    setTarTimeoutMs(0);
+    setTarTimeoutMs(Number.NaN);
+    const { cat } = catWith(await archive({ 'r-1/SKILL.md': skillMd('pdf') }));
+    expect((await cat.installSkill('github.com/acme/skills')).name).toBe('pdf');
   });
 
   it('gives up on a tar that hangs and cleans up', async () => {

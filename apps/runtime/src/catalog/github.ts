@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -25,7 +25,7 @@ const SKIP_DIRS = new Set(['.git', 'node_modules']);
 let tarTimeoutMs = TAR_TIMEOUT_MS;
 /** Test hook: lets a test prove the timeout without waiting 30 s. */
 export function setTarTimeoutMs(ms: number | null): void {
-  tarTimeoutMs = ms ?? TAR_TIMEOUT_MS;
+  tarTimeoutMs = ms !== null && Number.isFinite(ms) && ms > 0 ? ms : TAR_TIMEOUT_MS;
 }
 
 /** Runs tar with a deadline; output overflow and timeouts surface as CatalogErrors, other failures as the raw error. */
@@ -40,9 +40,29 @@ async function runTar(args: string[]): Promise<string> {
   }
 }
 
-/** Directories only: files may be hard links to something outside the temp folder, which must not change mode. */
-async function openDirs(root: string): Promise<void> {
-  await run('find', [root, '-type', 'd', '-exec', 'chmod', 'u+rwx', '{}', '+']);
+/**
+ * Opens real directories top-down (chmod, then read, then descend) so nested mode-000 folders can be
+ * reached. Directories only: a file may be hard-linked to something outside the temp folder and must not change mode.
+ */
+async function openDirs(dir: string): Promise<void> {
+  const st = await lstat(dir);
+  if (!st.isDirectory()) return;
+  await chmod(dir, st.mode | 0o700);
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) await openDirs(join(dir, e.name));
+  }
+}
+
+/** Only call after the link walk: regular files with a single link cannot alias anything outside the tree. */
+async function openFiles(dir: string): Promise<void> {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) await openFiles(p);
+    else if (e.isFile()) {
+      const st = await lstat(p);
+      if (st.isFile() && st.nlink === 1) await chmod(p, st.mode | 0o600);
+    }
+  }
 }
 
 export interface GithubSource {
@@ -131,7 +151,7 @@ export async function stageGithubSkill(
       dir = await chooseSkillDir(await archiveBase(root), src.path);
       await assertTreeSafe(dir, await realpath(dir));
       // Only now that no file has a second link: make files readable so the copy into the skills folder works.
-      await run('find', [dir, '-type', 'f', '-links', '1', '-exec', 'chmod', 'u+rw', '{}', '+']);
+      await openFiles(dir);
     } catch (e) {
       if (e instanceof CatalogError) throw e;
       throw new CatalogError(`Archive could not be unpacked: ${errMessage(e)}`, 'unsafe_archive');
