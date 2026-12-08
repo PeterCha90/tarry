@@ -16,9 +16,34 @@ const DOTS_ONLY = /^\.+$/;
 // Bounds on what a small gzip can unpack to; the 20 MB cap only covers the compressed body.
 const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
 const MAX_ENTRIES = 5000;
+const TAR_TIMEOUT_MS = 30_000;
+const LISTING_MAX_BYTES = 64 * 1024 * 1024;
 const CODELOAD_PREFIX = 'https://codeload.github.com/';
 const MAX_SCAN_DEPTH = 6;
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
+
+let tarTimeoutMs = TAR_TIMEOUT_MS;
+/** Test hook: lets a test prove the timeout without waiting 30 s. */
+export function setTarTimeoutMs(ms: number | null): void {
+  tarTimeoutMs = ms ?? TAR_TIMEOUT_MS;
+}
+
+/** Runs tar with a deadline; output overflow and timeouts surface as CatalogErrors, other failures as the raw error. */
+async function runTar(args: string[]): Promise<string> {
+  try {
+    return (await run('tar', args, { maxBuffer: LISTING_MAX_BYTES, timeout: tarTimeoutMs })).stdout;
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException & { killed?: boolean };
+    if (err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new CatalogError('Archive listing is too large', 'too_large');
+    if (err.killed) throw new CatalogError('Unpacking the archive took too long', 'unsafe_archive');
+    throw e;
+  }
+}
+
+/** Directories only: files may be hard links to something outside the temp folder, which must not change mode. */
+async function openDirs(root: string): Promise<void> {
+  await run('find', [root, '-type', 'd', '-exec', 'chmod', 'u+rwx', '{}', '+']);
+}
 
 export interface GithubSource {
   owner: string;
@@ -84,7 +109,7 @@ export async function stageGithubSkill(
   // Never throws: a failing cleanup must not replace the real error, and an archive can hold unreadable folders.
   const cleanup = async () => {
     try {
-      await run('chmod', ['-R', 'u+rwX', tmp]).catch(() => undefined);
+      await openDirs(tmp).catch(() => undefined);
       await rm(tmp, { recursive: true, force: true });
     } catch (e) {
       log?.warn('could not remove temp folder', { dir: tmp, error: errMessage(e) });
@@ -98,13 +123,15 @@ export async function stageGithubSkill(
     await mkdir(out);
     let dir: string;
     try {
-      await run('tar', ['-xzf', file, '-C', out]);
+      await runTar(['-xzf', file, '-C', out]);
       // Archives may carry unreadable folders; open them so the walk can see (and refuse) what is inside.
-      await run('chmod', ['-R', 'u+rwX', out]);
+      await openDirs(out);
       const root = await realpath(out);
       await assertTreeSafe(root, root);
       dir = await chooseSkillDir(await archiveBase(root), src.path);
       await assertTreeSafe(dir, await realpath(dir));
+      // Only now that no file has a second link: make files readable so the copy into the skills folder works.
+      await run('find', [dir, '-type', 'f', '-links', '1', '-exec', 'chmod', 'u+rw', '{}', '+']);
     } catch (e) {
       if (e instanceof CatalogError) throw e;
       throw new CatalogError(`Archive could not be unpacked: ${errMessage(e)}`, 'unsafe_archive');
@@ -119,13 +146,14 @@ export async function stageGithubSkill(
 }
 
 async function assertSafeListing(file: string): Promise<void> {
-  let stdout: string;
+  let plain: string;
   try {
-    ({ stdout } = await run('tar', ['-tzf', file], { maxBuffer: 64 * 1024 * 1024 }));
-  } catch {
+    plain = await runTar(['-tzf', file]);
+  } catch (e) {
+    if (e instanceof CatalogError) throw e;
     throw new CatalogError('Not a valid tar.gz archive', 'download_failed');
   }
-  const entries = stdout.split('\n').filter(Boolean);
+  const entries = plain.split('\n').filter(Boolean);
   if (entries.length > MAX_ENTRIES) throw new CatalogError(`Archive has more than ${MAX_ENTRIES} entries`, 'too_large');
   for (const entry of entries) {
     if (entry.startsWith('/') || entry.startsWith('\\') || /^[A-Za-z]:/.test(entry) || entry.includes('\0')) {
@@ -133,23 +161,33 @@ async function assertSafeListing(file: string): Promise<void> {
     }
     if (entry.split(/[\\/]/).includes('..')) throw new CatalogError(`Archive entry "${entry}" leaves the folder`, 'unsafe_archive');
   }
-  await assertUnpackedSize(file);
+  await assertUnpackedSize(file, entries.length);
 }
 
-/** Sums the size column of the verbose listing (bsdtar: perms links owner group size date name). */
-async function assertUnpackedSize(file: string): Promise<void> {
-  let stdout: string;
+// bsdtar: "perms links uid gid size date name"; GNU tar: "perms uid/gid size date name".
+const SIZE_COLUMN = /^\S+\s+(?:\d+\s+\d+\s+\d+|\d+\/\d+)\s+(\d+)\s/;
+
+/**
+ * Sums the size column of the verbose listing. Fails closed: a line that does not parse, or a different
+ * line count than the plain listing, means the total cannot be trusted.
+ */
+async function assertUnpackedSize(file: string, entryCount: number): Promise<void> {
+  let verbose: string;
   try {
-    ({ stdout } = await run('tar', ['-tvzf', file], { maxBuffer: 64 * 1024 * 1024 }));
-  } catch {
-    throw new CatalogError('Archive listing is too large', 'too_large');
+    verbose = await runTar(['-tvzf', file, '--numeric-owner']);
+  } catch (e) {
+    if (e instanceof CatalogError) throw e;
+    throw new CatalogError('Archive listing could not be read', 'unsafe_archive');
   }
+  const lines = verbose.split('\n').filter(Boolean);
   let total = 0;
-  for (const line of stdout.split('\n')) {
-    const m = /^\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s/.exec(line);
-    if (m?.[1]) total += Number(m[1]);
+  for (const line of lines) {
+    const m = SIZE_COLUMN.exec(line);
+    if (!m?.[1]) throw new CatalogError('Archive listing could not be understood', 'unsafe_archive');
+    total += Number(m[1]);
     if (total > MAX_UNPACKED_BYTES) throw new CatalogError('Archive unpacks to more than 200 MB', 'too_large');
   }
+  if (lines.length !== entryCount) throw new CatalogError('Archive listing could not be understood', 'unsafe_archive');
 }
 
 /** GitHub archives wrap everything in one `<owner>-<repo>-<sha>/` folder. */

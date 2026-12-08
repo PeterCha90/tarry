@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Catalog, CatalogError } from '../src/catalog/registry.js';
-import { defaultDownload, parseGithubSource, tarballUrl } from '../src/catalog/github.js';
+import { defaultDownload, parseGithubSource, setTarTimeoutMs, tarballUrl } from '../src/catalog/github.js';
 import { safeFetch } from '../src/net/fetch.js';
 import { nullLogger } from '../src/log.js';
 
@@ -43,7 +43,7 @@ async function archive(
 
 interface RawEntry {
   name: string;
-  type: '0' | '1' | '2' | '5';
+  type: '0' | '1' | '2' | '3' | '5';
   mode: number;
   link?: string;
   data?: string;
@@ -223,9 +223,49 @@ describe('install from GitHub', () => {
     expect((err as CatalogError).code).toBe('too_large');
   });
 
+  it('counts the size of files whose uname contains spaces', async () => {
+    const root = await mkdtemp(join(work, 'sp-'));
+    await mkdir(join(root, 'r-1'));
+    await writeFile(join(root, 'r-1/SKILL.md'), skillMd('pdf'));
+    await writeFile(join(root, 'r-1/blob'), Buffer.alloc(201 * 1024 * 1024));
+    const out = join(work, 'sp.tgz');
+    await run('tar', ['-czf', out, '--uname', 'u 1', '--gname', 'g', '-C', root, '.']);
+    const err = await code(catWith(await readFile(out)).cat.installSkill('github.com/acme/skills'));
+    expect((err as CatalogError).code).toBe('too_large');
+  });
+
+  it('refuses a listing line it cannot parse instead of counting it as zero', async () => {
+    const buf = rawTar([
+      { name: 'r-1/', type: '5', mode: 0o755 },
+      { name: 'r-1/SKILL.md', type: '0', mode: 0o644, data: skillMd('pdf') },
+      { name: 'r-1/dev', type: '3', mode: 0o644 },
+    ]);
+    const err = await code(catWith(buf).cat.installSkill('github.com/acme/skills'));
+    expect((err as CatalogError).code).toBe('unsafe_archive');
+  });
+
+  it('gives up on a tar that hangs and cleans up', async () => {
+    const bin = await mkdtemp(join(work, 'bin-'));
+    await writeFile(join(bin, 'tar'), '#!/bin/sh\nexec sleep 5\n', { mode: 0o755 });
+    const cat = catWith(await archive({ 'r-1/SKILL.md': skillMd('pdf') })).cat;
+    const oldPath = process.env.PATH;
+    process.env.PATH = `${bin}:${oldPath}`;
+    setTarTimeoutMs(200);
+    const before = await ghTemps();
+    try {
+      const err = await code(cat.installSkill('github.com/acme/skills'));
+      expect((err as CatalogError).code).toBe('unsafe_archive');
+    } finally {
+      process.env.PATH = oldPath;
+      setTarTimeoutMs(null);
+    }
+    expect(await ghTemps()).toEqual(before);
+  });
+
   it('does not install an entry hard-linked outside the archive', async () => {
     const target = join(work, 'victim');
     await writeFile(target, 'secret');
+    await chmod(target, 0o600);
     for (const link of [target, '../victim']) {
       const buf = rawTar([
         { name: 'r-1/', type: '5', mode: 0o755 },
@@ -237,6 +277,7 @@ describe('install from GitHub', () => {
       expect((err as CatalogError).code).toBe('unsafe_archive');
     }
     expect(await readFile(target, 'utf8')).toBe('secret');
+    expect((await stat(target)).mode & 0o777).toBe(0o600);
     await expect(readdir(join(agentDir, 'skills'))).rejects.toThrow();
   });
 
