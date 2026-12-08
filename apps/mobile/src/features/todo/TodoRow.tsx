@@ -5,6 +5,7 @@ import Animated, { FadeIn, LinearTransition, useAnimatedStyle, useReducedMotion,
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
+import { sans } from '@/theme/fonts';
 import { AppText, Icon } from '@/ui/primitives';
 import { formatDue } from '@/lib/format';
 import { haptic } from '@/native/haptics';
@@ -97,7 +98,7 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
             <CheckBox done={todo.done} reduced={reduced} />
           </Pressable>
           <View style={{ flex: 1, minWidth: 0, paddingLeft: 14, paddingVertical: 6 }}>
-            <AppText weight="semibold" numberOfLines={1} style={todo.done ? { textDecorationLine: 'line-through', color: t.colors.textMuted, fontWeight: '500' } : { color: paper.text }}>
+            <AppText weight="semibold" numberOfLines={1} style={todo.done ? { textDecorationLine: 'line-through', color: t.colors.textMuted, fontFamily: sans.medium } : { color: paper.text }}>
               {todo.title}
             </AppText>
             {todo.due_at || metaCategory ? (

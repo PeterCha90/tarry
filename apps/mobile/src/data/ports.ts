@@ -365,10 +365,8 @@ export interface ProfileState {
 
 export interface UpdateAgentInput {
   name?: string;
-  /** `dog-01`..`dog-10`; clears a custom image. */
+  /** `dog-01`..`dog-10`. */
   presetId?: string;
-  /** Local image uri to upload to the `avatars` bucket; clears the preset. */
-  imageUri?: string;
 }
 
 export interface ProfilePort {

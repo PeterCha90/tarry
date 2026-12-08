@@ -75,7 +75,7 @@ export function Onboarding() {
       )}
       <aside className="onboard-rail">
         <div className="onboard-brand">
-          <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={44} />
+          <Avatar presetId={profile?.agent.preset_id} size={44} />
           <div>
             <strong>{t('onboarding.railTitle')}</strong>
             <p className="muted small">{t('onboarding.railHint')}</p>

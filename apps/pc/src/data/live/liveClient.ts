@@ -62,6 +62,7 @@ import { createRuntimeController, type RuntimeController, type RuntimeView } fro
 import { createServices, type Services } from './services';
 import { clockStore, createStore, derived, queryStore as queryStoreBase } from './stores';
 import { installWindowFocus } from '../appFocus';
+import { presetOnlyAgent } from '../agentProfile';
 
 export interface LiveEnv {
   supabaseUrl: string;
@@ -726,7 +727,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     ...derived([profileQ, authStore], (p, a): ProfileState | null => {
       const agent: AgentProfile | undefined = p.data;
       if (!agent) return null;
-      return { agent, email: a.status === 'signedIn' ? a.user.email : null, displayName: a.status === 'signedIn' ? a.user.displayName : null };
+      return { agent: presetOnlyAgent(agent), email: a.status === 'signedIn' ? a.user.email : null, displayName: a.status === 'signedIn' ? a.user.displayName : null };
     }),
     async setAgentName(name) {
       await sdk.profile.setName(name.trim() || defaultAgentName());
@@ -734,13 +735,6 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async setPreset(presetId) {
       await sdk.profile.setPreset(presetId as Parameters<Sdk['profile']['setPreset']>[0]);
-      await invalidate(qk.profile);
-    },
-    async uploadImage(file) {
-      const type = file.type as 'image/png' | 'image/jpeg' | 'image/webp';
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new Error(tr('live.imageTypes'));
-      if (file.size > 5 * 1024 * 1024) throw new Error(tr('live.imageSize'));
-      await sdk.profile.uploadAvatar({ data: file, contentType: type });
       await invalidate(qk.profile);
     },
     async setDisplayName(name) {

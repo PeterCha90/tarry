@@ -190,8 +190,8 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
 
 // ---- Avatar -----------------------------------------------------------------------------
 
-export function Avatar({ presetId, imageUrl, size = 40, alt = '' }: { presetId?: string | null; imageUrl?: string | null; size?: number; alt?: string }) {
-  const src = imageUrl || dogById(presetId)?.src || dogById('dog-01')?.src;
+export function Avatar({ presetId, size = 40, alt = '' }: { presetId?: string | null; size?: number; alt?: string }) {
+  const src = dogById(presetId)?.src || dogById('dog-01')?.src;
   return <img className="avatar" src={src} alt={alt} width={size} height={size} style={{ width: size, height: size }} />;
 }
 

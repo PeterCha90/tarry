@@ -8,8 +8,11 @@ import { useTheme } from '@/theme';
 // the package's class typings predate React 19's JSX types
 const MaskedView = RNMaskedView as unknown as ComponentType<ViewProps & { maskElement: ReactElement; children?: ReactNode }>;
 
-/** Same band as the PC (`.chat-fade`): 104pt, solid for the first 30%, gone by 88%. */
-export const CHAT_FADE_HEIGHT = 104;
+/**
+ * Same shape as the PC band (`.chat-fade`): solid for the first 30%, gone by 88%. Shorter than the PC's 104pt
+ * because the avatar sits half on the header here, so only its lower half and the status line cover the list.
+ */
+export const CHAT_FADE_HEIGHT = 68;
 
 /**
  * Top of the chat: messages scrolling up blur and fade out under the floating avatar, like the PC.

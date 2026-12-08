@@ -11,12 +11,11 @@ export const DogAvatar = memo(function DogAvatar({ presetId, size = 40 }: { pres
   return <Image source={art.source} style={{ width: size, height: size, backgroundColor: art.bg }} contentFit="cover" accessibilityLabel={tr('profile.presetPhoto', { label: art.label })} />;
 });
 
-/** The agent's profile picture: uploaded image, else the chosen dog preset. */
-export function AgentAvatar({ presetId, imageUrl, size = 40 }: { presetId?: string | null; imageUrl?: string | null; size?: number }) {
-  const tr = useTr();
+/** The agent's profile picture: the chosen dog preset, cropped to a circle. */
+export function AgentAvatar({ presetId, size = 40 }: { presetId?: string | null; size?: number }) {
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }}>
-      {imageUrl ? <Image source={{ uri: imageUrl }} style={{ width: size, height: size }} contentFit="cover" accessibilityLabel={tr('profile.agentPhoto')} /> : <DogAvatar presetId={presetId} size={size} />}
+      <DogAvatar presetId={presetId} size={size} />
     </View>
   );
 }

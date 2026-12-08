@@ -7,9 +7,8 @@ import { useProfile } from '@/data/hooks';
 import { DOG_ART } from '@/assets/dogArt';
 import { useTheme } from '@/theme';
 import { AppText, Button, IconButton, PressableScale, Screen, ScreenHeader, SectionTitle, TextField } from '@/ui/primitives';
-import { AgentAvatar, DogAvatar } from '@/ui/DogAvatar';
+import { DogAvatar } from '@/ui/DogAvatar';
 import { useToast } from '@/ui/Toast';
-import { pickAvatarImage } from '@/native/filePicker';
 import { haptic } from '@/native/haptics';
 
 function PresetTile({ id, name, selected, onPress }: { id: string; name: string; selected: boolean; onPress: () => void }) {
@@ -32,7 +31,7 @@ function PresetTile({ id, name, selected, onPress }: { id: string; name: string;
   );
 }
 
-/** PROF-1..4: agent name, 10 dog presets, custom photo; and your own display name. */
+/** PROF-1..4: agent name, 10 dog presets; and your own display name. */
 export default function ProfileScreen() {
   const t = useTheme();
   const tr = useTr();
@@ -68,31 +67,21 @@ export default function ProfileScreen() {
     await updateAgent({ presetId: id });
   };
 
-  const upload = async () => {
-    const res = await pickAvatarImage();
-    if (!res.ok) return toast.show({ message: res.error, tone: 'warning' });
-    if (!res.value) return;
-    const r = await updateAgent({ imageUri: res.value });
-    if (r.ok) {
-      haptic.success();
-      toast.show({ message: tr('profile.photoChanged'), tone: 'success' });
-    } else toast.show({ message: r.error, tone: 'danger' });
-  };
-
   return (
     <Screen edges={['top', 'bottom']} testID="profile-screen">
       <ScreenHeader title={tr('profile.title')} left={<IconButton name="chevron-back" label={tr('common.back')} onPress={() => router.back()} />} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ padding: t.spacing.lg, paddingBottom: t.spacing.xxxl }} keyboardShouldPersistTaps="handled">
           <View style={{ alignItems: 'center', gap: t.spacing.md }}>
-            <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={112} />
-            <Button label={tr('profile.changePhoto')} icon="image-outline" variant="secondary" size="sm" fullWidth={false} onPress={upload} testID="upload-avatar" />
+            <View style={{ width: 112, height: 112, borderRadius: 56, overflow: 'hidden' }}>
+              <DogAvatar presetId={agent.preset_id} size={112} />
+            </View>
           </View>
 
           <SectionTitle>{tr('profile.presets')}</SectionTitle>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {DOG_ART.map((d) => (
-              <PresetTile key={d.id} id={d.id} name={d.label} selected={agent.preset_id === d.id && !agent.image_url} onPress={() => choosePreset(d.id)} />
+              <PresetTile key={d.id} id={d.id} name={d.label} selected={agent.preset_id === d.id} onPress={() => choosePreset(d.id)} />
             ))}
           </View>
 

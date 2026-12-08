@@ -22,7 +22,7 @@ export function ProfileStep({ next }: StepProps) {
       <p className="muted">{t('onboarding.profile.intro')}</p>
 
       <div className="profile-preview">
-        <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={88} alt={t('onboarding.profile.preview')} />
+        <Avatar presetId={profile?.agent.preset_id} size={88} alt={t('onboarding.profile.preview')} />
         <Field label={t('onboarding.profile.nameLabel')} htmlFor="agent-name" hint={t('onboarding.profile.nameHint', { name: defaultAgentName() })}>
           <Input id="agent-name" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} />
         </Field>

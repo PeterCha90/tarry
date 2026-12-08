@@ -79,7 +79,7 @@ export default function SettingsTab() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xxxl }}>
         <PressableScale testID="profile-card" accessibilityRole="button" accessibilityLabel={tr('settings.editProfile')} onPress={() => router.push('/profile')}>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
-            <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={56} />
+            <AgentAvatar presetId={agent.preset_id} size={56} />
             <View style={{ flex: 1 }}>
               <AppText variant="h4">{agentName(agent.name)}</AppText>
               <AppText variant="caption" tone="muted">

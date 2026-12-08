@@ -3,19 +3,19 @@ import { Text, View } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { monthGrid } from '../calendar.js';
 import { weekdayLabels, isSameDay, parseIsoDate, toIsoDate } from '../format.js';
-import { textStyle, themedStyles } from '../theme.js';
+import { textStyle, themedStyles, sans } from '../theme.js';
 import { IconGlyph, Sheet, Touch } from '../ui.js';
 import { useI18n } from '../i18n.js';
 
 const useStyles = themedStyles((t) => ({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: spacing.sm },
-  title: textStyle(t, 'h4', { fontWeight: '600' }),
+  title: textStyle(t, 'h4', { fontFamily: sans.semibold }),
   week: { flexDirection: 'row' },
   weekday: textStyle(t, 'caption', { flex: 1, textAlign: 'center', color: t.colors.textMuted, paddingVertical: spacing.xs }),
   cell: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.full },
   cellText: textStyle(t, 'body'),
   footer: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: spacing.md },
-  footerText: textStyle(t, 'label', { color: t.colors.primary, fontWeight: '600', padding: spacing.sm }),
+  footerText: textStyle(t, 'label', { color: t.colors.primary, fontFamily: sans.semibold, padding: spacing.sm }),
 }));
 
 /** Month-grid date picker in a bottom sheet (pure JS, no native picker dependency). */
@@ -86,7 +86,7 @@ export function DatePickerSheet({
                   style={[
                     s.cellText,
                     !cell.inMonth ? { color: t.colors.borderStrong } : null,
-                    isSel ? { color: t.colors.primaryText, fontWeight: '700' } : null,
+                    isSel ? { color: t.colors.primaryText, fontFamily: sans.bold } : null,
                   ]}
                 >
                   {cell.date.getDate()}

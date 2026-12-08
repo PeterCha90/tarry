@@ -6,7 +6,7 @@ import { hostOf, isHttps, useNow, useResolver } from '../hooks.js';
 import { formatDateKo, formatDateTimeKo, formatRelativeKo, displayValue, parseDateLike } from '../format.js';
 import { parseMarkdown, type Block, type Inline } from '../markdown.js';
 import { RenderChild } from '../node.js';
-import { monoFont, textStyle, themedStyles, toneColors } from '../theme.js';
+import { monoFont, textStyle, themedStyles, toneColors, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { ICON_LABELS_BY_LANG, useI18n } from '../i18n.js';
@@ -14,11 +14,11 @@ import { ICON_LABELS_BY_LANG, useI18n } from '../i18n.js';
 const useStyles = themedStyles((t) => ({
   body: textStyle(t, 'body'),
   caption: textStyle(t, 'caption', { color: t.colors.textMuted }),
-  label: textStyle(t, 'label', { color: t.colors.textMuted, fontWeight: '500' }),
-  h1: textStyle(t, 'h1', { fontWeight: '700' }),
-  h2: textStyle(t, 'h2', { fontWeight: '700' }),
-  h3: textStyle(t, 'h3', { fontWeight: '600' }),
-  h4: textStyle(t, 'h4', { fontWeight: '600' }),
+  label: textStyle(t, 'label', { color: t.colors.textMuted, fontFamily: sans.medium }),
+  h1: textStyle(t, 'h1', { fontFamily: sans.bold }),
+  h2: textStyle(t, 'h2', { fontFamily: sans.bold }),
+  h3: textStyle(t, 'h3', { fontFamily: sans.semibold }),
+  h4: textStyle(t, 'h4', { fontFamily: sans.semibold }),
   inlineCode: {
     fontFamily: monoFont,
     fontSize: 13,
@@ -46,7 +46,7 @@ const useStyles = themedStyles((t) => ({
   quote: { borderLeftWidth: 3, borderLeftColor: t.colors.borderStrong, paddingLeft: spacing.md, gap: spacing.xs },
   quoteText: textStyle(t, 'body', { fontStyle: 'italic', color: t.colors.textMuted }),
   badge: { alignSelf: 'flex-start', paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full, borderWidth: 1 },
-  badgeText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  badgeText: { fontSize: 12, lineHeight: 16, fontFamily: sans.semibold },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -73,7 +73,7 @@ const useStyles = themedStyles((t) => ({
   kvValue: textStyle(t, 'body', { flex: 1, textAlign: 'right' }),
   kvWrap: { borderTopWidth: 1, borderTopColor: t.colors.border },
   empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl, paddingHorizontal: spacing.lg },
-  emptyTitle: textStyle(t, 'h4', { fontWeight: '600', textAlign: 'center' }),
+  emptyTitle: textStyle(t, 'h4', { fontFamily: sans.semibold, textAlign: 'center' }),
   emptyDesc: textStyle(t, 'body', { color: t.colors.textMuted, textAlign: 'center' }),
   avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   imageBox: { width: '100%', borderRadius: radius.md, overflow: 'hidden', backgroundColor: t.colors.surfaceSunken },
@@ -127,7 +127,7 @@ function InlineText({ nodes, onLink }: { nodes: Inline[]; onLink: (url: string) 
         );
       case 'bold':
         return (
-          <Text key={i} style={{ fontWeight: '700' }}>
+          <Text key={i} style={{ fontFamily: sans.bold }}>
             <InlineText nodes={n.children} onLink={onLink} />
           </Text>
         );
@@ -318,7 +318,7 @@ function AvatarView({ name, src, size }: { name: string; src?: string | undefine
   }
   return (
     <View style={[s.avatar, base, { backgroundColor: bg }]} accessible accessibilityLabel={name}>
-      <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: size * 0.4 }}>{initialsOf(name)}</Text>
+      <Text style={{ color: '#FFFFFF', fontFamily: sans.semibold, fontSize: size * 0.4 }}>{initialsOf(name)}</Text>
     </View>
   );
 }
@@ -452,7 +452,7 @@ export const Citation = memo(function Citation({ c }: NodeProps<'Citation'>) {
       label={tx.sourceLabel(c.title, hostOf(c.url))}
       disabled={!isHttps(c.url)}
     >
-      <Text style={[s.body, { fontWeight: '600' }]} numberOfLines={2}>
+      <Text style={[s.body, { fontFamily: sans.semibold }]} numberOfLines={2}>
         {c.title}
       </Text>
       <Text style={s.caption}>{hostOf(c.url)}</Text>

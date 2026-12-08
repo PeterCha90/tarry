@@ -17,7 +17,6 @@ import { canDeleteAttachment, canEditMessage } from './MessageActions';
 export interface AgentIdentity {
   name: string;
   presetId: string | null;
-  imageUrl: string | null;
 }
 
 function Dot({ index }: { index: number }) {
@@ -46,18 +45,6 @@ function StepDot({ status }: { status: ToolCallSummary['status'] }) {
   if (status === 'running') return <ActivityIndicator size="small" color={t.tones.info.solid} style={{ transform: [{ scale: 0.6 }], width: 12, height: 12 }} />;
   const color = status === 'error' ? t.tones.danger.solid : t.colors.textMuted;
   return <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color, marginHorizontal: 2.5 }} />;
-}
-
-/** Quiet single line while the agent is still working and has not started answering */
-export function WorkingLine({ label }: { label: string }) {
-  return (
-    <View testID="working-line" accessibilityLiveRegion="polite" style={styles.workLine}>
-      <ActivityIndicator size="small" style={{ transform: [{ scale: 0.7 }] }} />
-      <AppText variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
-        {label}
-      </AppText>
-    </View>
-  );
 }
 
 /** Collapsed row under the final answer; expands to one line per step */
@@ -202,7 +189,6 @@ export const MessageBubble = memo(function MessageBubble({
             {agent.name}
           </AppText>
         ) : null}
-        {steps?.mode === 'live' ? <WorkingLine label={steps.liveLabel} /> : null}
         {filesOnly ? (
           <View testID="files-only" style={{ gap: 6, alignItems: 'flex-end', maxWidth: '100%' }}>
             {message.attachments.map((a) => (
@@ -286,7 +272,6 @@ const styles = StyleSheet.create({
   rowMine: { justifyContent: 'flex-end' },
   rowAgent: { justifyContent: 'flex-start' },
   bubble: { paddingHorizontal: 14, paddingVertical: 10, borderWidth: StyleSheet.hairlineWidth },
-  workLine: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4, marginLeft: 2, maxWidth: '100%' },
   workToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 4, paddingVertical: 2, alignSelf: 'flex-start' },
   workList: { marginLeft: 4, marginTop: 2, gap: 3 },
   workStep: { flexDirection: 'row', alignItems: 'center', gap: 4 },

@@ -165,7 +165,7 @@ function ProfileSection() {
   return (
     <div className="stack-lg">
       <div className="profile-preview">
-        <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={72} alt="" />
+        <Avatar presetId={profile?.agent.preset_id} size={72} alt="" />
         <div className="grow stack">
           <Field label={t('onboarding.profile.nameLabel')} htmlFor="set-agent-name" hint={t('settings.profile.nameHint', { name: defaultAgentName() })}>
             <div className="row">

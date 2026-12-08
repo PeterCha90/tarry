@@ -36,7 +36,7 @@ export function AppShell() {
     <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'} style={{ '--sidebar-w': `${sidebarW}px` } as CSSProperties}>
       <aside className="sidebar" aria-label={t('shell.mainMenu')} id="app-sidebar">
         <div className="brand">
-          <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={36} alt="" />
+          <Avatar presetId={profile?.agent.preset_id} size={36} alt="" />
           <div className="brand-text">
             <strong>{profile?.agent.name ?? defaultAgentName()}</strong>
             <span className="muted small">{t('shell.myAssistant')}</span>

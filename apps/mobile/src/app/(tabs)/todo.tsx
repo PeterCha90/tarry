@@ -5,6 +5,7 @@ import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTodos } from '@/data/hooks';
 import { useTheme } from '@/theme';
+import { sans } from '@/theme/fonts';
 import { AppText, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { Dropdown } from '@/ui/Dropdown';
 import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
@@ -91,7 +92,7 @@ export default function TodoTab() {
         data={list}
         keyExtractor={(x) => x.id}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: 26, paddingBottom: t.spacing.xxxl }}
+        contentContainerStyle={{ paddingTop: 20, paddingBottom: t.spacing.xxxl }}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <View
@@ -124,7 +125,7 @@ export default function TodoTab() {
                 placeholder={tr('todo.quickPlaceholder')}
                 placeholderTextColor={t.colors.textMuted}
                 selectionColor={t.colors.primary}
-                style={{ flex: 1, minWidth: 0, height: PAPER_ROW - 1, paddingLeft: 14, paddingRight: 8, color: t.paper.text, fontSize: t.type.body.fontSize }}
+                style={{ flex: 1, minWidth: 0, height: PAPER_ROW - 1, paddingLeft: 14, paddingRight: 8, color: t.paper.text, fontFamily: sans.regular, fontSize: t.type.body.fontSize }}
               />
               {draft.trim() ? (
                 <PressableScale accessibilityRole="button" accessibilityLabel={tr('common.add')} onPress={quickAdd} haptics style={{ paddingHorizontal: 14, height: PAPER_ROW - 1, justifyContent: 'center' }}>

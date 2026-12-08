@@ -55,7 +55,6 @@ export function useProfile() {
     profile,
     setAgentName: c.profile.setAgentName,
     setPreset: c.profile.setPreset,
-    uploadImage: c.profile.uploadImage,
     setDisplayName: c.profile.setDisplayName,
   };
 }

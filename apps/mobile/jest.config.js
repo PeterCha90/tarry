@@ -12,6 +12,8 @@ const transformAllowlist = [
   'react-native-svg',
   '@noble/.*',
   '@tarry/.*',
+  // font files required from src/theme/fonts.ts go through jest-expo's asset transformer
+  'pretendard',
   'test-renderer',
 ];
 
