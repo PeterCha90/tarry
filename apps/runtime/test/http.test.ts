@@ -169,6 +169,19 @@ describe('ControlCommandSchema: catalog commands', () => {
     expect(ControlCommandSchema.safeParse({ action: 'skill_remove' }).success).toBe(false);
     expect(ControlCommandSchema.safeParse({ action: 'mcp_add', name: 'a', server: { type: 'ws', url: 'x' } }).success).toBe(false);
   });
+  // Header and env key names may appear in the error path; their values must not.
+  it('does not echo a wrong-typed header value from a rejected mcp_add body', async () => {
+    const { base } = await start();
+    const r = await fetch(`${base}/control`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'mcp_add', name: 'a', server: { type: 'http', url: 'https://a.example', headers: { Authorization: 5 } } }),
+    });
+    expect(r.status).toBe(400);
+    const text = await r.text();
+    expect(text).not.toContain('Bearer');
+    expect(text).not.toMatch(/\b5\b/);
+  });
   it('does not echo secrets from a rejected mcp_add body', async () => {
     const { base } = await start();
     const r = await fetch(`${base}/control`, {

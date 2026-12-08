@@ -3,15 +3,41 @@ import { rt, type RtKey } from '../i18n.js';
 import type { ControlCommand } from '../http/server.js';
 import { TOOL_DEFS } from '../tools/handlers.js';
 import { CatalogError, type Catalog } from './registry.js';
+import type { CatalogErrorCode } from './types.js';
 
-type CatalogCommand = Extract<
-  ControlCommand,
-  { action: 'catalog_get' | 'skill_install' | 'skill_remove' | 'mcp_add' | 'mcp_remove' | 'catalog_set_enabled' | 'catalog_import' }
->;
+const CATALOG_ACTIONS = ['catalog_get', 'skill_install', 'skill_remove', 'mcp_add', 'mcp_remove', 'catalog_set_enabled', 'catalog_import'] as const;
+type CatalogCommand = Extract<ControlCommand, { action: (typeof CATALOG_ACTIONS)[number] }>;
 
-const ACTIONS = new Set(['catalog_get', 'skill_install', 'skill_remove', 'mcp_add', 'mcp_remove', 'catalog_set_enabled', 'catalog_import']);
+export const isCatalogCommand = (cmd: ControlCommand): cmd is CatalogCommand => (CATALOG_ACTIONS as readonly string[]).includes(cmd.action);
 
-export const isCatalogCommand = (cmd: ControlCommand): cmd is CatalogCommand => ACTIONS.has(cmd.action);
+// Typed so a new CatalogErrorCode cannot compile without a message.
+const ERROR_KEYS: Record<CatalogErrorCode, RtKey> = {
+  invalid_name: 'catalogErr_invalid_name',
+  reserved: 'catalogErr_reserved',
+  exists: 'catalogErr_exists',
+  not_found: 'catalogErr_not_found',
+  bad_skill: 'catalogErr_bad_skill',
+  too_large: 'catalogErr_too_large',
+  multiple: 'catalogErr_multiple',
+  download_failed: 'catalogErr_download_failed',
+  unsafe_archive: 'catalogErr_unsafe_archive',
+};
+
+/** A skill source may be a URL with credentials; messages go back over HTTP, so drop userinfo, query and fragment. */
+export function scrubUrls(text: string): string {
+  return text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi, (raw) => {
+    try {
+      const u = new URL(raw);
+      u.username = '';
+      u.password = '';
+      u.search = '';
+      u.hash = '';
+      return u.toString();
+    } catch {
+      return '[url]';
+    }
+  });
+}
 
 /** First sentence of a tool description, for the Settings list. */
 export function builtinTools(): BuiltinTool[] {
@@ -46,7 +72,7 @@ export async function catalogControl(catalog: Catalog, cmd: CatalogCommand, lang
       }
     }
   } catch (e) {
-    if (e instanceof CatalogError) throw new Error(rt(lang, `catalogErr_${e.code}` as RtKey, { detail: e.message }));
+    if (e instanceof CatalogError) throw new Error(rt(lang, ERROR_KEYS[e.code] ?? 'catalogErr_unknown', { detail: scrubUrls(e.message) }));
     throw e;
   }
 }

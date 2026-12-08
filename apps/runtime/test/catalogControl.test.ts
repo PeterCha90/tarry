@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Catalog } from '../src/catalog/registry.js';
+import { catalogControl, scrubUrls } from '../src/catalog/control.js';
+import { CatalogError, Catalog } from '../src/catalog/registry.js';
 import { nullLogger } from '../src/log.js';
 import { Runtime } from '../src/runtime.js';
 import { MemoryStatusEmitter } from '../src/status.js';
@@ -19,11 +20,16 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function make() {
+function parts() {
   const home = tmp();
   const agentDir = join(tmp(), 'agent');
   const stateDir = tmp();
   const catalog = new Catalog({ agentDir, homeDir: home, stateDir, log: nullLogger, pathEnv: '' });
+  return { catalog, agentDir, stateDir };
+}
+
+function make() {
+  const { catalog, agentDir, stateDir } = parts();
   const rt = new Runtime({
     config: testConfig({ agentDir, stateDir }),
     status: new MemoryStatusEmitter(),
@@ -94,5 +100,31 @@ describe('Runtime.control: skills and MCP servers', () => {
     const r = (await rt.control({ action: 'skill_install', source: join(src, 'hello') })) as { skill: { name: string } };
     expect(r.skill.name).toBe('hello');
     expect(await rt.control({ action: 'skill_remove', name: 'hello' })).toEqual({ removed: 'hello' });
+  });
+
+  it('answers in English when the language is English', async () => {
+    const { catalog } = parts();
+    await expect(catalogControl(catalog, { action: 'skill_remove', name: 'nope' }, 'en')).rejects.toThrow(/Not found/);
+  });
+
+  it('falls back to a generic message for an unknown error code, never a TypeError', async () => {
+    const boom = { removeSkill: async () => { throw new CatalogError('odd "x"', 'brand_new' as never); } } as unknown as Catalog;
+    const err = await catalogControl(boom, { action: 'skill_remove', name: 'x' }, 'en').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(TypeError);
+    expect((err as Error).message).toContain("Couldn't complete");
+  });
+
+  it('keeps credentials, query and fragment of a source URL out of the error', async () => {
+    const boom = { installSkill: async () => { throw new CatalogError('Could not fetch https://user:tok3n@host.example/a/b?key=Q#frag', 'download_failed'); } } as unknown as Catalog;
+    const err = (await catalogControl(boom, { action: 'skill_install', source: 'x' }).catch((e: unknown) => e)) as Error;
+    for (const s of ['user', 'tok3n', 'key=Q', 'frag']) expect(err.message).not.toContain(s);
+    expect(err.message).toContain('https://host.example/a/b');
+    expect(scrubUrls('no url here')).toBe('no url here');
+  });
+
+  it('control() before start() with no catalog says the runtime is not ready', async () => {
+    const rt = new Runtime({ config: testConfig(), status: new MemoryStatusEmitter(), log: nullLogger, onExit: () => undefined });
+    await expect(rt.control({ action: 'catalog_get' })).rejects.toThrow('준비되지 않았어요');
   });
 });

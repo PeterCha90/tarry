@@ -112,6 +112,8 @@ const M = {
   catalogErr_multiple: { ko: '스킬이 여러 개라 고를 수 없어요 ({detail})', en: 'More than one skill matched ({detail})' },
   catalogErr_download_failed: { ko: '내려받지 못했어요 ({detail})', en: "Couldn't download it ({detail})" },
   catalogErr_unsafe_archive: { ko: '안전하지 않은 압축 파일이에요 ({detail})', en: 'The archive is not safe to unpack ({detail})' },
+  catalogErr_unknown: { ko: '스킬/MCP 작업을 처리하지 못했어요 ({detail})', en: "Couldn't complete the skill/MCP request ({detail})" },
+  catalogNotReady: { ko: '런타임이 아직 준비되지 않았어요', en: 'The runtime is not ready yet' },
 } as const satisfies Record<string, Record<Language, string>>;
 
 export type RtKey = keyof typeof M;

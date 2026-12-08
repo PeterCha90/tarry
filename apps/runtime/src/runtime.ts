@@ -9,6 +9,7 @@ import { ConfigError, mergeConfig, parseConfig, resolveStateDir, type RuntimeCon
 import { DeviceGuard, RevokedMarker, type DeviceRow } from './device/guard.js';
 import { EngineManager } from './engines/manager.js';
 import { ControlCommandSchema, LocalHttpServer, type ControlCommand } from './http/server.js';
+import { rt } from './i18n.js';
 import { JobProcessor } from './jobs/processor.js';
 import { JobQueue } from './jobs/queue.js';
 import { errMessage, type Logger } from './log.js';
@@ -302,7 +303,11 @@ export class Runtime {
   /** Commands from POST /control. */
   async control(cmd: ControlCommand): Promise<Record<string, unknown>> {
     ControlCommandSchema.parse(cmd);
-    if (isCatalogCommand(cmd)) return catalogControl(this.catalog, cmd, await this.language());
+    if (isCatalogCommand(cmd)) {
+      const lang = await this.language();
+      if (!this.catalog) throw new Error(rt(lang, 'catalogNotReady'));
+      return catalogControl(this.catalog, cmd, lang);
+    }
     switch (cmd.action) {
       case 'switch_engine': {
         if (!this.engines.setCurrent(cmd.engine)) throw new Error(`${cmd.engine} 엔진을 사용할 수 없어요`);
