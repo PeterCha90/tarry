@@ -123,6 +123,14 @@ jest.mock('expo-image-picker', () => ({
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'dismiss' })) }));
 jest.mock('expo-image', () => ({ Image: 'Image' }));
+jest.mock('expo-blur', () => ({ BlurView: 'BlurView' }));
+jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
+jest.mock('@react-native-masked-view/masked-view', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  // the mask itself is visual only; render the masked content
+  return { __esModule: true, default: ({ children, maskElement: _m, ...rest }: Record<string, unknown>) => React.createElement(View, rest, children) };
+});
 jest.mock('expo-linking', () => ({ useLinkingURL: () => null, createURL: (p: string) => `tarry://${p}` }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(async () => undefined), hideAsync: jest.fn(async () => undefined) }));
 

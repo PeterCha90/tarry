@@ -18,8 +18,11 @@ function PresetTile({ id, name, selected, onPress }: { id: string; name: string;
   return (
     <View style={{ width: '20%' }}>
     <PressableScale testID={`preset-${id}`} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={name} onPress={onPress} style={{ alignItems: 'center', paddingVertical: 6 }}>
-      <Animated.View style={[{ padding: 3, borderRadius: 999, borderWidth: 2.5, borderColor: selected ? t.colors.primary : 'transparent' }, style]}>
-        <DogAvatar presetId={id} size={52} />
+      {/* rounded square ring around a rounded-square picture: outer radius = inner radius + padding + border */}
+      <Animated.View style={[{ padding: 3, borderRadius: t.radius.md + 5.5, borderWidth: 2.5, borderColor: selected ? t.colors.primary : 'transparent' }, style]}>
+        <View style={{ borderRadius: t.radius.md, overflow: 'hidden' }}>
+          <DogAvatar presetId={id} size={52} />
+        </View>
       </Animated.View>
       <AppText variant="caption" tone={selected ? 'primary' : 'muted'} weight={selected ? 'bold' : 'regular'}>
         {name}
