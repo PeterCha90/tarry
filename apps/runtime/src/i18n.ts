@@ -159,6 +159,33 @@ const M = {
   catalogErr_unsafe_archive: { ko: '안전하지 않은 압축 파일이에요 ({detail})', en: 'The archive is not safe to unpack ({detail})' },
   catalogErr_unknown: { ko: '스킬/MCP 작업을 처리하지 못했어요 ({detail})', en: "Couldn't complete the skill/MCP request ({detail})" },
   catalogNotReady: { ko: '런타임이 아직 준비되지 않았어요', en: 'The runtime is not ready yet' },
+  // /mcp reply and /<skill> rewrite (chat)
+  mcpHeader: { ko: 'MCP 서버', en: 'MCP servers' },
+  mcpBuiltin: { ko: '- tarry · 기본 제공 · 도구 {n}개', en: '- tarry · built in · {n} tools' },
+  mcpBuiltinNoCount: { ko: '- tarry · 기본 제공', en: '- tarry · built in' },
+  mcpConnected: { ko: '- {name} · {type} · 연결됨, 도구 {n}개', en: '- {name} · {type} · connected, {n} tools' },
+  mcpFailed: { ko: '- {name} · {type} · 실패: {reason}', en: '- {name} · {type} · failed: {reason}' },
+  mcpOff: { ko: '- {name} · {type} · 꺼짐', en: '- {name} · {type} · off' },
+  mcpPlain: { ko: '- {name} · {type}', en: '- {name} · {type}' },
+  mcpReasonTimeout: { ko: '응답이 없어요', en: 'no answer in time' },
+  mcpReasonNotFound: { ko: '실행 파일을 찾을 수 없어요', en: 'command not found' },
+  mcpReasonNotAllowed: { ko: '실행 권한이 없어요', en: 'not allowed to run' },
+  mcpReasonUnreachable: { ko: '연결할 수 없어요', en: 'cannot be reached' },
+  mcpReasonHttp: { ko: 'HTTP {status}', en: 'HTTP {status}' },
+  mcpReasonExited: { ko: '시작 중에 종료됐어요', en: 'exited while starting' },
+  mcpReasonFailed: { ko: '연결하지 못했어요', en: "couldn't connect" },
+  mcpNotAvailable: { ko: '사용할 수 없어요', en: 'not available' },
+  skillRunOllamaBare: { ko: '다음 스킬 지침을 따라 줘 ({name}):\n\n{body}', en: 'Follow these skill instructions ({name}):\n\n{body}' },
+  skillBodyClipped: { ko: '(스킬 지침이 길어서 여기까지만 전달했어요)', en: '(skill instructions cut here because they are long)' },
+  skillRunClaude: {
+    ko: '`tarry-skills:{name}` 스킬을 Skill 도구로 실행해서 이 요청을 처리해 줘.\n\n{rest}',
+    en: 'Use the Skill tool to run the `tarry-skills:{name}` skill for this request.\n\n{rest}',
+  },
+  skillRunCodex: { ko: '`{name}` 스킬을 써서 이 요청을 처리해 줘.\n\n{rest}', en: 'Use the `{name}` skill for this request.\n\n{rest}' },
+  skillRunOllama: {
+    ko: '다음 스킬 지침을 따라 줘 ({name}):\n\n{body}\n\n요청:\n{rest}',
+    en: 'Follow these skill instructions ({name}):\n\n{body}\n\nRequest:\n{rest}',
+  },
 } as const satisfies Record<string, Record<Language, string>>;
 
 export type RtKey = keyof typeof M;

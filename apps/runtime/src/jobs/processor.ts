@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { displayAgentName, EngineSchema, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
+import { displayAgentName, EngineSchema, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
 import { LanguageResolver, rt } from '../i18n.js';
 import type { RuntimeConfig } from '../config.js';
 import { resolveStateDir } from '../config.js';
@@ -18,8 +18,11 @@ import { extractUrls, isLinkDrop, type OgMetadata } from '../net/og.js';
 import { SessionStore } from '../sessions.js';
 import type { Sb } from '../supabase.js';
 import { systemTimezone } from '../time.js';
+import { TOOL_DEFS } from '../tools/handlers.js';
 import { ConfirmBroker, RenderSession } from '../tools/render.js';
 import { NO_CAPABILITIES, type RunCapabilities } from '../catalog/active.js';
+import { checkMcpServer, mcpReport, type McpCheck, type McpReportRow } from '../catalog/check.js';
+import { expandSkillCommand } from '../catalog/invoke.js';
 import type { Catalog } from '../catalog/registry.js';
 import type { ToolContext } from '../tools/types.js';
 import { resolveWorkspace, WorkspaceError } from '../workspace.js';
@@ -248,10 +251,22 @@ export class JobProcessor {
       .limit(limit ?? HISTORY_LIMIT);
     if (job.message_id) q = q.neq('id', job.message_id);
     const { data } = await q;
-    return (data ?? [])
-      .filter((m) => m.status === 'complete' && m.content.trim() !== '')
-      .reverse()
-      .map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('assistant' as const), content: m.content.slice(0, HISTORY_CHARS) }));
+    const rows = (data ?? []).filter((m) => m.status === 'complete' && m.content.trim() !== '').reverse();
+    // `/mcp` and its reply are runtime output, not conversation the engine should see.
+    const out: HistoryMessage[] = [];
+    let skipReply = false;
+    for (const m of rows) {
+      if (m.role === 'user') {
+        const cmd = parseSlashCommand(m.content);
+        skipReply = cmd?.name === 'mcp' && cmd.rest === '';
+        if (skipReply) continue;
+      } else if (skipReply) {
+        skipReply = false;
+        continue;
+      }
+      out.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.slice(0, HISTORY_CHARS) });
+    }
+    return out;
   }
 
   private async lastEngineOf(conversationId: string): Promise<Engine | undefined> {
@@ -304,6 +319,8 @@ export class JobProcessor {
     const config = this.d.getConfig();
     const lang = await this.langs.get();
     const userText = this.userText(p, lang);
+    const slash = p.prompt !== undefined && !p.action ? parseSlashCommand(p.prompt) : null;
+    if (slash?.name === 'mcp' && slash.rest === '') return this.runMcpCommand(v, lang, signal);
     const linkDrop = p.prompt !== undefined && !p.action && isLinkDrop(p.prompt);
     const requested = p.engine ?? (EngineSchema.safeParse(job.engine).success ? (job.engine as Engine) : undefined);
     const engine = this.pickEngine(requested);
@@ -415,6 +432,67 @@ export class JobProcessor {
     }
   }
 
+  /** `/mcp`: the runtime answers by itself. Checks run in parallel; one failing server never fails the reply. */
+  private async runMcpCommand(v: VerifiedJob, lang: Language, signal: AbortSignal): Promise<JobHandlerResult> {
+    const convId = v.job.conversation_id;
+    const runId = randomUUID();
+    const messageId = randomUUID();
+    const ins = await this.d.sb.from('messages').insert({
+      id: messageId,
+      user_id: this.d.userId,
+      conversation_id: convId,
+      role: 'agent',
+      content: '',
+      engine: null,
+      device_id: this.d.deviceId,
+      run_id: runId,
+      status: 'streaming',
+      surface_ids: [],
+    });
+    if (ins.error) throw new JobFailure(rt(lang, 'replyNotCreated', { error: ins.error.message }), 'persist_failed');
+
+    const emitter = new RunEmitter(this.d.hub, { runId, threadId: convId ?? v.job.id, messageId }, { coalesceMs: STREAM_COALESCE_MS });
+    const render = new RenderSession(emitter);
+    render.lang = lang;
+    emitter.runStarted();
+    try {
+      const report = await this.mcpStatusReport(lang, signal);
+      if (signal.aborted) throw new EngineError('aborted', 'aborted');
+      emitter.appendText(report);
+      await this.finalize(messageId, emitter.fullText, render, 'complete');
+      emitter.runFinished({ messageId, engine: null, surfaces: [], uiFallback: false });
+      return { result: { run_id: runId, message_id: messageId, engine: null, surfaces: [], ui_fallback: false, intent: 'command' } };
+    } catch (e) {
+      const aborted = e instanceof EngineError && e.code === 'aborted';
+      const msg = aborted ? rt(lang, 'runtimeAborted') : errMessage(e);
+      await this.finalize(messageId, emitter.fullText, render, 'error').catch(() => undefined);
+      emitter.runError(msg, aborted ? 'aborted' : 'failed');
+      throw new JobFailure(msg, aborted ? 'aborted' : 'failed');
+    }
+  }
+
+  private async mcpStatusReport(lang: Language, signal: AbortSignal): Promise<string> {
+    // Tarry's own server lists exactly TOOL_DEFS (see McpGateway.buildServer).
+    const rows: McpReportRow[] = [{ name: 'tarry', type: 'builtin', enabled: true, check: { ok: true, tools: TOOL_DEFS.length } }];
+    const view = await this.d.catalog.list().catch((e) => {
+      this.d.log.warn('could not list MCP servers for /mcp', { error: errMessage(e) });
+      return null;
+    });
+    const specs = (await this.prepareCapabilities()).mcpServers;
+    const checks = await Promise.all(
+      (view?.mcp ?? []).map(async (m): Promise<McpCheck | undefined> => {
+        if (!m.enabled) return undefined;
+        const spec = specs[m.name];
+        return spec ? checkMcpServer(spec, undefined, signal) : { ok: false, reason: 'unavailable' };
+      }),
+    );
+    (view?.mcp ?? []).forEach((m, i) => {
+      const check = checks[i];
+      rows.push({ name: m.name, type: m.type, enabled: m.enabled, ...(check ? { check } : {}) });
+    });
+    return mcpReport(rows, lang);
+  }
+
   /** A registry problem never fails a chat run: it goes ahead without skills or MCP servers. */
   private async prepareCapabilities(): Promise<RunCapabilities> {
     try {
@@ -479,7 +557,8 @@ export class JobProcessor {
     });
     // the name and the clock also ride with the message: a resumed session never sees a new system prompt
     const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });
-    const prompt = composePrompt({ handoff, memory, context, user: a.userText });
+    // the engine acts on the rewritten text; memory and history keep what the user typed
+    const prompt = composePrompt({ handoff, memory, context, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
 
     const res = await this.d.engines.run(
       a.engine,
