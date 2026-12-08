@@ -1,6 +1,8 @@
 /**
  * The launcher icon follows the agent profile's dog preset (iOS/Android cannot show arbitrary
- * images, so an uploaded photo or signing out falls back to the default icon).
+ * images, so an uploaded photo falls back to the default icon). Signing out leaves the icon alone: iOS shows
+ * a "you have changed the icon" alert on every change, and a session that blinks to signed-out at launch
+ * (offline token refresh) used to reset the icon and set it back, two alerts for nothing.
  *
  * `expo-alternate-app-icons` is a native module: it is absent in Expo Go / older dev builds, so it is
  * loaded lazily and every failure is swallowed.
@@ -30,7 +32,6 @@ export function decideAppIcon(
   status: 'loading' | 'signedIn' | 'signedOut',
   agent: { preset_id?: string | null; image_url?: string | null } | null | undefined,
 ): DesiredAppIcon {
-  if (status === 'signedOut') return { kind: 'reset' };
   if (status !== 'signedIn' || !agent) return { kind: 'keep' };
   if (agent.image_url) return { kind: 'reset' }; // uploaded photo: no matching launcher icon
   const name = iconNameForPreset(agent.preset_id);
@@ -66,4 +67,19 @@ function loadApi(): AlternateIconsApi | null {
     cached = null; // Expo Go / no native module
   }
   return cached;
+}
+
+/** The preset behind the launcher icon this phone shows right now (`Dog03` -> `dog-03`), or null for the default icon. */
+export function presetForIconName(name: string | null | undefined): string | null {
+  const m = name ? /^Dog(0[1-9]|10)$/.exec(name) : null;
+  return m ? `dog-${m[1]}` : null;
+}
+
+/** Synchronous, so the launch splash can draw the same dog as the icon the user just tapped. */
+export function currentIconPreset(api: AlternateIconsApi | null = loadApi()): string | null {
+  try {
+    return api?.supportsAlternateIcons ? presetForIconName(api.getAppIconName()) : null;
+  } catch {
+    return null;
+  }
 }

@@ -262,7 +262,8 @@ export function Badge({ text, tone = 'neutral', icon }: { text: string; tone?: T
   );
 }
 
-export function Chip({ label, selected, onPress, icon, testID }: { label: string; selected?: boolean; onPress?: () => void; icon?: IconName; testID?: string }) {
+/** `compact` is a fixed 36pt pill (matches the header Dropdown) for use beside it. */
+export function Chip({ label, selected, onPress, icon, testID, compact }: { label: string; selected?: boolean; onPress?: () => void; icon?: IconName; testID?: string; compact?: boolean }) {
   const t = useTheme();
   const onTap = useCallback(() => {
     haptic.tap();
@@ -277,6 +278,7 @@ export function Chip({ label, selected, onPress, icon, testID }: { label: string
       scaleTo={0.94}
       style={[
         styles.chip,
+        compact && { height: 36, paddingVertical: 0, paddingHorizontal: 12, gap: 4 },
         {
           backgroundColor: selected ? t.colors.primary : t.colors.surface,
           borderColor: selected ? t.colors.primary : t.colors.border,
@@ -285,7 +287,7 @@ export function Chip({ label, selected, onPress, icon, testID }: { label: string
       ]}
     >
       {icon ? <Icon name={icon} size={14} color={selected ? t.colors.primaryText : t.colors.textMuted} /> : null}
-      <AppText variant="label" weight="semibold" style={{ color: selected ? t.colors.primaryText : t.colors.text }}>
+      <AppText variant="label" weight="semibold" numberOfLines={1} style={{ color: selected ? t.colors.primaryText : t.colors.text }}>
         {label}
       </AppText>
     </PressableScale>

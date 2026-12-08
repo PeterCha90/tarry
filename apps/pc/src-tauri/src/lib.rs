@@ -86,6 +86,7 @@ pub fn run() {
             commands::memory_status,
             commands::platform_info,
             commands::save_download,
+            commands::reveal_download,
             commands::open_external,
             commands::set_app_icon_preset,
             commands::set_app_icon_image,

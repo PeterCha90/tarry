@@ -6,7 +6,7 @@ import { useTr } from '@/i18n';
 import { useTodos } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
-import { ChipTabs } from '@/ui/ChipTabs';
+import { Dropdown } from '@/ui/Dropdown';
 import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
@@ -34,7 +34,6 @@ export default function TodoTab() {
   const activeTab = tab === ALL_TAB || todos.categories.some((c) => c.id === tab) ? tab : ALL_TAB;
   const list = useMemo(() => visibleTodos(todos.todos, { categoryId: activeTab, hideDone, sort }), [todos.todos, activeTab, hideDone, sort]);
   const categoryName = (id: string | null) => todos.categories.find((c) => c.id === id)?.name ?? null;
-  const openCount = todos.todos.filter((x) => !x.done).length;
 
   const quickAdd = async () => {
     const title = draft.trim();
@@ -68,17 +67,21 @@ export default function TodoTab() {
     <Screen testID="todo-screen">
       <ScreenHeader
         title="Todo"
-        subtitle={openCount === 0 ? tr('todo.allDone') : tr('todo.remaining', { count: openCount })}
-        right={<IconButton name="add" label={tr('todo.addDetailed')} tone="primary" testID="add-todo" onPress={() => router.push({ pathname: '/todo-edit', params: activeTab !== ALL_TAB ? { categoryId: activeTab } : {} })} />}
+        right={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
+            <Dropdown
+              testID="category-filter"
+              label={tr('todo.categoryFilter')}
+              value={activeTab}
+              onChange={setTab}
+              options={[{ key: ALL_TAB, label: tr('common.all') }, ...todos.categories.map((c) => ({ key: c.id, label: c.name }))]}
+              action={{ label: tr('todo.manageCategories'), icon: 'options-outline', onPress: () => setManage(true), testID: 'manage-categories' }}
+            />
+            <IconButton name="add" label={tr('todo.addDetailed')} tone="primary" testID="add-todo" onPress={() => router.push({ pathname: '/todo-edit', params: activeTab !== ALL_TAB ? { categoryId: activeTab } : {} })} />
+          </View>
+        }
       />
-      <ChipTabs
-        testID="category-tabs"
-        active={activeTab}
-        onChange={setTab}
-        tabs={[{ key: ALL_TAB, label: tr('common.all') }, ...todos.categories.map((c) => ({ key: c.id, label: c.name }))]}
-        trailing={<IconButton name="options-outline" label={tr('todo.manageCategories')} onPress={() => setManage(true)} testID="manage-categories" size={20} />}
-      />
-      <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingTop: t.spacing.md, alignItems: 'center' }}>
+      <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, alignItems: 'center' }}>
         <Chip label={sort === 'due' ? tr('todo.sortDue') : tr('todo.sortCreated')} icon="swap-vertical" onPress={() => setSort((s) => (s === 'due' ? 'created' : 'due'))} testID="sort-toggle" />
         <Chip label={tr('todo.hideDone')} icon={hideDone ? 'eye-off' : 'eye-outline'} selected={hideDone} onPress={() => setHideDone((v) => !v)} testID="hide-done" />
       </View>

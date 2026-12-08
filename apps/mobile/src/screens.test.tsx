@@ -5,6 +5,7 @@ import ChatTab from '@/app/(tabs)/index';
 import TodoTab from '@/app/(tabs)/todo';
 import BookmarkTab from '@/app/(tabs)/bookmark';
 import CalendarTab from '@/app/(tabs)/calendar';
+import { resetCalendarView } from '@/features/calendar/viewPref';
 import { rangeLabel } from '@/features/calendar/calendarLogic';
 import { addDays, startOfDay } from '@/lib/format';
 import SettingsTab from '@/app/(tabs)/settings';
@@ -20,6 +21,7 @@ import { getMockRouter, renderScreen, setMockParams } from '@/test/utils';
 
 beforeEach(() => {
   setMockParams({});
+  resetCalendarView();
   for (const fn of Object.values(getMockRouter())) fn.mockClear();
 });
 
@@ -85,40 +87,52 @@ describe('chat', () => {
     expect(screen.queryByText(/PC가 오프라인이에요/)).toBeNull();
   });
 
-  it('opens the engine picker and switches engine', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    await fireEvent.press(screen.getByTestId('engine-button'));
+  it('has no engine picker on the chat screen', async () => {
+    await renderScreen(<ChatTab />);
+    expect(screen.queryByTestId('engine-button')).toBeNull();
+  });
+});
+
+describe('engine setting', () => {
+  it('opens the engine picker from Settings and switches engine', async () => {
+    const { ports } = await renderScreen(<SettingsTab />);
+    await fireEvent.press(screen.getByTestId('open-engine'));
     expect(await screen.findByTestId('engine-sheet')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('engine-codex'));
     await waitFor(() => expect(ports.core.state.getSnapshot().engine).toBe('codex'));
   });
 
   it('disables engines that are not installed on the Core', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
+    const { ports } = await renderScreen(<SettingsTab />);
     await act(async () => {
       // Pretend the Core only has Claude Code.
       const s = ports.core.state.getSnapshot();
       (s.availableEngines as string[]).splice(0, s.availableEngines.length, 'claude-code');
     });
-    await fireEvent.press(screen.getByTestId('engine-button'));
+    await fireEvent.press(screen.getByTestId('open-engine'));
     expect((await screen.findByTestId('engine-ollama')).props.accessibilityState.disabled).toBe(true);
   });
 });
 
 describe('todo', () => {
-  it('shows category tabs with 전체 and filters by category', async () => {
-    await renderScreen(<TodoTab />);
+  it('filters by category from the header dropdown (전체 by default)', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
     expect(screen.getByText('주간 보고서 쓰기')).toBeTruthy();
     expect(screen.getByText('우유, 계란, 식빵 사기')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('tab-all'));
-    await fireEvent.press(screen.getAllByText('장보기')[0]!);
+    expect(screen.getByTestId('category-filter').props.accessibilityLabel).toBe('카테고리: 전체');
+    const shop = ports.todos.state.getSnapshot().categories.find((c) => c.name === '장보기')!;
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByTestId(`category-filter-${shop.id}`));
+    expect(screen.getByTestId('category-filter').props.accessibilityLabel).toBe('카테고리: 장보기');
     expect(screen.getByText('우유, 계란, 식빵 사기')).toBeTruthy();
     expect(screen.queryByText('주간 보고서 쓰기')).toBeNull();
   });
 
   it('quick-adds a todo into the active category', async () => {
     const { ports } = await renderScreen(<TodoTab />);
-    await fireEvent.press(screen.getAllByText('개인')[0]!);
+    const personal = ports.todos.state.getSnapshot().categories.find((c) => c.name === '개인')!;
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByTestId(`category-filter-${personal.id}`));
     await fireEvent.changeText(screen.getByTestId('quick-add-input'), '산책하기');
     await fireEvent(screen.getByTestId('quick-add-input'), 'submitEditing');
     await waitFor(() => expect(ports.todos.state.getSnapshot().todos.some((t) => t.title === '산책하기')).toBe(true));
@@ -196,6 +210,20 @@ describe('todo editor + reminder editor', () => {
 });
 
 describe('bookmark', () => {
+  it('filters by category from the header dropdown and opens category management', async () => {
+    const { ports } = await renderScreen(<BookmarkTab />);
+    const snap = ports.bookmarks.state.getSnapshot();
+    const cat = snap.categories.find((c) => snap.bookmarks.some((b) => b.category_id === c.id))!;
+    const outside = snap.bookmarks.find((b) => b.category_id !== cat.id)!;
+    expect(screen.getByText(outside.title!)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByTestId(`category-filter-${cat.id}`));
+    expect(screen.queryByText(outside.title!)).toBeNull();
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByTestId('manage-categories'));
+    expect(await screen.findByText('북마크 카테고리')).toBeTruthy();
+  });
+
   it('searches and filters unread', async () => {
     await renderScreen(<BookmarkTab />);
     expect(screen.getByText('React 블로그')).toBeTruthy();
@@ -203,7 +231,10 @@ describe('bookmark', () => {
     expect(screen.queryByText('React 블로그')).toBeNull();
     expect(screen.getByText('Expo Changelog')).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('bookmark-search'), '');
+    expect(screen.getByTestId('unread-only').props.accessibilityState.selected).toBe(false);
+    expect(screen.getByText('안 읽음만')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('unread-only'));
+    expect(screen.getByTestId('unread-only').props.accessibilityState.selected).toBe(true);
     expect(screen.queryByText('Expo Changelog')).toBeNull();
   });
 
@@ -213,9 +244,10 @@ describe('bookmark', () => {
     expect(bm.is_read).toBe(false);
     await fireEvent.press(screen.getByTestId(`bookmark-${bm.id}`));
     await waitFor(() => expect(ports.bookmarks.state.getSnapshot().bookmarks.find((b) => b.id === bm.id)?.is_read).toBe(true));
-    await fireEvent.press(screen.getByText('미분류 1'));
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByText('미분류 1'));
     expect(screen.queryByText('React 블로그')).toBeNull();
-    expect(screen.getByText('example.com')).toBeTruthy();
+    expect(screen.getByText('github.com')).toBeTruthy();
   });
 
   it('adds a link and rejects garbage', async () => {
@@ -230,6 +262,11 @@ describe('bookmark', () => {
   });
 });
 
+async function pickView(view: 'month' | 'week' | 'day') {
+  await fireEvent.press(screen.getByTestId('view-mode'));
+  await fireEvent.press(await screen.findByTestId(`view-mode-${view}`));
+}
+
 describe('calendar', () => {
   it('gates on Google connection (CAL-1) then shows month/week/day views', async () => {
     const { ports } = await renderScreen(<CalendarTab />);
@@ -237,20 +274,22 @@ describe('calendar', () => {
     await fireEvent.press(screen.getByTestId('connect-google'));
     await waitFor(() => expect(ports.calendar.state.getSnapshot().google).not.toBeNull());
     expect(await screen.findByTestId('month-grid')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('view-week'));
+    // the account email is no longer shown under the title
+    expect(screen.queryByText(ports.calendar.state.getSnapshot().google!.google_email!)).toBeNull();
+    await pickView('week');
     expect(screen.getByTestId('week-strip')).toBeTruthy();
     // 4 day columns on screen (a couple more are pre-rendered beside them); the 7-day layout is gone
     const slots = screen.getAllByLabelText(/시 일정 추가$/).length;
     expect(slots).toBeGreaterThanOrEqual(4 * 24);
     expect(slots).toBeLessThan(7 * 24 + 1);
     expect(screen.getByTestId('week-days')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('view-day'));
+    await pickView('day');
     expect(screen.queryByTestId('month-grid')).toBeNull();
   });
 
   it('week view shows a 4-day range; prev/next page by 4 days and today returns', async () => {
     await renderScreen(<CalendarTab />, { googleConnected: true });
-    await fireEvent.press(screen.getByTestId('view-week'));
+    await pickView('week');
     const today = startOfDay(new Date());
     const title = () => screen.getByTestId('cal-title').props.children as string;
     expect(title()).toBe(rangeLabel(today, 4));
@@ -261,6 +300,15 @@ describe('calendar', () => {
     expect(title()).toBe(rangeLabel(addDays(today, -4), 4));
     await fireEvent.press(screen.getByTestId('cal-today'));
     expect(title()).toBe(rangeLabel(today, 4));
+  });
+
+  it('remembers the chosen view after the calendar is reopened', async () => {
+    const first = await renderScreen(<CalendarTab />, { googleConnected: true });
+    await pickView('week');
+    expect((globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore.get('tarry.calendar.view')).toBe('week');
+    await first.unmount();
+    await renderScreen(<CalendarTab />, { googleConnected: true });
+    expect(screen.getByTestId('week-strip')).toBeTruthy();
   });
 
   it('navigates months', async () => {

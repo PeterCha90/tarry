@@ -50,6 +50,7 @@ export function useChat(conversationId: string) {
     deleteConversation: () => chat.deleteConversation(conversationId),
     editMessage: (id: string, text: string) => chat.editMessage(id, text),
     deleteMessagesBefore: (before: string) => chat.deleteMessagesBefore(conversationId, before),
+    deleteAttachment: (messageId: string, attachmentId: string) => chat.deleteAttachment(messageId, attachmentId),
   };
 }
 

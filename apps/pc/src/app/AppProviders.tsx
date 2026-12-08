@@ -8,6 +8,7 @@ import type { TarryClient } from '../data/ports';
 import type { NativeApi } from '../native/bridge';
 import { LanguageProvider } from '../i18n/LanguageProvider';
 import { ThemeProvider } from '../theme/ThemeProvider';
+import { ThemeSync } from '../theme/ThemeSync';
 
 /** Everything the screens need from context, minus the router (main.tsx / tests add it). */
 export function AppProviders({
@@ -27,6 +28,7 @@ export function AppProviders({
 }) {
   let tree = (
     <TarryDataProvider client={client} disposeOnUnmount={!live}>
+      <ThemeSync />
       <LanguageProvider>{children}</LanguageProvider>
     </TarryDataProvider>
   );

@@ -24,11 +24,12 @@ function setup(messages: ChatMessage[], onDeleteFile?: (id: string, a: Attachmen
   const fetchAttachment = vi.fn(async (a: AttachmentRef) => ({ bytes: new Uint8Array([1, 2, 3]), name: a.name }));
   (client.chat as { fetchAttachment: unknown }).fetchAttachment = fetchAttachment;
   const onDownload = vi.fn();
+  const onReveal = vi.fn();
   const utils = renderWithProviders(<MessageList messages={messages} agentName="Tarry" {...(onDeleteFile ? { onDeleteFile } : {})} />, {
     client,
-    native: createBrowserNative({ onDownload }),
+    native: createBrowserNative({ onDownload, onReveal }),
   });
-  return { ...utils, fetchAttachment, onDownload };
+  return { ...utils, fetchAttachment, onDownload, onReveal };
 }
 
 describe('message attachments', () => {
@@ -45,11 +46,13 @@ describe('message attachments', () => {
   });
 
   it('clicking a chip downloads the file and saves it', async () => {
-    const { user, fetchAttachment, onDownload } = setup([note('', [ref('t1', 'a.pdf')])]);
+    const { user, fetchAttachment, onDownload, onReveal } = setup([note('', [ref('t1', 'a.pdf')])]);
     await user.click(screen.getByRole('button', { name: /a\.pdf/ }));
     await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1));
     expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }));
     expect(onDownload).toHaveBeenCalledWith('a.pdf', new Uint8Array([1, 2, 3]));
+    // the saved file is shown in Finder so the download is visible
+    await waitFor(() => expect(onReveal).toHaveBeenCalledWith('~/Downloads/Tarry/a.pdf'));
   });
 
   it('an expired file is not downloadable and says so', async () => {

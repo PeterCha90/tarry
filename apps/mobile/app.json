@@ -13,7 +13,8 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleLocalizations": ["ko", "en"]
-      }
+      },
+      "buildNumber": "2"
     },
     "android": {
       "package": "app.tarry.mobile",
@@ -30,8 +31,6 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 160,
           "backgroundColor": "#FBF8F4",
           "dark": {
             "backgroundColor": "#171513"

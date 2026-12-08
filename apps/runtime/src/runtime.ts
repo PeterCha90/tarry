@@ -11,6 +11,7 @@ import { errMessage, type Logger } from './log.js';
 import { McpGateway } from './mcp/server.js';
 import { MemoryBackfill } from './memory/backfill.js';
 import { MemoryService } from './memory/service.js';
+import { BookmarkEnricher } from './bookmarks/enricher.js';
 import { fetchOgMetadata, type OgMetadata } from './net/og.js';
 import { SessionStore } from './sessions.js';
 import { SharedStateManager } from './state.js';
@@ -50,6 +51,7 @@ export class Runtime {
   private http!: LocalHttpServer;
   private broadcaster: RealtimeBroadcaster | null = null;
   private queue: JobQueue | null = null;
+  private bookmarkEnricher: BookmarkEnricher | null = null;
   private guard: DeviceGuard | null = null;
   private processor!: JobProcessor;
   private stopped = false;
@@ -252,6 +254,9 @@ export class Runtime {
         version: RUNTIME_VERSION,
       });
       void this.processor.reclassify(this.abort.signal);
+      // "+"-button bookmarks only store the URL: fill in title/description/thumbnail from OG data
+      this.bookmarkEnricher = new BookmarkEnricher({ sb: this.sb, userId: this.userId, log, fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)) });
+      void this.bookmarkEnricher.start().catch((e) => log.warn('bookmark enricher start failed', errMessage(e)));
       // one-time short titles/descriptions for older memory pages: trickles in while no job is running
       void new MemoryBackfill({
         memory: this.memory,
@@ -337,6 +342,7 @@ export class Runtime {
       /* best effort */
     }
     await this.queue?.stop().catch(() => undefined);
+    await this.bookmarkEnricher?.stop().catch(() => undefined);
     await this.http?.close().catch(() => undefined);
     await this.mcp?.close().catch(() => undefined);
     await this.memory?.stop().catch(() => undefined);

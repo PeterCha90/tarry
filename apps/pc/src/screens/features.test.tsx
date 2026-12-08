@@ -326,6 +326,15 @@ describe('calendar', () => {
     expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/월$/);
   });
 
+  it('remembers the chosen view after the calendar is reopened', async () => {
+    const first = renderApp({ route: '/calendar' });
+    await first.user.click(await screen.findByRole('radio', { name: '주' }));
+    expect(localStorage.getItem('tarry.pc.calendarView')).toBe('week');
+    first.unmount();
+    renderApp({ route: '/calendar', keepStorage: true });
+    expect(await screen.findByRole('grid', { name: '주간 일정' })).toBeInTheDocument();
+  });
+
   it('creates an event with reminders', async () => {
     const { user, client } = renderApp({ route: '/calendar' });
     await user.click(await screen.findByRole('button', { name: '새 일정' }));

@@ -61,6 +61,7 @@ import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
 import { clockStore, createStore, derived, queryStore as queryStoreBase } from './stores';
+import { installWindowFocus } from '../appFocus';
 
 export interface LiveEnv {
   supabaseUrl: string;
@@ -189,6 +190,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const settings = createSettingsStore(storage);
   const deviceId = createDeviceIdStore(storage);
   const qc = opts.queryClient ?? createTarryQueryClient();
+  installWindowFocus();
   const nativeRaw = opts.native;
 
   // relay + SDK are created together: the relay needs the SDK's supabase for tokens
@@ -974,6 +976,21 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         const id = s.session?.user.id;
         if (!id) throw new Error(tr('runtime.signInRequired'));
         const { error } = await sdk.supabase.from('profiles').update({ locale: lang }).eq('id', id);
+        if (error) throw error;
+      },
+    },
+    theme: {
+      async get() {
+        // getUser() asks the server: the session's copy of user_metadata is stale after another device wrote it
+        const { data, error } = await sdk.supabase.auth.getUser();
+        if (error) throw error;
+        if (!data.user) throw new Error(tr('runtime.signInRequired'));
+        const v = (data.user.user_metadata as Record<string, unknown> | undefined)?.theme;
+        return v === 'system' || v === 'light' || v === 'dark' ? v : null;
+      },
+      async set(pref) {
+        // updateUser merges top-level keys, so file_key / display_name are kept
+        const { error } = await sdk.supabase.auth.updateUser({ data: { theme: pref } });
         if (error) throw error;
       },
     },

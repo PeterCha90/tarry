@@ -8,8 +8,10 @@ import { useCalendar } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
+import { Dropdown } from '@/ui/Dropdown';
 import { PAGE_DAYS, eventsOnDay, monthGrid, rangeLabel, shiftCursor, type CalendarView } from '@/features/calendar/calendarLogic';
 import { calendarColorOf, isCalendarShown, visibleEvents } from '@/features/calendar/calendarColor';
+import { useCalendarView } from '@/features/calendar/viewPref';
 import { WeekTimeGrid } from '@/features/calendar/WeekTimeGrid';
 import { CalendarFilterSheet } from '@/features/calendar/CalendarFilterSheet';
 import { addDays, formatDateShort, formatEventRange, formatMonth, sameDay, startOfDay, weekdaysShort } from '@/lib/format';
@@ -27,7 +29,7 @@ export default function CalendarTab() {
   const toast = useToast();
   const cal = useCalendar();
   const params = useLocalSearchParams<{ date?: string }>();
-  const [view, setView] = useState<CalendarView>('month');
+  const [view, setView] = useCalendarView();
   const [cursor, setCursor] = useState(() => startOfDay(new Date()));
   const [connecting, setConnecting] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -80,12 +82,13 @@ export default function CalendarTab() {
     <Screen testID="calendar-screen">
       <ScreenHeader
         title="Calendar"
-        subtitle={cal.google?.google_email ?? undefined}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs }}>
             {cal.calendars.length > 1 ? (
               <IconButton name={cal.calendars.some((c) => !isCalendarShown(c)) ? 'funnel' : 'funnel-outline'} label={tr('calendar.visibleCalendars')} onPress={() => setFilterOpen(true)} testID="calendar-filter" />
             ) : null}
+            <Dropdown testID="view-mode" label={tr('calendar.viewMode')} value={view} onChange={(v) => void setView(v as CalendarView)} options={VIEWS.map((v) => ({ key: v.key, label: tr(v.label) }))} maxWidth={96} />
+            <Chip label={tr('common.today')} onPress={() => setCursor(startOfDay(new Date()))} testID="cal-today" />
             <IconButton name="add" label={tr('calendar.addEvent')} tone="primary" onPress={addEvent} testID="add-event" />
           </View>
         }
@@ -102,20 +105,12 @@ export default function CalendarTab() {
         </View>
       ) : null}
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.spacing.lg, gap: t.spacing.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm, gap: t.spacing.sm }}>
         <IconButton name="chevron-back" label={tr('calendar.prev')} onPress={() => step(-1)} testID="cal-prev" />
         <AppText variant="h4" style={{ flex: 1, textAlign: 'center' }} testID="cal-title">
           {title}
         </AppText>
         <IconButton name="chevron-forward" label={tr('calendar.next')} onPress={() => step(1)} testID="cal-next" />
-      </View>
-
-      <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.sm, alignItems: 'center' }}>
-        {VIEWS.map((v) => (
-          <Chip key={v.key} label={tr(v.label)} selected={view === v.key} onPress={() => setView(v.key)} testID={`view-${v.key}`} />
-        ))}
-        <View style={{ flex: 1 }} />
-        <Chip label={tr('common.today')} onPress={() => setCursor(startOfDay(new Date()))} testID="cal-today" />
       </View>
 
       {view === 'week' ? (

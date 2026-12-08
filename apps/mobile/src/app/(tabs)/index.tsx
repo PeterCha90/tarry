@@ -1,19 +1,18 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, View, type GestureResponderEvent } from 'react-native';
 import { router } from 'expo-router';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { agentName, useTr } from '@/i18n';
 import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
 import { useActiveConversationId } from '@/state/app';
 import { useTheme } from '@/theme';
-import { AppText, Banner, Button, Chip, Icon, IconButton, PressableScale, Screen } from '@/ui/primitives';
+import { AppText, Banner, Chip, Icon, IconButton, Screen } from '@/ui/primitives';
 import { FloatingAgent } from '@/ui/FloatingAgent';
 import { createGazeSource } from '@/lib/agentEyes';
 import { Composer } from '@/features/chat/Composer';
-import { EngineSheet } from '@/features/chat/EngineSheet';
 import { useMessageEditing } from '@/features/chat/MessageActions';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
-import { engineLabel } from '@/lib/engines';
 import { useToast } from '@/ui/Toast';
 
 export default function ChatTab() {
@@ -32,9 +31,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const toast = useToast();
   const chat = useChat(conversationId);
   const core = useCoreStatus();
-  const editing = useMessageEditing(chat.editMessage);
+  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment);
   const { agent } = useProfile();
-  const [engineOpen, setEngineOpen] = useState(false);
   const { conversations } = useConversations();
   // 메모장 (notes-to-self): no agent, no engine, no offline queue
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
@@ -48,8 +46,22 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const data = useMemo(() => [...chat.messages].reverse(), [chat.messages]);
   const offline = !core.online && !isNotes;
 
+  // swipe left anywhere in the chat -> the conversation list slides in from the right (swipe right closes it, the
+  // stack's own back gesture). Vertical drags fail fast so the message list keeps scrolling normally.
+  const openList = usePanGesture({
+    activeOffsetX: -24,
+    failOffsetX: 24,
+    failOffsetY: [-14, 14],
+    runOnJS: true,
+    onDeactivate: (e) => {
+      if (e.canceled) return;
+      if (e.translationX < -70 || e.velocityX < -600) router.push('/conversations');
+    },
+  });
+
   return (
     <ConversationIdContext.Provider value={conversationId}>
+    <GestureDetector gesture={openList}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} onTouchStart={onTouch} onTouchMove={onTouch}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.sm }}>
         {isNotes ? (
@@ -74,22 +86,6 @@ function ChatView({ conversationId }: { conversationId: string }) {
           </View>
           )}
         </View>
-        {isNotes ? null : (
-        <PressableScale
-          testID="engine-button"
-          accessibilityRole="button"
-          accessibilityLabel={tr('chat.engineButton', { engine: engineLabel(core.engine) })}
-          onPress={() => setEngineOpen(true)}
-          haptics
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: t.radius.full, backgroundColor: t.colors.surface, borderWidth: 1, borderColor: t.colors.border }}
-        >
-          <Icon name="sparkles" size={14} color={t.colors.primary} />
-          <AppText variant="label" weight="semibold">
-            {engineLabel(core.engine)}
-          </AppText>
-          <Icon name="chevron-down" size={14} color={t.colors.textMuted} />
-        </PressableScale>
-        )}
         <IconButton name="albums-outline" label={tr('chat.conversations')} onPress={() => router.push('/conversations')} testID="conversations-button" />
       </View>
 
@@ -113,7 +109,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
         data={data}
         inverted
         keyExtractor={(m) => m.id}
-        renderItem={({ item }) => <MessageBubble message={item} agent={identity} onEdit={editing.onEdit} />}
+        renderItem={({ item }) => <MessageBubble message={item} agent={identity} onEdit={editing.onEdit} onFileMenu={editing.onFileMenu} />}
         contentContainerStyle={{ paddingVertical: t.spacing.md, flexGrow: 1 }}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
@@ -151,8 +147,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
         }}
       />
       {editing.element}
-      {isNotes ? null : <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} />}
     </KeyboardAvoidingView>
+    </GestureDetector>
     </ConversationIdContext.Provider>
   );
 }

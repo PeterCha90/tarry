@@ -36,12 +36,33 @@ describe('markdown', () => {
     expect(parseInline('_em_')).toMatchObject([{ t: 'italic' }]);
   });
 
-  it('only https links become links; everything else is text (no scheme injection)', () => {
+  it('only http(s) links become links; everything else is text (no scheme injection)', () => {
     expect(parseInline('[a](https://x.com/a_(b))')).toMatchObject([{ t: 'link', url: 'https://x.com/a_(b)' }]);
-    for (const bad of ['javascript:alert(1)', 'http://x.com', 'data:text/html,hi', 'tarry://x', '//x.com']) {
+    expect(parseInline('[다나와](http://m.danawa.com/p.html?code=1&cate=2)')).toMatchObject([{ t: 'link', url: 'http://m.danawa.com/p.html?code=1&cate=2' }]);
+    for (const bad of ['javascript:alert(1)', 'data:text/html,hi', 'tarry://x', '//x.com']) {
       const nodes = parseInline(`[t](${bad})`);
       expect(nodes.some((n) => n.t === 'link')).toBe(false);
     }
+  });
+
+  it('autolinks bare URLs like GFM, without breaking them on _ or *', () => {
+    expect(parseInline('https://react.dev 나중에 볼래')).toEqual([
+      { t: 'link', url: 'https://react.dev', children: [{ t: 'text', text: 'https://react.dev' }] },
+      { t: 'text', text: ' 나중에 볼래' },
+    ]);
+    expect(parseInline('see https://x.com/a_b_c*d, ok')).toMatchObject([
+      { t: 'text', text: 'see ' },
+      { t: 'link', url: 'https://x.com/a_b_c*d' },
+      { t: 'text', text: ', ok' },
+    ]);
+    expect(parseInline('(https://x.com/wiki/A_(b)) end.')).toMatchObject([{ t: 'text', text: '(' }, { t: 'link', url: 'https://x.com/wiki/A_(b)' }, { t: 'text', text: ') end.' }]);
+    expect(parseInline('www.naver.com')).toMatchObject([{ t: 'link', url: 'http://www.naver.com' }]);
+    expect(parseInline('<https://a.io/x>')).toMatchObject([{ t: 'link', url: 'https://a.io/x' }]);
+    // a host without a dot is not a link, and does not hide a later one
+    expect(parseInline('http://localhost then https://b.io')).toMatchObject([{ t: 'text', text: 'http://localhost then ' }, { t: 'link', url: 'https://b.io' }]);
+    // the label of a Markdown link is not linked again
+    expect(parseInline('[https://a.io](https://a.io)')).toEqual([{ t: 'link', url: 'https://a.io', children: [{ t: 'text', text: 'https://a.io' }] }]);
+    expect(parseInline('javascript:alert(1)')).toEqual([{ t: 'text', text: 'javascript:alert(1)' }]);
   });
 
   it('does not interpret HTML and handles unterminated markup', () => {

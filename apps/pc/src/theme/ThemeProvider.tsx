@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { tokens } from '@tarry/shared';
+import type { ThemeAccountPort } from '../data/ports';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
@@ -7,13 +8,52 @@ export type ResolvedTheme = 'light' | 'dark';
 interface ThemeCtx {
   pref: ThemePref;
   theme: ResolvedTheme;
+  /** The user picked a theme here: apply, remember, and send it to the account. */
   setPref(p: ThemePref): void;
+  /** Apply a value read from the account (another device chose it); never sent back. */
+  adopt(p: ThemePref): void;
 }
 
 const Ctx = createContext<ThemeCtx | null>(null);
 const STORAGE_KEY = 'tarry.theme';
+const PENDING_KEY = 'tarry.pc.themePending';
 
-function readPref(): ThemePref {
+/** Set by <ThemeSync> while signed in (live client only). */
+let accountPort: ThemeAccountPort | null = null;
+export function setThemeAccountPort(port: ThemeAccountPort | null): void {
+  accountPort = port;
+}
+
+export function readThemePending(): boolean {
+  try {
+    return localStorage.getItem(PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+export function writeThemePending(v: boolean): void {
+  try {
+    if (v) localStorage.setItem(PENDING_KEY, '1');
+    else localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Reconcile the local theme with the account's (pure, unit-tested):
+ *  - a choice that never reached the account (offline / signed out) wins and is pushed
+ *  - otherwise the account value wins (it may have been changed on the phone)
+ *  - the account never had one: share an explicit local choice, keep 'system' to ourselves
+ */
+export function decideTheme(input: { local: ThemePref; pending: boolean; remote: ThemePref | null }): { apply: ThemePref; push: boolean } {
+  const { local, pending, remote } = input;
+  if (pending) return { apply: local, push: true };
+  if (remote) return { apply: remote, push: false };
+  return { apply: local, push: local !== 'system' };
+}
+
+export function readPref(): ThemePref {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
     if (v === 'light' || v === 'dark' || v === 'system') return v;
@@ -73,7 +113,7 @@ export function ThemeProvider({ children, initial }: { children: ReactNode; init
   const theme: ResolvedTheme = pref === 'system' ? system : pref;
   useEffect(() => applyTokens(theme), [theme]);
 
-  const setPref = useCallback((p: ThemePref) => {
+  const adopt = useCallback((p: ThemePref) => {
     setPrefState(p);
     try {
       localStorage.setItem(STORAGE_KEY, p);
@@ -82,7 +122,17 @@ export function ThemeProvider({ children, initial }: { children: ReactNode; init
     }
   }, []);
 
-  const value = useMemo(() => ({ pref, theme, setPref }), [pref, theme, setPref]);
+  const setPref = useCallback(
+    (p: ThemePref) => {
+      adopt(p);
+      writeThemePending(true);
+      const port = accountPort;
+      if (port) void port.set(p).then(() => writeThemePending(false), () => undefined);
+    },
+    [adopt],
+  );
+
+  const value = useMemo(() => ({ pref, theme, setPref, adopt }), [pref, theme, setPref, adopt]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

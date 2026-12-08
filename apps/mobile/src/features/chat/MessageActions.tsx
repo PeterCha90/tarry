@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { useTr } from '@/i18n';
-import type { ChatMessage, Result } from '@/data/ports';
+import type { ChatAttachment, ChatMessage, Result } from '@/data/ports';
 import { haptic } from '@/native/haptics';
 import { AppText, Button, ListRow, TextField } from '@/ui/primitives';
 import { Sheet } from '@/ui/Sheet';
@@ -12,14 +12,41 @@ export function canEditMessage(m: ChatMessage): boolean {
   return m.role === 'user' && m.content.trim().length > 0 && m.status !== 'error' && m.delivery !== 'failed' && !m.id.startsWith('local:');
 }
 
-/** Long-press menu + edit sheet for the user's own messages (chat and 메모장). */
-export function useMessageEditing(editMessage: (id: string, text: string) => Promise<Result>): { onEdit: (m: ChatMessage) => void; element: ReactNode } {
+/** A file of the user's own message that can be deleted (sent, not still uploading). */
+export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean {
+  return m.role === 'user' && !m.id.startsWith('local:') && a.transfer !== 'uploading';
+}
+
+/**
+ * Long-press menus for the user's own messages (chat and 메모장): edit the text, or delete one file.
+ */
+export function useMessageEditing(
+  editMessage: (id: string, text: string) => Promise<Result>,
+  deleteAttachment?: (messageId: string, attachmentId: string) => Promise<Result>,
+): { onEdit: (m: ChatMessage) => void; onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void; element: ReactNode } {
   const toast = useToast();
   const tr = useTr();
   const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [fileMenu, setFileMenu] = useState<{ message: ChatMessage; attachment: ChatAttachment } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const removeFile = async () => {
+    if (!fileMenu || !deleteAttachment || deleting) return;
+    setDeleting(true);
+    const res = await deleteAttachment(fileMenu.message.id, fileMenu.attachment.id);
+    setDeleting(false);
+    setFileMenu(null);
+    if (res.ok) {
+      haptic.success();
+      toast.show({ message: tr('chat.fileDeleted') });
+    } else {
+      haptic.error();
+      toast.show({ message: res.error, tone: 'danger' });
+    }
+  };
 
   const startEdit = (m: ChatMessage) => {
     setMenuFor(null);
@@ -51,6 +78,12 @@ export function useMessageEditing(editMessage: (id: string, text: string) => Pro
       <Sheet visible={menuFor !== null} onClose={() => setMenuFor(null)} testID="message-menu">
         {menuFor ? <ListRow icon="create-outline" title={tr('chat.edit')} onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
       </Sheet>
+      <Sheet visible={fileMenu !== null} onClose={() => setFileMenu(null)} title={fileMenu?.attachment.name} testID="file-menu">
+        <AppText variant="caption" tone="muted" style={{ marginBottom: 8 }}>
+          {tr('chat.deleteFileHint')}
+        </AppText>
+        <ListRow icon="trash-outline" title={tr('chat.deleteFile')} tone="danger" onPress={() => void removeFile()} right={deleting ? <ActivityIndicator size="small" /> : undefined} testID="file-menu-delete" />
+      </Sheet>
       <Sheet
         visible={editing !== null}
         onClose={() => setEditing(null)}
@@ -80,6 +113,14 @@ export function useMessageEditing(editMessage: (id: string, text: string) => Pro
       haptic.medium();
       setMenuFor(m);
     },
+    ...(deleteAttachment
+      ? {
+          onFileMenu: (m: ChatMessage, a: ChatAttachment) => {
+            haptic.medium();
+            setFileMenu({ message: m, attachment: a });
+          },
+        }
+      : {}),
     element,
   };
 }

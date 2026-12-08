@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { render } from '@testing-library/react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { createMockPorts, type MockOptions } from '@/data/mock';
 import { TarryDataProvider } from '@/data/hooks';
 import { ThemeProvider } from '@/theme';
@@ -27,11 +28,13 @@ export async function renderScreen(ui: ReactElement, options: MockOptions = {}) 
   resetAppState();
   const mock = createMockPorts({ signedIn: true, streamDelayMs: 0, latencyMs: 0, ...options });
   const utils = await render(
-    <ThemeProvider>
-      <TarryDataProvider ports={mock.ports}>
-        <ToastProvider>{ui}</ToastProvider>
-      </TarryDataProvider>
-    </ThemeProvider>,
+    <GestureHandlerRootView>
+      <ThemeProvider>
+        <TarryDataProvider ports={mock.ports}>
+          <ToastProvider>{ui}</ToastProvider>
+        </TarryDataProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>,
   );
   return { ...utils, ports: mock.ports, controls: mock.controls };
 }

@@ -149,8 +149,10 @@ function AttachmentChip({ a, onDelete }: { a: AttachmentRef; onDelete?: (() => P
     setBusy(true);
     try {
       const file = await client.chat.fetchAttachment(a);
-      await native.saveDownload(file.name, file.bytes);
+      const path = await native.saveDownload(file.name, file.bytes);
       toast.show(t('chat.fileSaved', { name: file.name }));
+      // a toast alone looked like nothing happened: point at the file
+      await native.revealDownload(path).catch(() => undefined);
     } catch (e) {
       toast.show(errMessage(e, t('chat.downloadFailed')), 'danger');
     } finally {

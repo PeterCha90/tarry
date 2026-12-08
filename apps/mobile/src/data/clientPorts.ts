@@ -23,6 +23,7 @@ import {
   type GoogleCalendar,
   type Conversation,
   type Device,
+  type FileTransfer,
   type Message,
   type Profile,
   type Reminder,
@@ -64,6 +65,8 @@ export interface ClientPortsDeps {
   queryClient: QueryClient;
   /** `devices.id` of this install, kept in sync with the keychain. */
   initialDeviceId?: string | null;
+  /** Deletes a relay blob (`DELETE /files/:id`); absent when no relay is configured. */
+  deleteRelayFile?: (transferId: string) => Promise<void>;
 }
 
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
@@ -102,7 +105,27 @@ function toToolCall(c: ToolCallView): ToolCallSummary {
 
 const EMPTY: never[] = [];
 
-export function createClientPorts({ client, queryClient: qc, initialDeviceId }: ClientPortsDeps): TarryPorts {
+/**
+ * File rows behind attachment ids: 메모장 notes and agent jobs keep only transfer ids, so names, sizes and
+ * types come from `file_transfers` (`transfers` is null until that list has loaded).
+ */
+export function attachmentFromTransfer(id: string, transfers: ReadonlyMap<string, FileTransfer> | null, now: number): ChatAttachment {
+  const row = transfers?.get(id);
+  const mimeType = row?.mime_type ?? null;
+  // a row that is gone (purged after expiry) or past expires_at can no longer be downloaded
+  const expired = transfers !== null && (!row || Date.parse(row.expires_at) <= now);
+  return {
+    id,
+    name: row?.file_name ?? t('chat.attachment'),
+    mimeType,
+    size: row?.size ?? null,
+    kind: mimeType?.startsWith('image/') ? 'image' : 'file',
+    uri: null,
+    transfer: expired ? 'expired' : 'ready',
+  };
+}
+
+export function createClientPorts({ client, queryClient: qc, initialDeviceId, deleteRelayFile }: ClientPortsDeps): TarryPorts {
   const supabase = client.supabase;
 
   // ---- auth ------------------------------------------------------------------------------------------------
@@ -265,22 +288,23 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const sentAttachments = new Map<string, ChatAttachment[]>();
   const surfaceCache = new Map<string, { sig: string; store: SurfaceStore }>();
   const messageStores = new Map<string, Store<ChatMessage[]>>();
+  // same key as ClientEffects' incoming-file watcher; realtime file_transfers changes invalidate qk.files
+  const transfersQ = queryStore<FileTransfer[]>(qc, { queryKey: [...qk.files, 'list'], queryFn: () => client.files.listTransfers() });
   let ensuring: Promise<Conversation> | null = null;
 
-  const mapItem = (item: ChatItem, jobs: readonly AgentJob[], rows: readonly Message[] = []): ChatMessage => {
+  const mapItem = (item: ChatItem, jobs: readonly AgentJob[], rows: readonly Message[] = [], transfers: ReadonlyMap<string, FileTransfer> | null = null): ChatMessage => {
     const editedAt = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId)?.edited_at ?? null : null;
+    const now = Date.now();
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
     if (attachments.length === 0 && item.attachmentTransferIds?.length) {
       // 메모장 notes keep their files on the message itself (no job)
-      attachments = item.attachmentTransferIds.map((id) => ({ id, name: t('chat.attachment'), mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+      attachments = item.attachmentTransferIds.map((id) => attachmentFromTransfer(id, transfers, now));
     }
     if (attachments.length === 0 && item.messageId && item.role === 'user') {
       const job = jobs.find((j) => j.message_id === item.messageId);
       const ids = (job?.payload as { attachment_transfer_ids?: unknown } | null)?.attachment_transfer_ids;
       if (Array.isArray(ids)) {
-        attachments = ids
-          .filter((x): x is string => typeof x === 'string')
-          .map((id) => ({ id, name: t('chat.attachment'), mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+        attachments = ids.filter((x): x is string => typeof x === 'string').map((id) => attachmentFromTransfer(id, transfers, now));
       }
     }
     return {
@@ -312,7 +336,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       },
     });
     const jobsQ = queryStore<AgentJob[]>(qc, { queryKey: qk.jobsFor(conversationId), queryFn: () => client.jobs.listRecent(conversationId) });
-    const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages], ([d, j, l, local]) => {
+    const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages, transfersQ], ([d, j, l, local, f]) => {
       const data = (d as Snap<PortChatData>).data;
       const jobs = (j as Snap<AgentJob[]>).data ?? (EMPTY as AgentJob[]);
       const live = l as ReturnType<typeof client.live.getSnapshot>;
@@ -326,11 +350,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         }
       }
       const items = buildChatItems({ messages: data?.messages ?? [], surfaceRows: data?.surfaces ?? [], runs, runOrder: order, jobs });
+      const transferRows = (f as Snap<FileTransfer[]>).data;
+      const transferMap = transferRows ? new Map(transferRows.map((r) => [r.id, r])) : null;
       // keep SurfaceStore identity across recomputes (their local UI state lives per store)
       const byMessage = new Map<string, UiSurface[]>();
       for (const row of data?.surfaces ?? []) byMessage.set(row.message_id, [...(byMessage.get(row.message_id) ?? []), row]);
       const mapped = items.map((item) => {
-        const msg = mapItem(item, jobs, data?.messages ?? []);
+        const msg = mapItem(item, jobs, data?.messages ?? [], transferMap);
         const rows = item.messageId ? byMessage.get(item.messageId) : undefined;
         if (rows && item.surfaces) {
           const sig = rows.map((r) => `${r.id}:${r.updated_at}`).join('|');
@@ -653,6 +679,21 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         attempt(async () => {
           await client.chat.deleteMessagesBetween({ from: new Date(0), to: before, conversationId });
           await qc.invalidateQueries({ queryKey: qk.chat });
+        }),
+      deleteAttachment: (messageId, attachmentId) =>
+        attempt(async () => {
+          if (deleteRelayFile) {
+            try {
+              await deleteRelayFile(attachmentId);
+            } catch (e) {
+              // already gone (expired / every device took it): only the note needs fixing
+              const status = (e as { status?: number } | null)?.status;
+              if (status !== 404 && status !== 410) throw e;
+            }
+          }
+          await client.chat.removeAttachment(messageId, attachmentId);
+          await qc.invalidateQueries({ queryKey: qk.chat });
+          await qc.invalidateQueries({ queryKey: qk.files });
         }),
     },
 
