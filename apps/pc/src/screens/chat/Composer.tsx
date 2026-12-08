@@ -133,17 +133,18 @@ export function Composer({
 
   const slashId = useId();
   const [active, setActive] = useState(0);
-  // Esc hides the menu for this exact text; typing anything else brings it back
-  const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  // Esc hides the menu until the next edit
+  const [dismissed, setDismissed] = useState(false);
   const query = slashCatalog ? slashQuery(text) : null;
   const slashItems = useMemo(() => (query === null ? [] : filterSlashItems(slashCatalog ?? null, query)), [slashCatalog, query]);
-  const menuOpen = slashItems.length > 0 && dismissedFor !== text;
+  const menuOpen = slashItems.length > 0 && !dismissed;
   const activeIndex = Math.min(active, Math.max(0, slashItems.length - 1));
 
   const canSend = !disabled && !uploading && (text.trim().length > 0 || files.length > 0);
 
   function resetBox() {
     setText('');
+    setDismissed(false);
     setFiles([]);
     requestAnimationFrame(() => {
       if (taRef.current) taRef.current.style.height = 'auto';
@@ -171,7 +172,7 @@ export function Composer({
 
   function pickSlash(item: SlashItem) {
     setText(`/${item.name} `);
-    setDismissedFor(null);
+    setDismissed(false);
     taRef.current?.focus();
   }
 
@@ -197,7 +198,7 @@ export function Composer({
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        setDismissedFor(text);
+        setDismissed(true);
         return;
       }
     }
@@ -273,15 +274,14 @@ export function Composer({
           {...(slashCatalog
             ? {
                 'aria-controls': menuOpen ? slashId : undefined,
-                'aria-expanded': menuOpen,
                 'aria-activedescendant': menuOpen ? slashOptionId(slashId, activeIndex) : undefined,
-                'aria-autocomplete': 'list' as const,
               }
             : {})}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
             setActive(0);
+            setDismissed(false);
             e.target.style.height = 'auto';
             e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
           }}

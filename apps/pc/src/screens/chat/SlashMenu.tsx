@@ -34,7 +34,8 @@ export function SlashMenu({
           role="option"
           aria-selected={i === activeIndex}
           className="slash-option"
-          onMouseEnter={() => onHover(i)}
+          // mousemove, not mouseenter: scrolling the list under a resting pointer must not steal the active row
+          onMouseMove={() => i !== activeIndex && onHover(i)}
           // keeps focus in the textarea so the caret and IME state survive the click
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(item)}

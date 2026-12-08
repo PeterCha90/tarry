@@ -32,7 +32,7 @@ describe('slash menu', () => {
       expect.stringContaining('/docx'),
       expect.stringContaining('/pdf'),
     ]);
-    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveAttribute('aria-controls', screen.getByRole('listbox').id);
     await user.type(input, 'pd');
     const opts = screen.getAllByRole('option');
     expect(opts[0]).toHaveTextContent('/pdf');
@@ -71,6 +71,32 @@ describe('slash menu', () => {
     expect(onSend.mock.calls[0]![0]).toBe('/');
   });
 
+  it('reopens after Esc when the text changes', async () => {
+    const { user, input } = setup(catalog);
+    await user.type(input, '/');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.type(input, 'p');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
+  it('reopens on a fresh / after Esc and send', async () => {
+    const { user, input, onSend } = setup(catalog);
+    await user.type(input, '/');
+    await user.keyboard('{Escape}{Enter}');
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe('');
+    await user.type(input, '/');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
+  it('a composing Enter does not send on the plain path', async () => {
+    const { user, input, onSend } = setup(catalog);
+    await user.type(input, 'hello');
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it('picks with the mouse without leaving the textarea', async () => {
     const { user, input } = setup(catalog);
     await user.type(input, '/');
@@ -95,7 +121,7 @@ describe('slash menu', () => {
     const { user, input } = setup(c);
     await user.type(input, '/');
     expect(screen.queryByRole('listbox')).toBeNull();
-    expect(input).not.toHaveAttribute('aria-expanded', 'true');
+    expect(input).not.toHaveAttribute('aria-controls');
   });
 
   it('closes after a space', async () => {

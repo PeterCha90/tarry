@@ -220,7 +220,6 @@
 .slash-option { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 10px; cursor: pointer; min-width: 0; }
 .slash-option[aria-selected='true'] { background: var(--c-primary-subtle); }
 .slash-name { flex: none; font-weight: 600; color: var(--c-text); }
-.slash-option[aria-selected='true'] .slash-name { color: var(--c-primary-text); }
 .slash-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-hint { text-align: right; margin: 0; padding-right: 6px; }
 .send-btn { width: 36px; height: 36px; border-radius: 12px; border: 0; background: var(--c-primary); color: var(--c-primary-text); display: grid; place-items: center; flex: none; transition: background var(--motion-fast, 120ms), transform var(--motion-fast, 120ms); }
