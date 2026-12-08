@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter } from 'node:path';
 import type { Options as SdkOptions } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
 import { ClaudeAdapter, ClaudeStreamParser, claudeQueryOptions, type ClaudeQuery } from '../src/engines/claude.js';
 import { EngineError } from '../src/engines/types.js';
+import { NO_CAPABILITIES, type RunCapabilities } from '../src/catalog/active.js';
 import { childEnv } from '../src/engines/process.js';
 import { testConfig } from './helpers/config.js';
 import { expectValidAgui, lines, RecordingSink, recordingEmitter } from './helpers/recording.js';
@@ -125,6 +127,75 @@ describe('claudeQueryOptions', () => {
   it("maps the 'manual' permission mode to the SDK's 'default'", () => {
     const o = claudeQueryOptions(testConfig({ engines: { claudePermissionMode: 'manual' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());
     expect(o.permissionMode).toBe('default');
+  });
+
+  describe('registry capabilities', () => {
+    const q = (engines: Record<string, unknown>, capabilities?: RunCapabilities) =>
+      claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k', ...engines } }), { ...base, mcp: null, capabilities }, '/bin/claude', new AbortController());
+    const caps = (over: Partial<RunCapabilities> = {}): RunCapabilities => ({ ...NO_CAPABILITIES, ...over });
+
+    it('adds the skills plugin', () => {
+      const o = q({}, caps({ pluginRoot: '/p' }));
+      expect(o.plugins).toEqual([{ type: 'local', path: '/p', skipMcpDiscovery: true }]);
+      expect(o.skills).toBe('all');
+      const none = q({}, caps({ pluginRoot: null }));
+      expect(none).not.toHaveProperty('plugins');
+      expect(none).not.toHaveProperty('skills');
+      expect(q({})).not.toHaveProperty('plugins');
+    });
+
+    it('merges registry MCP servers', () => {
+      const o = q(
+        {},
+        caps({
+          mcpServers: {
+            ha: { type: 'http', url: 'http://ha/mcp', headers: { Authorization: 'Bearer x' } },
+            fs: { type: 'stdio', command: 'npx', args: ['-y', 'fs'], env: { K: 'v' } },
+          },
+        }),
+      );
+      expect(o.mcpServers).toEqual({
+        ha: { type: 'http', url: 'http://ha/mcp', headers: { Authorization: 'Bearer x' } },
+        fs: { type: 'stdio', command: 'npx', args: ['-y', 'fs'], env: { K: 'v' } },
+      });
+      expect(o.allowedTools).toEqual(expect.arrayContaining(['mcp__ha', 'mcp__fs']));
+      const withTarry = claudeQueryOptions(
+        testConfig({ engines: { anthropicApiKey: 'k' } }),
+        { ...base, mcp: { url: 'http://127.0.0.1:9/mcp', token: 'tok' }, capabilities: caps({ mcpServers: { ha: { type: 'sse', url: 'http://ha/sse' } } }) },
+        '/bin/claude',
+        new AbortController(),
+      );
+      expect(withTarry.mcpServers?.tarry).toEqual({ type: 'http', url: 'http://127.0.0.1:9/mcp', headers: { Authorization: 'Bearer tok' } });
+      expect(withTarry.mcpServers?.ha).toEqual({ type: 'sse', url: 'http://ha/sse' });
+      expect(withTarry.allowedTools).toEqual(expect.arrayContaining(['mcp__tarry', 'mcp__ha']));
+    });
+
+    it('allows writes inside cwd', () => {
+      const o = q({ allowWrites: true });
+      expect(o.allowedTools).toEqual(expect.arrayContaining(['Write', 'Edit']));
+      expect(o.permissionMode).toBe('acceptEdits');
+      expect(o.sandbox).toEqual({ enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false });
+      expect(q({ allowWrites: true, claudePermissionMode: 'plan' }).permissionMode).toBe('plan');
+    });
+
+    it('stays read-only when writes are off', () => {
+      const o = q({ allowWrites: false });
+      expect(o.allowedTools).not.toContain('Write');
+      expect(o.allowedTools).not.toContain('Edit');
+      expect(o).not.toHaveProperty('sandbox');
+      expect(o).not.toHaveProperty('permissionMode');
+      expect(q({ allowWrites: false, claudePermissionMode: 'plan' }).permissionMode).toBe('plan');
+    });
+
+    it('lets ego-browser reach the browser', () => {
+      const o = q({ allowWrites: true }, caps({ egoBrowser: true }));
+      expect(o.sandbox?.excludedCommands).toEqual(['ego-browser *']);
+      expect(o.allowedTools).toContain('Bash(ego-browser *)');
+      expect(o.env?.PATH?.split(delimiter).at(-1)).toBe(`${homedir()}/.local/bin`);
+      const off = q({ allowWrites: true });
+      expect(off.sandbox).not.toHaveProperty('excludedCommands');
+      expect(off.allowedTools).not.toContain('Bash(ego-browser *)');
+    });
   });
 });
 
