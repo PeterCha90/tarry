@@ -54,8 +54,8 @@ describe('found items', () => {
     await claudeJson(mcpFixture);
     const { found } = await cat.list();
     expect(found.mcp).toEqual([
-      { name: 'fs', type: 'stdio', from: 'claude-code' },
-      { name: 'ha', type: 'http', from: 'claude-code' },
+      { name: 'fs', type: 'stdio', from: 'claude-code', target: 'npx -y fs' },
+      { name: 'ha', type: 'http', from: 'claude-code', target: 'https://ha.local/mcp' },
     ]);
     await writeFile(join(homeDir, '.claude.json'), '{not json');
     expect((await cat.list()).found.mcp).toEqual([]);

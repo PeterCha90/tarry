@@ -103,8 +103,23 @@ const M = {
   // catalog tools (install and remove skills and MCP servers)
   catalogInstallTitle: { ko: '스킬 설치: {name}', en: 'Install skill: {name}' },
   catalogInstallDesc: {
-    ko: '{description}\n출처: {origin}\n스킬은 엔진이 스크립트를 실행하게 할 수 있어요.',
-    en: '{description}\nSource: {origin}\nSkills can make the engine run scripts.',
+    ko: '스킬은 엔진이 스크립트를 실행하게 할 수 있어요.\n출처: {origin}\n{description}',
+    en: 'Skills can make the engine run scripts.\nSource: {origin}\n{description}',
+  },
+  catalogReplaceSkill: { ko: '같은 이름으로 이미 설치된 스킬을 덮어써요.', en: 'This replaces the skill already installed under this name.' },
+  catalogReplaceMcp: {
+    ko: '같은 이름의 서버를 덮어쓰고, 저장된 env와 headers는 사라져요.',
+    en: 'This replaces the server with this name; its saved env and headers are discarded.',
+  },
+  catalogEnvNames: { ko: '환경 변수: {names}', en: 'env: {names}' },
+  catalogHeaderNames: { ko: '헤더: {names}', en: 'headers: {names}' },
+  catalogMcpConflict: {
+    ko: 'stdio 서버는 command/args/env만, http/sse 서버는 url/headers만 쓸 수 있어요. 섞어 쓰지 마세요.',
+    en: 'A stdio server takes only command, args and env; an http or sse server takes only url and headers. Do not mix them.',
+  },
+  catalogImportNoReplace: {
+    ko: 'Claude Code에서 가져올 때는 replace를 쓸 수 없어요. 먼저 기존 서버를 삭제하세요.',
+    en: 'replace cannot be combined with import_from_claude_code. Remove the existing server first.',
   },
   catalogAddMcpTitle: { ko: 'MCP 서버 추가: {name}', en: 'Add MCP server: {name}' },
   catalogRemoveSkillTitle: { ko: '스킬 삭제: {name}', en: 'Remove skill: {name}' },

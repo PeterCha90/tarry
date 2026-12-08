@@ -7,7 +7,7 @@ import { normalizeCategory, saveBookmark } from './bookmarks.js';
 import { defineTool, fail, ok, type ToolContext, type ToolDef } from './types.js';
 import { rt } from '../i18n.js';
 import { catalogTools } from './catalogTools.js';
-import type { ConfirmDecision } from './render.js';
+import { askApproval } from './approval.js';
 
 // ---- shared arg helpers ---------------------------------------------------
 
@@ -404,30 +404,6 @@ const confirmAction = defineTool({
       : fail(json({ decision, surfaceId, instruction: rt(ctx.lang, 'doNotRun') }));
   },
 });
-
-export interface ApprovalCard {
-  title: string;
-  description: string;
-  risk: 'low' | 'medium' | 'high';
-  confirm?: string;
-  cancel?: string;
-}
-
-/** Shows an approval card and waits for the user. `aborted` is a decision too, so callers only act on 'approved'. */
-export async function askApproval(
-  ctx: ToolContext,
-  card: ApprovalCard,
-): Promise<{ decision: ConfirmDecision; surfaceId: string } | { error: string }> {
-  const { surfaceId, result } = ctx.render.confirmSurface({
-    title: card.title,
-    description: card.description,
-    risk: card.risk,
-    confirm: card.confirm ?? rt(ctx.lang, 'confirmApprove'),
-    cancel: card.cancel ?? rt(ctx.lang, 'confirmCancel'),
-  });
-  if (result.isError) return { error: result.text };
-  return { decision: await ctx.confirm.wait(surfaceId, ctx.confirmTimeoutMs, ctx.signal), surfaceId };
-}
 
 export const TOOL_DEFS: ReadonlyArray<ToolDef<z.ZodType>> = [
   renderUi,

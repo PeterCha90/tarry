@@ -12,6 +12,7 @@ import type {
 import { errMessage, type Logger } from '../log.js';
 import { detectEgo, EGO_SKILL_NAME, findMcp, findSkills } from './discover.js';
 import { parseSkillMd } from './skillmd.js';
+import { mcpTarget } from './target.js';
 import { CatalogError, NAME_RE, type Registry, type RegistryMcp, registrySchema } from './types.js';
 
 export { CatalogError, NAME_RE } from './types.js';
@@ -310,7 +311,7 @@ export class Catalog {
     return {
       skills: skills.filter((s) => !reg.skills[s.name]),
       // The spec carries secrets, so it is stripped before leaving the catalog.
-      mcp: mcp.filter((m) => !reg.mcp[m.name] && m.name !== RESERVED_MCP).map(({ spec: _spec, ...m }) => m),
+      mcp: mcp.filter((m) => !reg.mcp[m.name] && m.name !== RESERVED_MCP).map(({ spec, ...m }) => ({ ...m, target: mcpTarget(spec) })),
     };
   }
 
@@ -393,18 +394,7 @@ function mcpView(name: string, e: RegistryMcp): McpView {
     type: e.type,
     enabled: e.enabled,
     source: e.source,
-    target: e.type === 'stdio' ? e.command : stripQuery(e.url),
+    target: mcpTarget(e),
     codex: true,
   };
-}
-
-function stripQuery(url: string): string {
-  try {
-    const u = new URL(url);
-    u.search = '';
-    u.hash = '';
-    return u.toString();
-  } catch {
-    return url.split(/[?#]/)[0] ?? url;
-  }
 }

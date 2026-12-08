@@ -108,7 +108,7 @@ describe('add_mcp_server', () => {
     });
     await vi.waitFor(() => expect(confirm.size).toBe(1));
     const { surfaceId, comp } = lastCard(rec);
-    expect(comp).toMatchObject({ title: 'MCP 서버 추가: ha', description: 'http · https://ha.local/mcp', risk: 'high' });
+    expect(comp).toMatchObject({ title: 'MCP 서버 추가: ha', description: 'http · https://ha.local/mcp\n헤더: Authorization', risk: 'high' });
     confirm.resolve(surfaceId, true);
     const r = await p;
     expect(r.isError).toBeFalsy();
@@ -126,8 +126,7 @@ describe('add_mcp_server', () => {
     const p = callTool(ctx, 'add_mcp_server', { name: 'ha', import_from_claude_code: true });
     await vi.waitFor(() => expect(confirm.size).toBe(1));
     const { surfaceId, comp } = lastCard(rec);
-    expect(comp.description).toContain('http');
-    expect(comp.description).not.toContain('SECRET');
+    expect(comp.description).toBe('http · https://ha.local/mcp');
     confirm.resolve(surfaceId, true);
     expect((await p).isError).toBeFalsy();
     expect((await catalog.list()).mcp).toMatchObject([{ name: 'ha', source: 'claude-code' }]);
@@ -142,7 +141,150 @@ describe('add_mcp_server', () => {
   });
 });
 
+describe('add_mcp_server cards', () => {
+  it('shows a stdio command with masked args and env names only', async () => {
+    const { ctx, rec, confirm } = await setup();
+    const p = callTool(ctx, 'add_mcp_server', {
+      name: 'fs',
+      command: 'npx',
+      args: ['-y', 'some-pkg', '--api-key=SECRETA', '--token', 'SECRETB', 'API_KEY=SECRETC', '--root', '/tmp'],
+      env: { OPENAI_API_KEY: 'SECRETD' },
+    });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    const { surfaceId, comp } = lastCard(rec);
+    expect(comp.description).toBe('stdio · npx -y some-pkg --api-key=… --token … API_KEY=… --root /tmp\n환경 변수: OPENAI_API_KEY');
+    confirm.resolve(surfaceId, true);
+    const r = await p;
+    expect(r.text).not.toContain('SECRET');
+  });
+
+  it('clips a very long line', async () => {
+    const { ctx, rec, confirm } = await setup();
+    const p = callTool(ctx, 'add_mcp_server', { name: 'x', command: 'bash', args: ['-c', 'echo '.repeat(200)] });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    const { surfaceId, comp } = lastCard(rec);
+    expect(comp.description).toHaveLength(300);
+    expect(comp.description.endsWith('…')).toBe(true);
+    confirm.resolve(surfaceId, true);
+    await p;
+  });
+
+  it('says a replace discards saved env and headers', async () => {
+    const { ctx, rec, confirm, catalog } = await setup();
+    await catalog.addMcp('ha', { type: 'http', url: 'https://old.local/mcp', headers: { A: 'SECRETH' } });
+    const p = callTool(ctx, 'add_mcp_server', { name: 'ha', url: 'https://ha.local/mcp', replace: true });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    const { surfaceId, comp } = lastCard(rec);
+    expect(comp.description).toBe('http · https://ha.local/mcp\n같은 이름의 서버를 덮어쓰고, 저장된 env와 headers는 사라져요.');
+    confirm.resolve(surfaceId, true);
+    expect((await p).isError).toBeFalsy();
+  });
+
+  it('rejects mixed stdio and http fields and import with replace, without a card', async () => {
+    const { ctx, rec } = await setup();
+    expect((await callTool(ctx, 'add_mcp_server', { name: 'x', type: 'http', url: 'https://a.b/mcp', command: 'npx' })).isError).toBe(true);
+    expect((await callTool(ctx, 'add_mcp_server', { name: 'x', type: 'stdio', command: 'npx', url: 'https://a.b/mcp' })).isError).toBe(true);
+    expect((await callTool(ctx, 'add_mcp_server', { name: 'x', command: 'npx', headers: { A: 'b' } })).isError).toBe(true);
+    expect((await callTool(ctx, 'add_mcp_server', { name: 'x', import_from_claude_code: true, replace: true })).isError).toBe(true);
+    expect(rec.envelopes).toHaveLength(0);
+  });
+});
+
+describe('install_skill edge cases', () => {
+  it('puts the warning first and clips an untrusted description', async () => {
+    const { ctx, rec, confirm, root } = await setup();
+    const dir = await skillDir(root, 'pdf', 'x'.repeat(1000));
+    const p = callTool(ctx, 'install_skill', { source: dir });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    const { surfaceId, comp } = lastCard(rec);
+    const lines = comp.description.split('\n');
+    expect(lines[0]).toBe('스킬은 엔진이 스크립트를 실행하게 할 수 있어요.');
+    expect(lines[2]).toHaveLength(300);
+    confirm.resolve(surfaceId, true);
+    await p;
+  });
+
+  it('says a replace overwrites the installed skill', async () => {
+    const { ctx, rec, confirm, catalog, root } = await setup();
+    await catalog.installSkill(await skillDir(root, 'pdf'));
+    const p = callTool(ctx, 'install_skill', { source: await skillDir(root, 'pdf'), replace: true });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    const { surfaceId, comp } = lastCard(rec);
+    expect(comp.description).toContain('덮어써요');
+    confirm.resolve(surfaceId, true);
+    expect((await p).isError).toBeFalsy();
+  });
+
+  it('treats an aborted run as not approved and cleans up', async () => {
+    const ac = new AbortController();
+    const { ctx, confirm, catalog, root } = await setup();
+    const cleanups = vi.fn();
+    const real = catalog.stageSkill.bind(catalog);
+    catalog.stageSkill = async (s) => ({ ...(await real(s)), cleanup: async () => void cleanups() });
+    const aborted = makeToolContext(undefined, { catalog, signal: ac.signal, confirmTimeoutMs: 60_000 });
+    const p = callTool(aborted.ctx, 'install_skill', { source: await skillDir(root, 'pdf') });
+    await vi.waitFor(() => expect(aborted.confirm.size).toBe(1));
+    ac.abort();
+    const r = await p;
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('aborted');
+    expect(cleanups).toHaveBeenCalledTimes(1);
+    expect((await catalog.list()).skills).toEqual([]);
+    void ctx;
+    void confirm;
+  });
+
+  it('reports an exists race after approval and still cleans up', async () => {
+    const { ctx, rec, confirm, catalog, root } = await setup();
+    const cleanups = vi.fn();
+    const real = catalog.stageSkill.bind(catalog);
+    catalog.stageSkill = async (s) => ({ ...(await real(s)), cleanup: async () => void cleanups() });
+    catalog.commitSkill = async () => {
+      throw new CatalogError('exists', 'exists');
+    };
+    const p = callTool(ctx, 'install_skill', { source: await skillDir(root, 'pdf') });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    confirm.resolve(lastCard(rec).surfaceId, true);
+    const r = await p;
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('replace');
+    expect(cleanups).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a throwing cleanup hide the result', async () => {
+    const { ctx, rec, confirm, catalog, root } = await setup();
+    const real = catalog.stageSkill.bind(catalog);
+    catalog.stageSkill = async (s) => ({
+      ...(await real(s)),
+      cleanup: async () => {
+        throw new Error('disk busy');
+      },
+    });
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const p = callTool(ctx, 'install_skill', { source: await skillDir(root, 'pdf') });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    confirm.resolve(lastCard(rec).surfaceId, true);
+    const r = await p;
+    const warned = write.mock.calls.map((c) => String(c[0])).join('');
+    write.mockRestore();
+    expect(r.isError).toBeFalsy();
+    expect(warned).toContain('disk busy');
+  });
+});
+
 describe('remove tools', () => {
+  it('keeps a skill when removal is rejected', async () => {
+    const { ctx, rec, confirm, catalog, root } = await setup();
+    await catalog.installSkill(await skillDir(root, 'pdf'));
+    const p = callTool(ctx, 'remove_skill', { name: 'pdf' });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    confirm.resolve(lastCard(rec).surfaceId, false);
+    const r = await p;
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('rejected');
+    expect((await catalog.list()).skills).toHaveLength(1);
+  });
+
   it('removes a skill and an MCP server after approval', async () => {
     const { ctx, rec, confirm, catalog, root } = await setup();
     await catalog.installSkill(await skillDir(root, 'pdf'));

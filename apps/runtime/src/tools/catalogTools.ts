@@ -1,25 +1,29 @@
 import { z } from 'zod';
 import type { McpServerSpec, McpType } from '@tarry/shared';
 import { CatalogError } from '../catalog/registry.js';
+import { mcpTarget, stripQuery } from '../catalog/target.js';
 import { rt } from '../i18n.js';
-import { askApproval } from './handlers.js';
+import { errMessage, createLogger } from '../log.js';
+import { askApproval } from './approval.js';
 import { defineTool, fail, ok, type ToolContext, type ToolResult } from './types.js';
 
 const json = (v: unknown) => JSON.stringify(v);
 
 const nameField = z.string().trim().min(1).max(64);
 
-/** Cards and results are visible to the user and the model, so query strings (often tokens) never go in. */
-function stripQuery(url: string): string {
+const log = createLogger('warn');
+
+const MAX_DESCRIPTION = 300;
+const MAX_TARGET_LINE = 300;
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/** A throwing cleanup must not hide the install result; the temp folder is the only thing left behind. */
+async function safeCleanup(cleanup: () => Promise<void>): Promise<void> {
   try {
-    const u = new URL(url);
-    u.search = '';
-    u.hash = '';
-    u.username = '';
-    u.password = '';
-    return u.toString();
-  } catch {
-    return url.split(/[?#]/)[0] ?? url;
+    await cleanup();
+  } catch (e) {
+    log.warn('could not clean up staged skill', { error: errMessage(e) });
   }
 }
 
@@ -80,7 +84,7 @@ const listCapabilities = defineTool({
         mcp: c.mcp.map((m) => ({ name: m.name, type: m.type, enabled: m.enabled, target: m.target })),
         found: {
           skills: c.found.skills.map((s) => ({ name: s.name, description: s.description, from: s.from })),
-          mcp: c.found.mcp.map((m) => ({ name: m.name, type: m.type, from: m.from })),
+          mcp: c.found.mcp.map((m) => ({ name: m.name, type: m.type, target: m.target, from: m.from })),
         },
       }),
     );
@@ -103,12 +107,19 @@ const installSkill = defineTool({
       return catalogFailure(ctx, e, a.source);
     }
     try {
-      if (!a.replace && (await ctx.catalog.list()).skills.some((s) => s.name === staged.name)) {
+      const exists = (await ctx.catalog.list()).skills.some((s) => s.name === staged.name);
+      if (!a.replace && exists) {
         return fail(rt(ctx.lang, 'catalogExists', { name: staged.name }));
       }
       const denied = await approve(ctx, {
         title: rt(ctx.lang, 'catalogInstallTitle', { name: staged.name }),
-        description: rt(ctx.lang, 'catalogInstallDesc', { description: staged.description, origin: visibleOrigin(staged.origin) }),
+        description: [
+          rt(ctx.lang, 'catalogInstallDesc', {
+            description: clip(staged.description, MAX_DESCRIPTION),
+            origin: visibleOrigin(staged.origin),
+          }),
+          ...(a.replace && exists ? [rt(ctx.lang, 'catalogReplaceSkill')] : []),
+        ].join('\n'),
         risk: 'high',
       });
       if (denied) return denied;
@@ -117,7 +128,7 @@ const installSkill = defineTool({
     } catch (e) {
       return catalogFailure(ctx, e, staged.name);
     } finally {
-      await staged.cleanup();
+      await safeCleanup(() => staged.cleanup());
     }
   },
 });
@@ -144,32 +155,36 @@ const addMcpServer = defineTool({
     let spec: McpServerSpec | null = null;
     let type: McpType;
     let target: string;
+    const lines: string[] = [];
     if (a.import_from_claude_code) {
-      // The catalog does not expose a found server's target before importing, so the card shows type and name.
+      if (a.replace) return fail(rt(ctx.lang, 'catalogImportNoReplace'));
       const hit = (await ctx.catalog.list()).found.mcp.find((m) => m.name === a.name);
       if (!hit) return fail(rt(ctx.lang, 'catalogMcpImportNotFound', { name: a.name }));
       type = hit.type;
-      target = a.name;
+      target = hit.target ?? a.name;
     } else {
       type = a.type ?? (a.url && !a.command ? 'http' : 'stdio');
       if (!a.command && !a.url) return fail(rt(ctx.lang, 'catalogMcpNeedsTarget'));
       if (type === 'stdio') {
+        if (a.url || a.headers) return fail(rt(ctx.lang, 'catalogMcpConflict'));
         if (!a.command) return fail(rt(ctx.lang, 'catalogMcpNeedsCommand'));
         spec = { type, command: a.command, ...(a.args && { args: a.args }), ...(a.env && { env: a.env }) };
-        target = a.command;
+        if (a.env && Object.keys(a.env).length) lines.push(rt(ctx.lang, 'catalogEnvNames', { names: Object.keys(a.env).join(', ') }));
       } else {
+        if (a.command || a.args || a.env) return fail(rt(ctx.lang, 'catalogMcpConflict'));
         if (!a.url) return fail(rt(ctx.lang, 'catalogMcpNeedsUrl'));
         spec = { type, url: a.url, ...(a.headers && { headers: a.headers }) };
-        target = stripQuery(a.url);
+        if (a.headers && Object.keys(a.headers).length) lines.push(rt(ctx.lang, 'catalogHeaderNames', { names: Object.keys(a.headers).join(', ') }));
       }
+      target = mcpTarget(spec);
     }
     try {
-      if (!a.replace && (await ctx.catalog.list()).mcp.some((m) => m.name === a.name)) {
-        return fail(rt(ctx.lang, 'catalogExists', { name: a.name }));
-      }
+      const exists = (await ctx.catalog.list()).mcp.some((m) => m.name === a.name);
+      if (!a.replace && exists) return fail(rt(ctx.lang, 'catalogExists', { name: a.name }));
+      if (a.replace && exists) lines.push(rt(ctx.lang, 'catalogReplaceMcp'));
       const denied = await approve(ctx, {
         title: rt(ctx.lang, 'catalogAddMcpTitle', { name: a.name }),
-        description: `${type} · ${target}`,
+        description: [clip(`${type} · ${target}`, MAX_TARGET_LINE), ...lines].join('\n'),
         risk: 'high',
       });
       if (denied) return denied;
