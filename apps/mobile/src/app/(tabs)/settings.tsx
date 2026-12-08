@@ -12,6 +12,7 @@ import { Sheet } from '@/ui/Sheet';
 import { EngineSheet } from '@/features/chat/EngineSheet';
 import { engineLabel } from '@/lib/engines';
 import { useToast } from '@/ui/Toast';
+import { SkillsList } from '@/features/settings/SkillsList';
 import { GoogleCalendarsSection } from '@/features/settings/GoogleCalendarsSection';
 import { haptic } from '@/native/haptics';
 import { resetAppState } from '@/state/app';
@@ -125,6 +126,8 @@ export default function SettingsTab() {
         />
 
         <GoogleCalendarsSection />
+
+        <SkillsList catalog={core.agentCatalog} />
 
         <SectionTitle>{tr('settings.notifications')}</SectionTitle>
         <Card padded={false}>

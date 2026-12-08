@@ -5,7 +5,7 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
-import { allDayRange, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark } from '@tarry/shared';
+import { allDayRange, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark } from '@tarry/shared';
 import type {
   AuthState,
   BookmarksState,
@@ -42,6 +42,8 @@ export interface MockOptions {
   canListCalendars?: boolean;
   /** Seed demo content. */
   seed?: boolean;
+  /** What the PC would publish; null = nothing published. Default: a small sample. */
+  agentCatalog?: AgentCatalog | null;
 }
 
 export interface MockControls {
@@ -66,6 +68,17 @@ const DEMO_TOOLS: { match: RegExp; name: string; label: string }[] = [
   { match: /(읽어|읽고|살펴|read)/i, name: 'Read', label: '파일 읽기' },
   { match: /(코드|코딩|code|script)/i, name: 'Bash', label: '명령 실행' },
 ];
+
+const SAMPLE_CATALOG: AgentCatalog = {
+  v: 1,
+  commands: [{ name: 'mcp', description: 'Check connected MCP servers' }],
+  skills: [
+    { name: 'docx', description: 'Write and edit Word documents', enabled: true },
+    { name: 'pdf', description: 'Read and make PDF files', enabled: true },
+    { name: 'xlsx', description: 'Work with spreadsheets', enabled: false },
+  ],
+  mcp: [{ name: 'home-assistant', type: 'http', enabled: true }],
+};
 
 export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; controls: MockControls } {
   const now = opts.now ?? Date.now;
@@ -132,6 +145,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     availableEngines: ['claude-code', 'codex', 'ollama'],
     queueLength: 0,
     memoryStatus: 'ready',
+    agentCatalog: opts.agentCatalog === undefined ? SAMPLE_CATALOG : opts.agentCatalog,
     lastSeenAt: iso(now()),
   });
 
@@ -519,7 +533,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
         }));
         coreOnline = false;
-        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable' });
+        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable', agentCatalog: null });
         return okVoid();
       },
     },

@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
 
@@ -113,5 +113,140 @@ describe('settings', () => {
     expect(await within(section).findByText('멈춤')).toBeInTheDocument();
     await user.click(within(section).getByRole('switch', { name: '기억 켜기' }));
     expect(await within(section).findByText('사용할 수 없음')).toBeInTheDocument();
+  });
+
+  describe('skills and MCP', () => {
+    const open = async (opts: Parameters<typeof renderApp>[0] = {}) => {
+      const utils = renderApp({ route: '/settings', ...opts });
+      const section = await screen.findByLabelText('스킬 & MCP', { selector: 'section, div' });
+      await within(section).findByText('meeting-notes');
+      return { ...utils, section };
+    };
+
+    it('shows the four groups', async () => {
+      const { section } = await open();
+      expect(within(section).getByText(/스킬은 엔진이 스크립트를 실행하게 할 수 있어요/)).toBeInTheDocument();
+      for (const g of ['기본 제공', '스킬', 'MCP 서버', '이 컴퓨터에서 발견']) expect(within(section).getByRole('heading', { name: g })).toBeInTheDocument();
+      expect(within(section).getByText('todos')).toBeInTheDocument();
+      expect(within(section).getByRole('switch', { name: 'meeting-notes' })).toBeChecked();
+      expect(within(section).getByText('자동 (ego lite)')).toBeInTheDocument();
+      expect(within(section).getByText('폴더 없음')).toBeInTheDocument();
+      expect(within(section).getByRole('switch', { name: 'ha' })).toBeInTheDocument();
+      expect(within(section).getByText('http://homeassistant.local:8123/mcp')).toBeInTheDocument();
+      expect(within(section).getByText('Codex 미지원')).toBeInTheDocument();
+      expect(within(section).getByRole('button', { name: 'pdf-tools 가져오기' })).toBeInTheDocument();
+    });
+
+    it('toggles, removes and imports', async () => {
+      const { user, client, section } = await open();
+      const setEnabled = vi.spyOn(client.catalog, 'setEnabled');
+      const removeSkill = vi.spyOn(client.catalog, 'removeSkill');
+      const importFound = vi.spyOn(client.catalog, 'importFound');
+      const get = vi.spyOn(client.catalog, 'get');
+      await user.click(within(section).getByRole('switch', { name: 'meeting-notes' }));
+      expect(setEnabled).toHaveBeenCalledWith('skill', 'meeting-notes', false);
+      await waitFor(() => expect(within(section).getByRole('switch', { name: 'meeting-notes' })).not.toBeChecked());
+      expect(get).toHaveBeenCalledTimes(1);
+      await user.click(within(section).getByRole('button', { name: 'meeting-notes 제거' }));
+      expect(removeSkill).toHaveBeenCalledWith('meeting-notes');
+      await waitFor(() => expect(within(section).queryByText('meeting-notes')).not.toBeInTheDocument());
+      await user.click(within(section).getByRole('button', { name: 'pdf-tools 가져오기' }));
+      expect(importFound).toHaveBeenCalledWith('skill', 'pdf-tools');
+      await waitFor(() => expect(within(section).queryByRole('button', { name: 'pdf-tools 가져오기' })).not.toBeInTheDocument());
+      expect(within(section).getByRole('switch', { name: 'pdf-tools' })).toBeInTheDocument();
+      expect(get).toHaveBeenCalledTimes(3);
+    });
+
+    it('adds a skill from a path or GitHub URL', async () => {
+      const { user, client, section } = await open();
+      const install = vi.spyOn(client.catalog, 'installSkill');
+      const input = within(section).getByLabelText('스킬 경로 또는 GitHub 주소');
+      await user.type(input, 'https://github.com/acme/skills/tree/main/pdf');
+      await user.click(within(section).getByRole('button', { name: '스킬 추가' }));
+      expect(install).toHaveBeenCalledWith('https://github.com/acme/skills/tree/main/pdf');
+      await waitFor(() => expect(input).toHaveValue(''));
+      install.mockRejectedValueOnce(new Error('SKILL.md가 없어요'));
+      await user.type(input, '/nope');
+      await user.click(within(section).getByRole('button', { name: '스킬 추가' }));
+      expect(await screen.findByText('SKILL.md가 없어요')).toBeInTheDocument();
+      expect(input).toHaveValue('/nope');
+    });
+
+    it('adds an MCP server', async () => {
+      const { user, client, section } = await open();
+      const add = vi.spyOn(client.catalog, 'addMcp').mockResolvedValue(undefined);
+      await user.type(within(section).getByLabelText('MCP 이름'), 'ha');
+      await user.selectOptions(within(section).getByLabelText('MCP 종류'), 'http');
+      await user.type(within(section).getByLabelText('MCP 주소'), 'https://ha.local/mcp');
+      await user.click(within(section).getByRole('button', { name: '헤더 추가' }));
+      await user.type(within(section).getByLabelText('헤더 이름 1'), 'Authorization');
+      const value = within(section).getByLabelText('헤더 값 1');
+      expect(value).toHaveAttribute('type', 'password');
+      await user.type(value, 'Bearer x');
+      await user.click(within(section).getByRole('button', { name: 'MCP 서버 추가' }));
+      expect(add).toHaveBeenCalledWith('ha', { type: 'http', url: 'https://ha.local/mcp', headers: { Authorization: 'Bearer x' } });
+      await waitFor(() => expect(within(section).queryByLabelText('헤더 값 1')).not.toBeInTheDocument());
+      expect(within(section).getByLabelText('MCP 이름')).toHaveValue('');
+      expect(document.body.textContent).not.toContain('Bearer x');
+    });
+
+    it('adds a stdio MCP server with env', async () => {
+      const { user, client, section } = await open();
+      const add = vi.spyOn(client.catalog, 'addMcp').mockResolvedValue(undefined);
+      await user.type(within(section).getByLabelText('MCP 이름'), 'files');
+      await user.selectOptions(within(section).getByLabelText('MCP 종류'), 'stdio');
+      await user.type(within(section).getByLabelText('실행 명령'), 'npx');
+      await user.type(within(section).getByLabelText('인자'), '-y @acme/files');
+      await user.click(within(section).getByRole('button', { name: '환경 변수 추가' }));
+      await user.type(within(section).getByLabelText('환경 변수 이름 1'), 'TOKEN');
+      await user.type(within(section).getByLabelText('환경 변수 값 1'), 's3');
+      await user.click(within(section).getByRole('button', { name: 'MCP 서버 추가' }));
+      expect(add).toHaveBeenCalledWith('files', { type: 'stdio', command: 'npx', args: ['-y', '@acme/files'], env: { TOKEN: 's3' } });
+      await waitFor(() => expect(within(section).queryByLabelText('환경 변수 값 1')).not.toBeInTheDocument());
+      expect(within(section).getByLabelText('MCP 이름')).toHaveValue('');
+    });
+
+    it('keeps the MCP form and says why when a value has no name', async () => {
+      const { user, client, section } = await open();
+      const add = vi.spyOn(client.catalog, 'addMcp');
+      await user.type(within(section).getByLabelText('MCP 이름'), 'ha');
+      await user.type(within(section).getByLabelText('MCP 주소'), 'https://ha.local/mcp');
+      await user.click(within(section).getByRole('button', { name: '헤더 추가' }));
+      await user.type(within(section).getByLabelText('헤더 값 1'), 'secret');
+      await user.click(within(section).getByRole('button', { name: 'MCP 서버 추가' }));
+      expect(await within(section).findByText('값을 넣은 헤더에는 이름도 입력하세요')).toBeInTheDocument();
+      expect(add).not.toHaveBeenCalled();
+      expect(within(section).getByRole('button', { name: '헤더 1 제거' })).toBeInTheDocument();
+    });
+
+    it('shows a message when the list cannot be reloaded after an action', async () => {
+      const { user, client, section } = await open();
+      vi.spyOn(client.catalog, 'get').mockRejectedValue(new Error('runtime offline'));
+      await user.click(within(section).getByRole('switch', { name: 'meeting-notes' }));
+      expect(await within(section).findByText(/runtime offline/)).toBeInTheDocument();
+    });
+
+    it('only on the core PC', async () => {
+      renderApp({ route: '/settings', mock: { core: 'elsewhere' } });
+      await screen.findByLabelText('연동된 기기', { selector: 'section, div' });
+      expect(screen.queryByLabelText('스킬 & MCP', { selector: 'section, div' })).not.toBeInTheDocument();
+    });
+
+    it('file write switch in the engine section', async () => {
+      const { user, client } = renderApp({ route: '/settings' });
+      const section = await screen.findByLabelText('AI 엔진', { selector: 'section, div' });
+      expect(within(section).getByText('엔진이 작업 폴더 안에서만 파일을 만들고 고쳐요.')).toBeInTheDocument();
+      await user.click(within(section).getByRole('switch', { name: '파일 쓰기 허용' }));
+      await waitFor(() => expect(client.settings.getSnapshot().allowWrites).toBe(false));
+    });
+
+    it('a failed write switch shows a toast and keeps the old value', async () => {
+      const { user, client } = renderApp({ route: '/settings' });
+      vi.spyOn(client.settings, 'setAllowWrites').mockRejectedValue(new Error('runtime unreachable'));
+      const section = await screen.findByLabelText('AI 엔진', { selector: 'section, div' });
+      await user.click(within(section).getByRole('switch', { name: '파일 쓰기 허용' }));
+      expect(await screen.findByText('runtime unreachable')).toBeInTheDocument();
+      expect(client.settings.getSnapshot().allowWrites).toBe(true);
+    });
   });
 });

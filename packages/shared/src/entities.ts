@@ -95,6 +95,8 @@ export const DeviceSchema = z.object({
   public_key: z.string().nullable(),
   revoked_at: TimestampSchema.nullable(),
   platform: DevicePlatformSchema.nullable(),
+  /** Runtime-published slash commands, skills and MCP names; parse with AgentCatalogSchema before use. */
+  agent_catalog: z.unknown().nullable().optional(),
   ...timestamps,
 });
 export type Device = z.infer<typeof DeviceSchema>;

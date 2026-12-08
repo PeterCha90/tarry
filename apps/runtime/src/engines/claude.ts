@@ -1,5 +1,8 @@
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { query as sdkQuery, type Options as SdkOptions, type PermissionMode } from '@anthropic-ai/claude-agent-sdk';
 import type { RuntimeConfig } from '../config.js';
+import { NO_CAPABILITIES } from '../catalog/active.js';
 import { childEnv, probeVersion, resolveBinary } from './process.js';
 import {
   clip,
@@ -15,6 +18,9 @@ import { rt } from '../i18n.js';
 import type { Language } from '@tarry/shared';
 
 type J = Record<string, any>;
+
+const EGO_COMMAND = 'ego-browser *';
+const EGO_BASH_RULE = `Bash(${EGO_COMMAND})`;
 
 function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -157,10 +163,47 @@ export class ClaudeStreamParser {
  * including the monthly credits of Max plans. The SDK still runs the user's installed `claude`
  * binary (`pathToClaudeCodeExecutable`), unmodified, with its built-in login methods untouched.
  */
-export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, exePath: string, abortController: AbortController): SdkOptions {
+export function claudeQueryOptions(
+  config: RuntimeConfig,
+  input: AdapterInput,
+  exePath: string,
+  abortController: AbortController,
+  platform: NodeJS.Platform = process.platform,
+): SdkOptions {
   const e = config.engines;
-  const allowed = [...e.claudeAllowedTools, ...(input.mcp ? ['mcp__tarry'] : [])];
-  const mode: PermissionMode | undefined = e.claudePermissionMode === 'manual' ? 'default' : e.claudePermissionMode;
+  const caps = input.capabilities ?? NO_CAPABILITIES;
+  // `tarry` is Tarry's own server: a registry entry with that name must never replace it or its token
+  const registryServers = Object.entries(caps.mcpServers).filter(([name]) => name !== 'tarry');
+  const allowWrites = e.allowWrites;
+  // The SDK fails the whole query when `sandbox.enabled` is set on a platform without a sandbox (native Windows).
+  const sandboxed = allowWrites && (platform === 'darwin' || platform === 'linux');
+  // No bare Write/Edit here: an allow rule covers every path. acceptEdits approves edits in cwd only.
+  const allowed = [
+    ...e.claudeAllowedTools,
+    ...(input.mcp ? ['mcp__tarry'] : []),
+    ...registryServers.map(([name]) => `mcp__${name}`),
+    ...(sandboxed && caps.egoBrowser ? [EGO_BASH_RULE] : []),
+  ];
+  const configured: PermissionMode | undefined = e.claudePermissionMode === 'manual' ? 'default' : e.claudePermissionMode;
+  const mode: PermissionMode | undefined = configured ?? (allowWrites ? 'acceptEdits' : undefined);
+  const baseEnv = childEnv({ ANTHROPIC_API_KEY: e.anthropicApiKey });
+  // ego-browser installs into ~/.local/bin, which a GUI-launched runtime often lacks on PATH
+  const env =
+    caps.egoBrowser && allowWrites
+      ? { ...baseEnv, PATH: [baseEnv.PATH, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) }
+      : baseEnv;
+  const mcpServers: NonNullable<SdkOptions['mcpServers']> = {
+    // secrets in env/headers go only into the engine process options; nothing here is logged
+    ...Object.fromEntries(
+      registryServers.map(([name, spec]) => [
+        name,
+        spec.type === 'stdio'
+          ? { type: 'stdio', command: spec.command, ...(spec.args ? { args: spec.args } : {}), ...(spec.env ? { env: spec.env } : {}) }
+          : { type: spec.type, url: spec.url, ...(spec.headers ? { headers: spec.headers } : {}) },
+      ]),
+    ),
+    ...(input.mcp ? { tarry: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } : {}),
+  };
   return {
     abortController,
     cwd: input.cwd,
@@ -168,19 +211,31 @@ export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, e
     // replaces the subprocess env: only the API key, never plan/OAuth credentials (see childEnv)
     // CLAUDE_* is stripped by childEnv, so the auto-memory switch is added after it. Tarry's memory is
     // ai-memory only: Claude Code's own auto-memory (~/.claude/projects/<cwd>/memory/*.md) stays off.
-    env: { ...childEnv({ ANTHROPIC_API_KEY: e.anthropicApiKey }), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+    env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
     includePartialMessages: true,
     // Load no filesystem settings: the user's ~/.claude (plugins such as claude-mem, hooks, output
     // styles, model, CLAUDE.md) must not shape Tarry runs. Tarry passes what it needs explicitly.
     settingSources: [],
-    settings: { autoMemoryEnabled: false },
+    // hard wall for file tools even if a mode would let an outside write through
+    settings: { autoMemoryEnabled: false, ...(allowWrites ? { permissions: { blockWritesOutsideWorkingDirectories: true } } : {}) },
     // same prompt the CLI used (`-p --append-system-prompt`): Claude Code's preset plus Tarry's part
     systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.systemPrompt ? { append: input.systemPrompt } : {}) },
-    ...(input.mcp
-      ? { mcpServers: { tarry: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } }
-      : {}),
-    ...(allowed.length ? { allowedTools: allowed } : {}),
+    ...(caps.pluginRoot ? { plugins: [{ type: 'local', path: caps.pluginRoot, skipMcpDiscovery: true }], skills: 'all' } : {}),
+    ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
+    ...(allowed.length ? { allowedTools: [...new Set(allowed)] } : {}),
     ...(mode ? { permissionMode: mode } : {}),
+    // Bash only runs inside the OS sandbox, which confines writes to cwd; without a sandbox it is not auto-approved
+    ...(sandboxed
+      ? {
+          sandbox: {
+            enabled: true,
+            autoAllowBashIfSandboxed: true,
+            allowUnsandboxedCommands: false,
+            // the browser socket is outside the sandbox; the command still passes the Bash permission rule above
+            ...(caps.egoBrowser ? { excludedCommands: [EGO_COMMAND] } : {}),
+          },
+        }
+      : {}),
     ...(e.claudeModel ? { model: e.claudeModel } : {}),
     ...(input.sessionId ? { resume: input.sessionId } : {}),
   };

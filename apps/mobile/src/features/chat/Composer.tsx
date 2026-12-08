@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { filterSlashItems, slashQuery, type AgentCatalog } from '@tarry/shared';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTr } from '@/i18n';
@@ -10,15 +11,20 @@ import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
 import { formatBytes, pickDocument, pickImage, takePhoto } from '@/native/filePicker';
 import { haptic } from '@/native/haptics';
+import { SlashMenu } from './SlashMenu';
 
-export function Composer({ onSend, placeholder, bottomInset = false }: { onSend: (text: string, attachments: OutgoingAttachment[]) => void; placeholder?: string; bottomInset?: boolean }) {
+export function Composer({ onSend, placeholder, bottomInset = false, slashCatalog }: { onSend: (text: string, attachments: OutgoingAttachment[]) => void; placeholder?: string; bottomInset?: boolean; slashCatalog?: AgentCatalog | null }) {
   const t = useTheme();
   const tr = useTr();
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
+  const [selection, setSelection] = useState<{ start: number; end: number } | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
+
+  const query = slashCatalog ? slashQuery(text) : null;
+  const slashItems = query === null ? [] : filterSlashItems(slashCatalog ?? null, query);
 
   const canSend = text.trim().length > 0 || attachments.length > 0;
 
@@ -41,6 +47,12 @@ export function Composer({ onSend, placeholder, bottomInset = false }: { onSend:
 
   return (
     <View style={[styles.wrap, { backgroundColor: t.colors.bg, borderTopColor: t.colors.border, paddingBottom: bottomInset ? insets.bottom + 8 : 8 }]}>
+      <SlashMenu items={slashItems} onPick={(item) => {
+          const next = `/${item.name} `;
+          setText(next);
+          // controlled for this one update so the cursor lands after the inserted text on both platforms
+          setSelection({ start: next.length, end: next.length });
+        }} />
       {attachments.length > 0 ? (
         <View style={styles.attachRow}>
           {attachments.map((a, i) => (
@@ -63,7 +75,12 @@ export function Composer({ onSend, placeholder, bottomInset = false }: { onSend:
             testID="composer-input"
             accessibilityLabel={tr('chat.messageInput')}
             value={text}
-            onChangeText={setText}
+            onChangeText={(v) => {
+              setSelection(undefined);
+              setText(v);
+            }}
+            selection={selection}
+            onSelectionChange={() => setSelection(undefined)}
             placeholder={placeholder ?? tr('chat.placeholder')}
             placeholderTextColor={t.colors.textMuted}
             selectionColor={t.colors.primary}

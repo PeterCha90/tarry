@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { IconButton, useToast } from '../../components/ui';
@@ -6,6 +6,8 @@ import { defaultAgentName } from '../../i18n';
 import { useProfile } from '../../data/hooks';
 import type { UploadProgress } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
+import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
+import { SlashMenu, slashOptionId } from './SlashMenu';
 
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
@@ -102,6 +104,7 @@ export function Composer({
   placeholder,
   hint,
   dropTarget,
+  slashCatalog,
 }: {
   placeholder?: string;
   hint?: string;
@@ -113,6 +116,8 @@ export function Composer({
   offline?: boolean;
   /** Element that accepts dropped files (default: the composer itself). */
   dropTarget?: RefObject<HTMLElement | null>;
+  /** Commands and skills offered after a leading "/". Leave out (notes) or null to turn the menu off. */
+  slashCatalog?: AgentCatalog | null;
 }) {
   const { t } = useTranslation();
   const { profile } = useProfile();
@@ -126,10 +131,20 @@ export function Composer({
   const [progress, setProgress] = useState<Record<number, { sent: number; total: number }> | null>(null);
   const uploading = progress !== null;
 
+  const slashId = useId();
+  const [active, setActive] = useState(0);
+  // Esc hides the menu until the next edit
+  const [dismissed, setDismissed] = useState(false);
+  const query = slashCatalog ? slashQuery(text) : null;
+  const slashItems = useMemo(() => (query === null ? [] : filterSlashItems(slashCatalog ?? null, query)), [slashCatalog, query]);
+  const menuOpen = slashItems.length > 0 && !dismissed;
+  const activeIndex = Math.min(active, Math.max(0, slashItems.length - 1));
+
   const canSend = !disabled && !uploading && (text.trim().length > 0 || files.length > 0);
 
   function resetBox() {
     setText('');
+    setDismissed(false);
     setFiles([]);
     requestAnimationFrame(() => {
       if (taRef.current) taRef.current.style.height = 'auto';
@@ -155,9 +170,39 @@ export function Composer({
     }
   }
 
+  function pickSlash(item: SlashItem) {
+    setText(`/${item.name} `);
+    setDismissed(false);
+    taRef.current?.focus();
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    // Korean IME: Enter that commits a composition must not send.
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // Korean IME: keys that drive a composition (Enter, arrows, Tab, Esc) must not act on the menu or send.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (menuOpen) {
+      const n = slashItems.length;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActive((activeIndex + 1) % n);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActive((activeIndex - 1 + n) % n);
+        return;
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        e.preventDefault();
+        pickSlash(slashItems[activeIndex]!);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDismissed(true);
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void submit();
     }
@@ -214,6 +259,9 @@ export function Composer({
           ))}
         </ul>
       )}
+      {menuOpen && (
+        <SlashMenu id={slashId} label={t('composer.slashLabel')} items={slashItems} activeIndex={activeIndex} onHover={setActive} onPick={pickSlash} />
+      )}
       <div className="composer-box">
         <IconButton icon="paperclip" label={t('composer.attach')} disabled={uploading} onClick={() => fileRef.current?.click()} />
         <input ref={fileRef} type="file" multiple hidden data-testid="attach-input" onChange={(e) => addFiles(e.target.files ? Array.from(e.target.files) : null)} />
@@ -223,9 +271,17 @@ export function Composer({
           className="composer-input"
           placeholder={placeholder ?? (offline ? t('composer.placeholderOffline') : t('composer.placeholder', { name: profile?.agent.name ?? defaultAgentName() }))}
           aria-label={t('composer.input')}
+          {...(slashCatalog
+            ? {
+                'aria-controls': menuOpen ? slashId : undefined,
+                'aria-activedescendant': menuOpen ? slashOptionId(slashId, activeIndex) : undefined,
+              }
+            : {})}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
+            setActive(0);
+            setDismissed(false);
             e.target.style.height = 'auto';
             e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
           }}

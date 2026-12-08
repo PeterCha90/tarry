@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
 import { EngineSchema, type AguiEnvelope } from '@tarry/shared';
 import { StateEmitter, EventHub } from '../agui/hub.js';
+import { mcpSpecSchema } from '../catalog/types.js';
 import { errMessage, type Logger } from '../log.js';
 
 const BUILTIN_ORIGINS = [
@@ -18,6 +19,14 @@ export const ControlCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('switch_engine'), engine: EngineSchema }),
   z.object({ action: z.literal('reload_config'), config: z.record(z.string(), z.unknown()).optional() }),
   z.object({ action: z.literal('redetect_engines') }),
+  z.object({ action: z.literal('catalog_get') }),
+  z.object({ action: z.literal('skill_install'), source: z.string().min(1), replace: z.boolean().optional() }),
+  z.object({ action: z.literal('skill_remove'), name: z.string().min(1) }),
+  // The body carries env/headers secrets: never log it, and keep schema errors free of input values.
+  z.object({ action: z.literal('mcp_add'), name: z.string().min(1), server: mcpSpecSchema, replace: z.boolean().optional() }),
+  z.object({ action: z.literal('mcp_remove'), name: z.string().min(1) }),
+  z.object({ action: z.literal('catalog_set_enabled'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1), enabled: z.boolean() }),
+  z.object({ action: z.literal('catalog_import'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1) }),
   z.object({ action: z.literal('shutdown') }),
 ]);
 export type ControlCommand = z.infer<typeof ControlCommandSchema>;
@@ -45,7 +54,7 @@ const MAX_SSE_BUFFER = 8 * 1024 * 1024;
  * Loopback HTTP for the Tauri host / PC webview:
  *  GET  /health   liveness (no secrets)
  *  GET  /events   SSE of AG-UI envelopes (`data: {runId,seq,event}`), bearer via header or `?token=`
- *  POST /control  {action: switch_engine | reload_config | redetect_engines | shutdown}, bearer required
+ *  POST /control  {action: switch_engine | reload_config | redetect_engines | catalog_* | skill_* | mcp_* | shutdown}, bearer required
  * Guards: Host must be loopback (DNS-rebinding), browser Origin must be allow-listed.
  */
 export class LocalHttpServer {

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { MAX_REMINDERS_PER_ITEM, type Reminder } from '@tarry/shared';
+import { MAX_REMINDERS_PER_ITEM, type CatalogView, type Reminder } from '@tarry/shared';
 import { t as tr } from '../i18n';
 import { useTarryClient } from './provider';
 import type {
+  CatalogPort,
   ChatState,
   Store,
   MemoryItem,
@@ -234,6 +235,56 @@ export function useSettings() {
     addWorkspaceFolder: c.settings.addWorkspaceFolder,
     removeWorkspaceFolder: c.settings.removeWorkspaceFolder,
     setAutoStart: c.settings.setAutoStart,
+    setAllowWrites: c.settings.setAllowWrites,
+  };
+}
+
+/** Skills and MCP servers of the Core PC. Every change reloads the list so the screen shows what the runtime holds. */
+export function useCatalog() {
+  const c = useTarryClient();
+  const [view, setView] = useState<CatalogView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const reload = useCallback(async () => {
+    try {
+      const v = await c.catalog.get();
+      if (!alive.current) return;
+      setView(v);
+      setError(null);
+    } catch (e) {
+      if (alive.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (alive.current) setLoading(false);
+    }
+  }, [c]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  const then = useCallback(async (run: () => Promise<void>) => {
+    try {
+      await run();
+    } finally {
+      await reload();
+    }
+  }, [reload]);
+  return {
+    view,
+    loading,
+    error,
+    reload,
+    installSkill: (...a: Parameters<CatalogPort['installSkill']>) => then(() => c.catalog.installSkill(...a)),
+    removeSkill: (...a: Parameters<CatalogPort['removeSkill']>) => then(() => c.catalog.removeSkill(...a)),
+    addMcp: (...a: Parameters<CatalogPort['addMcp']>) => then(() => c.catalog.addMcp(...a)),
+    removeMcp: (...a: Parameters<CatalogPort['removeMcp']>) => then(() => c.catalog.removeMcp(...a)),
+    setEnabled: (...a: Parameters<CatalogPort['setEnabled']>) => then(() => c.catalog.setEnabled(...a)),
+    importFound: (...a: Parameters<CatalogPort['importFound']>) => then(() => c.catalog.importFound(...a)),
   };
 }
 

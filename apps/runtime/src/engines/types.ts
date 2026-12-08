@@ -1,5 +1,6 @@
 import type { Engine, Language } from '@tarry/shared';
 import { rt } from '../i18n.js';
+import type { RunCapabilities } from '../catalog/active.js';
 import type { ToolContext } from '../tools/types.js';
 
 /** What adapters need from the run's event producer (see RunEmitter). */
@@ -38,6 +39,7 @@ export interface AdapterInput {
   signal: AbortSignal;
   /** Language of text shown to the user (errors, summaries). Default Korean. */
   lang?: Language;
+  capabilities?: RunCapabilities;
 }
 
 export interface AdapterResult {
