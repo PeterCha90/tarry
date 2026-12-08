@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -40,6 +41,40 @@ async function archive(
   return readFile(out);
 }
 
+interface RawEntry {
+  name: string;
+  type: '0' | '1' | '2' | '5';
+  mode: number;
+  link?: string;
+  data?: string;
+}
+
+/** Hand-built ustar archive for entries `tar -c` cannot produce (hard links to odd targets, mode-000 folders with content). */
+function rawTar(entries: RawEntry[]): Buffer {
+  const blocks: Buffer[] = [];
+  for (const e of entries) {
+    const body = Buffer.from(e.data ?? '');
+    const h = Buffer.alloc(512);
+    h.write(e.name, 0);
+    h.write(`${e.mode.toString(8).padStart(7, '0')}\0`, 100);
+    h.write('0000000\0', 108);
+    h.write('0000000\0', 116);
+    h.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
+    h.write('00000000000\0', 136);
+    h.write('        ', 148);
+    h.write(e.type, 156);
+    if (e.link) h.write(e.link, 157);
+    h.write('ustar\0', 257);
+    h.write('00', 263);
+    h.write(`${h.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0')}\0 `, 148);
+    blocks.push(h, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
+}
+
+const ghTemps = async () => (await readdir(tmpdir())).filter((n) => n.startsWith('tarry-gh-'));
+
 function catWith(buf: Buffer) {
   const download = vi.fn(async (_url: string) => buf);
   return { download, cat: new Catalog({ agentDir, homeDir: agentDir, stateDir, log: nullLogger, download }) };
@@ -74,6 +109,10 @@ describe('parseGithubSource', () => {
     expect(parseGithubSource('https://example.com/x')).toBeNull();
     expect(parseGithubSource('/Users/me/skill')).toBeNull();
     expect(parseGithubSource('https://github.com/acme')).toBeNull();
+    expect(parseGithubSource('https://github.com/../skills')).toBeNull();
+    expect(parseGithubSource('https://github.com/acme/..')).toBeNull();
+    expect(parseGithubSource('https://github.com/./skills')).toBeNull();
+    expect(parseGithubSource('https://github.com/acme/skills/tree/../x')).toBeNull();
   });
 
   it('builds the codeload URL', () => {
@@ -142,6 +181,65 @@ describe('install from GitHub', () => {
     await expect(readdir(join(agentDir, 'skills'))).rejects.toThrow();
   });
 
+  it('refuses and cleans up after a mode-000 folder', async () => {
+    const before = await ghTemps();
+    const buf = rawTar([
+      { name: 'r-1/', type: '5', mode: 0o755 },
+      { name: 'r-1/SKILL.md', type: '0', mode: 0o644, data: skillMd('pdf') },
+      { name: 'r-1/locked/', type: '5', mode: 0 },
+      { name: 'r-1/locked/note', type: '0', mode: 0o644, data: 'x' },
+      { name: 'r-1/locked/evil', type: '2', mode: 0o777, link: '/etc' },
+    ]);
+    const err = await code(catWith(buf).cat.installSkill('github.com/acme/skills'));
+    expect(err).toBeInstanceOf(CatalogError);
+    expect((err as CatalogError).code).toBe('unsafe_archive');
+    expect(await ghTemps()).toEqual(before);
+  });
+
+  it('cleans up the temp folder when the archive is refused', async () => {
+    const before = await ghTemps();
+    const bad = catWith(await archive({ 'r-1/pdf/SKILL.md': skillMd('pdf') }, { links: { 'r-1/pdf/evil': '/etc' } }));
+    await code(bad.cat.installSkill('github.com/acme/skills'));
+    expect(await ghTemps()).toEqual(before);
+  });
+
+  it('refuses archives that unpack past the size cap before extracting', async () => {
+    const root = await mkdtemp(join(work, 'big-'));
+    await mkdir(join(root, 'r-1'));
+    await writeFile(join(root, 'r-1/SKILL.md'), skillMd('pdf'));
+    await writeFile(join(root, 'r-1/blob'), Buffer.alloc(201 * 1024 * 1024));
+    const out = join(work, 'big.tgz');
+    await run('tar', ['-czf', out, '-C', root, '.']);
+    const before = await ghTemps();
+    const err = await code(catWith(await readFile(out)).cat.installSkill('github.com/acme/skills'));
+    expect((err as CatalogError).code).toBe('too_large');
+    expect(await ghTemps()).toEqual(before);
+  });
+
+  it('refuses archives with too many entries', async () => {
+    const files: Record<string, string> = { 'r-1/SKILL.md': skillMd('pdf') };
+    for (let i = 0; i < 5000; i++) files[`r-1/f/${i}`] = '';
+    const err = await code(catWith(await archive(files)).cat.installSkill('github.com/acme/skills'));
+    expect((err as CatalogError).code).toBe('too_large');
+  });
+
+  it('does not install an entry hard-linked outside the archive', async () => {
+    const target = join(work, 'victim');
+    await writeFile(target, 'secret');
+    for (const link of [target, '../victim']) {
+      const buf = rawTar([
+        { name: 'r-1/', type: '5', mode: 0o755 },
+        { name: 'r-1/SKILL.md', type: '0', mode: 0o644, data: skillMd('pdf') },
+        { name: 'r-1/hl', type: '1', mode: 0o644, link },
+      ]);
+      const err = await code(catWith(buf).cat.installSkill('github.com/acme/skills'));
+      expect(err).toBeInstanceOf(CatalogError);
+      expect((err as CatalogError).code).toBe('unsafe_archive');
+    }
+    expect(await readFile(target, 'utf8')).toBe('secret');
+    await expect(readdir(join(agentDir, 'skills'))).rejects.toThrow();
+  });
+
   it('maps download failures', async () => {
     const cat = new Catalog({
       agentDir,
@@ -157,7 +255,7 @@ describe('install from GitHub', () => {
 });
 
 describe('defaultDownload', () => {
-  const res = (status: number, truncated = false) => ({ finalUrl: '', status, contentType: '', body: Buffer.from('zz'), truncated });
+  const res = (status: number, truncated = false, finalUrl = 'https://codeload.github.com/acme/skills/tar.gz/HEAD') => ({ finalUrl, status, contentType: '', body: Buffer.from('zz'), truncated });
 
   it('fetches through safeFetch with the 20 MB cap', async () => {
     vi.mocked(safeFetch).mockResolvedValue(res(200));
@@ -174,6 +272,11 @@ describe('defaultDownload', () => {
     expect(((await code(defaultDownload(url))) as CatalogError).code).toBe('download_failed');
     vi.mocked(safeFetch).mockResolvedValueOnce(res(200, true));
     expect(((await code(defaultDownload(url))) as CatalogError).code).toBe('too_large');
+  });
+
+  it('refuses a redirect away from codeload', async () => {
+    vi.mocked(safeFetch).mockResolvedValue(res(200, false, 'https://evil.example/x.tgz'));
+    expect(((await code(defaultDownload('https://codeload.github.com/acme/skills/tar.gz/HEAD'))) as CatalogError).code).toBe('download_failed');
   });
 
   it('refuses non-codeload URLs without fetching', async () => {

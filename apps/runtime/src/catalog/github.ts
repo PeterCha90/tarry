@@ -3,6 +3,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, write
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { errMessage, type Logger } from '../log.js';
 import { safeFetch } from '../net/fetch.js';
 import { parseSkillMd } from './skillmd.js';
 import { CatalogError, NAME_RE } from './types.js';
@@ -11,6 +12,11 @@ const run = promisify(execFile);
 
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 const NAME_PART = /^[A-Za-z0-9_.-]+$/;
+const DOTS_ONLY = /^\.+$/;
+// Bounds on what a small gzip can unpack to; the 20 MB cap only covers the compressed body.
+const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
+const MAX_ENTRIES = 5000;
+const CODELOAD_PREFIX = 'https://codeload.github.com/';
 const MAX_SCAN_DEPTH = 6;
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 
@@ -36,6 +42,7 @@ export function parseGithubSource(s: string): GithubSource | null {
   const [owner, rawRepo, kind, ref, ...rest] = parts;
   const repo = rawRepo?.replace(/\.git$/, '');
   if (!owner || !repo || !NAME_PART.test(owner) || !NAME_PART.test(repo)) return null;
+  if (DOTS_ONLY.test(owner) || DOTS_ONLY.test(repo) || (ref !== undefined && DOTS_ONLY.test(ref))) return null;
   if (kind === undefined) return { owner, repo, ref: null, path: '' };
   if (kind !== 'tree' || !ref) return null;
   return { owner, repo, ref, path: rest.join('/') };
@@ -51,13 +58,14 @@ export function githubOrigin(src: GithubSource): string {
 }
 
 export async function defaultDownload(url: string): Promise<Buffer> {
-  if (!url.startsWith('https://codeload.github.com/')) throw new CatalogError('Only codeload.github.com downloads are allowed', 'download_failed');
+  if (!url.startsWith(CODELOAD_PREFIX)) throw new CatalogError('Only codeload.github.com downloads are allowed', 'download_failed');
   let res;
   try {
     res = await safeFetch(url, { maxBytes: MAX_ARCHIVE_BYTES, timeoutMs: 60_000, accept: 'application/gzip,*/*;q=0.1' });
   } catch (e) {
     throw new CatalogError(`Download failed: ${e instanceof Error ? e.message : String(e)}`, 'download_failed');
   }
+  if (!res.finalUrl.startsWith(CODELOAD_PREFIX)) throw new CatalogError('Download was redirected away from codeload.github.com', 'download_failed');
   if (res.status !== 200) throw new CatalogError(`GitHub answered ${res.status}`, 'download_failed');
   if (res.truncated) throw new CatalogError('Archive is larger than 20 MB', 'too_large');
   return res.body;
@@ -67,23 +75,40 @@ export async function defaultDownload(url: string): Promise<Buffer> {
  * Downloads and unpacks a repo archive into a temp folder and returns the chosen skill folder in it.
  * Nothing is written outside the temp folder; the archive is checked before and after extraction.
  */
-export async function stageGithubSkill(src: GithubSource, download: (url: string) => Promise<Buffer>): Promise<StagedFolder> {
+export async function stageGithubSkill(
+  src: GithubSource,
+  download: (url: string) => Promise<Buffer>,
+  log?: Logger,
+): Promise<StagedFolder> {
   const tmp = await mkdtemp(join(tmpdir(), 'tarry-gh-'));
-  const cleanup = () => rm(tmp, { recursive: true, force: true });
+  // Never throws: a failing cleanup must not replace the real error, and an archive can hold unreadable folders.
+  const cleanup = async () => {
+    try {
+      await run('chmod', ['-R', 'u+rwX', tmp]).catch(() => undefined);
+      await rm(tmp, { recursive: true, force: true });
+    } catch (e) {
+      log?.warn('could not remove temp folder', { dir: tmp, error: errMessage(e) });
+    }
+  };
   try {
     const file = join(tmp, 'archive.tgz');
     const out = join(tmp, 'x');
     await writeFile(file, await download(tarballUrl(src)));
     await assertSafeListing(file);
     await mkdir(out);
-    await run('tar', ['-xzf', file, '-C', out]).catch(() => {
-      throw new CatalogError('Archive could not be unpacked', 'unsafe_archive');
-    });
-    const root = await realpath(out);
-    await assertLinksInside(root, root);
-    const base = await archiveBase(root);
-    const dir = await chooseSkillDir(base, src.path);
-    await assertLinksInside(dir, await realpath(dir));
+    let dir: string;
+    try {
+      await run('tar', ['-xzf', file, '-C', out]);
+      // Archives may carry unreadable folders; open them so the walk can see (and refuse) what is inside.
+      await run('chmod', ['-R', 'u+rwX', out]);
+      const root = await realpath(out);
+      await assertTreeSafe(root, root);
+      dir = await chooseSkillDir(await archiveBase(root), src.path);
+      await assertTreeSafe(dir, await realpath(dir));
+    } catch (e) {
+      if (e instanceof CatalogError) throw e;
+      throw new CatalogError(`Archive could not be unpacked: ${errMessage(e)}`, 'unsafe_archive');
+    }
     const md = await readSkillMd(dir);
     if (!NAME_RE.test(md.name)) throw new CatalogError(`Invalid name "${md.name}"`, 'invalid_name');
     return { name: md.name, description: md.description, dir, cleanup };
@@ -100,12 +125,30 @@ async function assertSafeListing(file: string): Promise<void> {
   } catch {
     throw new CatalogError('Not a valid tar.gz archive', 'download_failed');
   }
-  for (const entry of stdout.split('\n')) {
-    if (!entry) continue;
+  const entries = stdout.split('\n').filter(Boolean);
+  if (entries.length > MAX_ENTRIES) throw new CatalogError(`Archive has more than ${MAX_ENTRIES} entries`, 'too_large');
+  for (const entry of entries) {
     if (entry.startsWith('/') || entry.startsWith('\\') || /^[A-Za-z]:/.test(entry) || entry.includes('\0')) {
       throw new CatalogError(`Archive entry "${entry}" is an absolute path`, 'unsafe_archive');
     }
     if (entry.split(/[\\/]/).includes('..')) throw new CatalogError(`Archive entry "${entry}" leaves the folder`, 'unsafe_archive');
+  }
+  await assertUnpackedSize(file);
+}
+
+/** Sums the size column of the verbose listing (bsdtar: perms links owner group size date name). */
+async function assertUnpackedSize(file: string): Promise<void> {
+  let stdout: string;
+  try {
+    ({ stdout } = await run('tar', ['-tvzf', file], { maxBuffer: 64 * 1024 * 1024 }));
+  } catch {
+    throw new CatalogError('Archive listing is too large', 'too_large');
+  }
+  let total = 0;
+  for (const line of stdout.split('\n')) {
+    const m = /^\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s/.exec(line);
+    if (m?.[1]) total += Number(m[1]);
+    if (total > MAX_UNPACKED_BYTES) throw new CatalogError('Archive unpacks to more than 200 MB', 'too_large');
   }
 }
 
@@ -163,8 +206,8 @@ async function skillNameOf(dir: string): Promise<string> {
   }
 }
 
-/** Refuses any symlink under `dir` whose target resolves outside `boundary` (a real path). */
-async function assertLinksInside(dir: string, boundary: string): Promise<void> {
+/** Refuses symlinks whose target leaves `boundary` (a real path) and hard-linked files, which can alias files outside it. */
+async function assertTreeSafe(dir: string, boundary: string): Promise<void> {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isSymbolicLink()) {
@@ -173,7 +216,9 @@ async function assertLinksInside(dir: string, boundary: string): Promise<void> {
         throw new CatalogError(`Archive link "${e.name}" points outside the skill folder`, 'unsafe_archive');
       }
     } else if (e.isDirectory()) {
-      await assertLinksInside(p, boundary);
+      await assertTreeSafe(p, boundary);
+    } else if ((await lstat(p)).nlink > 1) {
+      throw new CatalogError(`Archive entry "${e.name}" is a hard link`, 'unsafe_archive');
     }
   }
 }

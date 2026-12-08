@@ -79,7 +79,7 @@ export class Catalog {
   async stageSkill(source: string): Promise<StagedSkill> {
     const gh = parseGithubSource(source);
     if (gh) {
-      const staged = await stageGithubSkill(gh, this.o.download ?? defaultDownload);
+      const staged = await stageGithubSkill(gh, this.o.download ?? defaultDownload, this.o.log);
       return { ...staged, source: 'github', origin: githubOrigin(gh) };
     }
     return this.stageLocal(source);
