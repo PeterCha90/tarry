@@ -80,6 +80,12 @@ class Query implements PromiseLike<{ data: any; error: PgError }> {
     this.filters.push((r) => r[col] != null && r[col] >= v);
     return this;
   }
+  /** Only the `col.is.null,col.is.null` form. */
+  or(expr: string) {
+    const cols = expr.split(',').map((p) => p.split('.')[0] as string);
+    this.filters.push((r) => cols.some((c) => (r[c] ?? null) === null));
+    return this;
+  }
   order(col: string, opts?: { ascending?: boolean }) {
     this.orders.push({ col, asc: opts?.ascending ?? true });
     return this;

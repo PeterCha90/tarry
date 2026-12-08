@@ -186,6 +186,11 @@ export interface ChatPort {
   editMessage(id: string, text: string): Promise<Result>;
   /** CHAT-8: delete a conversation's messages older than `before` (ISO). */
   deleteMessagesBefore(conversationId: string, before: string): Promise<Result>;
+  /**
+   * 메모장: delete one file of a note (relay blob + the note's reference, like the PC). A note left with no text
+   * and no files disappears.
+   */
+  deleteAttachment(messageId: string, attachmentId: string): Promise<Result>;
 }
 
 // ---- todos & reminders -----------------------------------------------------

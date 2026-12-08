@@ -25,6 +25,8 @@ jest.mock('react-native-reanimated', () => {
     default: Animated,
     ...Animated,
     useSharedValue: (v: unknown) => ({ value: v }),
+    // react-native-gesture-handler 3 hook gestures (usePanGesture) check config values with it
+    isSharedValue: (v: unknown) => typeof v === 'object' && v !== null && 'value' in v,
     useAnimatedStyle: () => ({}),
     useAnimatedScrollHandler: (h: unknown) => (typeof h === 'function' ? h : (h as { onScroll?: unknown }).onScroll),
     useReducedMotion: () => false,

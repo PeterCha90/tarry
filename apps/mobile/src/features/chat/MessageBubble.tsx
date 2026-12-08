@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTr } from '@/i18n';
@@ -7,11 +7,12 @@ import { useTheme } from '@/theme';
 import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports';
 import { AppText, Icon } from '@/ui/primitives';
 import { formatBytes } from '@/native/filePicker';
+import { attachmentIcon, useOpenAttachment } from '@/native/openAttachment';
 import { formatTime } from '@/lib/format';
 import { describeWorkSteps } from '@/lib/workSteps';
 import { MarkdownText } from '@tarry/a2ui-native';
 import { SurfaceSlot } from './SurfaceSlot';
-import { canEditMessage } from './MessageActions';
+import { canDeleteAttachment, canEditMessage } from './MessageActions';
 
 export interface AgentIdentity {
   name: string;
@@ -95,28 +96,83 @@ export function WorkStepsAccordion({ calls, label, errors, defaultOpen }: { call
   );
 }
 
-function AttachmentView({ a, mine }: { a: ChatAttachment; mine: boolean }) {
+/**
+ * One file of a message. `bare` = a file-only note: drawn as its own card instead of inside the orange bubble.
+ * Long press opens the delete menu (`onLongPress`) for the user's own files.
+ */
+function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachment; mine: boolean; bare?: boolean; onLongPress?: () => void }) {
   const t = useTheme();
   const tr = useTr();
+  const open = useOpenAttachment();
+  const win = useWindowDimensions();
+  const [busy, setBusy] = useState(false);
+  // a definite width lets a long name fill the row before it ellipsizes (percent widths collapse it to minWidth)
+  const maxWidth = Math.round(win.width * BUBBLE_MAX) - 32 - (bare ? 0 : 28);
   if (a.kind === 'image' && a.uri) {
-    return <Image source={{ uri: a.uri }} style={{ width: 200, height: 150, borderRadius: t.radius.md, marginBottom: 6 }} contentFit="cover" accessibilityLabel={a.name} />;
+    return (
+      <Pressable onLongPress={onLongPress} disabled={!onLongPress} testID={`attachment-${a.id}`}>
+        <Image source={{ uri: a.uri }} style={{ width: 200, height: 150, borderRadius: t.radius.md, marginBottom: bare ? 0 : 6 }} contentFit="cover" accessibilityLabel={a.name} />
+      </Pressable>
+    );
   }
+  const onOrange = mine && !bare;
+  const fg = onOrange ? t.colors.primaryText : t.colors.text;
+  const muted = onOrange ? t.colors.primaryText : t.colors.textMuted;
+  const expired = a.transfer === 'expired';
+  const canOpen = (open !== null || a.uri !== null) && a.transfer !== 'uploading';
+  const onPress = async () => {
+    if (!open || busy) return;
+    setBusy(true);
+    try {
+      await open(a);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <View style={[styles.file, { backgroundColor: mine ? 'rgba(255,255,255,0.22)' : t.colors.surfaceSunken, borderRadius: t.radius.md }]}>
-      <Icon name="document-outline" size={20} color={mine ? t.colors.primaryText : t.colors.textMuted} />
-      <View style={{ flexShrink: 1 }}>
-        <AppText variant="label" numberOfLines={1} style={{ color: mine ? t.colors.primaryText : t.colors.text }}>
+    <Pressable
+      testID={`attachment-${a.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={a.name}
+      accessibilityHint={[canOpen && !expired ? tr('chat.openFile') : null, onLongPress ? tr('chat.longPressFile') : null].filter(Boolean).join(', ') || undefined}
+      disabled={!canOpen && !onLongPress}
+      onPress={canOpen ? () => void onPress() : undefined}
+      onLongPress={onLongPress}
+      style={({ pressed }) => [
+        styles.file,
+        bare
+          ? { backgroundColor: t.colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border, marginBottom: 0 }
+          : { backgroundColor: onOrange ? 'rgba(255,255,255,0.22)' : t.colors.surfaceSunken },
+        { maxWidth, borderRadius: t.radius.md, opacity: expired ? 0.6 : pressed ? 0.75 : 1 },
+      ]}
+    >
+      <View style={[styles.fileIcon, { backgroundColor: onOrange ? 'rgba(255,255,255,0.22)' : bare ? t.colors.surfaceSunken : t.colors.surface, borderRadius: t.radius.sm }]}>
+        {busy ? <ActivityIndicator size="small" color={muted} /> : <Icon name={attachmentIcon(a.mimeType, a.name)} size={18} color={muted} />}
+      </View>
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
+        <AppText variant="label" weight="semibold" numberOfLines={1} style={{ color: fg }}>
           {a.name}
         </AppText>
-        <AppText variant="caption" style={{ color: mine ? t.colors.primaryText : t.colors.textMuted, opacity: 0.85 }}>
-          {a.transfer === 'expired' ? tr('chat.fileExpired') : a.transfer === 'uploading' ? tr('chat.uploading') : formatBytes(a.size)}
+        <AppText variant="caption" style={{ color: muted, opacity: 0.85 }}>
+          {expired ? tr('chat.fileExpired') : a.transfer === 'uploading' ? tr('chat.uploading') : formatBytes(a.size)}
         </AppText>
       </View>
-    </View>
+      {canOpen && !expired ? <Icon name="download-outline" size={16} color={muted} /> : null}
+    </Pressable>
   );
 }
 
-export const MessageBubble = memo(function MessageBubble({ message, agent, onEdit }: { message: ChatMessage; agent: AgentIdentity; onEdit?: (m: ChatMessage) => void }) {
+export const MessageBubble = memo(function MessageBubble({
+  message,
+  agent,
+  onEdit,
+  onFileMenu,
+}: {
+  message: ChatMessage;
+  agent: AgentIdentity;
+  onEdit?: (m: ChatMessage) => void;
+  onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void;
+}) {
   const t = useTheme();
   const tr = useTr();
   const mine = message.role === 'user';
@@ -124,6 +180,9 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
   const steps = mine ? null : describeWorkSteps(message);
   const failed = message.status === 'error' || message.delivery === 'failed';
   const editable = onEdit !== undefined && canEditMessage(message);
+  // files with no text: no orange bubble, the file cards stand on their own
+  const filesOnly = mine && message.content.trim().length === 0 && message.attachments.length > 0;
+  const fileLongPress = (a: ChatAttachment) => (onFileMenu && canDeleteAttachment(message, a) ? () => onFileMenu(message, a) : undefined);
   const editProps = editable
     ? {
         onLongPress: () => onEdit(message),
@@ -137,14 +196,20 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
 
   return (
     <Animated.View entering={FadeInDown.duration(220)} style={[styles.row, mine ? styles.rowMine : styles.rowAgent]}>
-      <View style={{ maxWidth: '86%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
+      <View style={{ maxWidth: `${BUBBLE_MAX * 100}%`, alignItems: mine ? 'flex-end' : 'flex-start' }}>
         {!mine ? (
           <AppText variant="caption" tone="muted" weight="semibold" style={{ marginBottom: 3, marginLeft: 4 }}>
             {agent.name}
           </AppText>
         ) : null}
         {steps?.mode === 'live' ? <WorkingLine label={steps.liveLabel} /> : null}
-        {message.content.length > 0 || message.attachments.length > 0 || streaming ? (
+        {filesOnly ? (
+          <View testID="files-only" style={{ gap: 6, alignItems: 'flex-end', maxWidth: '100%' }}>
+            {message.attachments.map((a) => (
+              <AttachmentView key={a.id} a={a} mine bare onLongPress={fileLongPress(a)} />
+            ))}
+          </View>
+        ) : message.content.length > 0 || message.attachments.length > 0 || streaming ? (
           <Pressable
             testID={mine ? 'bubble-user' : 'bubble-agent'}
             disabled={!editProps}
@@ -161,7 +226,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
             ]}
           >
             {message.attachments.map((a) => (
-              <AttachmentView key={a.id} a={a} mine={mine} />
+              <AttachmentView key={a.id} a={a} mine={mine} onLongPress={fileLongPress(a)} />
             ))}
             {message.content.length > 0 && mine ? (
               <AppText selectable={!editable} style={{ color: t.colors.primaryText }}>
@@ -213,6 +278,9 @@ export const MessageBubble = memo(function MessageBubble({ message, agent, onEdi
   );
 });
 
+/** Share of the screen a message column may take; the rest is the margin on the other side. */
+const BUBBLE_MAX = 0.82;
+
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', paddingHorizontal: 16, marginVertical: 5 },
   rowMine: { justifyContent: 'flex-end' },
@@ -222,7 +290,8 @@ const styles = StyleSheet.create({
   workToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 4, paddingVertical: 2, alignSelf: 'flex-start' },
   workList: { marginLeft: 4, marginTop: 2, gap: 3 },
   workStep: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  file: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, marginBottom: 6 },
+  file: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingRight: 12, marginBottom: 6, minWidth: 180 },
+  fileIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 8, marginTop: 3, marginHorizontal: 4, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
 });

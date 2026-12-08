@@ -190,14 +190,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   // ---- bookmarks -------------------------------------------------------------
   const bmDev = { id: uid(), user_id: userId, name: '개발', created_at: iso(t0), updated_at: iso(t0) };
   const bmRead = { id: uid(), user_id: userId, name: '읽을거리', created_at: iso(t0), updated_at: iso(t0) };
-  const mkBm = (url: string, title: string | null, description: string | null, categoryId: string | null, isRead = false, ageMin = 0): Bookmark => ({
+  const mkBm = (url: string, title: string | null, description: string | null, categoryId: string | null, isRead = false, ageMin = 0, thumbnail: string | null = null): Bookmark => ({
     id: uid(),
     user_id: userId,
     category_id: categoryId,
     url,
     title,
     description,
-    thumbnail: null,
+    thumbnail,
     is_read: isRead,
     created_at: iso(t0 - ageMin * MIN),
     updated_at: iso(t0 - ageMin * MIN),
@@ -207,10 +207,10 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     categories: seed ? [bmDev, bmRead] : [],
     bookmarks: seed
       ? [
-          mkBm('https://react.dev/blog', 'React 블로그', '리액트 팀의 새 소식과 릴리스 노트', bmDev.id, false, 20),
-          mkBm('https://expo.dev/changelog', 'Expo Changelog', 'Expo SDK 업데이트 내역', bmDev.id, true, 700),
-          mkBm('https://www.gq.com/story/example', '주말에 읽기 좋은 긴 글', '느리게 사는 법에 대한 에세이', bmRead.id, false, 1500),
-          mkBm('https://example.com/unsorted', null, null, null, false, 5),
+          mkBm('https://react.dev/blog', 'React 블로그', '리액트 팀의 새 소식과 릴리스 노트', bmDev.id, false, 20, 'https://react.dev/images/og/blog.png'),
+          mkBm('https://expo.dev/changelog', 'Expo Changelog', 'Expo SDK 업데이트 내역', bmDev.id, true, 700, 'https://static.expo.dev/static/changelog/og-image.png'),
+          mkBm('https://developer.apple.com/design/human-interface-guidelines', 'Human Interface Guidelines', '애플이 정리한 앱 디자인 원칙', bmRead.id, false, 1500, 'https://developer.apple.com/tutorials/developer-og.jpg'),
+          mkBm('https://github.com', null, null, null, false, 5, 'https://images.ctfassets.net/8aevphvgewt8/76epZKB2wF998m4e4bLLXn/c505f20b00ec70b88b1be5aec42c4be4/OG_image.jpg'),
         ]
       : [],
   });
@@ -337,6 +337,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   if (seed) {
     messagesOf(conv.id).set([
       mkMsg({ role: 'agent', content: '안녕하세요! 저는 태리예요. 할 일, 북마크, 일정을 편하게 맡겨 주세요.', engine: 'claude-code', createdAt: iso(t0 - HOUR) }),
+    ]);
+    // 메모장 samples (design work): a text note, a file-only note with a long name, and text + file
+    const file = (name: string, mimeType: string, size: number): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType, size, kind: 'file', uri: null, transfer: 'ready' });
+    messagesOf(notesConv.id).set([
+      mkMsg({ role: 'user', content: '내일 오전에 은행 들르기', createdAt: iso(t0 - 50 * 60_000) }),
+      mkMsg({ role: 'user', content: '', createdAt: iso(t0 - 40 * 60_000), attachments: [file('3대 천사견 vs 3대 악마견 실제 반려인들이 말하는 진짜 성격 차이 정리본 최종.pdf', 'application/pdf', 2_480_000)] }),
+      mkMsg({ role: 'user', content: '견적서 받아둔 거', createdAt: iso(t0 - 30 * 60_000), attachments: [file('인테리어 견적서.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 48_200)] }),
     ]);
   }
 
@@ -573,6 +580,21 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         const cut = Date.parse(before);
         messagesOf(id).update((l) => l.filter((m) => Date.parse(m.createdAt) >= cut));
         return okVoid();
+      },
+      async deleteAttachment(messageId, attachmentId) {
+        let found = false;
+        for (const store of messageStores.values()) {
+          if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
+          found = true;
+          store.update((l) =>
+            l.flatMap((m) => {
+              if (m.id !== messageId) return [m];
+              const attachments = m.attachments.filter((a) => a.id !== attachmentId);
+              return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
+            }),
+          );
+        }
+        return found ? okVoid() : fail(t('errors.messageNotFound'));
       },
     },
 

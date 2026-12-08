@@ -96,6 +96,8 @@ export interface NativeApi {
   notify(title: string, body: string): Promise<void>;
   /** FILE-2: save an incoming file to ~/Downloads/Tarry; resolves with the saved path. */
   saveDownload(fileName: string, bytes: Uint8Array): Promise<string>;
+  /** Show a file saved by `saveDownload` selected in Finder / Explorer. */
+  revealDownload(path: string): Promise<void>;
   /** Open an https link in the system browser. */
   openExternal(url: string): Promise<void>;
   autostartEnabled(): Promise<boolean>;
@@ -175,6 +177,7 @@ export async function createTauriNative(): Promise<NativeApi> {
     },
     saveDownload: (fileName, bytes) =>
       invoke<string>('save_download', bytes, { headers: { 'x-file-name': encodeURIComponent(fileName) } }),
+    revealDownload: (path) => invoke('reveal_download', { path }),
     openExternal: (url) => invoke('open_external', { url }),
     autostartEnabled: async () => (await import('@tauri-apps/plugin-autostart')).isEnabled(),
     setAutostart: async (enabled) => {
@@ -249,6 +252,7 @@ export interface BrowserNativeOptions {
   /** Observers for the OS side effects (tests, e2e). */
   onNotify?: (title: string, body: string) => void;
   onDownload?: (fileName: string, bytes: Uint8Array) => void;
+  onReveal?: (path: string) => void;
   onOpenExternal?: (url: string) => void;
   onAppIcon?: (icon: AppIconSpec | null) => void;
 }
@@ -366,6 +370,9 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     saveDownload: async (fileName, bytes) => {
       opts.onDownload?.(fileName, bytes);
       return `~/Downloads/Tarry/${fileName}`;
+    },
+    revealDownload: async (path) => {
+      opts.onReveal?.(path);
     },
     openExternal: async (url) => {
       opts.onOpenExternal?.(url);

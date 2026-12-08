@@ -353,6 +353,15 @@ export interface LanguagePort {
   set(lang: 'ko' | 'en'): Promise<void>;
 }
 
+/**
+ * Account-level theme (`user_metadata.theme`), shared by every device of the account.
+ * `get()` is `null` when it was never set; it rejects when the account cannot be read (offline).
+ */
+export interface ThemeAccountPort {
+  get(): Promise<'system' | 'light' | 'dark' | null>;
+  set(pref: 'system' | 'light' | 'dark'): Promise<void>;
+}
+
 // ---- the client -------------------------------------------------------------------------
 
 export interface TarryClient {
@@ -370,6 +379,8 @@ export interface TarryClient {
   subscription: SubscriptionPort;
   settings: SettingsPort;
   language: LanguagePort;
+  /** Live only: the theme follows the account across devices. Without it the theme stays local. */
+  theme?: ThemeAccountPort;
   /** Mock-only knobs (offline simulation, ...). Undefined on a live client. */
   mockControls?: MockControls;
   dispose(): void;

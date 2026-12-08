@@ -27,8 +27,8 @@ describe('decideAppIcon', () => {
   it('uploaded photo -> reset', () => {
     expect(decideAppIcon('signedIn', { preset_id: 'dog-07', image_url: 'https://x/p.jpg' })).toEqual({ kind: 'reset' });
   });
-  it('signed out -> reset; loading / no profile -> keep', () => {
-    expect(decideAppIcon('signedOut', null)).toEqual({ kind: 'reset' });
+  it('signed out / loading / no profile -> keep (no system alert for a blink of the session)', () => {
+    expect(decideAppIcon('signedOut', null)).toEqual({ kind: 'keep' });
     expect(decideAppIcon('loading', null)).toEqual({ kind: 'keep' });
     expect(decideAppIcon('signedIn', null)).toEqual({ kind: 'keep' });
   });

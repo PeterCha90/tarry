@@ -278,9 +278,49 @@ pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
         .map_err(|e| TarryError::Other(e.to_string()))?
         .join("Tarry");
     std::fs::create_dir_all(&dir).map_err(|e| TarryError::Other(e.to_string()))?;
-    let path = unique_path(&dir, &safe_file_name(&decoded));
+    let name = safe_file_name(&decoded);
+    // the auto-download already stored most incoming files: clicking the chip reuses that copy instead of
+    // piling up "name (1).pdf", "name (2).pdf" with the same bytes
+    if let Some(same) = existing_copy(&dir, &name, bytes) {
+        return Ok(same.to_string_lossy().to_string());
+    }
+    let path = unique_path(&dir, &name);
     std::fs::write(&path, bytes).map_err(|e| TarryError::Other(e.to_string()))?;
     Ok(path.to_string_lossy().to_string())
+}
+
+/// A file named `name` (or `stem (n).ext`) in `dir` whose content equals `bytes`.
+pub fn existing_copy(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Option<std::path::PathBuf> {
+    let p = std::path::Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let candidates = std::iter::once(dir.join(name)).chain((1..=20).map(|i| dir.join(format!("{stem} ({i}){ext}"))));
+    for c in candidates {
+        let Ok(meta) = std::fs::metadata(&c) else { continue };
+        if meta.is_file() && meta.len() == bytes.len() as u64 && std::fs::read(&c).map(|b| b == bytes).unwrap_or(false) {
+            return Some(c);
+        }
+    }
+    None
+}
+
+/// Show a downloaded file selected in Finder / Explorer. Only paths inside `~/Downloads/Tarry` are accepted.
+#[tauri::command]
+pub fn reveal_download(app: AppHandle, path: String) -> Result<()> {
+    use tauri::Manager;
+    let root = app.path().download_dir().map_err(|e| TarryError::Other(e.to_string()))?.join("Tarry");
+    let root = std::fs::canonicalize(&root).map_err(|e| TarryError::Other(e.to_string()))?;
+    let target = std::fs::canonicalize(&path).map_err(|e| TarryError::Other(e.to_string()))?;
+    if !target.starts_with(&root) {
+        return Err(TarryError::Invalid("only downloaded files can be shown".into()));
+    }
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg("-R").arg(&target).status();
+    #[cfg(windows)]
+    let status = std::process::Command::new("explorer").arg(format!("/select,{}", target.display())).status();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let status = std::process::Command::new("xdg-open").arg(target.parent().unwrap_or(&root)).status();
+    status.map(|_| ()).map_err(|e| TarryError::Other(e.to_string()))
 }
 
 /// Set the app icon (Dock on macOS, window icon on Windows) to a preset's prepared PNG.
@@ -424,5 +464,15 @@ mod tests {
         let b = unique_path(dir.path(), "r.txt");
         assert_ne!(a, b);
         assert!(b.file_name().unwrap().to_string_lossy().starts_with("r (1)"));
+    }
+
+    #[test]
+    fn existing_copy_reuses_identical_files_only() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(existing_copy(dir.path(), "a.pdf", b"one").is_none());
+        std::fs::write(dir.path().join("a.pdf"), b"other").unwrap();
+        std::fs::write(dir.path().join("a (1).pdf"), b"one").unwrap();
+        assert_eq!(existing_copy(dir.path(), "a.pdf", b"one"), Some(dir.path().join("a (1).pdf")));
+        assert!(existing_copy(dir.path(), "a.pdf", b"two").is_none());
     }
 }

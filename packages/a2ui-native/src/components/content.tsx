@@ -218,10 +218,10 @@ export const Markdown = memo(function Markdown({ c }: NodeProps<'Markdown'>) {
   );
 });
 
-/** Safe Markdown for any text, chat bubbles included (outside a surface): links open in the system browser, https only. */
+/** Safe Markdown for any text, chat bubbles included (outside a surface): links open in the system browser, http(s) only (as on the desktop). */
 export const MarkdownText = memo(function MarkdownText({ content, onLink }: { content: string; onLink?: (url: string) => void }) {
   const blocks = useMemo(() => parseMarkdown(content), [content]);
-  const open = onLink ?? ((url: string) => void (isHttps(url) && Linking.openURL(url)));
+  const open = onLink ?? ((url: string) => void (/^https?:\/\/\S+$/i.test(url) && Linking.openURL(url)));
   return (
     <View style={{ gap: spacing.sm }}>
       {blocks.map((b, i) => (

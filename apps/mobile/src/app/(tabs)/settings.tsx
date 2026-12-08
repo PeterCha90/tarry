@@ -8,6 +8,8 @@ import { useTheme } from '@/theme';
 import { AppText, type IconName, Badge, Banner, Button, Card, Icon, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
 import { AgentAvatar } from '@/ui/DogAvatar';
 import { Sheet } from '@/ui/Sheet';
+import { EngineSheet } from '@/features/chat/EngineSheet';
+import { engineLabel } from '@/lib/engines';
 import { useToast } from '@/ui/Toast';
 import { GoogleCalendarsSection } from '@/features/settings/GoogleCalendarsSection';
 import { subscriptionLabel } from '@/features/settings/subscription';
@@ -37,6 +39,7 @@ export default function SettingsTab() {
   const sub = useSubscription();
   const mock = useMockControls();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [engineOpen, setEngineOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +101,8 @@ export default function SettingsTab() {
             onPress={() => router.push('/devices')}
             testID="open-devices"
           />
+          <Separator />
+          <ListRow icon="hardware-chip-outline" title={tr('settings.engine')} subtitle={engineLabel(core.engine)} onPress={() => setEngineOpen(true)} testID="open-engine" />
           <Separator />
           <ListRow icon="sparkles-outline" title={tr('settings.memory')} subtitle={tr('settings.memorySubtitle')} onPress={() => router.push('/memory')} testID="open-memory" />
         </Card>
@@ -183,6 +188,8 @@ export default function SettingsTab() {
           Tarry {Constants.expoConfig?.version ?? ''}
         </AppText>
       </ScrollView>
+
+      <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} />
 
       <Sheet
         visible={deleteOpen}

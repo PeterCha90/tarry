@@ -1,5 +1,5 @@
 import '@/native/polyfills';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -7,8 +7,10 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StyleSheet } from 'react-native';
 import { TarryDataProvider, useAuth } from '@/data/hooks';
+import { bootstrapCalendarView } from '@/features/calendar/viewPref';
 import { ThemeProvider, useTheme, bootstrapThemePref } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
+import { LaunchSplash } from '@/ui/LaunchSplash';
 import { configureNotifications } from '@/native/push';
 import { ClientEffects } from '@/native/ClientEffects';
 import { AppIconEffect } from '@/native/AppIconEffect';
@@ -16,11 +18,14 @@ import { DEV_ROUTE } from '@/data/env';
 import { useNotificationRouting } from '@/native/notificationRouting';
 import { LanguageSync } from '@/i18n/LanguageSync';
 import { bootstrapLanguage } from '@/i18n/language';
+import { clearStaleLaunchSnapshot } from '@/native/launchSnapshot';
 
+// the native splash is only the background colour; LaunchSplash hides it once its own frame is up
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 // the cached language (else the device language) applies before the first screen is drawn
 void bootstrapLanguage();
 configureNotifications();
+clearStaleLaunchSnapshot();
 
 function RootNavigator() {
   const t = useTheme();
@@ -28,16 +33,17 @@ function RootNavigator() {
   const signedIn = status === 'signedIn';
   useNotificationRouting(signedIn);
 
-  useEffect(() => {
-    if (status !== 'loading') void SplashScreen.hideAsync().catch(() => undefined);
-  }, [status]);
+  const [splashDone, setSplashDone] = useState(false);
+  const finishSplash = useCallback(() => setSplashDone(true), []);
+  const splash = splashDone ? null : <LaunchSplash key="launch-splash" ready={status !== 'loading'} onDone={finishSplash} />;
 
   // Dev only (screenshots): EXPO_PUBLIC_DEV_ROUTE=/todo jumps there after sign-in (ignored in release builds).
   useEffect(() => {
     if (signedIn && DEV_ROUTE) setTimeout(() => router.push(DEV_ROUTE as never), 600);
   }, [signedIn]);
 
-  if (status === 'loading') return null;
+  // both branches return a fragment and the splash is keyed, so it is not remounted (and replayed) when loading ends
+  if (status === 'loading') return <>{splash}</>;
 
   return (
     <>
@@ -45,7 +51,16 @@ function RootNavigator() {
       <LanguageSync />
       <ClientEffects />
       <AppIconEffect />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.colors.bg }, animation: 'slide_from_right' }}>
+      {/* react-native-screens owns the iOS status bar once a screen is up and defaults to 'auto' (the phone's
+          theme, not ours), so the app theme is set on every screen; nested screens inherit it. */}
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: t.colors.bg },
+          animation: 'slide_from_right',
+          statusBarStyle: t.isDark ? 'light' : 'dark',
+        }}
+      >
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
         </Stack.Protected>
@@ -63,15 +78,16 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
       </Stack>
+      {splash}
     </>
   );
 }
 
 export default function RootLayout() {
-  // the saved theme loads before the first frame; the splash stays up (hideAsync waits for RootNavigator)
+  // the saved theme loads before the first frame; the native splash stays up until LaunchSplash draws
   const [themeReady, setThemeReady] = useState(false);
   useEffect(() => {
-    void bootstrapThemePref().finally(() => setThemeReady(true));
+    void Promise.all([bootstrapThemePref(), bootstrapCalendarView()]).finally(() => setThemeReady(true));
   }, []);
   if (!themeReady) return null;
   return (

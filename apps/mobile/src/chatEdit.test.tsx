@@ -67,4 +67,17 @@ describe('editing own messages', () => {
     expect(await screen.findByText('수정됨')).toBeTruthy();
     expect(within(screen.getAllByTestId('bubble-user')[0]!).getByText('우유와 계란 사기')).toBeTruthy();
   });
+  it('메모장: a file-only note has no bubble, and long press deletes the file', async () => {
+    const { ports } = await renderScreen(<ChatTab />);
+    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
+    await act(async () => setActiveConversation(notes.id));
+    const fileOnly = await screen.findByTestId('files-only');
+    const card = within(fileOnly).getByLabelText(/3대 천사견/);
+    await fireEvent(card, 'longPress');
+    await fireEvent.press(await screen.findByTestId('file-menu-delete'));
+    expect(await screen.findByText('파일을 삭제했어요')).toBeTruthy();
+    expect(screen.queryByTestId('files-only')).toBeNull();
+    // a note with text keeps its bubble when its file is deleted
+    expect(ports.chat.messages(notes.id).getSnapshot().some((m) => m.content === '견적서 받아둔 거' && m.attachments.length === 1)).toBe(true);
+  });
 });
