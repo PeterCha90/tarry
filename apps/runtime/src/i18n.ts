@@ -101,6 +101,17 @@ const M = {
   badArguments: { ko: '인자 오류. 고쳐서 다시 호출하세요:\n{error}', en: 'Invalid arguments. Fix them and call again:\n{error}' },
   toolFailed: { ko: '{name} 실패: {error}', en: '{name} failed: {error}' },
   rendered: { ko: '렌더링했어요: {ids}', en: 'Rendered: {ids}' },
+
+  // catalog control errors (one per CatalogErrorCode; {detail} is the English reason from the catalog)
+  catalogErr_invalid_name: { ko: '이름이 올바르지 않아요 ({detail})', en: 'That name is not valid ({detail})' },
+  catalogErr_reserved: { ko: '예약된 이름이라 쓸 수 없어요 ({detail})', en: 'That name is reserved ({detail})' },
+  catalogErr_exists: { ko: '이미 있어요 ({detail})', en: 'It already exists ({detail})' },
+  catalogErr_not_found: { ko: '찾을 수 없어요 ({detail})', en: 'Not found ({detail})' },
+  catalogErr_bad_skill: { ko: '스킬 형식이 올바르지 않아요 ({detail})', en: 'The skill is not valid ({detail})' },
+  catalogErr_too_large: { ko: '크기가 너무 커요 ({detail})', en: 'It is too large ({detail})' },
+  catalogErr_multiple: { ko: '스킬이 여러 개라 고를 수 없어요 ({detail})', en: 'More than one skill matched ({detail})' },
+  catalogErr_download_failed: { ko: '내려받지 못했어요 ({detail})', en: "Couldn't download it ({detail})" },
+  catalogErr_unsafe_archive: { ko: '안전하지 않은 압축 파일이에요 ({detail})', en: 'The archive is not safe to unpack ({detail})' },
 } as const satisfies Record<string, Record<Language, string>>;
 
 export type RtKey = keyof typeof M;

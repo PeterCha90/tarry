@@ -284,6 +284,23 @@ describe.skipIf(!up)('runtime against local Supabase', () => {
     expect(data).toHaveLength(0);
   }, 30_000);
 
+  it('reload_config applies engines.allowWrites to the running config and leaves it alone otherwise', async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), 'tarry-int-agent-'));
+    const ws = mkdtempSync(join(tmpdir(), 'tarry-int-ws-'));
+    const { rt, ok } = await boot({ agentDir, stateDir: mkdtempSync(join(tmpdir(), 'tarry-int-state-')) });
+    expect(ok).toBe(true);
+    const live = () => (rt as unknown as { config: { engines: { allowWrites: boolean }; workspaces: string[] } }).config;
+    expect(live().engines.allowWrites).toBe(true);
+    await rt.control({ action: 'reload_config', config: { engines: { allowWrites: false } } });
+    expect(live().engines.allowWrites).toBe(false);
+    await rt.control({ action: 'reload_config', config: { workspaces: [ws] } });
+    expect(live().workspaces).toEqual([ws]);
+    expect(live().engines.allowWrites).toBe(false);
+    await rt.control({ action: 'reload_config', config: { workspaces: [ws], engines: { allowWrites: true } } });
+    expect(live().engines.allowWrites).toBe(true);
+    await rt.stop();
+  }, 60_000);
+
   it('drains the offline backlog in FIFO order after a (re)start', async () => {
     // stop every running runtime: Core is "offline"
     for (const r of runtimes) await r.stop();

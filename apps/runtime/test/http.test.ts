@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EventHub, RunEmitter, StateEmitter } from '../src/agui/hub.js';
-import { LocalHttpServer, tokenMatches, type ControlCommand } from '../src/http/server.js';
+import { ControlCommandSchema, LocalHttpServer, tokenMatches, type ControlCommand } from '../src/http/server.js';
 import { nullLogger } from '../src/log.js';
 import { MemoryStatusEmitter } from '../src/status.js';
 import { SharedStateManager } from '../src/state.js';
@@ -140,5 +140,43 @@ describe('LocalHttpServer', () => {
     expect(bad.status).toBe(422);
     expect(await bad.json()).toMatchObject({ ok: false, error: '설정이 올바르지 않아요' });
     expect((await fetch(`${base}/control`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: '{oops' })).status).toBe(400);
+  });
+});
+
+describe('ControlCommandSchema: catalog commands', () => {
+  const ok: unknown[] = [
+    { action: 'catalog_get' },
+    { action: 'skill_install', source: 'owner/repo' },
+    { action: 'skill_install', source: '/tmp/skill', replace: true },
+    { action: 'skill_remove', name: 'my-skill' },
+    { action: 'mcp_add', name: 'git', server: { type: 'stdio', command: 'uvx', args: ['mcp-git'], env: { TOKEN: 'x' } } },
+    { action: 'mcp_add', name: 'web', server: { type: 'http', url: 'https://a.example/mcp', headers: { Authorization: 'Bearer x' } }, replace: true },
+    { action: 'mcp_remove', name: 'git' },
+    { action: 'catalog_set_enabled', kind: 'skill', name: 'a', enabled: false },
+    { action: 'catalog_set_enabled', kind: 'mcp', name: 'a', enabled: true },
+    { action: 'catalog_import', kind: 'mcp', name: 'a' },
+    { action: 'reload_config', config: { workspaces: [], engines: { allowWrites: false } } },
+  ];
+  it.each(ok.map((c) => [(c as { action: string }).action, c]))('accepts %s', (_n, c) => {
+    expect(ControlCommandSchema.safeParse(c).success).toBe(true);
+  });
+
+  it('rejects catalog_set_enabled without enabled', () => {
+    expect(ControlCommandSchema.safeParse({ action: 'catalog_set_enabled', kind: 'skill', name: 'a' }).success).toBe(false);
+  });
+  it('rejects a bad kind, a missing name and an unknown server type', () => {
+    expect(ControlCommandSchema.safeParse({ action: 'catalog_import', kind: 'tool', name: 'a' }).success).toBe(false);
+    expect(ControlCommandSchema.safeParse({ action: 'skill_remove' }).success).toBe(false);
+    expect(ControlCommandSchema.safeParse({ action: 'mcp_add', name: 'a', server: { type: 'ws', url: 'x' } }).success).toBe(false);
+  });
+  it('does not echo secrets from a rejected mcp_add body', async () => {
+    const { base } = await start();
+    const r = await fetch(`${base}/control`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'mcp_add', name: 'a', server: { type: 'http', url: 5, headers: { Authorization: 'Bearer SECRET-VALUE' } } }),
+    });
+    expect(r.status).toBe(400);
+    expect(await r.text()).not.toContain('SECRET-VALUE');
   });
 });
