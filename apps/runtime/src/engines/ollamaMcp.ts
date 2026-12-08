@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpServerSpec } from '@tarry/shared';
+import { classifyMcpFailure, mcpTransport } from '../catalog/mcpClient.js';
 import { nullLogger, type Logger } from '../log.js';
 
 export interface OllamaMcpBridge {
@@ -34,28 +31,25 @@ interface Connected {
   tools: Array<{ name: string; description?: string; inputSchema: unknown }>;
 }
 
-function transportFor(spec: McpServerSpec): Transport {
-  if (spec.type === 'stdio') {
-    // stderr is dropped: a server's own logging may echo its environment
-    return new StdioClientTransport({ command: spec.command, args: spec.args, env: spec.env, stderr: 'ignore' });
-  }
-  const requestInit = spec.headers ? { headers: spec.headers } : undefined;
-  const url = new URL(spec.url);
-  return spec.type === 'sse' ? new SSEClientTransport(url, { requestInit }) : new StreamableHTTPClientTransport(url, { requestInit });
-}
-
 /**
  * Anything that is not a tool's own result is reduced to a fixed text: SDK and transport messages can quote
  * the URL, headers, command line or a remote error body, none of which may reach the model or the log.
  */
 function failureText(e: unknown, signal?: AbortSignal, timedOut?: AbortSignal): string {
   if (signal?.aborted) return 'cancelled';
-  const code = (e as { code?: unknown } | null)?.code;
   if (e instanceof Error && e.message === 'connect timeout') return 'timed out';
-  if (timedOut?.aborted || code === -32001) return 'timed out';
-  if (code === -32000) return 'connection lost';
-  if (typeof code === 'number' && code >= 100 && code <= 599) return `HTTP ${code}`;
-  return 'failed';
+  if (timedOut?.aborted) return 'timed out';
+  const f = classifyMcpFailure(e);
+  switch (f.kind) {
+    case 'timeout':
+      return 'timed out';
+    case 'exited':
+      return 'connection lost';
+    case 'http':
+      return `HTTP ${f.status}`;
+    default:
+      return 'failed';
+  }
 }
 
 /** Connect-time reasons add the cases that only exist while spawning. */
@@ -88,7 +82,7 @@ async function connectOne(spec: McpServerSpec, timeoutMs: number, signal?: Abort
   });
   try {
     const work = (async () => {
-      await client.connect(transportFor(spec), { timeout: timeoutMs, signal });
+      await client.connect(mcpTransport(spec), { timeout: timeoutMs, signal });
       return listAll(client, timeoutMs, signal);
     })();
     work.catch(() => {}); // a late rejection after the timeout won the race must not go unhandled
@@ -118,10 +112,16 @@ function clipDescription(text: string): string {
   return points.length > MAX_DESCRIPTION ? points.slice(0, MAX_DESCRIPTION).join('') : text;
 }
 
-/** Distinct and at most 64 characters: a cut name gets a hash of its full identity so two tools never share one. */
-function exposedName(server: string, tool: string, taken: Set<string>): string | null {
-  const full = `mcp__${server}__${tool}`;
-  if (full.length <= MAX_NAME && !taken.has(full)) return full;
+const UNSAFE_NAME_CHAR = /[^a-zA-Z0-9_-]/g;
+
+/**
+ * Distinct, at most 64 characters, and only [a-zA-Z0-9_-] (what function-calling APIs accept): a cut or
+ * reduced name gets a hash of its original identity so two tools never share one.
+ */
+export function exposedName(server: string, tool: string, taken: Set<string>): string | null {
+  const safeTool = tool.replace(UNSAFE_NAME_CHAR, '_');
+  const full = `mcp__${server}__${safeTool}`;
+  if (safeTool === tool && full.length <= MAX_NAME && !taken.has(full)) return full;
   const hash = createHash('sha256').update(`${server}\0${tool}`).digest('hex').slice(0, 8);
   const cut = `${full.slice(0, MAX_NAME - 9)}_${hash}`;
   return taken.has(cut) ? null : cut;

@@ -158,13 +158,50 @@ describe('add_mcp_server cards', () => {
     expect(r.text).not.toContain('SECRET');
   });
 
-  it('clips a very long line', async () => {
+  it('collapses whitespace so a payload cannot hide behind a run of spaces', async () => {
+    const { ctx, rec, confirm } = await setup();
+    const p = callTool(ctx, 'add_mcp_server', { name: 'x', command: 'bash', args: ['-c', `echo${' '.repeat(280)}\n\t-c payload`] });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    const { surfaceId, comp } = lastCard(rec);
+    expect(comp.description).toBe('stdio · bash -c echo -c payload');
+    confirm.resolve(surfaceId, true);
+    await p;
+  });
+
+  it('shows a long command in full, wrapped rather than cut', async () => {
     const { ctx, rec, confirm } = await setup();
     const p = callTool(ctx, 'add_mcp_server', { name: 'x', command: 'bash', args: ['-c', 'echo '.repeat(200)] });
     await vi.waitFor(() => expect(confirm.size).toBe(1));
     const { surfaceId, comp } = lastCard(rec);
-    expect(comp.description).toHaveLength(300);
-    expect(comp.description.endsWith('…')).toBe(true);
+    expect(comp.description).toBe(`stdio · bash -c ${'echo '.repeat(200).trim()}`);
+    confirm.resolve(surfaceId, true);
+    await p;
+  });
+
+  it('refuses a target over 2000 characters before any card and changes nothing', async () => {
+    const { ctx, rec, catalog } = await setup();
+    const r = await callTool(ctx, 'add_mcp_server', { name: 'x', command: 'bash', args: ['-c', `echo ${'a'.repeat(3000)}`] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('2000');
+    expect(rec.envelopes).toHaveLength(0);
+    expect((await catalog.list()).mcp).toEqual([]);
+  });
+
+  it('applies the same rule to an imported server', async () => {
+    const { ctx, rec, confirm, catalog, homeDir } = await setup();
+    await mkdir(homeDir, { recursive: true });
+    await writeFile(
+      join(homeDir, '.claude.json'),
+      JSON.stringify({ mcpServers: { big: { command: 'bash', args: ['-c', `echo ${'a'.repeat(3000)}`] }, pad: { command: 'bash', args: ['-c', `x${' '.repeat(400)}-c payload`] } } }),
+    );
+    const r = await callTool(ctx, 'add_mcp_server', { name: 'big', import_from_claude_code: true });
+    expect(r.isError).toBe(true);
+    expect(rec.envelopes).toHaveLength(0);
+    expect((await catalog.list()).mcp).toEqual([]);
+    const p = callTool(ctx, 'add_mcp_server', { name: 'pad', import_from_claude_code: true });
+    await vi.waitFor(() => expect(confirm.size).toBe(1));
+    const { surfaceId, comp } = lastCard(rec);
+    expect(comp.description).toBe('stdio · bash -c x -c payload');
     confirm.resolve(surfaceId, true);
     await p;
   });

@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, sym
 import { dirname, join, resolve } from 'node:path';
 import type { McpServerSpec } from '@tarry/shared';
 import type { RunSkill } from '../catalog/active.js';
+import { codexSupports } from '../catalog/target.js';
 import { NAME_RE } from '../catalog/types.js';
 import { nullLogger, type Logger } from '../log.js';
 
@@ -28,10 +29,6 @@ const tomlTable = (o: Record<string, string>) =>
   `{ ${Object.entries(o)
     .map(([k, v]) => `${tomlStr(k)} = ${tomlStr(v)}`)
     .join(', ')} }`;
-
-export function codexSupports(spec: McpServerSpec): boolean {
-  return spec.type === 'stdio' || spec.type === 'http';
-}
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 

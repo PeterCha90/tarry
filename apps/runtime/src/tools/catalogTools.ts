@@ -14,7 +14,8 @@ const nameField = z.string().trim().min(1).max(64);
 const log = createLogger('warn');
 
 const MAX_DESCRIPTION = 300;
-const MAX_TARGET_LINE = 300;
+// The card is what the user approves, so it shows the whole command or refuses; it never cuts the tail.
+const MAX_TARGET_CHARS = 2000;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -41,7 +42,7 @@ function catalogFailure(ctx: ToolContext, e: unknown, name: string): ToolResult 
     case 'invalid_name':
       return fail(rt(ctx.lang, 'catalogInvalidName'));
     case 'reserved':
-      return fail(rt(ctx.lang, 'catalogReserved'));
+      return fail(rt(ctx.lang, 'catalogReserved', { name }));
     case 'exists':
       return fail(rt(ctx.lang, 'catalogExists', { name }));
     case 'not_found':
@@ -178,13 +179,15 @@ const addMcpServer = defineTool({
       }
       target = mcpTarget(spec);
     }
+    target = target.replace(/\s+/g, ' ').trim();
+    if (target.length > MAX_TARGET_CHARS) return fail(rt(ctx.lang, 'catalogTargetTooLong', { max: MAX_TARGET_CHARS }));
     try {
       const exists = (await ctx.catalog.list()).mcp.some((m) => m.name === a.name);
       if (!a.replace && exists) return fail(rt(ctx.lang, 'catalogExists', { name: a.name }));
       if (a.replace && exists) lines.push(rt(ctx.lang, 'catalogReplaceMcp'));
       const denied = await approve(ctx, {
         title: rt(ctx.lang, 'catalogAddMcpTitle', { name: a.name }),
-        description: [clip(`${type} · ${target}`, MAX_TARGET_LINE), ...lines].join('\n'),
+        description: [`${type} · ${target}`, ...lines].join('\n'),
         risk: 'high',
       });
       if (denied) return denied;

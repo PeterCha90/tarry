@@ -25,7 +25,10 @@ const SECRET_NAME = /token|key|secret|passw(?:or)?d|pwd|auth|credential|cookie|s
 const HEADER_FLAG = /^--?h(?:eaders?)?$|^--headers?$/i;
 const FLAG_ASSIGNMENT = /^(--[A-Za-z][\w.-]*)=([\s\S]*)$/;
 const ENV_ASSIGNMENT = /^([A-Z][A-Z0-9_]*)=/;
+const ASSIGNMENT = /^([A-Za-z_][\w.-]*)=([\s\S]*)$/;
 const HARMLESS_VALUE = /^(?:\d+|true|false|(?:\/|\.\/|\.\.\/|~)\S*)$/i;
+// A query, a nested assignment or userinfo can carry a credential inside an otherwise path-looking value.
+const CARRIES_SECRET_SHAPE = /[?=@]/;
 
 /** Masks what looks like a credential inside any string that is shown; free-form secrets with no known shape stay. */
 function scrub(text: string): string {
@@ -62,9 +65,11 @@ function maskArgs(args: string[]): string[] {
     if (flag) {
       const [, name = '', value = ''] = flag;
       if (isHeaderFlag(name)) return `${name}=${maskHeader(value)}`;
-      const harmless = !SECRET_NAME.test(name) && HARMLESS_VALUE.test(value);
+      const harmless = !SECRET_NAME.test(name) && HARMLESS_VALUE.test(value) && !CARRIES_SECRET_SHAPE.test(value);
       return harmless ? `${name}=${scrub(value)}` : `${name}=…`;
     }
+    const assignment = ASSIGNMENT.exec(arg);
+    if (assignment && SECRET_NAME.test(assignment[1]!)) return `${assignment[1]}=…`;
     if (arg.startsWith('-')) {
       if (isHeaderFlag(arg)) pending = 'header';
       else if (SECRET_NAME.test(arg)) pending = 'secret';
@@ -76,4 +81,9 @@ function maskArgs(args: string[]): string[] {
 /** What the user sees for an MCP server: command plus masked args, or the URL without query, userinfo and fragment. */
 export function mcpTarget(spec: McpServerSpec): string {
   return spec.type === 'stdio' ? [scrub(spec.command), ...maskArgs(spec.args ?? [])].join(' ') : stripQuery(spec.url);
+}
+
+/** Codex has no sse transport. */
+export function codexSupports(spec: McpServerSpec): boolean {
+  return spec.type === 'stdio' || spec.type === 'http';
 }

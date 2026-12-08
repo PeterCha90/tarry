@@ -23,6 +23,12 @@ describe('mcpTarget masking', () => {
     [['--path', '/srv/data'], 'cmd --path /srv/data'],
     [['-c', 'echo Bearer SECRET sk-abcdefgh12345 AKIAABCDEFGH1234 xoxb-1234567890-abc'], 'cmd -c echo Bearer … sk-… AKIA… xoxb-…'],
     [['mongodb://u:SECRET@h1,h2/db'], 'cmd mongodb://h1,h2/db'],
+    [['--endpoint=/x?token=SECRET'], 'cmd --endpoint=…'],
+    [['--dsn=/db@SECRET'], 'cmd --dsn=…'],
+    [['--opt=./a=SECRET'], 'cmd --opt=…'],
+    [['api_key=SECRET'], 'cmd api_key=…'],
+    [['Api-Token=SECRET'], 'cmd Api-Token=…'],
+    [['password=SECRET', 'mode=fast'], 'cmd password=… mode=fast'],
   ];
   it.each(cases)('%j', (args, expected) => {
     const out = show(args);

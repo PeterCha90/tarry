@@ -45,8 +45,15 @@ export function startCatalogPublisher(o: {
   lang: () => Promise<Language>;
   log: Logger;
   debounceMs?: number;
+  /** First wait before a failed publish is tried again; doubles per failure up to `retryMaxMs`. */
+  retryMs?: number;
+  retryMaxMs?: number;
 }): () => void {
   const debounceMs = o.debounceMs ?? 1000;
+  const retryStart = o.retryMs ?? 30_000;
+  const retryMax = o.retryMaxMs ?? 10 * 60_000;
+  let retryDelay = retryStart;
+  let retryTimer: NodeJS.Timeout | undefined;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let running = false;
@@ -62,6 +69,7 @@ export function startCatalogPublisher(o: {
     try {
       do {
         again = false;
+        let failed = false;
         try {
           const next = toAgentCatalog(await o.catalog.list(), await o.lang());
           if (stopped || isDeepStrictEqual(next, last)) continue;
@@ -74,8 +82,16 @@ export function startCatalogPublisher(o: {
           // An update that matches no row reports no error, so without this the catalog would look published.
           if (!data || data.length === 0) throw new Error('device row not found');
           last = next;
+          retryDelay = retryStart;
         } catch (e) {
+          failed = true;
           if (!stopped) o.log.debug('agent catalog publish failed', { error: errMessage(e) });
+        }
+        // Without this a failure (offline, device row not registered yet) would last until the next catalog change.
+        if (failed && !stopped) {
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => void publish(), retryDelay);
+          retryDelay = Math.min(retryDelay * 2, retryMax);
         }
       } while (again && !stopped);
     } finally {
@@ -86,6 +102,8 @@ export function startCatalogPublisher(o: {
   const unsubscribe = o.catalog.onChange(() => {
     if (stopped) return;
     clearTimeout(timer);
+    clearTimeout(retryTimer);
+    retryDelay = retryStart;
     timer = setTimeout(() => void publish(), debounceMs);
   });
   void publish();
@@ -93,6 +111,7 @@ export function startCatalogPublisher(o: {
   return () => {
     stopped = true;
     clearTimeout(timer);
+    clearTimeout(retryTimer);
     unsubscribe();
   };
 }

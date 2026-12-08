@@ -258,7 +258,7 @@ describe('skills and MCP servers per run', () => {
     pluginRoot: '/p',
     skills: [{ name: 'a', description: 'Does a', dir: '/s/a' }],
     mcpServers: {},
-    egoBrowser: true,
+    egoBrowser: true, egoInstalled: true,
     ...over,
   });
   const fakeCatalog = (c: RunCapabilities | Error) =>
@@ -274,7 +274,7 @@ describe('skills and MCP servers per run', () => {
   it('still runs without capabilities when the registry fails', async () => {
     const t = await setup({ catalog: fakeCatalog(new Error('boom')) });
     await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
-    expect(t.engines[0]!.calls[0]!.capabilities).toEqual({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false });
+    expect(t.engines[0]!.calls[0]!.capabilities).toEqual({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false });
   });
 
   it('lists skills in the Ollama system prompt only', async () => {
@@ -299,18 +299,23 @@ describe('skills and MCP servers per run', () => {
   });
 
   it('hints at ego lite only on this PC and only when it is missing', async () => {
-    const t = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false })) });
+    const t = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false, egoInstalled: false })) });
     await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
     expect(t.engines[0]!.calls[0]!.systemPrompt).toContain('ego lite');
 
-    const other = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false })) });
+    const other = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false, egoInstalled: false })) });
     const foreign = job(other.db, 'chat', { prompt: 'x' });
     await other.proc.handle({ ...foreign, deviceId: '33333333-3333-4333-8333-333333333333' }, sig);
     expect(other.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
 
-    const has = await setup({ catalog: fakeCatalog(caps({ egoBrowser: true })) });
+    const has = await setup({ catalog: fakeCatalog(caps({ egoBrowser: true, egoInstalled: true })) });
     await has.proc.handle(job(has.db, 'chat', { prompt: 'x' }), sig);
     expect(has.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
+
+    // installed but switched off: the user does not need to be told to install it
+    const off = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false, egoInstalled: true })) });
+    await off.proc.handle(job(off.db, 'chat', { prompt: 'x' }), sig);
+    expect(off.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
   });
 });
 
@@ -734,7 +739,7 @@ describe('메모장 (notes conversation) is never answered or retitled', () => {
 describe('slash commands in chat', () => {
   const enabledPdf = (): Catalog =>
     ({
-      prepareRun: async () => ({ pluginRoot: '/p', skills: [{ name: 'pdf', description: 'PDFs', dir: '/s/pdf' }], mcpServers: {}, egoBrowser: false }),
+      prepareRun: async () => ({ pluginRoot: '/p', skills: [{ name: 'pdf', description: 'PDFs', dir: '/s/pdf' }], mcpServers: {}, egoBrowser: false, egoInstalled: false }),
       list: async () => ({ skills: [], mcp: [], found: { skills: [], mcp: [] }, builtin: [] }),
     }) as unknown as Catalog;
 
@@ -800,7 +805,7 @@ describe('slash commands in chat', () => {
           pluginRoot: '/p',
           skills: skills.map((k) => ({ ...k, description: 'd' })),
           mcpServers: Object.fromEntries(mcp.filter((m) => m.enabled && m.spec).map((m) => [m.name, m.spec])),
-          egoBrowser: false,
+          egoBrowser: false, egoInstalled: false,
         }),
       }) as unknown as Catalog;
 

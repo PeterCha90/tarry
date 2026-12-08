@@ -3,6 +3,7 @@ import { rt, type RtKey } from '../i18n.js';
 import type { ControlCommand } from '../http/server.js';
 import { TOOL_DEFS } from '../tools/handlers.js';
 import { CatalogError, type Catalog } from './registry.js';
+import { stripQuery } from './target.js';
 import type { CatalogErrorCode } from './types.js';
 
 const CATALOG_ACTIONS = ['catalog_get', 'skill_install', 'skill_remove', 'mcp_add', 'mcp_remove', 'catalog_set_enabled', 'catalog_import'] as const;
@@ -27,15 +28,11 @@ const ERROR_KEYS: Record<CatalogErrorCode, RtKey> = {
 export function scrubUrls(text: string): string {
   return text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi, (raw) => {
     try {
-      const u = new URL(raw);
-      u.username = '';
-      u.password = '';
-      u.search = '';
-      u.hash = '';
-      return u.toString();
+      new URL(raw);
     } catch {
       return '[url]';
     }
+    return stripQuery(raw);
   });
 }
 

@@ -1,4 +1,5 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,6 +90,11 @@ describe('Catalog skills', () => {
     expect(await code(cat.installSkill(good))).toBe('exists');
     expect(await readdir(join(agentDir, 'skills'))).toEqual(['pdf']);
     expect(await readFile(registryPath(), 'utf8')).toBe(before);
+  });
+
+  it('reserves the name of the built-in /mcp command', async () => {
+    expect(await code(cat.installSkill(await skillFolder('mcp')))).toBe('reserved');
+    expect(await readdir(join(agentDir, 'skills')).catch(() => [])).toEqual([]);
   });
 
   it('treats a non-skill source as bad_skill', async () => {
@@ -239,5 +245,135 @@ describe('Catalog failure handling', () => {
     expect(await code(cat.installSkill(dir))).toBe('bad_skill');
     expect(await readdir(join(agentDir, 'skills'))).toEqual([]);
     expect((await cat.list()).skills).toEqual([]);
+  });
+});
+
+describe('Catalog ego folder safety', () => {
+  const readOnly = async <T>(fn: () => Promise<T>): Promise<T> => {
+    await chmod(agentDir, 0o500);
+    try {
+      return await fn();
+    } finally {
+      await chmod(agentDir, 0o700);
+    }
+  };
+
+  async function fakeEgo(): Promise<string> {
+    const ego = join(homeDir, '.local', 'share', 'ego', 'ego-skills');
+    await mkdir(join(ego, 'sub'), { recursive: true });
+    await writeFile(join(ego, 'SKILL.md'), '---\nname: ego-browser\ndescription: Browser\n---\n');
+    await writeFile(join(ego, 'sub', 'data.txt'), 'ego data');
+    await mkdir(join(agentDir, 'skills'), { recursive: true });
+    await writeFile(
+      registryPath(),
+      JSON.stringify({ v: 1, skills: { 'ego-browser': { enabled: true, source: 'ego', origin: ego, installedAt: 'x' } }, mcp: {} }),
+    );
+    return ego;
+  }
+
+  const untouched = async (ego: string) => {
+    expect(await readFile(join(ego, 'sub', 'data.txt'), 'utf8')).toBe('ego data');
+    expect(await readFile(join(ego, 'SKILL.md'), 'utf8')).toContain('Browser');
+    expect((await readdir(join(homeDir, '.local', 'share', 'ego'))).sort()).toEqual(['ego-skills']);
+  };
+
+  it('replacing a skill named ego-browser never touches the ego folder', async () => {
+    const ego = await fakeEgo();
+    const dir = await skillFolder('ego-browser', 'Mine');
+    await cat.installSkill(dir, { replace: true });
+    await untouched(ego);
+    await stat(join(agentDir, 'skills', 'ego-browser', 'SKILL.md'));
+    expect(cat.skillDir('ego-browser')).toBe(join(agentDir, 'skills', 'ego-browser'));
+    expect((await cat.list()).skills.find((s) => s.name === 'ego-browser')).toMatchObject({ source: 'local', description: 'Mine' });
+  });
+
+  it('a failed save leaves the ego folder and the agent folder as they were', async () => {
+    const ego = await fakeEgo();
+    const dir = await skillFolder('ego-browser', 'Mine');
+    await readOnly(async () => {
+      await expect(cat.installSkill(dir, { replace: true })).rejects.toThrow();
+    });
+    await untouched(ego);
+    expect(await readdir(join(agentDir, 'skills'))).toEqual([]);
+    expect(cat.skillDir('ego-browser')).toBe(ego);
+  });
+});
+
+describe('Catalog local sources', () => {
+  it('installs a skill reached through a symlink, but refuses a symlink inside it', async () => {
+    const real = await skillFolder('pdf');
+    const holder = await mkdtemp(join(tmpdir(), 'cat-holder-'));
+    const link = join(holder, 'pdf-link');
+    await symlink(real, link);
+    await cat.installSkill(link);
+    await stat(join(agentDir, 'skills', 'pdf', 'SKILL.md'));
+
+    const inner = await skillFolder('inner');
+    await symlink('/etc/hosts', join(inner, 'hosts'));
+    await cat.installSkill(inner);
+    expect((await readdir(join(agentDir, 'skills', 'inner'))).sort()).toEqual(['SKILL.md']);
+  });
+
+  it('refuses a local folder with too many entries', async () => {
+    const dir = await skillFolder('big');
+    await mkdir(join(dir, 'many'));
+    await Promise.all(Array.from({ length: 5001 }, (_, i) => writeFile(join(dir, 'many', `f${i}`), '')));
+    expect(await code(cat.installSkill(dir))).toBe('too_large');
+    expect(await readdir(join(agentDir, 'skills')).catch(() => [])).toEqual([]);
+  });
+});
+
+describe('Catalog registry log', () => {
+  it('logs no content of a broken registry file', async () => {
+    const warn = vi.fn();
+    const logged = new Catalog({ agentDir, homeDir, stateDir, log: { ...nullLogger, warn } });
+    await mkdir(agentDir, { recursive: true });
+    await writeFile(registryPath(), '{"v":1,"skills": ghp_SECRETSECRET');
+    await logged.list();
+    expect(warn).toHaveBeenCalled();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('SECRET');
+    expect(warn.mock.calls[0]![1]).toMatchObject({ moved: expect.stringContaining('registry.json.broken-') });
+  });
+});
+
+describe('Catalog serialized step', () => {
+  it('prepareRun does not wait for a slow skill copy', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const copying = new Promise<void>((r) => (started = r));
+    const slow = new Catalog({
+      agentDir,
+      homeDir,
+      stateDir,
+      log: nullLogger,
+      pathEnv: '',
+      copyDir: async (from, to) => {
+        started();
+        await gate;
+        await cp(from, to, { recursive: true });
+      },
+    });
+    const install = slow.installSkill(await skillFolder('pdf'));
+    await copying;
+    const run = await Promise.race([slow.prepareRun(), new Promise<'blocked'>((r) => setTimeout(() => r('blocked'), 1500))]);
+    expect(run).not.toBe('blocked');
+    release();
+    await install;
+    expect((await slow.prepareRun()).skills.map((s) => s.name)).toEqual(['pdf']);
+  });
+
+  it('a failed copy leaves no temp folder', async () => {
+    const failing = new Catalog({
+      agentDir,
+      homeDir,
+      stateDir,
+      log: nullLogger,
+      copyDir: async () => {
+        throw new Error('disk full');
+      },
+    });
+    await expect(failing.installSkill(await skillFolder('pdf'))).rejects.toThrow('disk full');
+    expect(await readdir(join(agentDir, 'skills'))).toEqual([]);
   });
 });

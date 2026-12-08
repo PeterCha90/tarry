@@ -17,6 +17,6 @@ describe('config seams for the skill and MCP registry', () => {
   });
 
   it('exports empty capabilities', () => {
-    expect(NO_CAPABILITIES).toEqual({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false });
+    expect(NO_CAPABILITIES).toEqual({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false });
   });
 });

@@ -163,18 +163,26 @@ export class ClaudeStreamParser {
  * including the monthly credits of Max plans. The SDK still runs the user's installed `claude`
  * binary (`pathToClaudeCodeExecutable`), unmodified, with its built-in login methods untouched.
  */
-export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, exePath: string, abortController: AbortController): SdkOptions {
+export function claudeQueryOptions(
+  config: RuntimeConfig,
+  input: AdapterInput,
+  exePath: string,
+  abortController: AbortController,
+  platform: NodeJS.Platform = process.platform,
+): SdkOptions {
   const e = config.engines;
   const caps = input.capabilities ?? NO_CAPABILITIES;
   // `tarry` is Tarry's own server: a registry entry with that name must never replace it or its token
   const registryServers = Object.entries(caps.mcpServers).filter(([name]) => name !== 'tarry');
   const allowWrites = e.allowWrites;
+  // The SDK fails the whole query when `sandbox.enabled` is set on a platform without a sandbox (native Windows).
+  const sandboxed = allowWrites && (platform === 'darwin' || platform === 'linux');
   // No bare Write/Edit here: an allow rule covers every path. acceptEdits approves edits in cwd only.
   const allowed = [
     ...e.claudeAllowedTools,
     ...(input.mcp ? ['mcp__tarry'] : []),
     ...registryServers.map(([name]) => `mcp__${name}`),
-    ...(allowWrites && caps.egoBrowser ? [EGO_BASH_RULE] : []),
+    ...(sandboxed && caps.egoBrowser ? [EGO_BASH_RULE] : []),
   ];
   const configured: PermissionMode | undefined = e.claudePermissionMode === 'manual' ? 'default' : e.claudePermissionMode;
   const mode: PermissionMode | undefined = configured ?? (allowWrites ? 'acceptEdits' : undefined);
@@ -217,7 +225,7 @@ export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, e
     ...(allowed.length ? { allowedTools: [...new Set(allowed)] } : {}),
     ...(mode ? { permissionMode: mode } : {}),
     // Bash only runs inside the OS sandbox, which confines writes to cwd; without a sandbox it is not auto-approved
-    ...(allowWrites
+    ...(sandboxed
       ? {
           sandbox: {
             enabled: true,

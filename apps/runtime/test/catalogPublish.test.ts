@@ -151,6 +151,51 @@ describe('startCatalogPublisher', () => {
     stop();
   });
 
+  it('retries a failed publish on its own, doubling the wait up to the cap', async () => {
+    const t = setup();
+    let failures = 3;
+    const attempts: number[] = [];
+    t.sb.injectError = (tbl, m) => {
+      if (tbl !== 'devices' || m !== 'update') return null;
+      attempts.push(Date.now());
+      return failures-- > 0 ? { message: 'offline' } : null;
+    };
+    const stop = start(t, { retryMs: 40, retryMaxMs: 100 });
+    await vi.waitFor(() => expect(row(t)).not.toBeNull(), { timeout: 3000 });
+    expect(attempts).toHaveLength(4);
+    const gaps = attempts.slice(1).map((v, i) => v - attempts[i]!);
+    expect(gaps[0]!).toBeGreaterThanOrEqual(35);
+    expect(gaps[1]!).toBeGreaterThanOrEqual(70);
+    expect(gaps[2]!).toBeGreaterThanOrEqual(90);
+    await sleep(300);
+    expect(attempts).toHaveLength(4);
+    stop();
+  });
+
+  it('retries a zero-row publish, and stop cancels the retry timer', async () => {
+    const t = setup();
+    t.sb.tables.devices = [];
+    const debug = vi.fn();
+    const stop = start(t, { log: { ...nullLogger, debug }, retryMs: 30, retryMaxMs: 30 });
+    await vi.waitFor(() => expect(debug.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 3000 });
+    stop();
+    const seen = debug.mock.calls.length;
+    await sleep(150);
+    expect(debug.mock.calls.length).toBe(seen);
+  });
+
+  it('a catalog change publishes at once and resets the retry wait', async () => {
+    const t = setup();
+    let fail = true;
+    t.sb.injectError = (tbl, m) => (fail && tbl === 'devices' && m === 'update' ? { message: 'offline' } : null);
+    const stop = start(t, { retryMs: 60_000 });
+    await vi.waitFor(() => expect(t.updates).toHaveLength(1));
+    fail = false;
+    await t.catalog.addMcp('a', { type: 'http', url: 'https://a.example' });
+    await vi.waitFor(() => expect(row(t).mcp).toHaveLength(1));
+    stop();
+  });
+
   it('stop cancels a real pending debounce timer', async () => {
     const t = setup();
     const stop = start(t, { debounceMs: 80 });

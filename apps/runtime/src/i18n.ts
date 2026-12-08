@@ -133,7 +133,11 @@ const M = {
     en: 'This repository has several skills. Ask the user which one to install, then call again with the chosen skill path as source:\n{choices}',
   },
   catalogInvalidName: { ko: '이름은 소문자, 숫자, 하이픈만 쓸 수 있어요 (최대 64자).', en: 'Names may only use lowercase letters, digits and hyphens (up to 64 characters).' },
-  catalogReserved: { ko: '"tarry"는 Tarry 자체 서버 이름이라 쓸 수 없어요.', en: '"tarry" is reserved for Tarry itself.' },
+  catalogReserved: { ko: '"{name}"은(는) Tarry가 예약한 이름이라 쓸 수 없어요.', en: '"{name}" is a name Tarry reserves for itself.' },
+  catalogTargetTooLong: {
+    ko: '실행 명령이 너무 길어서({max}자 초과) 카드에 전부 보여줄 수 없어요. 아무것도 추가하지 않았어요.',
+    en: 'The command is too long to show in full on the approval card (over {max} characters), so nothing was added.',
+  },
   catalogExists: { ko: '"{name}"이(가) 이미 있어요. 바꾸려면 replace를 true로 다시 호출하세요.', en: '"{name}" already exists. Call again with replace set to true to overwrite it.' },
   catalogNotFound: { ko: '"{name}"을(를) 찾을 수 없어요.', en: 'Could not find "{name}".' },
   catalogBadSkill: { ko: '올바른 스킬이 아니에요 (SKILL.md가 없거나 형식이 틀려요).', en: 'This is not a valid skill (SKILL.md is missing or malformed).' },

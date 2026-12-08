@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   CatalogView,
@@ -10,18 +10,22 @@ import type {
   SkillView,
 } from '@tarry/shared';
 import { errMessage, type Logger } from '../log.js';
-import { codexSupports } from '../engines/codexConfig.js';
 import { buildPluginRoot, type RunCapabilities, type RunSkill } from './active.js';
 import { detectEgo, EGO_SKILL_NAME, findMcp, findSkills } from './discover.js';
 import { defaultDownload, githubOrigin, parseGithubSource, stageGithubSkill } from './github.js';
 import { parseSkillMd } from './skillmd.js';
-import { mcpTarget } from './target.js';
+import { codexSupports, mcpTarget } from './target.js';
 import { CatalogError, NAME_RE, type Registry, type RegistryMcp, registrySchema } from './types.js';
 
 export { CatalogError, NAME_RE } from './types.js';
 export { parseSkillMd } from './skillmd.js';
 
 const RESERVED_MCP = 'tarry';
+// Typing /mcp runs Tarry's own command, so a skill with that name could never be called.
+const RESERVED_SKILLS = new Set(['mcp']);
+// Same bounds the GitHub path applies to an unpacked archive.
+const MAX_LOCAL_BYTES = 200 * 1024 * 1024;
+const MAX_LOCAL_ENTRIES = 5000;
 
 export interface StagedSkill {
   name: string;
@@ -40,6 +44,8 @@ export interface CatalogOptions {
   download?: (url: string) => Promise<Buffer>;
   /** PATH used to look for ego-browser; defaults to process.env.PATH. */
   pathEnv?: string;
+  /** Test seam: how a skill folder is copied into the skills folder. */
+  copyDir?: (from: string, to: string) => Promise<void>;
 }
 
 interface SkillSwap {
@@ -58,6 +64,7 @@ export class Catalog {
   private egoDirs = new Map<string, string>();
   private egoLoaded = false;
   private egoChecked = false;
+  private egoInstalled = false;
 
   constructor(private readonly o: CatalogOptions) {}
 
@@ -67,14 +74,13 @@ export class Catalog {
     return this.serialize(async () => {
       const reg = await this.load();
       await this.autoAddEgo(reg);
-      const found = await this.findElsewhere(reg);
       return {
+        reg,
         skills: await Promise.all(Object.entries(reg.skills).map(([name, e]) => this.skillView(name, e))),
         mcp: Object.entries(reg.mcp).map(([name, e]) => mcpView(name, e)),
-        found,
-        builtin: [],
       };
-    });
+      // Scanning the PC (~/.claude.json, ~/.claude/skills) must not hold up runs queued behind this call.
+    }).then(async ({ reg, skills, mcp }) => ({ skills, mcp, found: await this.findElsewhere(reg), builtin: [] }));
   }
 
   /**
@@ -108,6 +114,7 @@ export class Catalog {
         skills,
         mcpServers,
         egoBrowser: skills.some((s) => s.name === EGO_SKILL_NAME),
+        egoInstalled: this.egoInstalled,
       };
     });
   }
@@ -132,6 +139,12 @@ export class Catalog {
     const gh = parseGithubSource(source);
     if (gh) {
       const staged = await stageGithubSkill(gh, this.o.download ?? defaultDownload, this.o.log);
+      try {
+        assertSkillName(staged.name);
+      } catch (e) {
+        await staged.cleanup();
+        throw e;
+      }
       return { ...staged, source: 'github', origin: githubOrigin(gh) };
     }
     return this.stageLocal(source);
@@ -147,27 +160,41 @@ export class Catalog {
     });
   }
 
-  commitSkill(staged: StagedSkill, o: { replace?: boolean } = {}): Promise<SkillView> {
+  async commitSkill(staged: StagedSkill, o: { replace?: boolean } = {}): Promise<SkillView> {
+    const { name } = staged;
+    assertSkillName(name);
+    const skillsDir = join(this.o.agentDir, 'skills');
+    await mkdir(skillsDir, { recursive: true, mode: 0o700 });
+    // The slow part happens here, outside the serialized step, so runs and other changes are not held up.
+    const fresh = join(skillsDir, `.tmp-${suffix()}`);
     let swap: SkillSwap | undefined;
-    return this.mutate(async (reg) => {
-      const { name } = staged;
-      assertName(name);
-      if (reg.skills[name] && !o.replace) throw new CatalogError(`Skill "${name}" already exists`, 'exists');
-      const entry = { enabled: true, source: staged.source, origin: staged.origin, installedAt: new Date().toISOString() };
-      swap = await this.placeSkillFolder(staged.dir, name, o.replace === true);
-      reg.skills[name] = entry;
-      return entry;
-    }).then(
-      async (entry) => {
-        // The new skill is already live; a stuck leftover must not turn that into a failure.
-        await swap?.discardOld().catch((e) => this.o.log.warn('could not remove replaced skill folder', { name: staged.name, error: errMessage(e) }));
-        return this.skillView(staged.name, entry);
-      },
-      async (e) => {
-        await swap?.rollback();
-        throw e;
-      },
-    );
+    try {
+      await (this.o.copyDir ?? copySkillDir)(staged.dir, fresh);
+      // A symlinked SKILL.md or root is skipped by the copy; refuse rather than install an empty skill.
+      if (!(await lstat(join(fresh, 'SKILL.md')).then((st) => st.isFile(), () => false))) {
+        throw new CatalogError('Skill folder has no regular SKILL.md file', 'bad_skill');
+      }
+      const entry = await this.mutate(
+        async (reg) => {
+          if (reg.skills[name] && !o.replace) throw new CatalogError(`Skill "${name}" already exists`, 'exists');
+          const entry = { enabled: true, source: staged.source, origin: staged.origin, installedAt: new Date().toISOString() };
+          swap = await this.placeSkillFolder(fresh, name, o.replace === true);
+          reg.skills[name] = entry;
+          return entry;
+        },
+        undefined,
+        // Inside the step, so a queued change never sees the half-undone folder.
+        async () => {
+          await swap?.rollback();
+        },
+      );
+      // The new skill is already live; a stuck leftover must not turn that into a failure.
+      await swap?.discardOld().catch((e) => this.o.log.warn('could not remove replaced skill folder', { name, error: errMessage(e) }));
+      return await this.skillView(name, entry);
+    } catch (e) {
+      await rm(fresh, { recursive: true, force: true }).catch(() => undefined);
+      throw e;
+    }
   }
 
   removeSkill(name: string): Promise<void> {
@@ -177,10 +204,7 @@ export class Catalog {
         const entry = reg.skills[name];
         if (!entry) throw new CatalogError(`Skill "${name}" not found`, 'not_found');
         delete reg.skills[name];
-        if (entry.source === 'ego') {
-          reg.egoDismissed = true;
-          this.rememberEgo(reg);
-        }
+        if (entry.source === 'ego') reg.egoDismissed = true;
         return entry;
       },
       // Runs inside the serialized step once the registry is saved. Renaming (not deleting) here frees the
@@ -190,7 +214,7 @@ export class Catalog {
         if (entry.source === 'ego') return;
         const moved = join(this.o.agentDir, 'skills', `.old-${suffix()}`);
         try {
-          await rename(this.skillDir(name), moved);
+          await rename(join(this.o.agentDir, 'skills', name), moved);
           aside = moved;
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -261,11 +285,23 @@ export class Catalog {
   }
 
   /** Load, change, save and notify as one step; a throw leaves the file and listeners untouched. */
-  private mutate<T>(fn: (reg: Registry) => T | Promise<T>, afterSave?: (result: T) => Promise<void>): Promise<T> {
+  private mutate<T>(
+    fn: (reg: Registry) => T | Promise<T>,
+    afterSave?: (result: T) => Promise<void>,
+    onFailure?: () => Promise<void>,
+  ): Promise<T> {
     return this.serialize(async () => {
       const reg = await this.load();
-      const result = await fn(reg);
-      await this.save(reg);
+      let result: T;
+      try {
+        result = await fn(reg);
+        await this.save(reg);
+      } catch (e) {
+        await onFailure?.().catch((err) => this.o.log.warn('could not undo a failed change', { error: errMessage(err) }));
+        throw e;
+      }
+      // Only a saved registry may change where skillDir() points.
+      this.rememberEgo(reg);
       await afterSave?.(result);
       this.notify();
       return result;
@@ -292,12 +328,23 @@ export class Catalog {
     }
   }
 
-  /** Adds the ego skill to the registry when it is installed and the user has not removed it. */
+  /**
+   * Adds the ego skill to the registry when it is installed and the user has not removed it, and learns
+   * whether ego lite is installed at all (for the "install it" hint). The PATH scan is repeated only while
+   * an entry could still be added.
+   */
   private async autoAddEgo(reg: Registry): Promise<void> {
+    if (reg.skills[EGO_SKILL_NAME]?.source === 'ego') {
+      this.egoChecked = true;
+      this.egoInstalled = true;
+      return;
+    }
+    const wouldAdd = !reg.skills[EGO_SKILL_NAME] && !reg.egoDismissed;
+    if (this.egoChecked && !wouldAdd) return;
     this.egoChecked = true;
-    if (reg.skills[EGO_SKILL_NAME] || reg.egoDismissed) return;
     const ego = await detectEgo(this.o.homeDir, this.o.pathEnv ?? process.env.PATH);
-    if (!ego) return;
+    this.egoInstalled = ego !== null;
+    if (!ego || !wouldAdd) return;
     reg.skills[EGO_SKILL_NAME] = { enabled: true, source: 'ego', origin: ego.dir, installedAt: new Date().toISOString() };
     this.rememberEgo(reg);
     await this.save(reg);
@@ -337,7 +384,8 @@ export class Catalog {
         () => false,
       );
       this.egoDirs = new Map();
-      this.o.log.warn('registry file unreadable, starting empty', { moved: moved ? broken : null, error: errMessage(e) });
+      // JSON.parse messages quote the file, which may hold secrets: only the error type is logged.
+      this.o.log.warn('registry file unreadable, starting empty', { moved: moved ? broken : null, errorName: e instanceof Error ? e.name : 'unknown' });
       return emptyRegistry();
     }
   }
@@ -375,42 +423,38 @@ export class Catalog {
   }
 
   private async stageLocal(source: string): Promise<StagedSkill> {
+    // ~/.claude/skills/<x> is often a symlink; the copy filter refuses a symlinked root, so resolve it first.
+    let dir: string;
     let text: string;
     try {
-      text = await readFile(join(source, 'SKILL.md'), 'utf8');
+      dir = await realpath(source);
+      text = await readFile(join(dir, 'SKILL.md'), 'utf8');
     } catch {
       throw new CatalogError(`"${source}" is not a skill folder (no SKILL.md)`, 'bad_skill');
     }
     const md = parseSkillMd(text);
-    assertName(md.name);
-    return { name: md.name, description: md.description, source: 'local', origin: source, dir: source, cleanup: async () => {} };
+    assertSkillName(md.name);
+    await assertWithinCaps(dir);
+    return { name: md.name, description: md.description, source: 'local', origin: source, dir, cleanup: async () => {} };
   }
 
   /**
-   * Copies into a sibling temp folder, then renames into place so a half-copied skill is never
-   * visible. With replace, the old folder moves aside first and is only deleted by discardOld().
+   * Moves the already copied folder into place. With replace, the old folder moves aside first and is only
+   * deleted by discardOld(). Only ever touches `<agentDir>/skills`: an ego skill lives in ego lite's own folder.
    */
-  private async placeSkillFolder(from: string, name: string, replace: boolean): Promise<SkillSwap> {
+  private async placeSkillFolder(fresh: string, name: string, replace: boolean): Promise<SkillSwap> {
     const skillsDir = join(this.o.agentDir, 'skills');
-    await mkdir(skillsDir, { recursive: true, mode: 0o700 });
-    const target = this.skillDir(name);
-    const fresh = join(skillsDir, `.tmp-${suffix()}`);
+    const target = join(skillsDir, name);
     const aside = join(skillsDir, `.old-${suffix()}`);
     let movedAside = false;
     try {
-      await cp(from, fresh, { recursive: true, filter: async (src) => !(await lstat(src)).isSymbolicLink() });
       if (await exists(target)) {
         if (!replace) throw new CatalogError(`Skill "${name}" already exists`, 'exists');
         await rename(target, aside);
         movedAside = true;
       }
-      // A symlinked SKILL.md or root is skipped by the copy; refuse rather than install an empty skill.
-      if (!(await exists(join(fresh, 'SKILL.md')))) {
-        throw new CatalogError('Skill folder has no regular SKILL.md file', 'bad_skill');
-      }
       await rename(fresh, target);
     } catch (e) {
-      await rm(fresh, { recursive: true, force: true });
       if (movedAside) await rename(aside, target).catch(() => undefined);
       throw e;
     }
@@ -423,6 +467,33 @@ export class Catalog {
       },
     };
   }
+}
+
+async function copySkillDir(from: string, to: string): Promise<void> {
+  await cp(from, to, { recursive: true, filter: async (src) => !(await lstat(src)).isSymbolicLink() });
+}
+
+/** Counts what the copy would take; symlinks are counted but not followed (the copy skips them). */
+async function assertWithinCaps(root: string): Promise<void> {
+  let entries = 0;
+  let bytes = 0;
+  const walk = async (dir: string): Promise<void> => {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      if (++entries > MAX_LOCAL_ENTRIES) throw new CatalogError(`Skill folder has more than ${MAX_LOCAL_ENTRIES} entries`, 'too_large');
+      const p = join(dir, e.name);
+      if (e.isDirectory()) await walk(p);
+      else if (e.isFile()) {
+        bytes += (await lstat(p)).size;
+        if (bytes > MAX_LOCAL_BYTES) throw new CatalogError('Skill folder is larger than 200 MB', 'too_large');
+      }
+    }
+  };
+  await walk(root);
+}
+
+function assertSkillName(name: string): void {
+  assertName(name);
+  if (RESERVED_SKILLS.has(name)) throw new CatalogError(`"${name}" is reserved`, 'reserved');
 }
 
 function assertName(name: string): void {

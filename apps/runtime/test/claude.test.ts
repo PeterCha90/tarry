@@ -130,8 +130,9 @@ describe('claudeQueryOptions', () => {
   });
 
   describe('registry capabilities', () => {
-    const q = (engines: Record<string, unknown>, capabilities?: RunCapabilities) =>
-      claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k', ...engines } }), { ...base, mcp: null, capabilities }, '/bin/claude', new AbortController());
+    const qOn = (platform: NodeJS.Platform, engines: Record<string, unknown>, capabilities?: RunCapabilities) =>
+      claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k', ...engines } }), { ...base, mcp: null, capabilities }, '/bin/claude', new AbortController(), platform);
+    const q = (engines: Record<string, unknown>, capabilities?: RunCapabilities) => qOn('linux', engines, capabilities);
     const caps = (over: Partial<RunCapabilities> = {}): RunCapabilities => ({ ...NO_CAPABILITIES, ...over });
 
     it('adds the skills plugin', () => {
@@ -206,8 +207,22 @@ describe('claudeQueryOptions', () => {
       expect(q({ allowWrites: false, claudePermissionMode: 'plan' }).permissionMode).toBe('plan');
     });
 
+    it('adds the sandbox only where the platform has one', () => {
+      for (const platform of ['darwin', 'linux'] as const) {
+        const o = qOn(platform, { allowWrites: true }, caps({ egoBrowser: true, egoInstalled: true }));
+        expect(o.sandbox).toMatchObject({ enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false });
+        expect(o.allowedTools).toContain('Bash(ego-browser *)');
+      }
+      const win = qOn('win32', { allowWrites: true }, caps({ egoBrowser: true, egoInstalled: true }));
+      expect(win).not.toHaveProperty('sandbox');
+      expect(win.permissionMode).toBe('acceptEdits');
+      expect(win.settings).toEqual({ autoMemoryEnabled: false, permissions: { blockWritesOutsideWorkingDirectories: true } });
+      expect(win.allowedTools ?? []).not.toContain('Bash(ego-browser *)');
+      expect((win.allowedTools ?? []).some((t) => t.startsWith('Bash'))).toBe(false);
+    });
+
     it('lets ego-browser reach the browser', () => {
-      const o = q({ allowWrites: true }, caps({ egoBrowser: true }));
+      const o = q({ allowWrites: true }, caps({ egoBrowser: true, egoInstalled: true }));
       expect(o.sandbox?.excludedCommands).toEqual(['ego-browser *']);
       expect(o.allowedTools).toContain('Bash(ego-browser *)');
       expect(o.env?.PATH?.split(delimiter).at(-1)).toBe(`${homedir()}/.local/bin`);

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CodexAdapter, CodexStreamParser, codexArgs } from '../src/engines/codex.js';
 import type { AdapterInput } from '../src/engines/types.js';
-import { codexConfigToml, codexSupports, linkCodexSkills, writeCodexConfig } from '../src/engines/codexConfig.js';
+import { codexSupports } from '../src/catalog/target.js';
+import { codexConfigToml, linkCodexSkills, writeCodexConfig } from '../src/engines/codexConfig.js';
 import { Catalog } from '../src/catalog/registry.js';
 import { nullLogger } from '../src/log.js';
 import { testConfig } from './helpers/config.js';
@@ -132,7 +133,7 @@ function runWith(capabilities: AdapterInput['capabilities'], over: Record<string
 
 describe('Codex registry capabilities', () => {
   it('writes registry MCP servers to CODEX_HOME, not argv', async () => {
-    const r = runWith({ pluginRoot: null, skills: [], mcpServers: { ha, fs }, egoBrowser: false });
+    const r = runWith({ pluginRoot: null, skills: [], mcpServers: { ha, fs }, egoBrowser: false, egoInstalled: false });
     await r.done;
     const toml = readFileSync(join(r.home, 'config.toml'), 'utf8');
     expect(toml).toContain('[mcp_servers.fs]');
@@ -148,7 +149,7 @@ describe('Codex registry capabilities', () => {
   });
 
   it('rewrites config.toml each run and treats missing capabilities as none', async () => {
-    const first = runWith({ pluginRoot: null, skills: [], mcpServers: { fs }, egoBrowser: false });
+    const first = runWith({ pluginRoot: null, skills: [], mcpServers: { fs }, egoBrowser: false, egoInstalled: false });
     await first.done;
     expect(readFileSync(join(first.home, 'config.toml'), 'utf8')).toContain('mcp_servers.fs');
     const again = new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'sk' }, stateDir: first.dir }));
@@ -161,7 +162,7 @@ describe('Codex registry capabilities', () => {
     expect(codexSupports(ha)).toBe(true);
     expect(codexSupports(fs)).toBe(true);
     expect(codexConfigToml({ sse, fs })).not.toContain('sse');
-    const r = runWith({ pluginRoot: null, skills: [], mcpServers: { sse, fs }, egoBrowser: false });
+    const r = runWith({ pluginRoot: null, skills: [], mcpServers: { sse, fs }, egoBrowser: false, egoInstalled: false });
     await r.done;
     expect(readFileSync(join(r.home, 'config.toml'), 'utf8')).not.toContain('mcp_servers.sse');
 
@@ -199,12 +200,16 @@ describe('Codex registry capabilities', () => {
   });
 
   it('adds ~/.local/bin to PATH for ego-browser', async () => {
-    const on = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: true });
+    const on = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: true, egoInstalled: true }, { allowWrites: true });
     await on.done;
     expect(on.rec().env.PATH.endsWith(join(homedir(), '.local', 'bin'))).toBe(true);
-    const off = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false });
+    const off = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false });
     await off.done;
     expect(off.rec().env.PATH).toBe(process.env.PATH);
+    // read-only runs get no extra PATH, as with the Claude engine
+    const readOnly = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: true, egoInstalled: true }, { allowWrites: false });
+    await readOnly.done;
+    expect(readOnly.rec().env.PATH).toBe(process.env.PATH);
   });
 
   it('writes the exact TOML for awkward header names and values', () => {

@@ -151,7 +151,7 @@ describe('OllamaAdapter with registry MCP servers', () => {
   const caps = {
     pluginRoot: null,
     skills: [],
-    egoBrowser: false,
+    egoBrowser: false, egoInstalled: false,
     mcpServers: { demo: { type: 'stdio' as const, command: process.execPath, args: [FIXTURE, `--marker=${MARKER}`] } },
   };
   const echoCall = JSON.stringify({

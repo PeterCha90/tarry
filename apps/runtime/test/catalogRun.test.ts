@@ -42,7 +42,7 @@ describe('Catalog.prepareRun', () => {
   it('no skills means no plugin root', async () => {
     await install('a');
     await cat.setEnabled('skill', 'a', false);
-    expect(await cat.prepareRun()).toMatchObject({ pluginRoot: null, skills: [], egoBrowser: false });
+    expect(await cat.prepareRun()).toMatchObject({ pluginRoot: null, skills: [], egoBrowser: false, egoInstalled: false });
   });
 
   it('passes enabled MCP servers with their secrets', async () => {
@@ -67,6 +67,22 @@ describe('Catalog.prepareRun', () => {
     await writeFile(join(ego, 'SKILL.md'), '---\nname: ego-browser\ndescription: Browser\n---\n');
     await writeFile(join(agentDir, 'registry.json'), JSON.stringify({ v: 1, skills: { 'ego-browser': { enabled: true, source: 'ego', origin: ego, installedAt: 'x' } }, mcp: {} }));
     expect((await cat.prepareRun()).egoBrowser).toBe(true);
+  });
+
+  it('reports ego lite as installed even while its skill is switched off', async () => {
+    const bin = await mkdtemp(join(tmpdir(), 'run-bin-'));
+    await writeFile(join(bin, 'ego-browser'), '#!/bin/sh\n');
+    await chmod(join(bin, 'ego-browser'), 0o755);
+    const egoDir = join(homeDir, '.local', 'share', 'ego', 'ego-skills');
+    await mkdir(egoDir, { recursive: true });
+    await writeFile(join(egoDir, 'SKILL.md'), '---\nname: ego-browser\ndescription: Browser\n---\n');
+    const fresh = new Catalog({ agentDir, homeDir, stateDir, log: nullLogger, pathEnv: bin });
+    await fresh.list();
+    await fresh.setEnabled('skill', 'ego-browser', false);
+    expect(await fresh.prepareRun()).toMatchObject({ egoBrowser: false, egoInstalled: true });
+    const removed = new Catalog({ agentDir, homeDir, stateDir, log: nullLogger, pathEnv: bin });
+    await removed.removeSkill('ego-browser');
+    expect(await new Catalog({ agentDir, homeDir, stateDir, log: nullLogger, pathEnv: bin }).prepareRun()).toMatchObject({ egoBrowser: false, egoInstalled: true });
   });
 
   it('keeps a root an earlier run may still be using', async () => {

@@ -1,58 +1,25 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Language, McpServerSpec, McpType } from '@tarry/shared';
 import { rt } from '../i18n.js';
+import { classifyMcpFailure, mcpTransport } from './mcpClient.js';
 
 export type McpCheck = { ok: true; tools: number } | { ok: false; reason: string };
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
-/**
- * The reason is one of a few fixed codes, never text from the SDK, the OS or the remote server: those can
- * carry tokens, URLs or paths that must not reach the chat.
- */
-const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE']);
-const CONNECTION_CLOSED = -32000;
-
-function codeOf(e: unknown): string | number | undefined {
-  const c = (e as { code?: unknown } | null)?.code;
-  return typeof c === 'string' || typeof c === 'number' ? c : undefined;
-}
-
+/** The reason is one of a few fixed codes; the kinds come from the shared classification. */
 function classify(e: unknown): string {
-  if (e instanceof UnauthorizedError) return 'http_401';
-  const code = codeOf(e);
-  if (code === 'ENOENT') return 'not_found';
-  if (code === 'EACCES' || code === 'EPERM') return 'not_allowed';
-  if (typeof code === 'number') {
-    if (code >= 100 && code <= 599) return `http_${code}`;
-    if (code === CONNECTION_CLOSED) return 'exited';
+  const f = classifyMcpFailure(e);
+  switch (f.kind) {
+    case 'unauthorized':
+      return 'http_401';
+    case 'http':
+      return `http_${f.status}`;
+    default:
+      return f.kind;
   }
-  const causeCode = codeOf((e as { cause?: unknown } | null)?.cause);
-  for (const c of [code, causeCode]) {
-    if (typeof c !== 'string') continue;
-    if (NETWORK_CODES.has(c) || c.startsWith('ERR_TLS') || c.startsWith('CERT_') || c.startsWith('UNABLE_TO_') || c.startsWith('ERR_SSL')) return 'unreachable';
-  }
-  if (e instanceof TypeError && /fetch failed/i.test(e.message)) return 'unreachable';
-  return 'failed';
-}
-
-function transportFor(spec: McpServerSpec): Transport {
-  if (spec.type === 'stdio') {
-    return new StdioClientTransport({
-      command: spec.command,
-      ...(spec.args ? { args: spec.args } : {}),
-      ...(spec.env ? { env: spec.env } : {}),
-      stderr: 'ignore',
-    });
-  }
-  const init = spec.headers ? { requestInit: { headers: spec.headers } } : {};
-  const url = new URL(spec.url);
-  return spec.type === 'sse' ? new SSEClientTransport(url, init) : new StreamableHTTPClientTransport(url, init);
 }
 
 /** Connects, lists the tools and disconnects. Never throws: a failure becomes `{ ok: false, reason: <code> }`. */
@@ -64,7 +31,7 @@ export async function checkMcpServer(spec: McpServerSpec, timeoutMs: number = DE
   let answered = false;
   try {
     if (signal?.aborted) return { ok: false, reason: 'failed' };
-    transport = transportFor(spec);
+    transport = mcpTransport(spec);
     const work = (async (): Promise<McpCheck> => {
       await client.connect(transport!);
       const { tools } = await client.listTools();

@@ -11,6 +11,12 @@ import { parseSkillMd } from './skillmd.js';
  */
 const MAX_BODY_CHARS = 32_000;
 
+/** A cut inside a surrogate pair would leave a lone half, which is not valid text. */
+function clipBody(text: string): string {
+  const cut = text.slice(0, MAX_BODY_CHARS);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
 export async function expandSkillCommand(text: string, caps: RunCapabilities, engine: Engine, lang: Language): Promise<string> {
   const cmd = parseSlashCommand(text);
   if (!cmd) return text;
@@ -21,7 +27,7 @@ export async function expandSkillCommand(text: string, caps: RunCapabilities, en
   if (engine === 'codex') return rt(lang, 'skillRunCodex', params).trimEnd();
   try {
     const full = parseSkillMd(await readFile(join(skill.dir, 'SKILL.md'), 'utf8')).body;
-    const body = full.length > MAX_BODY_CHARS ? `${full.slice(0, MAX_BODY_CHARS)}\n${rt(lang, 'skillBodyClipped')}` : full;
+    const body = full.length > MAX_BODY_CHARS ? `${clipBody(full)}\n${rt(lang, 'skillBodyClipped')}` : full;
     return rt(lang, cmd.rest ? 'skillRunOllama' : 'skillRunOllamaBare', { ...params, body });
   } catch {
     return text;

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpServerSpec } from '@tarry/shared';
 import type { Logger } from '../src/log.js';
-import { connectOllamaMcp, type OllamaMcpBridge } from '../src/engines/ollamaMcp.js';
+import { connectOllamaMcp, exposedName, type OllamaMcpBridge } from '../src/engines/ollamaMcp.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/mcp-tools-server.mjs', import.meta.url));
 const echo = (extra: string[] = [], env?: Record<string, string>): McpServerSpec => ({
@@ -206,5 +206,20 @@ describe('keeping the tool list small', () => {
     expect(new Set(names).size).toBe(2);
     for (const n of names) expect(n.length).toBeLessThanOrEqual(64);
     expect(await b.call(names[0]!, { text: 'ok' })).toBe('echo: ok');
+  });
+});
+
+describe('exposedName', () => {
+  it('reduces a tool name to safe characters and keeps it unique', () => {
+    const taken = new Set<string>();
+    const weird = exposedName('demo', 'weird name/§', taken)!;
+    expect(weird).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    expect(weird).toMatch(/^mcp__demo__weird_name__/);
+    taken.add(weird);
+    const plain = exposedName('demo', 'weird_name__', taken)!;
+    expect(plain).toBe('mcp__demo__weird_name__');
+    expect(plain).not.toBe(weird);
+    expect(exposedName('demo', 'echo', new Set())).toBe('mcp__demo__echo');
+    expect(exposedName('demo', 'x'.repeat(100), new Set())).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 });

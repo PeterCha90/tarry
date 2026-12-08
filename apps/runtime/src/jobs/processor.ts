@@ -553,7 +553,7 @@ export class JobProcessor {
       memoryEnabled: useMemory,
       lang: a.lang,
       ...(a.engine === 'ollama' ? { skills: capabilities.skills } : {}),
-      egoHint: !capabilities.egoBrowser && a.v.deviceId === this.d.deviceId,
+      egoHint: !capabilities.egoInstalled && a.v.deviceId === this.d.deviceId,
     });
     // the name and the clock also ride with the message: a resumed session never sees a new system prompt
     const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });

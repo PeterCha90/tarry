@@ -8,11 +8,15 @@ import { expandSkillCommand } from '../src/catalog/invoke.js';
 const dir = mkdtempSync(join(tmpdir(), 'tarry-invoke-'));
 mkdirSync(join(dir, 'pdf'));
 writeFileSync(join(dir, 'pdf', 'SKILL.md'), '---\nname: pdf\ndescription: PDFs\n---\n\nRead the file first.\n');
-const caps: RunCapabilities = { pluginRoot: '/p', skills: [{ name: 'pdf', description: 'PDFs', dir: join(dir, 'pdf') }], mcpServers: {}, egoBrowser: false };
+const caps: RunCapabilities = { pluginRoot: '/p', skills: [{ name: 'pdf', description: 'PDFs', dir: join(dir, 'pdf') }], mcpServers: {}, egoBrowser: false, egoInstalled: false };
 
 mkdirSync(join(dir, 'big'));
 writeFileSync(join(dir, 'big', 'SKILL.md'), `---\nname: big\ndescription: B\n---\n\n${'x'.repeat(40_000)}`);
 const bigCaps: RunCapabilities = { ...caps, skills: [{ name: 'big', description: 'B', dir: join(dir, 'big') }] };
+
+mkdirSync(join(dir, 'emoji'));
+writeFileSync(join(dir, 'emoji', 'SKILL.md'), `---\nname: emoji\ndescription: E\n---\n\n${'x'.repeat(31_999)}😀${'y'.repeat(100)}`);
+const emojiCaps: RunCapabilities = { ...caps, skills: [{ name: 'emoji', description: 'E', dir: join(dir, 'emoji') }] };
 
 describe('expandSkillCommand', () => {
   it('rewrites per engine', async () => {
@@ -37,5 +41,11 @@ describe('expandSkillCommand', () => {
     expect(out).toContain('x'.repeat(32_000) + '\n(skill instructions cut here');
     expect(out).not.toContain('x'.repeat(32_001));
     expect(out.endsWith('Request:\ngo')).toBe(true);
+  });
+
+  it('does not split a surrogate pair when it clips', async () => {
+    const out = await expandSkillCommand('/emoji go', emojiCaps, 'ollama', 'en');
+    expect(out).toContain('x'.repeat(31_999) + '\n(skill instructions cut here');
+    expect(out).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 });

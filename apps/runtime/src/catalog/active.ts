@@ -19,9 +19,11 @@ export interface RunCapabilities {
   mcpServers: Record<string, McpServerSpec>;
   /** ego-browser is enabled and not missing */
   egoBrowser: boolean;
+  /** ego lite is installed on this PC, whether or not the skill is enabled */
+  egoInstalled: boolean;
 }
 
-export const NO_CAPABILITIES: RunCapabilities = { pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false };
+export const NO_CAPABILITIES: RunCapabilities = { pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false };
 
 const PLUGIN_NAME = 'tarry-skills';
 
