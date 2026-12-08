@@ -27,3 +27,9 @@ export function toolStepsView(m: Pick<ChatMessage, 'toolCalls' | 'content' | 'st
   const mode = total === 0 ? 'none' : hasText || finished ? 'accordion' : 'live';
   return { total, errors, label, latest, mode, defaultOpen: mode === 'accordion' && !hasText && errors > 0 };
 }
+
+/** The step to show while working: the latest running one, else the latest one. */
+export function latestStep(calls: ToolCallSummary[]): ToolCallSummary | null {
+  for (let i = calls.length - 1; i >= 0; i--) if (calls[i]!.status === 'running') return calls[i]!;
+  return calls.length > 0 ? calls[calls.length - 1]! : null;
+}

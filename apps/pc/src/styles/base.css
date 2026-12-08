@@ -172,6 +172,16 @@ a { color: var(--c-primary); }
 /* ---- page ---- */
 .page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .page-scroll { flex: 1; overflow: auto; padding: 4px 32px 32px; }
+/* Page titles use Jua (배달의민족 주아체): a 38 KB subset holding only the glyphs our titles need
+   (scripts/build-title-font.py). Jua has one weight, so the title must not ask for a synthetic bold. */
+@font-face {
+  font-family: 'Tarry Title';
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+  src: url('../assets/fonts/TarryTitle.woff2') format('woff2');
+}
+.page-head h1 { font-family: 'Tarry Title', var(--font-sans); font-weight: 400; letter-spacing: 0; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 32px 14px; } /* the shell already leaves --titlebar-h above */
 .page-actions { display: flex; gap: 8px; align-items: center; }
 .toolbar { display: flex; align-items: center; gap: 12px; padding: 0 32px 14px; flex-wrap: wrap; }

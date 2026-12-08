@@ -17,7 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import type { Tone } from '@tarry/shared/tokens';
 import { useTheme } from '@/theme';
-import { sans } from '@/theme/fonts';
+import { sans, titleFont } from '@/theme/fonts';
 import { haptic } from '@/native/haptics';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -250,7 +250,7 @@ export function ScreenHeader({ title, subtitle, right, left }: { title: string; 
     <View style={[styles.header, { paddingHorizontal: t.spacing.lg }]}>
       {left}
       <View style={{ flex: 1 }}>
-        <AppText variant="h2" accessibilityRole="header">
+        <AppText variant="h2" accessibilityRole="header" style={{ fontFamily: titleFont(title) }}>
           {title}
         </AppText>
         {subtitle ? (

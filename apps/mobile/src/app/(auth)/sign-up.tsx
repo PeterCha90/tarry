@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useTr } from '@/i18n';
 import { useAuth } from '@/data/hooks';
 import { AuthShell } from '@/features/auth/AuthShell';
+import { SocialSignIn } from '@/features/auth/SocialSignIn';
 import { AppText, Button, TextField } from '@/ui/primitives';
 import { haptic } from '@/native/haptics';
 
@@ -87,6 +88,7 @@ export default function SignUp() {
         testID="confirm-input"
       />
       <Button label={tr('auth.signUpAndGetCode')} onPress={submit} loading={busy} disabled={!email || !password || !confirm} testID="sign-up-button" />
+      <SocialSignIn />
     </AuthShell>
   );
 }

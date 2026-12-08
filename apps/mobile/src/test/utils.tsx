@@ -3,6 +3,7 @@ import { render } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { createMockPorts, type MockOptions } from '@/data/mock';
 import { TarryDataProvider } from '@/data/hooks';
+import type { TarryPorts } from '@/data/ports';
 import { ThemeProvider } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
 import { resetAppState } from '@/state/app';
@@ -24,9 +25,11 @@ export function setMockParams(params: Record<string, string>) {
 }
 
 /** Renders a screen inside theme + toast + the in-memory data adapter (no timers by default). */
-export async function renderScreen(ui: ReactElement, options: MockOptions = {}) {
+export async function renderScreen(ui: ReactElement, options: MockOptions = {}, prepare?: (ports: TarryPorts) => void) {
   resetAppState();
   const mock = createMockPorts({ signedIn: true, streamDelayMs: 0, latencyMs: 0, ...options });
+  // screens pick port methods up when they render, so a test that replaces one has to do it before that
+  prepare?.(mock.ports);
   const utils = await render(
     <GestureHandlerRootView>
       <ThemeProvider>

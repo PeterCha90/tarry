@@ -72,6 +72,7 @@ function RootNavigator() {
           <Stack.Screen name="event-edit" options={{ presentation: 'modal' }} />
           <Stack.Screen name="memory" />
           <Stack.Screen name="devices" />
+          <Stack.Screen name="support" />
           <Stack.Screen name="profile" />
           <Stack.Screen name="reminder-settings" />
           <Stack.Screen name="force-release" />

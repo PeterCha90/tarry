@@ -14,7 +14,8 @@ type Setter = (calendarId: string, value: boolean) => Promise<Result>;
 /**
  * Show or hide whole calendars from the Calendar tab. Hiding is view-only (`hidden`): the calendar keeps syncing,
  * so both directions are instant. Checking a calendar that is not synced at all (`selected` off) also turns its
- * sync on; its events then arrive from Google a moment later. The primary calendar always stays visible.
+ * sync on; its events then arrive from Google a moment later. The person's own (primary) calendar can be hidden
+ * like any other; only its sync cannot be turned off (Settings).
  */
 export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, setSelected }: { visible: boolean; onClose: () => void; calendars: GoogleCalendar[]; setHidden: Setter; setSelected: Setter }) {
   const t = useTheme();
@@ -41,15 +42,13 @@ export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, se
         {calendars.map((c) => {
           const color = c.color ?? t.colors.primary;
           const shown = isCalendarShown(c);
-          const locked = c.is_primary;
           return (
             <PressableScale
               key={c.calendar_id}
               testID={`calendar-filter-${c.calendar_id}`}
               accessibilityRole="checkbox"
               accessibilityLabel={c.is_primary ? tr('calendar.myCalendar') : c.summary}
-              accessibilityState={{ checked: shown, disabled: locked }}
-              disabled={locked}
+              accessibilityState={{ checked: shown }}
               onPress={() => void toggle(c)}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 4 }}
             >
@@ -63,21 +62,13 @@ export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, se
                   backgroundColor: shown ? color : 'transparent',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  opacity: locked ? 0.5 : 1,
                 }}
               >
                 {shown ? <Icon name="checkmark" size={15} color="#FFFFFF" /> : null}
               </View>
-              <View style={{ flex: 1 }}>
-                <AppText weight="medium" numberOfLines={1}>
-                  {c.is_primary ? tr('calendar.myCalendar') : c.summary}
-                </AppText>
-                {locked ? (
-                  <AppText variant="caption" tone="muted">
-                    {tr('calendar.primaryAlways')}
-                  </AppText>
-                ) : null}
-              </View>
+              <AppText weight="medium" numberOfLines={1} style={{ flex: 1 }}>
+                {c.is_primary ? tr('calendar.myCalendar') : c.summary}
+              </AppText>
             </PressableScale>
           );
         })}

@@ -77,6 +77,18 @@ export interface ClientContext {
   languageStore: LanguageStore;
   /** Device language tags (navigator / expo-localization), best first. */
   deviceLocales(): readonly string[];
+  /** Plumbing of `auth.startOAuth` (Google / Apple). Absent when the client was built without a project URL. */
+  oauth?: OAuthSupport;
+}
+
+export interface OAuthSupport {
+  /**
+   * A throwaway auth client on the PKCE flow. Its code verifier lives in memory only, so a sign-in in flight never
+   * touches the saved session (the main client stays on the implicit flow that the email links need).
+   */
+  createFlowClient(): Pick<TarryDb, 'auth'>;
+  /** Whether the project has this provider switched on. `null` when that could not be read. */
+  providerEnabled(provider: string): Promise<boolean | null>;
 }
 
 export type Unsubscribe = () => void;

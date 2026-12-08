@@ -24,8 +24,9 @@ import {
   type SharedState,
   type Subscription,
 } from '@tarry/shared';
-import { buildChatItems, deriveQueueState, type ChatItem, type MemoryPage } from '@tarry/client';
-import { defaultAgentName, t as tr } from '../../i18n';
+import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type MemoryPage, type OAuthProvider } from '@tarry/client';
+import { OAuthTimeoutError, createProviderSignIn } from './oauthCallback';
+import { currentLanguage, defaultAgentName, t as tr } from '../../i18n';
 import type { NativeApi } from '../../native/bridge';
 import type {
   AttachmentRef,
@@ -788,6 +789,17 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   };
 
   // ---- auth / core / devices ports ----------------------------------------------------
+  // only the newest provider sign-in may complete (its PKCE proof lives in memory); an older wait ends as cancelled
+  const signInWithProviderImpl = createProviderSignIn<OAuthProvider>({
+    startOAuth: (provider, o) => sdk.auth.startOAuth(provider, o),
+    openExternal: (url) => nativeRaw.openExternal(url),
+    subscribe: (cb) => nativeRaw.onNewDeepLink(cb),
+    mapError: (e) => {
+      if (e instanceof OAuthTimeoutError) return new Error(tr('live.oauthIncomplete'));
+      if (e instanceof TarryError) return e.code === 'oauth_cancelled' ? 'cancelled' : new Error(describeError(e, currentLanguage()));
+      return e instanceof Error ? e : new Error(String(e));
+    },
+  });
   const auth: TarryClient['auth'] = {
     ...authStore,
     async signInWithPassword(email, password) {
@@ -810,6 +822,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         });
       }
     },
+    signInWithProvider: signInWithProviderImpl,
     async signOut() {
       await runtime.stop().catch(() => undefined);
       services.stop().catch(() => undefined);

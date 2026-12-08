@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { FloatingAgent } from '../../components/FloatingAgent';
@@ -6,6 +6,8 @@ import { Banner, IconButton, errMessage, useToast } from '../../components/ui';
 import { useChat, useConversations, useCoreStatus, useProfile } from '../../data/hooks';
 import { useTarryClient } from '../../data/provider';
 import { defaultAgentName } from '../../i18n';
+import { describeActivity } from '../../lib/agentActivity';
+import { useSteadyActivity } from '../../lib/useSteadyActivity';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { useColumnWidth } from '../../lib/useColumnWidth';
 import { ResizeHandle } from '../../components/ResizeHandle';
@@ -80,7 +82,7 @@ export function ChatScreen() {
 }
 
 function ChatPane({ conversationId }: { conversationId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const core = useCoreStatus();
   const { profile } = useProfile();
   const chat = useChat(conversationId);
@@ -90,6 +92,9 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   const agentName = profile?.agent.name ?? defaultAgentName();
   const offline = !core.coreOnline && !isNotes;
+  // what the avatar is doing (prop, gaze, status pill); the notes pad has no agent, so nothing
+  const doing = useMemo(() => (isNotes ? null : describeActivity(chat.messages)), [isNotes, chat.messages, i18n.language]);
+  const activity = useSteadyActivity(doing);
   const toast = useToast();
   // A failed send must be visible: the composer clears itself right away.
   const send = (input: Parameters<typeof chat.send>[0]): Promise<boolean> =>
@@ -134,7 +139,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (
-          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} />
+          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} activity={activity} />
         )}
       </div>
 

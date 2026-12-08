@@ -15,7 +15,7 @@ export function useStore<T>(store: Store<T>): T {
 export function useAuth() {
   const { auth } = usePorts();
   const state = useStore(auth.state);
-  return { ...state, signInWithPassword: auth.signInWithPassword, signUp: auth.signUp, requestEmailOtp: auth.requestEmailOtp, verifyEmailOtp: auth.verifyEmailOtp, handleAuthCallbackUrl: auth.handleAuthCallbackUrl, signOut: auth.signOut };
+  return { ...state, signInWithPassword: auth.signInWithPassword, signUp: auth.signUp, requestEmailOtp: auth.requestEmailOtp, verifyEmailOtp: auth.verifyEmailOtp, signInWithProvider: auth.signInWithProvider, handleAuthCallbackUrl: auth.handleAuthCallbackUrl, signOut: auth.signOut };
 }
 
 export function useTodos() {
@@ -113,4 +113,10 @@ export function useReminders() {
 export function useSubscription() {
   const { subscription } = usePorts();
   return useStore(subscription.state);
+}
+
+export function useSupport() {
+  const { support } = usePorts();
+  const state = useStore(support.state);
+  return { ...state, load: support.load, buy: support.buy, release: support.release };
 }

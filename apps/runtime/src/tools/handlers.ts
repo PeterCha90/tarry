@@ -295,7 +295,7 @@ const listEvents = defineTool({
 const saveBookmarkTool = defineTool({
   name: 'save_bookmark',
   description:
-    '링크를 북마크로 저장한다. 제목/설명/썸네일은 자동으로 가져온다. category는 "개발 > React"처럼 짧게(40자 이내); 없으면 "미분류".',
+    '링크를 북마크로 저장한다. 사용자가 저장/북마크/기억을 부탁했거나 나중에 보겠다고 했을 때만 쓴다(링크에 대한 질문에는 쓰지 않는다). 제목/설명/썸네일은 자동으로 가져온다. category는 "개발 > React"처럼 짧게(40자 이내); 없으면 "미분류".',
   schema: z.object({
     url: z.url({ protocol: /^https?$/ }),
     title: z.string().trim().min(1).max(300).optional(),

@@ -6,6 +6,7 @@ import { agentName, useTr } from '@/i18n';
 import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
 import { useActiveConversationId } from '@/state/app';
 import { useTheme } from '@/theme';
+import { titleFont } from '@/theme/fonts';
 import { AppText, Banner, Chip, Icon, IconButton, Screen } from '@/ui/primitives';
 import { AGENT_RING, AGENT_SIZE, FloatingAgent } from '@/ui/FloatingAgent';
 import { describeActivity } from '@/lib/agentActivity';
@@ -49,6 +50,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const onTouch = (e: GestureResponderEvent) => gaze.set({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
 
   const agentLabel = agentName(agent.name);
+  const chatTitle = isNotes ? tr('chat.notes') : agentLabel;
   const identity: AgentIdentity = useMemo(() => ({ name: agentLabel, presetId: agent.preset_id }), [agent.preset_id, agentLabel]);
   // what the agent is doing right now: drives the prop inside the avatar and the short line under it
   const activity = useSteadyActivity(useMemo(() => (isNotes ? null : describeActivity(chat.messages)), [chat.messages, isNotes]));
@@ -86,8 +88,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
         ) : null}
         <View style={{ flex: 1 }}>
           {/* the agent's name stops short of the avatar in the middle of the row */}
-          <AppText variant="h4" numberOfLines={1} testID="chat-title" style={isNotes ? undefined : { maxWidth: '50%', paddingRight: AGENT_FULL / 2 - 8 }}>
-            {isNotes ? tr('chat.notes') : agentLabel}
+          <AppText variant="h4" numberOfLines={1} testID="chat-title" style={[{ fontFamily: titleFont(chatTitle) }, isNotes ? undefined : { maxWidth: '50%', paddingRight: AGENT_FULL / 2 - 8 }]}>
+            {chatTitle}
           </AppText>
           {isNotes ? (
             <AppText variant="caption" tone="muted" testID="notes-subtitle">

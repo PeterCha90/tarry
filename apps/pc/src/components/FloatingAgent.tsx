@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_DOG_ID, dogById } from '../assets/dogs';
+import type { AgentActivity } from '../lib/agentActivity';
 import { blinkScale, easeToward, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward, type Point } from '../lib/agentEyes';
+import { AgentProp } from './AgentProps';
 
 interface Props {
   name: string;
@@ -9,6 +11,8 @@ interface Props {
   imageUrl?: string | null;
   /** Displayed diameter in px */
   size?: number;
+  /** What the agent is doing right now (already held steady). Set: a prop animates, the pupils follow a script, a status pill shows. */
+  activity?: AgentActivity | null;
 }
 
 const EASE_MS = 90;
@@ -17,7 +21,7 @@ const EASE_MS = 90;
  * The agent's face, floating at the top centre of the chat pane. Pupils are drawn on top of the
  * eye-less portrait and follow the pointer (no React re-render per frame: the loop writes styles).
  */
-export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
+export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = null }: Props) {
   const dog = dogById(presetId) ?? dogById(DEFAULT_DOG_ID);
   const eyes = !imageUrl && dog?.baseSrc && dog.eyes ? dog.eyes : null;
   const src = imageUrl || (eyes ? dog!.baseSrc : dog?.src) || '';
@@ -25,6 +29,14 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
   const photoRef = useRef<HTMLDivElement>(null);
   const pupilRefs = useRef<(HTMLSpanElement | null)[]>([null, null]);
   const [bouncing, setBouncing] = useState(false);
+  // while a script owns the pupils the pointer is ignored; the loop reads this and is nudged when it flips
+  const working = activity !== null;
+  const workingRef = useRef(working);
+  const kickRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    workingRef.current = working;
+    kickRef.current();
+  }, [working]);
   useEffect(() => {
     const body = bodyRef.current;
     if (!body || typeof window === 'undefined') return;
@@ -50,6 +62,7 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
       const tau = reduce() ? 0 : EASE_MS;
       const rect = body.getBoundingClientRect();
       const local = body.offsetWidth || size;
+      const target = workingRef.current ? null : pointer;
       let moving = false;
 
       if (eyes) {
@@ -59,7 +72,7 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
           const el = pupilRefs.current[i];
           if (!el) return;
           const centre = { x: rect.left + eye.cx * rect.width, y: rect.top + eye.cy * rect.height };
-          const t = pupilShiftPx(centre, pointer, eye.r * local);
+          const t = pupilShiftPx(centre, target, eye.r * local);
           const c = pupils[i]!;
           const nx = easeToward(c.x, t.x, dt, tau);
           const ny = easeToward(c.y, t.y, dt, tau);
@@ -69,7 +82,7 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
           el.style.transform = `translate3d(${nx.toFixed(2)}px, ${ny.toFixed(2)}px, 0) scaleY(${blink.toFixed(3)})`;
         });
       } else if (photoRef.current) {
-        const t = reduce() ? tiltToward(rect, null) : tiltToward({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, pointer);
+        const t = reduce() ? tiltToward(rect, null) : tiltToward({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, target);
         const tauTilt = tau ? tau * 2 : 0;
         tilt.rotX = easeToward(tilt.rotX, t.rotX, dt, tauTilt);
         tilt.rotY = easeToward(tilt.rotY, t.rotY, dt, tauTilt);
@@ -85,6 +98,8 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
     const kick = () => {
       if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
     };
+
+    kickRef.current = kick;
 
     const onMove = (e: PointerEvent) => {
       pointer = { x: e.clientX, y: e.clientY };
@@ -124,14 +139,15 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
       document.documentElement.removeEventListener('mouseleave', onLeave);
       window.removeEventListener('blur', onLeave);
       document.removeEventListener('visibilitychange', onVisibility);
+      kickRef.current = () => {};
       window.clearTimeout(blinkTimer);
       if (raf) cancelAnimationFrame(raf);
     };
   }, [eyes, size]);
 
   return (
-    <div className="floating-agent" role="img" aria-label={name}>
-      <div className="fa-bob">
+    <div className="floating-agent">
+      <div className="fa-bob" role="img" aria-label={name}>
         <div
           ref={bodyRef}
           className={`fa-body${bouncing ? ' is-bouncing' : ''}`}
@@ -145,20 +161,36 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76 }: Props) {
             <img src={src} alt="" aria-hidden="true" draggable={false} width={size} height={size} />
             {eyes?.map((eye, i) => {
               const b = pupilBox(eye);
+              // outer: where the eye is, plus the scripted gaze (CSS); inner: pointer following and blinking (rAF)
               return (
                 <span
                   key={i}
-                  ref={(el) => {
-                    pupilRefs.current[i] = el;
-                  }}
-                  className="fa-pupil"
+                  className={`fa-eye${activity ? ` fa-gaze-${activity.kind}` : ''}`}
                   aria-hidden="true"
-                  style={{ left: `${b.left}%`, top: `${b.top}%`, width: `${b.width}%`, background: dog!.eyeColor }}
-                />
+                  style={{ left: `${b.left}%`, top: `${b.top}%`, width: `${b.width}%` }}
+                >
+                  <span
+                    ref={(el) => {
+                      pupilRefs.current[i] = el;
+                    }}
+                    className="fa-pupil"
+                    style={{ background: dog!.eyeColor }}
+                  />
+                </span>
               );
             })}
           </div>
+          {activity ? <AgentProp key={activity.kind} kind={activity.kind} /> : null}
         </div>
+      </div>
+      {/* the live region stays mounted so screen readers announce each change of label */}
+      <div className="fa-status-region" role="status" aria-live="polite">
+        {activity ? (
+          <span className="fa-status">
+            <span className="spinner fa-status-spinner" aria-hidden="true" />
+            <span className="fa-status-text">{activity.label}</span>
+          </span>
+        ) : null}
       </div>
     </div>
   );

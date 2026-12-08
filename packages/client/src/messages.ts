@@ -61,6 +61,7 @@ const MESSAGES = {
     en: 'Too many attempts. Please try again in a moment',
   },
   e_timeout: { ko: '응답이 늦어지고 있어요', en: 'This is taking longer than expected' },
+  e_provider_disabled: { ko: '이 로그인 방법은 아직 준비 중이에요', en: 'This sign-in method is not available yet' },
   e_file_too_large: { ko: '파일은 100MB까지 보낼 수 있어요', en: 'Files can be up to 100 MB' },
   e_unknown: {
     ko: '문제가 생겼어요. 잠시 후 다시 시도해 주세요',

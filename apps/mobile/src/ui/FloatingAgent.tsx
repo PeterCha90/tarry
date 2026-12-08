@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ComponentRef } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { cancelAnimation, Easing, FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { dogArtById } from '@/assets/dogArt';
@@ -213,7 +213,8 @@ export function FloatingAgent({ name, presetId, gaze, activity, top = 6, size = 
         layout={LinearTransition.duration(160)}
         style={[styles.pill, { backgroundColor: t.colors.surface, borderColor: t.colors.border, borderRadius: t.radius.full, shadowColor: '#2A2622' }]}
       >
-        <AppText variant="caption" weight="semibold" numberOfLines={1}>
+        <ActivityIndicator testID="agent-status-spinner" size="small" color={t.colors.primary} style={styles.spinner} />
+        <AppText variant="caption" weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }}>
           {activity.label}
         </AppText>
       </Animated.View>
@@ -225,6 +226,8 @@ export function FloatingAgent({ name, presetId, gaze, activity, top = 6, size = 
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   // tucked up over the bottom edge of the circle, like a name tag
-  pill: { marginTop: -10, paddingHorizontal: 11, paddingVertical: 4, borderWidth: StyleSheet.hairlineWidth, maxWidth: '70%', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  // the small system spinner is 20pt: scaled down to sit in front of the caption
+  spinner: { width: 12, height: 12, transform: [{ scale: 0.6 }] },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -10, paddingHorizontal: 11, paddingVertical: 4, borderWidth: StyleSheet.hairlineWidth, maxWidth: '70%', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   ring: { shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 6 },
 });

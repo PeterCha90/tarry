@@ -44,6 +44,33 @@ describe('auth', () => {
     expect(await screen.findByText('이메일 또는 비밀번호가 맞지 않아요')).toBeTruthy();
   });
 
+  it('offers Google and Apple sign-in, and signs in through the one pressed', async () => {
+    let spy!: jest.SpyInstance;
+    const { ports } = await renderScreen(<SignIn />, { signedIn: false }, (p) => (spy = jest.spyOn(p.auth, 'signInWithProvider')));
+    expect(screen.getByText('Google로 계속하기')).toBeTruthy();
+    expect(screen.getByText('Apple로 계속하기')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('sign-in-apple'));
+    await waitFor(() => expect(ports.auth.state.getSnapshot().status).toBe('signedIn'));
+    expect(spy).toHaveBeenCalledWith('apple');
+  });
+
+  it('a provider sign-in the person backed out of shows nothing; a failed one shows why', async () => {
+    const answers = [
+      { ok: true as const, value: { cancelled: true } },
+      { ok: false as const, error: '이 로그인 방법은 아직 준비 중이에요' },
+    ];
+    const { ports } = await renderScreen(<SignIn />, { signedIn: false }, (p) => {
+      p.auth.signInWithProvider = jest.fn(async () => answers.shift()!);
+    });
+    await fireEvent.press(screen.getByTestId('sign-in-google'));
+    await waitFor(() => expect(screen.getByTestId('sign-in-google').props.accessibilityState?.disabled).toBe(false));
+    expect(screen.queryByTestId('social-sign-in-error')).toBeNull();
+    expect(ports.auth.state.getSnapshot().status).toBe('signedOut');
+
+    await fireEvent.press(screen.getByTestId('sign-in-google'));
+    expect(await screen.findByText('이 로그인 방법은 아직 준비 중이에요')).toBeTruthy();
+  });
+
   it('verifies the OTP automatically at 6 digits', async () => {
     setMockParams({ email: 'me@example.com', signup: '1' });
     const { ports } = await renderScreen(<Otp />, { signedIn: false });
@@ -347,17 +374,29 @@ describe('google calendars (multi-calendar)', () => {
     await waitFor(() => expect(events().some((e) => e.calendar_id === WORK)).toBe(true));
   });
 
-  it('hides a calendar from the Calendar tab filter (view only, still synced); the primary calendar stays locked', async () => {
+  it('hides a calendar from the Calendar tab filter (view only, still synced)', async () => {
     const { ports } = await renderScreen(<CalendarTab />, { googleConnected: true });
     const holiday = () => ports.calendar.state.getSnapshot().calendars.find((c) => c.calendar_id === HOLIDAY)!;
     await fireEvent.press(screen.getByTestId('calendar-filter'));
-    expect(screen.getByTestId('calendar-filter-primary').props.accessibilityState.disabled).toBe(true);
     await fireEvent.press(screen.getByTestId(`calendar-filter-${HOLIDAY}`));
     await waitFor(() => expect(holiday()).toMatchObject({ hidden: true, selected: true }));
     expect(screen.getByTestId(`calendar-filter-${HOLIDAY}`).props.accessibilityState.checked).toBe(false);
     expect(ports.calendar.state.getSnapshot().events.some((e) => e.calendar_id === HOLIDAY)).toBe(true);
     await fireEvent.press(screen.getByTestId(`calendar-filter-${HOLIDAY}`));
     await waitFor(() => expect(holiday().hidden).toBe(false));
+  });
+
+  it('hides the person\'s own calendar from the filter too (view only, still synced)', async () => {
+    const { ports } = await renderScreen(<CalendarTab />, { googleConnected: true });
+    const mine = () => ports.calendar.state.getSnapshot().calendars.find((c) => c.is_primary)!;
+    await fireEvent.press(screen.getByTestId('calendar-filter'));
+    expect(screen.getByTestId('calendar-filter-primary').props.accessibilityState.disabled).toBeFalsy();
+    await fireEvent.press(screen.getByTestId('calendar-filter-primary'));
+    await waitFor(() => expect(mine()).toMatchObject({ hidden: true, selected: true }));
+    expect(screen.getByTestId('calendar-filter-primary').props.accessibilityState.checked).toBe(false);
+    expect(ports.calendar.state.getSnapshot().events.some((e) => e.calendar_id === 'primary')).toBe(true);
+    await fireEvent.press(screen.getByTestId('calendar-filter-primary'));
+    await waitFor(() => expect(mine().hidden).toBe(false));
   });
 
   it('syncs now with a toast', async () => {
@@ -481,11 +520,13 @@ describe('pairing', () => {
 });
 
 describe('settings & profile', () => {
-  it('shows profile, default reminders, subscription and devices entries', async () => {
+  it('shows profile, default reminders and devices entries, without a subscription row or developer switches', async () => {
     await renderScreen(<SettingsTab />);
     expect(screen.getByText('태리')).toBeTruthy();
     expect(screen.getByText('2시간 전')).toBeTruthy();
-    expect(screen.getByText('체험 중')).toBeTruthy();
+    expect(screen.queryByTestId('subscription-row')).toBeNull();
+    expect(screen.queryByText('체험 중')).toBeNull();
+    expect(screen.queryByTestId('simulate-offline')).toBeNull();
     await fireEvent.press(screen.getByTestId('open-devices'));
     expect(getMockRouter().push).toHaveBeenCalledWith('/devices');
     await fireEvent.press(screen.getByTestId('open-memory'));

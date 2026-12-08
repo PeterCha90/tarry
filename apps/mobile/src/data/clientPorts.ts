@@ -35,9 +35,12 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
+import { createOAuthReturn } from './oauthReturn';
 import { currentPlatform } from '@/native/pairing';
 import { readLocalFile } from '@/native/fileTransfer';
 import { presetOnlyAgent } from './agentProfile';
+import { createSupportPort } from './supportPort';
+import * as iap from '@/native/iap';
 import {
   summarizePlan,
   type AuthState,
@@ -466,6 +469,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     };
   });
 
+  const oauthReturn = createOAuthReturn();
+
   return {
     auth: {
       state: authStore,
@@ -489,10 +494,34 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             }
           }
         }),
+      signInWithProvider: (provider) =>
+        attempt(async () => {
+          // the same link as the email flows, so Android's deep-link routing lands on a real screen
+          const redirect = Linking.createURL('auth/callback');
+          const flow = await client.auth.startOAuth(provider, { redirectTo: redirect });
+          oauthReturn.begin(flow);
+          try {
+            const res = await WebBrowser.openAuthSessionAsync(flow.url, redirect);
+            if (res.type === 'success') await oauthReturn.complete(res.url);
+            else if (oauthReturn.waiting(flow)) return { cancelled: true }; // sheet closed without coming back
+            else await oauthReturn.result(); // the callback screen got the link first
+          } catch (e) {
+            if (e instanceof TarryError && e.code === 'oauth_cancelled') return { cancelled: true };
+            throw e;
+          } finally {
+            oauthReturn.abandon(flow);
+          }
+          return { cancelled: false };
+        }),
       handleAuthCallbackUrl: (url) =>
         attempt(async () => {
           const params = parseUrlParams(url);
           const err = params.error_description ?? params.error;
+          // a Google / Apple return: only the flow that asked can redeem its code
+          if (params.code || err) {
+            const viaOAuth = oauthReturn.complete(url);
+            if (viaOAuth) return void (await viaOAuth);
+          }
           if (err) throw new TarryError('unknown', err);
           const access = params.access_token;
           const refresh = params.refresh_token;
@@ -963,5 +992,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     subscription: {
       state: derive([subscriptionQ], ([s]) => (s as Snap<ReturnType<typeof deriveSubscriptionStatus>>).data?.subscription ?? null),
     },
+
+    support: createSupportPort(iap),
   };
 }

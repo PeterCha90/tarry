@@ -1,0 +1,15 @@
+{
+  // Tarry homepage: plain files (`out/`, built by `next build`) served by Cloudflare. There is no server code.
+  // Deploy with `pnpm --filter @tarry/web deploy`.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tarry-web",
+  "compatibility_date": "2026-08-01",
+
+  // Custom domain on the tarry.here zone (Cloudflare creates the DNS record and the certificate).
+  "routes": [{ "pattern": "tarry.here", "custom_domain": true }],
+
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
