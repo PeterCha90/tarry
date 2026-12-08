@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { Catalog } from './catalog/registry.js';
 import { publicKeyFromSecret } from '@tarry/shared';
 import { EventHub, StateEmitter } from './agui/hub.js';
 import { ConfigError, mergeConfig, parseConfig, resolveStateDir, type RuntimeConfig } from './config.js';
@@ -181,6 +184,7 @@ export class Runtime {
       memory: this.memory,
       sessions,
       confirm,
+      catalog: new Catalog({ agentDir: c.agentDir ?? join(homedir(), '.tarry', 'agent'), homeDir: homedir(), stateDir, log }),
       fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)),
     });
 

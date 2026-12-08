@@ -21,7 +21,7 @@ import { ConfirmBroker } from '../src/tools/render.js';
 import { testConfig } from './helpers/config.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
 import { expectValidAgui } from './helpers/recording.js';
-import { DEVICE, NOW, USER } from './helpers/tool-context.js';
+import { DEVICE, NOW, USER, makeCatalog } from './helpers/tool-context.js';
 
 type Script = (input: AdapterInput, sink: AdapterSink, call: number) => Promise<AdapterResult | void> | AdapterResult | void;
 
@@ -93,6 +93,7 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     memory,
     sessions,
     confirm,
+    catalog: makeCatalog(),
     now: () => NOW,
     fetchOg: async (url) => ({ url, title: 'React 공식 문서', description: '배우기', thumbnail: null, siteName: null, ok: true }),
   });
