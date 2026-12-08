@@ -9,6 +9,7 @@ import type {
   SkillView,
 } from '@tarry/shared';
 import { errMessage, type Logger } from '../log.js';
+import { detectEgo, EGO_SKILL_NAME, findMcp, findSkills } from './discover.js';
 import { parseSkillMd } from './skillmd.js';
 import { CatalogError, NAME_RE, type Registry, type RegistryMcp, registrySchema } from './types.js';
 
@@ -32,6 +33,8 @@ export interface CatalogOptions {
   stateDir: string;
   log: Logger;
   download?: (url: string) => Promise<Buffer>;
+  /** PATH used to look for ego-browser; defaults to process.env.PATH. */
+  pathEnv?: string;
 }
 
 interface SkillSwap {
@@ -45,6 +48,8 @@ const suffix = () => randomBytes(6).toString('hex');
 export class Catalog {
   private chain: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
+  // skillDir() is synchronous, so the ego folder is remembered from the last registry load.
+  private egoDir: string | undefined;
 
   constructor(private readonly o: CatalogOptions) {}
 
@@ -53,16 +58,26 @@ export class Catalog {
   list(): Promise<CatalogView> {
     return this.serialize(async () => {
       const reg = await this.load();
+      if (!reg.skills[EGO_SKILL_NAME]) {
+        const ego = await detectEgo(this.o.homeDir, this.o.pathEnv ?? process.env.PATH);
+        if (ego) {
+          reg.skills[EGO_SKILL_NAME] = { enabled: true, source: 'ego', origin: ego.dir, installedAt: new Date().toISOString() };
+          this.egoDir = ego.dir;
+          await this.save(reg);
+        }
+      }
+      const found = await this.findElsewhere(reg);
       return {
         skills: await Promise.all(Object.entries(reg.skills).map(([name, e]) => this.skillView(name, e))),
         mcp: Object.entries(reg.mcp).map(([name, e]) => mcpView(name, e)),
-        found: { skills: [], mcp: [] },
+        found,
         builtin: [],
       };
     });
   }
 
   skillDir(name: string): string {
+    if (name === EGO_SKILL_NAME && this.egoDir) return this.egoDir;
     return join(this.o.agentDir, 'skills', name);
   }
 
@@ -119,6 +134,18 @@ export class Catalog {
       // 'ego' skills live in someone else's folder; only the registry entry is ours.
       if (entry.source !== 'ego') await rm(this.skillDir(name), { recursive: true, force: true });
     });
+  }
+
+  async importFound(kind: 'skill' | 'mcp', name: string): Promise<SkillView | McpView> {
+    if (kind === 'skill') {
+      const hit = (await findSkills(this.o.homeDir)).find((s) => s.name === name);
+      if (!hit) throw new CatalogError(`No skill "${name}" found on this PC`, 'not_found');
+      const staged = await this.stageSkill(hit.path);
+      return this.commitSkill({ ...staged, source: 'claude-code' });
+    }
+    const hit = (await findMcp(this.o.homeDir)).find((m) => m.name === name);
+    if (!hit) throw new CatalogError(`No MCP server "${name}" found on this PC`, 'not_found');
+    return this.addMcp(name, hit.spec, { source: 'claude-code' });
   }
 
   // --- MCP -----------------------------------------------------------------
@@ -193,7 +220,10 @@ export class Catalog {
       throw e;
     }
     try {
-      return registrySchema.parse(JSON.parse(text));
+      const reg = registrySchema.parse(JSON.parse(text));
+      const ego = reg.skills[EGO_SKILL_NAME];
+      if (ego?.source === 'ego') this.egoDir = ego.origin;
+      return reg;
     } catch (e) {
       const broken = `${this.registryFile}.broken-${Date.now()}`;
       await rename(this.registryFile, broken);
@@ -212,6 +242,15 @@ export class Catalog {
       await rm(tmp, { force: true });
       throw e;
     }
+  }
+
+  private async findElsewhere(reg: Registry): Promise<CatalogView['found']> {
+    const [skills, mcp] = await Promise.all([findSkills(this.o.homeDir), findMcp(this.o.homeDir)]);
+    return {
+      skills: skills.filter((s) => !reg.skills[s.name]),
+      // The spec carries secrets, so it is stripped before leaving the catalog.
+      mcp: mcp.filter((m) => !reg.mcp[m.name] && m.name !== RESERVED_MCP).map(({ spec: _spec, ...m }) => m),
+    };
   }
 
   private async skillView(name: string, e: Registry['skills'][string]): Promise<SkillView> {
