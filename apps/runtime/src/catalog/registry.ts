@@ -12,6 +12,7 @@ import type {
 import { errMessage, type Logger } from '../log.js';
 import { codexSupports } from '../engines/codexConfig.js';
 import { detectEgo, EGO_SKILL_NAME, findMcp, findSkills } from './discover.js';
+import { defaultDownload, githubOrigin, parseGithubSource, stageGithubSkill } from './github.js';
 import { parseSkillMd } from './skillmd.js';
 import { CatalogError, NAME_RE, type Registry, type RegistryMcp, registrySchema } from './types.js';
 
@@ -98,6 +99,11 @@ export class Catalog {
   // --- skills --------------------------------------------------------------
 
   async stageSkill(source: string): Promise<StagedSkill> {
+    const gh = parseGithubSource(source);
+    if (gh) {
+      const staged = await stageGithubSkill(gh, this.o.download ?? defaultDownload, this.o.log);
+      return { ...staged, source: 'github', origin: githubOrigin(gh) };
+    }
     return this.stageLocal(source);
   }
 
