@@ -95,6 +95,15 @@ describe('Catalog skills', () => {
     expect(await code(cat.stageSkill(join(homeDir, 'nope')))).toBe('bad_skill');
   });
 
+  it('lets an install queued behind a remove of the same name win', async () => {
+    const dir = await skillFolder('pdf');
+    await cat.installSkill(dir);
+    await Promise.all([cat.removeSkill('pdf'), cat.installSkill(dir)]);
+    await stat(join(agentDir, 'skills', 'pdf', 'SKILL.md'));
+    expect((await cat.list()).skills.map((s) => s.name)).toEqual(['pdf']);
+    expect(await readdir(join(agentDir, 'skills'))).toEqual(['pdf']);
+  });
+
   it('removes a skill', async () => {
     await cat.installSkill(await skillFolder('pdf'));
     await cat.removeSkill('pdf');

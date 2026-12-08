@@ -113,16 +113,32 @@ export class Catalog {
   }
 
   removeSkill(name: string): Promise<void> {
-    return this.mutate((reg) => {
-      const entry = reg.skills[name];
-      if (!entry) throw new CatalogError(`Skill "${name}" not found`, 'not_found');
-      delete reg.skills[name];
-      return entry;
-    }).then(async (entry) => {
-      // Folder goes only after the registry is saved, so a failed save cannot leave a listed skill without files.
-      // 'ego' skills live in someone else's folder; only the registry entry is ours.
-      if (entry.source === 'ego') return;
-      await rm(this.skillDir(name), { recursive: true, force: true }).catch((e) =>
+    let aside: string | undefined;
+    return this.mutate(
+      (reg) => {
+        const entry = reg.skills[name];
+        if (!entry) throw new CatalogError(`Skill "${name}" not found`, 'not_found');
+        delete reg.skills[name];
+        return entry;
+      },
+      // Runs inside the serialized step once the registry is saved. Renaming (not deleting) here frees the
+      // name for a queued install; the slow delete below only ever touches the renamed folder.
+      async (entry) => {
+        // 'ego' skills live in someone else's folder; only the registry entry is ours.
+        if (entry.source === 'ego') return;
+        const moved = join(this.o.agentDir, 'skills', `.old-${suffix()}`);
+        try {
+          await rename(this.skillDir(name), moved);
+          aside = moved;
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+            this.o.log.warn('could not move skill folder aside', { name, error: errMessage(e) });
+          }
+        }
+      },
+    ).then(async () => {
+      if (!aside) return;
+      await rm(aside, { recursive: true, force: true }).catch((e) =>
         this.o.log.warn('could not remove skill folder', { name, error: errMessage(e) }),
       );
     });
@@ -171,11 +187,12 @@ export class Catalog {
   }
 
   /** Load, change, save and notify as one step; a throw leaves the file and listeners untouched. */
-  private mutate<T>(fn: (reg: Registry) => T | Promise<T>): Promise<T> {
+  private mutate<T>(fn: (reg: Registry) => T | Promise<T>, afterSave?: (result: T) => Promise<void>): Promise<T> {
     return this.serialize(async () => {
       const reg = await this.load();
       const result = await fn(reg);
       await this.save(reg);
+      await afterSave?.(result);
       for (const cb of this.listeners) {
         try {
           cb();
