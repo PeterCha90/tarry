@@ -12,9 +12,11 @@ import {
   type Bookmark,
   type BookmarkCategory,
   type CalendarEvent,
+  type CatalogView,
   type Conversation,
   type Device,
   type Engine,
+  type McpView,
   type Reminder,
   type ReminderDefaults,
   type Subscription,
@@ -216,7 +218,32 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const settingsStore = createStore<SettingsState>({
     workspaceFolders: demo ? ['/Users/peter/projects/tarry'] : [],
     autoStartOnLogin: false,
+    allowWrites: true,
   });
+
+  // ---- skills and MCP (in memory; the live runtime owns the real registry) -------------
+  let catalog: CatalogView = {
+    builtin: [
+      { name: 'todos', description: tr('mock.catalog.todos') },
+      { name: 'calendar', description: tr('mock.catalog.calendar') },
+      { name: 'bookmarks', description: tr('mock.catalog.bookmarks') },
+    ],
+    skills: [
+      { name: 'meeting-notes', description: tr('mock.catalog.meetingNotes'), enabled: true, source: 'local', origin: '/Users/peter/.tarry/agent/skills/meeting-notes' },
+      { name: 'ego-browser', description: tr('mock.catalog.egoBrowser'), enabled: true, source: 'ego', origin: '/Applications/ego lite.app' },
+      { name: 'old-skill', description: tr('mock.catalog.oldSkill'), enabled: false, source: 'github', origin: 'https://github.com/acme/old-skill', missing: true },
+    ],
+    mcp: [
+      { name: 'ha', type: 'http', enabled: true, source: 'manual', target: 'http://homeassistant.local:8123/mcp', codex: true },
+      { name: 'files', type: 'stdio', enabled: false, source: 'claude-code', target: 'npx -y @acme/files', codex: false },
+    ],
+    found: {
+      skills: [{ name: 'pdf-tools', description: tr('mock.catalog.pdfTools'), path: '/Users/peter/.claude/skills/pdf-tools', from: 'claude-code' }],
+      mcp: [{ name: 'github', type: 'http', from: 'claude-code' }],
+    },
+  };
+  const catalogWait = () => wait();
+  const nameTaken = (name: string) => catalog.skills.some((s) => s.name === name) || catalog.mcp.some((m) => m.name === name);
 
   // ---- chat ---------------------------------------------------------------------------
   const conversationStore = createStore<Conversation[]>([]);
@@ -727,6 +754,67 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async setAutoStart(v) {
         settingsStore.update((s) => ({ ...s, autoStartOnLogin: v }));
+      },
+      async setAllowWrites(v) {
+        settingsStore.update((s) => ({ ...s, allowWrites: v }));
+      },
+    },
+    catalog: {
+      async get() {
+        await catalogWait();
+        return structuredClone(catalog);
+      },
+      async installSkill(source, replace) {
+        await catalogWait();
+        const src = source.trim();
+        const name = (src.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '-');
+        if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error(tr('mock.catalog.badSource'));
+        if (nameTaken(name) && !replace) throw new Error(tr('mock.catalog.nameTaken', { name }));
+        catalog = {
+          ...catalog,
+          skills: [...catalog.skills.filter((s) => s.name !== name), { name, description: '', enabled: true, source: /^https?:/.test(src) ? 'github' : 'local', origin: src }],
+        };
+      },
+      async removeSkill(name) {
+        await catalogWait();
+        catalog = { ...catalog, skills: catalog.skills.filter((s) => s.name !== name) };
+      },
+      async addMcp(name, server, replace) {
+        await catalogWait();
+        if (nameTaken(name) && !replace) throw new Error(tr('mock.catalog.nameTaken', { name }));
+        // env and headers stay out of the view, as in the runtime
+        const view: McpView = { name, type: server.type, enabled: true, source: 'manual', target: server.type === 'stdio' ? [server.command, ...(server.args ?? [])].join(' ') : server.url, codex: true };
+        catalog = { ...catalog, mcp: [...catalog.mcp.filter((m) => m.name !== name), view] };
+      },
+      async removeMcp(name) {
+        await catalogWait();
+        catalog = { ...catalog, mcp: catalog.mcp.filter((m) => m.name !== name) };
+      },
+      async setEnabled(kind, name, enabled) {
+        await catalogWait();
+        catalog = kind === 'skill'
+          ? { ...catalog, skills: catalog.skills.map((s) => (s.name === name ? { ...s, enabled } : s)) }
+          : { ...catalog, mcp: catalog.mcp.map((m) => (m.name === name ? { ...m, enabled } : m)) };
+      },
+      async importFound(kind, name) {
+        await catalogWait();
+        if (kind === 'skill') {
+          const f = catalog.found.skills.find((x) => x.name === name);
+          if (!f) throw new Error(tr('mock.catalog.notFound', { name }));
+          catalog = {
+            ...catalog,
+            skills: [...catalog.skills, { name, description: f.description, enabled: true, source: 'claude-code', origin: f.path }],
+            found: { ...catalog.found, skills: catalog.found.skills.filter((x) => x.name !== name) },
+          };
+        } else {
+          const f = catalog.found.mcp.find((x) => x.name === name);
+          if (!f) throw new Error(tr('mock.catalog.notFound', { name }));
+          catalog = {
+            ...catalog,
+            mcp: [...catalog.mcp, { name, type: f.type, enabled: true, source: 'claude-code', target: 'https://github.example/mcp', codex: true }],
+            found: { ...catalog.found, mcp: catalog.found.mcp.filter((x) => x.name !== name) },
+          };
+        }
       },
     },
     mockControls: {

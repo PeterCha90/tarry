@@ -58,6 +58,7 @@ import {
   type KeyValueStorage,
   type SettingsStore,
 } from './platform';
+import { createAllowWritesSetter, createCatalogPort } from './localControls';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
@@ -770,7 +771,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
 
   // ---- settings -----------------------------------------------------------------------
   const settingsPort: TarryClient['settings'] = {
-    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin })),
+    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin, allowWrites: s.allowWrites })),
     async addWorkspaceFolder(path) {
       const p = path.trim().replace(/[\\/]+$/, '') || path.trim();
       if (!p) return;
@@ -786,7 +787,11 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async setAutoStart(enabled) {
       settings.patch({ autoStartOnLogin: enabled });
     },
+    setAllowWrites: createAllowWritesSetter(settings, runtime),
   };
+
+  // ---- skills and MCP: the runtime owns the registry, every call is a control command ----
+  const catalogPort = createCatalogPort(runtime);
 
   // ---- auth / core / devices ports ----------------------------------------------------
   // only the newest provider sign-in may complete (its PKCE proof lives in memory); an older wait ends as cancelled
@@ -968,6 +973,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     memory,
     subscription,
     settings: settingsPort,
+    catalog: catalogPort,
     language: {
       async get() {
         const { data: s } = await sdk.supabase.auth.getSession();
