@@ -1,9 +1,11 @@
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import type { SlashItem } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText, PressableScale } from '@/ui/primitives';
+
+const ROW_HEIGHT = 48;
 
 /** The `/` autocomplete above the composer. Opacity-only entrance: it must not move the composer's layout through an animation. */
 export function SlashMenu({ items, onPick }: { items: SlashItem[]; onPick: (item: SlashItem) => void }) {
@@ -14,9 +16,11 @@ export function SlashMenu({ items, onPick }: { items: SlashItem[]; onPick: (item
     <Animated.View
       entering={FadeIn.duration(120)}
       testID="slash-menu"
+      accessibilityRole="menu"
       accessibilityLabel={tr('chat.slashMenu')}
       style={[styles.menu, { backgroundColor: t.colors.surface, borderColor: t.colors.border, borderRadius: t.radius.lg }]}
     >
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll}>
       {items.map((item) => (
         <PressableScale
           key={`${item.kind}-${item.name}`}
@@ -37,11 +41,14 @@ export function SlashMenu({ items, onPick }: { items: SlashItem[]; onPick: (item
           </View>
         </PressableScale>
       ))}
+      </ScrollView>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   menu: { borderWidth: StyleSheet.hairlineWidth, marginBottom: 8, overflow: 'hidden' },
-  row: { minHeight: 48, paddingHorizontal: 14, paddingVertical: 6, justifyContent: 'center' },
+  // about five rows; the rest scrolls so the chat stays visible above an open keyboard
+  scroll: { maxHeight: 5 * ROW_HEIGHT },
+  row: { minHeight: ROW_HEIGHT, paddingHorizontal: 14, paddingVertical: 6, justifyContent: 'center' },
 });

@@ -27,7 +27,7 @@ export function SkillsList({ catalog }: { catalog: AgentCatalog | null }) {
       ) : (
         <Card padded={false}>
           {rows.map((r, i) => (
-            <View key={r.id} testID={r.id} accessible accessibilityLabel={`${r.title}, ${r.enabled ? tr('settings.skillOn') : tr('settings.skillOff')}`}>
+            <View key={r.id} testID={r.id} accessible accessibilityRole="summary" accessibilityLabel={`${r.title}, ${r.subtitle}, ${r.enabled ? tr('settings.skillOn') : tr('settings.skillOff')}`}>
               {i > 0 ? <Separator /> : null}
               <ListRow icon={r.icon} title={r.title} subtitle={r.subtitle} right={<Badge text={r.enabled ? tr('settings.skillOn') : tr('settings.skillOff')} tone={r.enabled ? 'success' : 'neutral'} />} />
             </View>

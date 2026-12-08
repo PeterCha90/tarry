@@ -20,6 +20,7 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
   const toast = useToast();
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
+  const [selection, setSelection] = useState<{ start: number; end: number } | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
 
   const query = slashCatalog ? slashQuery(text) : null;
@@ -46,7 +47,12 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
 
   return (
     <View style={[styles.wrap, { backgroundColor: t.colors.bg, borderTopColor: t.colors.border, paddingBottom: bottomInset ? insets.bottom + 8 : 8 }]}>
-      <SlashMenu items={slashItems} onPick={(item) => setText(`/${item.name} `)} />
+      <SlashMenu items={slashItems} onPick={(item) => {
+          const next = `/${item.name} `;
+          setText(next);
+          // controlled for this one update so the cursor lands after the inserted text on both platforms
+          setSelection({ start: next.length, end: next.length });
+        }} />
       {attachments.length > 0 ? (
         <View style={styles.attachRow}>
           {attachments.map((a, i) => (
@@ -69,7 +75,12 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
             testID="composer-input"
             accessibilityLabel={tr('chat.messageInput')}
             value={text}
-            onChangeText={setText}
+            onChangeText={(v) => {
+              setSelection(undefined);
+              setText(v);
+            }}
+            selection={selection}
+            onSelectionChange={() => setSelection(undefined)}
             placeholder={placeholder ?? tr('chat.placeholder')}
             placeholderTextColor={t.colors.textMuted}
             selectionColor={t.colors.primary}

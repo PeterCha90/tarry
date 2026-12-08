@@ -28,7 +28,7 @@ describe('slash menu', () => {
     expect(screen.queryByTestId('slash-menu')).toBeNull();
   });
 
-  it('stays closed in notes and without a catalog', async () => {
+  it('stays closed in notes', async () => {
     const { ports } = await renderScreen(<ChatTab />);
     const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
     await act(async () => setActiveConversation(notes.id));
@@ -36,7 +36,14 @@ describe('slash menu', () => {
     expect(screen.queryByTestId('slash-menu')).toBeNull();
   });
 
-  it('stays closed when the core published no catalog', async () => {
+  it('puts the cursor after the inserted command', async () => {
+    await renderScreen(<ChatTab />);
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '/');
+    await fireEvent.press(await screen.findByLabelText(/^\/pdf/));
+    expect(screen.getByTestId('composer-input').props.selection).toEqual({ start: 5, end: 5 });
+  });
+
+  it('stays closed without a catalog', async () => {
     await renderScreen(<ChatTab />, { agentCatalog: null });
     await fireEvent.changeText(screen.getByTestId('composer-input'), '/');
     expect(screen.queryByTestId('slash-menu')).toBeNull();
