@@ -111,7 +111,7 @@ export class OllamaAdapter implements EngineAdapter {
     const model = await this.pickModel(input.lang);
     const servers = input.capabilities?.mcpServers ?? {};
     // the bridge owns child processes: it is closed on every way out of the run
-    const bridge = input.tools && Object.keys(servers).length > 0 ? await connectOllamaMcp(servers, { log: this.log, signal: input.signal }) : null;
+    const bridge = input.tools && !input.signal.aborted && Object.keys(servers).length > 0 ? await connectOllamaMcp(servers, { log: this.log, signal: input.signal }) : null;
     try {
       return await this.runLoop(model, input, sink, bridge);
     } finally {
