@@ -50,7 +50,8 @@ export class Catalog {
   private chain: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
   // skillDir() is synchronous, so ego folders are remembered from the last registry load or list().
-  private readonly egoDirs = new Map<string, string>();
+  // Replaced wholesale (never cleared) so a sync skillDir() never sees a half-built map.
+  private egoDirs = new Map<string, string>();
   private egoLoaded = false;
 
   constructor(private readonly o: CatalogOptions) {}
@@ -64,7 +65,7 @@ export class Catalog {
         const ego = await detectEgo(this.o.homeDir, this.o.pathEnv ?? process.env.PATH);
         if (ego) {
           reg.skills[EGO_SKILL_NAME] = { enabled: true, source: 'ego', origin: ego.dir, installedAt: new Date().toISOString() };
-          this.egoDirs.set(EGO_SKILL_NAME, ego.dir);
+          this.rememberEgo(reg);
           await this.save(reg);
           this.notify();
         }
@@ -136,7 +137,10 @@ export class Catalog {
       const entry = reg.skills[name];
       if (!entry) throw new CatalogError(`Skill "${name}" not found`, 'not_found');
       delete reg.skills[name];
-      if (entry.source === 'ego') reg.egoDismissed = true;
+      if (entry.source === 'ego') {
+        reg.egoDismissed = true;
+        this.rememberEgo(reg);
+      }
       // 'ego' skills live in someone else's folder; only the registry entry is ours.
       if (entry.source !== 'ego') await rm(this.skillDir(name), { recursive: true, force: true });
     });
@@ -220,7 +224,6 @@ export class Catalog {
   /** skillDir() is sync and may be the first call on a new instance, so read the file directly. */
   private loadEgoDirsSync(): void {
     this.egoLoaded = true;
-    this.egoDirs.clear();
     try {
       this.rememberEgo(registrySchema.parse(JSON.parse(readFileSync(this.registryFile, 'utf8'))));
     } catch {
@@ -229,7 +232,9 @@ export class Catalog {
   }
 
   private rememberEgo(reg: Registry): void {
-    for (const [name, e] of Object.entries(reg.skills)) if (e.source === 'ego') this.egoDirs.set(name, e.origin);
+    this.egoDirs = new Map(
+      Object.entries(reg.skills).flatMap(([name, e]): Array<[string, string]> => (e.source === 'ego' ? [[name, e.origin]] : [])),
+    );
   }
 
   private get registryFile(): string {
@@ -237,13 +242,15 @@ export class Catalog {
   }
 
   private async load(): Promise<Registry> {
-    this.egoDirs.clear();
     this.egoLoaded = true;
     let text: string;
     try {
       text = await readFile(this.registryFile, 'utf8');
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return emptyRegistry();
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.egoDirs = new Map();
+        return emptyRegistry();
+      }
       throw e;
     }
     try {
@@ -253,6 +260,7 @@ export class Catalog {
     } catch (e) {
       const broken = `${this.registryFile}.broken-${Date.now()}`;
       await rename(this.registryFile, broken);
+      this.egoDirs = new Map();
       this.o.log.warn('registry file unreadable, starting empty', { moved: broken, error: errMessage(e) });
       return emptyRegistry();
     }

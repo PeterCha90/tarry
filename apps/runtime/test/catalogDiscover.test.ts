@@ -120,6 +120,17 @@ describe('ego-browser', () => {
     expect(empty.skillDir('ego-browser')).toBe(join(empty.skillDir('x'), '..', 'ego-browser'));
   });
 
+  it('keeps resolving the ego folder while list() is reloading the registry', async () => {
+    const dir = await installEgo();
+    await cat.list();
+    const pending = cat.list();
+    for (let i = 0; i < 20; i++) {
+      expect(cat.skillDir('ego-browser')).toBe(dir);
+      await new Promise((r) => setImmediate(r));
+    }
+    await pending;
+  });
+
   it('does not bring ego back after the user removes it, and leaves its folder alone', async () => {
     const dir = await installEgo();
     await cat.list();
