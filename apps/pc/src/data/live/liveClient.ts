@@ -25,6 +25,7 @@ import {
   type Subscription,
 } from '@tarry/shared';
 import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type MemoryPage, type OAuthProvider } from '@tarry/client';
+import { parseAgentCatalog } from './agentCatalog';
 import { OAuthTimeoutError, createProviderSignIn } from './oauthCallback';
 import { currentLanguage, defaultAgentName, t as tr } from '../../i18n';
 import type { NativeApi } from '../../native/bridge';
@@ -330,6 +331,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       loading: d.loading,
       coreDeviceName: core?.name ?? null,
       lastSeenAt: core?.last_seen_at ?? null,
+      agentCatalog: parseAgentCatalog(core?.agent_catalog),
     };
   });
 

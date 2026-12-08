@@ -213,6 +213,7 @@ export const ko = {
     placeholderOffline: '지금 보내면 PC가 켜질 때 처리돼요',
     removeAttachment: '{{name}} 첨부 취소',
     send: '보내기',
+    slashLabel: '명령과 스킬',
     stop: '응답 멈추기',
     tooLarge: '{{name}}은(는) 100MB를 넘어서 보낼 수 없어요',
     uploadProgress: '{{name}} 업로드 진행률',

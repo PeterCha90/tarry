@@ -12,6 +12,7 @@
  */
 import type { SurfaceStore } from '@tarry/a2ui';
 import type {
+  AgentCatalog,
   AgentProfile,
   CatalogView,
   McpServerSpec,
@@ -88,6 +89,8 @@ export interface CoreStatus {
   memoryStatus: MemoryStatus;
   coreDeviceName: string | null;
   lastSeenAt: string | null;
+  /** Secret-free skills/MCP summary the core PC publishes on its device row; null when absent or unreadable. */
+  agentCatalog: AgentCatalog | null;
 }
 
 export interface PairingCode {
