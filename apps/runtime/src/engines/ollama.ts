@@ -11,6 +11,8 @@ import {
   type EngineInfo,
 } from './types.js';
 import { rt } from '../i18n.js';
+import { nullLogger, type Logger } from '../log.js';
+import { connectOllamaMcp, type OllamaMcpBridge } from './ollamaMcp.js';
 import type { Language } from '@tarry/shared';
 
 const MAX_TOOL_ROUNDS = 8;
@@ -68,7 +70,10 @@ export class OllamaAdapter implements EngineAdapter {
   readonly name = 'ollama' as const;
   readonly supportsResume = false;
 
-  constructor(private readonly getConfig: () => RuntimeConfig) {}
+  constructor(
+    private readonly getConfig: () => RuntimeConfig,
+    private readonly log: Logger = nullLogger,
+  ) {}
 
   private url(path: string): string {
     return new URL(path, this.getConfig().engines.ollamaUrl).toString();
@@ -104,6 +109,17 @@ export class OllamaAdapter implements EngineAdapter {
 
   async run(input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
     const model = await this.pickModel(input.lang);
+    const servers = input.capabilities?.mcpServers ?? {};
+    // the bridge owns child processes: it is closed on every way out of the run
+    const bridge = input.tools && Object.keys(servers).length > 0 ? await connectOllamaMcp(servers, { log: this.log, signal: input.signal }) : null;
+    try {
+      return await this.runLoop(model, input, sink, bridge);
+    } finally {
+      await bridge?.close();
+    }
+  }
+
+  private async runLoop(model: string, input: AdapterInput, sink: AdapterSink, bridge: OllamaMcpBridge | null): Promise<AdapterResult> {
     const messages: OllamaMessage[] = [
       { role: 'system', content: input.systemPrompt },
       ...(input.history ?? []).map((h) => ({ role: h.role, content: h.content }) as OllamaMessage),
@@ -116,7 +132,7 @@ export class OllamaAdapter implements EngineAdapter {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       let turn: { text: string; calls: OllamaToolCall[]; usage?: unknown };
       try {
-        turn = await this.chat(model, messages, useTools, input, sink);
+        turn = await this.chat(model, messages, useTools ? [...ollamaToolDefs(), ...(bridge?.defs ?? [])] : null, input, sink);
       } catch (e) {
         if (useTools && e instanceof EngineError && /does not support tools/i.test(e.message)) {
           useTools = false; // text-only model: still answers, just without tools
@@ -136,6 +152,12 @@ export class OllamaAdapter implements EngineAdapter {
         sink.toolStart(id, name);
         sink.toolArgs(id, JSON.stringify(args ?? {}));
         sink.toolEnd(id);
+        if (bridge?.has(name)) {
+          const text = await bridge.call(name, args, input.signal);
+          sink.toolResult(id, clip(text, undefined, input.lang));
+          messages.push({ role: 'tool', tool_name: name, content: text });
+          continue;
+        }
         const r = await callTool(input.tools, name, args);
         sink.toolResult(id, clip(r.text, undefined, input.lang));
         messages.push({ role: 'tool', tool_name: name, content: r.isError ? `오류: ${r.text}` : r.text });
@@ -148,7 +170,7 @@ export class OllamaAdapter implements EngineAdapter {
   private async chat(
     model: string,
     messages: OllamaMessage[],
-    useTools: boolean,
+    tools: ReturnType<typeof ollamaToolDefs> | OllamaMcpBridge['defs'] | null,
     input: AdapterInput,
     sink: AdapterSink,
   ): Promise<{ text: string; calls: OllamaToolCall[]; usage?: unknown }> {
@@ -158,7 +180,7 @@ export class OllamaAdapter implements EngineAdapter {
       res = await fetch(this.url('/api/chat'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: true, ...(useTools ? { tools: ollamaToolDefs() } : {}) }),
+        body: JSON.stringify({ model, messages, stream: true, ...(tools ? { tools } : {}) }),
         signal: AbortSignal.any([input.signal, AbortSignal.timeout(c.engines.runTimeoutMs)]),
       });
     } catch (e) {
