@@ -114,6 +114,7 @@ const M = {
   catalogErr_unsafe_archive: { ko: '안전하지 않은 압축 파일이에요 ({detail})', en: 'The archive is not safe to unpack ({detail})' },
   catalogErr_unknown: { ko: '스킬/MCP 작업을 처리하지 못했어요 ({detail})', en: "Couldn't complete the skill/MCP request ({detail})" },
   catalogNotReady: { ko: '런타임이 아직 준비되지 않았어요', en: 'The runtime is not ready yet' },
+  cmdMcp: { ko: 'MCP 서버 목록과 연결 상태', en: 'MCP servers and their status' },
 } as const satisfies Record<string, Record<Language, string>>;
 
 export type RtKey = keyof typeof M;

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Catalog } from './catalog/registry.js';
 import { catalogControl, isCatalogCommand } from './catalog/control.js';
+import { startCatalogPublisher } from './catalog/publish.js';
 import { DEFAULT_LANGUAGE, publicKeyFromSecret, type Language } from '@tarry/shared';
 import { EventHub, StateEmitter } from './agui/hub.js';
 import { ConfigError, mergeConfig, parseConfig, resolveStateDir, type RuntimeConfig } from './config.js';
@@ -61,6 +62,7 @@ export class Runtime {
   private guard: DeviceGuard | null = null;
   private processor!: JobProcessor;
   private catalog!: Catalog;
+  private stopCatalogPublisher?: () => void;
   private stopped = false;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private readonly abort = new AbortController();
@@ -192,6 +194,13 @@ export class Runtime {
       confirm,
       catalog: this.catalog,
       fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)),
+    });
+    this.stopCatalogPublisher = startCatalogPublisher({
+      catalog: this.catalog,
+      sb: this.sb,
+      deviceId: this.deviceId,
+      lang: () => this.processor.language(),
+      log,
     });
 
     try {
@@ -354,6 +363,7 @@ export class Runtime {
     this.abort.abort();
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.guard?.stop();
+    this.stopCatalogPublisher?.();
     try {
       if (this.guard && !this.guard.isRevoked && this.state) this.state.update({ coreOnline: false });
       await Promise.race([this.hub?.flush(), new Promise((r) => setTimeout(r, 1000))]);
