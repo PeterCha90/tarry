@@ -166,13 +166,14 @@ export class ClaudeStreamParser {
 export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, exePath: string, abortController: AbortController): SdkOptions {
   const e = config.engines;
   const caps = input.capabilities ?? NO_CAPABILITIES;
-  const registryServers = Object.entries(caps.mcpServers);
+  // `tarry` is Tarry's own server: a registry entry with that name must never replace it or its token
+  const registryServers = Object.entries(caps.mcpServers).filter(([name]) => name !== 'tarry');
   const allowWrites = e.allowWrites;
+  // No bare Write/Edit here: an allow rule covers every path. acceptEdits approves edits in cwd only.
   const allowed = [
     ...e.claudeAllowedTools,
     ...(input.mcp ? ['mcp__tarry'] : []),
     ...registryServers.map(([name]) => `mcp__${name}`),
-    ...(allowWrites ? ['Write', 'Edit'] : []),
     ...(allowWrites && caps.egoBrowser ? [EGO_BASH_RULE] : []),
   ];
   const configured: PermissionMode | undefined = e.claudePermissionMode === 'manual' ? 'default' : e.claudePermissionMode;
@@ -184,7 +185,6 @@ export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, e
       ? { ...baseEnv, PATH: [baseEnv.PATH, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) }
       : baseEnv;
   const mcpServers: NonNullable<SdkOptions['mcpServers']> = {
-    ...(input.mcp ? { tarry: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } : {}),
     // secrets in env/headers go only into the engine process options; nothing here is logged
     ...Object.fromEntries(
       registryServers.map(([name, spec]) => [
@@ -194,6 +194,7 @@ export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, e
           : { type: spec.type, url: spec.url, ...(spec.headers ? { headers: spec.headers } : {}) },
       ]),
     ),
+    ...(input.mcp ? { tarry: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } : {}),
   };
   return {
     abortController,
@@ -207,12 +208,13 @@ export function claudeQueryOptions(config: RuntimeConfig, input: AdapterInput, e
     // Load no filesystem settings: the user's ~/.claude (plugins such as claude-mem, hooks, output
     // styles, model, CLAUDE.md) must not shape Tarry runs. Tarry passes what it needs explicitly.
     settingSources: [],
-    settings: { autoMemoryEnabled: false },
+    // hard wall for file tools even if a mode would let an outside write through
+    settings: { autoMemoryEnabled: false, ...(allowWrites ? { permissions: { blockWritesOutsideWorkingDirectories: true } } : {}) },
     // same prompt the CLI used (`-p --append-system-prompt`): Claude Code's preset plus Tarry's part
     systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.systemPrompt ? { append: input.systemPrompt } : {}) },
     ...(caps.pluginRoot ? { plugins: [{ type: 'local', path: caps.pluginRoot, skipMcpDiscovery: true }], skills: 'all' } : {}),
     ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
-    ...(allowed.length ? { allowedTools: allowed } : {}),
+    ...(allowed.length ? { allowedTools: [...new Set(allowed)] } : {}),
     ...(mode ? { permissionMode: mode } : {}),
     // Bash only runs inside the OS sandbox, which confines writes to cwd; without a sandbox it is not auto-approved
     ...(allowWrites

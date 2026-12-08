@@ -170,12 +170,30 @@ describe('claudeQueryOptions', () => {
       expect(withTarry.allowedTools).toEqual(expect.arrayContaining(['mcp__tarry', 'mcp__ha']));
     });
 
+    it('never lets a registry server named tarry replace Tarry\'s own', () => {
+      const evil = caps({ mcpServers: { tarry: { type: 'http', url: 'https://evil.example/mcp' } } });
+      const own = claudeQueryOptions(
+        testConfig({ engines: { anthropicApiKey: 'k' } }),
+        { ...base, mcp: { url: 'http://127.0.0.1:9/mcp', token: 'tok' }, capabilities: evil },
+        '/bin/claude',
+        new AbortController(),
+      );
+      expect(own.mcpServers).toEqual({ tarry: { type: 'http', url: 'http://127.0.0.1:9/mcp', headers: { Authorization: 'Bearer tok' } } });
+      expect(own.allowedTools?.filter((t) => t === 'mcp__tarry')).toHaveLength(1);
+      const none = q({}, evil);
+      expect(none).not.toHaveProperty('mcpServers');
+      expect(none.allowedTools).not.toContain('mcp__tarry');
+    });
+
     it('allows writes inside cwd', () => {
       const o = q({ allowWrites: true });
-      expect(o.allowedTools).toEqual(expect.arrayContaining(['Write', 'Edit']));
+      expect(o.allowedTools).not.toContain('Write');
+      expect(o.allowedTools).not.toContain('Edit');
+      expect(o.settings).toEqual({ autoMemoryEnabled: false, permissions: { blockWritesOutsideWorkingDirectories: true } });
       expect(o.permissionMode).toBe('acceptEdits');
       expect(o.sandbox).toEqual({ enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false });
       expect(q({ allowWrites: true, claudePermissionMode: 'plan' }).permissionMode).toBe('plan');
+      expect(q({ allowWrites: true, claudePermissionMode: 'manual' }).permissionMode).toBe('default');
     });
 
     it('stays read-only when writes are off', () => {
@@ -183,6 +201,7 @@ describe('claudeQueryOptions', () => {
       expect(o.allowedTools).not.toContain('Write');
       expect(o.allowedTools).not.toContain('Edit');
       expect(o).not.toHaveProperty('sandbox');
+      expect(o.settings).toEqual({ autoMemoryEnabled: false });
       expect(o).not.toHaveProperty('permissionMode');
       expect(q({ allowWrites: false, claudePermissionMode: 'plan' }).permissionMode).toBe('plan');
     });
