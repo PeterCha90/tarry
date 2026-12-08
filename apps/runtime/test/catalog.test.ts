@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -172,5 +172,63 @@ describe('Catalog state', () => {
     off();
     await cat.setEnabled('mcp', 'ha', false);
     expect(cb).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Catalog failure handling', () => {
+  // A read-only agent folder makes the registry write fail while skills/ stays writable.
+  const readOnly = async <T>(fn: () => Promise<T>): Promise<T> => {
+    await chmod(agentDir, 0o500);
+    try {
+      return await fn();
+    } finally {
+      await chmod(agentDir, 0o700);
+    }
+  };
+
+  it('rolls the skill folder back when the registry cannot be saved', async () => {
+    await cat.installSkill(await skillFolder('pdf'));
+    const before = await readFile(registryPath(), 'utf8');
+    const other = await skillFolder('other');
+    await readOnly(async () => {
+      await expect(cat.installSkill(other)).rejects.toThrow();
+    });
+    expect(await readdir(join(agentDir, 'skills'))).toEqual(['pdf']);
+    expect(await readFile(registryPath(), 'utf8')).toBe(before);
+  });
+
+  it('restores the old folder when a replace cannot be saved', async () => {
+    const dir = await skillFolder('pdf');
+    await cat.installSkill(dir);
+    await writeFile(join(agentDir, 'skills', 'pdf', 'old.txt'), 'old');
+    await readOnly(async () => {
+      await expect(cat.installSkill(dir, { replace: true })).rejects.toThrow();
+    });
+    expect(await readdir(join(agentDir, 'skills'))).toEqual(['pdf']);
+    await stat(join(agentDir, 'skills', 'pdf', 'old.txt'));
+  });
+
+  it('keeps the skill folder when removal cannot be saved', async () => {
+    await cat.installSkill(await skillFolder('pdf'));
+    await readOnly(async () => {
+      await expect(cat.removeSkill('pdf')).rejects.toThrow();
+    });
+    await stat(join(agentDir, 'skills', 'pdf', 'SKILL.md'));
+    expect((await cat.list()).skills.map((s) => s.name)).toEqual(['pdf']);
+  });
+
+  it('lists an empty registry even when the broken file cannot be moved', async () => {
+    await writeFile(registryPath(), '{"v":1,"skills":');
+    const view = await readOnly(() => cat.list());
+    expect(view.skills).toEqual([]);
+  });
+
+  it('rejects a skill whose SKILL.md is a symlink', async () => {
+    const real = await skillFolder('pdf');
+    const dir = await mkdtemp(join(tmpdir(), 'cat-link-'));
+    await symlink(join(real, 'SKILL.md'), join(dir, 'SKILL.md'));
+    expect(await code(cat.installSkill(dir))).toBe('bad_skill');
+    expect(await readdir(join(agentDir, 'skills'))).toEqual([]);
+    expect((await cat.list()).skills).toEqual([]);
   });
 });

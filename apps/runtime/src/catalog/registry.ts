@@ -101,7 +101,8 @@ export class Catalog {
       return entry;
     }).then(
       async (entry) => {
-        await swap?.discardOld();
+        // The new skill is already live; a stuck leftover must not turn that into a failure.
+        await swap?.discardOld().catch((e) => this.o.log.warn('could not remove replaced skill folder', { name: staged.name, error: errMessage(e) }));
         return this.skillView(staged.name, entry);
       },
       async (e) => {
@@ -112,12 +113,18 @@ export class Catalog {
   }
 
   removeSkill(name: string): Promise<void> {
-    return this.mutate(async (reg) => {
+    return this.mutate((reg) => {
       const entry = reg.skills[name];
       if (!entry) throw new CatalogError(`Skill "${name}" not found`, 'not_found');
       delete reg.skills[name];
+      return entry;
+    }).then(async (entry) => {
+      // Folder goes only after the registry is saved, so a failed save cannot leave a listed skill without files.
       // 'ego' skills live in someone else's folder; only the registry entry is ours.
-      if (entry.source !== 'ego') await rm(this.skillDir(name), { recursive: true, force: true });
+      if (entry.source === 'ego') return;
+      await rm(this.skillDir(name), { recursive: true, force: true }).catch((e) =>
+        this.o.log.warn('could not remove skill folder', { name, error: errMessage(e) }),
+      );
     });
   }
 
@@ -196,8 +203,11 @@ export class Catalog {
       return registrySchema.parse(JSON.parse(text));
     } catch (e) {
       const broken = `${this.registryFile}.broken-${Date.now()}`;
-      await rename(this.registryFile, broken);
-      this.o.log.warn('registry file unreadable, starting empty', { moved: broken, error: errMessage(e) });
+      const moved = await rename(this.registryFile, broken).then(
+        () => true,
+        () => false,
+      );
+      this.o.log.warn('registry file unreadable, starting empty', { moved: moved ? broken : null, error: errMessage(e) });
       return emptyRegistry();
     }
   }
@@ -254,6 +264,10 @@ export class Catalog {
         if (!replace) throw new CatalogError(`Skill "${name}" already exists`, 'exists');
         await rename(target, aside);
         movedAside = true;
+      }
+      // A symlinked SKILL.md or root is skipped by the copy; refuse rather than install an empty skill.
+      if (!(await exists(join(fresh, 'SKILL.md')))) {
+        throw new CatalogError('Skill folder has no regular SKILL.md file', 'bad_skill');
       }
       await rename(fresh, target);
     } catch (e) {
