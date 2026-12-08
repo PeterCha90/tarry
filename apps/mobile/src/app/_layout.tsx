@@ -16,6 +16,7 @@ import { DEV_ROUTE } from '@/data/env';
 import { useNotificationRouting } from '@/native/notificationRouting';
 import { LanguageSync } from '@/i18n/LanguageSync';
 import { bootstrapLanguage } from '@/i18n/language';
+import { DevAnnoKit } from '@/dev/AnnoKit';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 // the cached language (else the device language) applies before the first screen is drawn
@@ -75,17 +76,19 @@ export default function RootLayout() {
   }, []);
   if (!themeReady) return null;
   return (
-    <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
-        <ThemeProvider>
-          <TarryDataProvider>
-            <ToastProvider>
-              <RootNavigator />
-            </ToastProvider>
-          </TarryDataProvider>
-        </ThemeProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <DevAnnoKit>
+      <GestureHandlerRootView style={styles.root}>
+        <SafeAreaProvider>
+          <ThemeProvider>
+            <TarryDataProvider>
+              <ToastProvider>
+                <RootNavigator />
+              </ToastProvider>
+            </TarryDataProvider>
+          </ThemeProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </DevAnnoKit>
   );
 }
 
