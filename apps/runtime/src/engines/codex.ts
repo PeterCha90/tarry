@@ -15,6 +15,7 @@ import {
 import { rt } from '../i18n.js';
 import { linkCodexSkills, tomlStr, writeCodexConfig } from './codexConfig.js';
 import type { Language } from '@tarry/shared';
+import { nullLogger, type Logger } from '../log.js';
 
 type J = Record<string, any>;
 
@@ -196,7 +197,10 @@ export class CodexAdapter implements EngineAdapter {
   readonly name = 'codex' as const;
   readonly supportsResume = true;
 
-  constructor(private readonly getConfig: () => RuntimeConfig) {}
+  constructor(
+    private readonly getConfig: () => RuntimeConfig,
+    private readonly log: Logger = nullLogger,
+  ) {}
 
   async detect(): Promise<EngineInfo> {
     const c = this.getConfig();
@@ -218,8 +222,8 @@ export class CodexAdapter implements EngineAdapter {
     const parser = new CodexStreamParser(sink, input.lang);
     const home = await codexHome(c);
     const caps = input.capabilities;
-    await writeCodexConfig(home, caps?.mcpServers ?? {});
-    await linkCodexSkills(home, caps?.skills ?? []);
+    await writeCodexConfig(home, caps?.mcpServers ?? {}, this.log);
+    await linkCodexSkills(home, caps?.skills ?? [], this.log);
     const basePath = process.env.PATH ?? '';
     const res = await runProcess({
       cmd: path,

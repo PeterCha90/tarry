@@ -1,10 +1,10 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CodexAdapter, CodexStreamParser, codexArgs } from '../src/engines/codex.js';
 import type { AdapterInput } from '../src/engines/types.js';
-import { codexConfigToml, codexSupports, linkCodexSkills } from '../src/engines/codexConfig.js';
+import { codexConfigToml, codexSupports, linkCodexSkills, writeCodexConfig } from '../src/engines/codexConfig.js';
 import { Catalog } from '../src/catalog/registry.js';
 import { nullLogger } from '../src/log.js';
 import { testConfig } from './helpers/config.js';
@@ -205,5 +205,107 @@ describe('Codex registry capabilities', () => {
     const off = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false });
     await off.done;
     expect(off.rec().env.PATH).toBe(process.env.PATH);
+  });
+
+  it('writes the exact TOML for awkward header names and values', () => {
+    const toml = codexConfigToml({ ha: { type: 'http', url: 'https://h/mcp', headers: { 'X"Key': 'a]b=c\\d\ne' } } });
+    // No TOML parser in the runtime package: a strict assertion on the whole output instead.
+    expect(toml).toBe('[mcp_servers.ha]\nurl = "https://h/mcp"\nhttp_headers = { "X\\"Key" = "a]b=c\\\\d\\ne" }\n');
+  });
+});
+
+describe('Codex shared CODEX_HOME', () => {
+  const warns: string[] = [];
+  const log = { debug() {}, info() {}, error() {}, warn: (m: string) => void warns.push(m) };
+  const home = () => mkdtempSync(join(tmpdir(), 'codex-home-'));
+
+  it('replaces config.toml atomically with mode 0600 even over an old 0644 file', async () => {
+    const h = home();
+    const file = join(h, 'config.toml');
+    writeFileSync(file, 'old = 1\n', { mode: 0o644 });
+    chmodSync(file, 0o644);
+    await writeCodexConfig(h, { fs });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readFileSync(file, 'utf8')).toContain('[mcp_servers.fs]');
+    expect(readdirSync(h)).toEqual(['config.toml']); // no temp file left behind
+  });
+
+  it('does nothing when the content is unchanged', async () => {
+    const h = home();
+    const file = join(h, 'config.toml');
+    await writeCodexConfig(h, { fs });
+    const before = statSync(file);
+    await new Promise((r) => setTimeout(r, 15));
+    await writeCodexConfig(h, { fs });
+    const after = statSync(file);
+    expect(after.ino).toBe(before.ino);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+
+    const d = mkdtempSync(join(tmpdir(), 'skill-'));
+    await linkCodexSkills(h, [{ name: 'a', description: '', dir: d }]);
+    const link = lstatSync(join(h, 'skills', 'a'));
+    await new Promise((r) => setTimeout(r, 15));
+    await linkCodexSkills(h, [{ name: 'a', description: '', dir: d }]);
+    const link2 = lstatSync(join(h, 'skills', 'a'));
+    expect([link2.ino, link2.ctimeMs]).toEqual([link.ino, link.ctimeMs]);
+  });
+
+  it('leaves a complete config and link set after two overlapping setups', async () => {
+    const h = home();
+    const skills = ['a', 'b', 'c'].map((n) => ({ name: n, description: '', dir: mkdtempSync(join(tmpdir(), `skill-${n}-`)) }));
+    await Promise.all([0, 1].map(() => Promise.all([writeCodexConfig(h, { fs, ha }), linkCodexSkills(h, skills)])));
+    expect(readFileSync(join(h, 'config.toml'), 'utf8')).toBe(codexConfigToml({ fs, ha }));
+    expect(readdirSync(join(h, 'skills')).sort()).toEqual(['a', 'b', 'c']);
+    for (const s of skills) expect(readlinkSync(join(h, 'skills', s.name))).toBe(s.dir);
+    expect(readdirSync(h).sort()).toEqual(['config.toml', 'skills']);
+  });
+
+  it('re-points a link whose target changed', async () => {
+    const h = home();
+    const [d1, d2] = [mkdtempSync(join(tmpdir(), 'skill-')), mkdtempSync(join(tmpdir(), 'skill-'))];
+    await linkCodexSkills(h, [{ name: 'a', description: '', dir: d1 }]);
+    await linkCodexSkills(h, [{ name: 'a', description: '', dir: d2 }]);
+    expect(readlinkSync(join(h, 'skills', 'a'))).toBe(d2);
+    expect(readdirSync(join(h, 'skills'))).toEqual(['a']);
+  });
+
+  it('skips invalid names and touches nothing outside the skills folder', async () => {
+    warns.length = 0;
+    const h = home();
+    const outside = join(h, 'x');
+    mkdirSync(outside);
+    const d = mkdtempSync(join(tmpdir(), 'skill-'));
+    await linkCodexSkills(h, [{ name: '../x', description: '', dir: d }, { name: 'ok', description: '', dir: d }], log);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(existsSync(join(h, 'skills', 'x'))).toBe(false);
+    expect(readdirSync(join(h, 'skills'))).toEqual(['ok']);
+    expect(readdirSync(h).sort()).toEqual(['skills', 'x']);
+    expect(warns).toHaveLength(1);
+
+    const toml = codexConfigToml({ 'bad name]': fs, ok: fs }, log);
+    expect(toml).not.toContain('bad name');
+    expect(toml).toContain('[mcp_servers.ok]');
+    expect(warns).toHaveLength(2);
+  });
+
+  it('never removes a real folder that has a skill name', async () => {
+    warns.length = 0;
+    const h = home();
+    mkdirSync(join(h, 'skills', 'a'), { recursive: true });
+    writeFileSync(join(h, 'skills', 'a', 'keep.txt'), 'x');
+    const d = mkdtempSync(join(tmpdir(), 'skill-'));
+    await linkCodexSkills(h, [{ name: 'a', description: '', dir: d }], log);
+    expect(lstatSync(join(h, 'skills', 'a')).isDirectory()).toBe(true);
+    expect(readFileSync(join(h, 'skills', 'a', 'keep.txt'), 'utf8')).toBe('x');
+    expect(warns).toHaveLength(1);
+  });
+
+  it('leaves out a server whose value has a lone surrogate', () => {
+    warns.length = 0;
+    const bad = { type: 'stdio' as const, command: 'x', env: { K: 'a\ud800b' } };
+    const toml = codexConfigToml({ bad, fs }, log);
+    expect(toml).not.toContain('mcp_servers.bad');
+    expect(toml).toContain('[mcp_servers.fs]');
+    expect(warns).toEqual(['codex: skipping MCP server with an unencodable value']);
   });
 });
