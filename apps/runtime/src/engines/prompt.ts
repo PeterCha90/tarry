@@ -12,7 +12,24 @@ export interface SystemPromptInput {
   memoryEnabled: boolean;
   /** Language the agent answers in. Default Korean. */
   lang?: Language;
+  /** Only passed for engines that cannot load skills themselves (Ollama). */
+  skills?: Array<{ name: string; description: string }>;
+  /** True when a real browser would help and ego lite is not installed. */
+  egoHint?: boolean;
 }
+
+function skillsLine(skills: SystemPromptInput['skills'], en: boolean): string {
+  if (!skills || skills.length === 0) return '';
+  const list = skills.map((s) => `/${s.name} (${s.description})`).join(', ');
+  return en
+    ? `Available skills: ${list}. When the user starts a message with /<name>, follow that skill.`
+    : `사용할 수 있는 스킬: ${list}. 사용자가 /<name>으로 시작하면 그 스킬을 따른다.`;
+}
+
+const EGO_HINT_KO =
+  '실제 브라우저가 필요한 일(로그인된 사이트, 클릭, 입력)을 할 수 없을 때만, ego lite를 설치하면 할 수 있다고 한 번 알려 준다. 검색이나 페이지 읽기에는 권하지 않는다.';
+const EGO_HINT_EN =
+  'Only when a task needs a real browser (a logged-in site, clicks, forms) and you cannot do it, mention once that installing ego lite would let you. Never suggest it for search or reading pages.';
 
 /** Fixed instructions every engine gets (Korean UI, tool rules, untrusted-context rule). */
 export function buildSystemPrompt(i: SystemPromptInput): string {
@@ -32,6 +49,8 @@ export function buildSystemPrompt(i: SystemPromptInput): string {
       i.memoryEnabled ? '' : ' (기억 기능이 꺼져 있습니다.)'
     }`,
     i.workspaceName ? `작업 폴더: ${i.workspaceName}. 이 폴더 안에서만 작업하세요.` : '',
+    skillsLine(i.skills, false),
+    i.egoHint ? EGO_HINT_KO : '',
   ]
     .filter((l) => l !== '')
     .join('\n');
@@ -53,6 +72,8 @@ function buildSystemPromptEn(i: SystemPromptInput): string {
       i.memoryEnabled ? '' : ' (Memory is turned off.)'
     }`,
     i.workspaceName ? `Workspace folder: ${i.workspaceName}. Work only inside this folder.` : '',
+    skillsLine(i.skills, true),
+    i.egoHint ? EGO_HINT_EN : '',
   ]
     .filter((l) => l !== '')
     .join('\n');

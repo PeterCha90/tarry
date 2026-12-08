@@ -10,6 +10,7 @@ import type {
   SkillView,
 } from '@tarry/shared';
 import { errMessage, type Logger } from '../log.js';
+import { buildPluginRoot, type RunCapabilities, type RunSkill } from './active.js';
 import { detectEgo, EGO_SKILL_NAME, findMcp, findSkills } from './discover.js';
 import { parseSkillMd } from './skillmd.js';
 import { CatalogError, NAME_RE, type Registry, type RegistryMcp, registrySchema } from './types.js';
@@ -76,6 +77,37 @@ export class Catalog {
         mcp: Object.entries(reg.mcp).map(([name, e]) => mcpView(name, e)),
         found,
         builtin: [],
+      };
+    });
+  }
+
+  /**
+   * What the next engine run may use. Reads only the registry and the enabled skills' SKILL.md files (no
+   * scan of the PC), so it is cheap enough to call before every run.
+   */
+  prepareRun(): Promise<RunCapabilities> {
+    return this.serialize(async () => {
+      const reg = await this.load();
+      const skills: RunSkill[] = [];
+      for (const [name, e] of Object.entries(reg.skills)) {
+        if (!e.enabled) continue;
+        const dir = this.skillDir(name);
+        try {
+          const md = parseSkillMd(await readFile(join(dir, 'SKILL.md'), 'utf8'));
+          skills.push({ name, description: md.description, dir });
+        } catch {
+          // folder gone or SKILL.md unreadable: list() reports it as missing, the run just goes without it
+        }
+      }
+      const mcpServers: Record<string, McpServerSpec> = {};
+      for (const [name, { enabled, source: _s, installedAt: _i, ...spec }] of Object.entries(reg.mcp)) {
+        if (enabled && name !== RESERVED_MCP) mcpServers[name] = spec as McpServerSpec;
+      }
+      return {
+        pluginRoot: await buildPluginRoot(this.o.stateDir, skills),
+        skills,
+        mcpServers,
+        egoBrowser: skills.some((s) => s.name === EGO_SKILL_NAME),
       };
     });
   }

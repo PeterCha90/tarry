@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TARRY_CATALOG_ID } from '@tarry/a2ui';
 import type { AguiEnvelope, Engine } from '@tarry/shared';
+import type { Catalog } from '../src/catalog/registry.js';
+import type { RunCapabilities } from '../src/catalog/active.js';
 import { EventHub } from '../src/agui/hub.js';
 import { EngineManager } from '../src/engines/manager.js';
 import { EngineError, type AdapterInput, type AdapterResult, type AdapterSink, type EngineAdapter } from '../src/engines/types.js';
@@ -57,7 +59,7 @@ class MemTransport implements MemoryTransport {
   async close() {}
 }
 
-async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine } = {}) {
+async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog } = {}) {
   const db = new FakeSupabase();
   const stateDir = mkdtempSync(join(tmpdir(), 'tarry-proc-'));
   const config = testConfig({ stateDir, ...(opts.memory ? { memory: { baseUrl: 'http://127.0.0.1:9' } } : {}), ...opts.config });
@@ -93,7 +95,7 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     memory,
     sessions,
     confirm,
-    catalog: makeCatalog(),
+    catalog: opts.catalog ?? makeCatalog(),
     now: () => NOW,
     fetchOg: async (url) => ({ url, title: 'React 공식 문서', description: '배우기', thumbnail: null, siteName: null, ok: true }),
   });
@@ -247,6 +249,56 @@ describe('chat job: AG-UI run + persistence (PRD 4.5, GUI-1)', () => {
     expect(sys).toContain('"몽이"');
     expect(sys).toContain('2026-12-05T01:00:00.000Z');
     expect(sys).toContain('confirm_action');
+  });
+});
+
+describe('skills and MCP servers per run', () => {
+  const caps = (over: Partial<RunCapabilities> = {}): RunCapabilities => ({
+    pluginRoot: '/p',
+    skills: [{ name: 'a', description: 'Does a', dir: '/s/a' }],
+    mcpServers: {},
+    egoBrowser: true,
+    ...over,
+  });
+  const fakeCatalog = (c: RunCapabilities | Error) =>
+    ({ prepareRun: async () => { if (c instanceof Error) throw c; return c; } }) as unknown as Catalog;
+
+  it('hands the run its capabilities', async () => {
+    const c = caps();
+    const t = await setup({ catalog: fakeCatalog(c) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(t.engines[0]!.calls[0]!.capabilities).toEqual(c);
+  });
+
+  it('still runs without capabilities when the registry fails', async () => {
+    const t = await setup({ catalog: fakeCatalog(new Error('boom')) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(t.engines[0]!.calls[0]!.capabilities).toEqual({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false });
+  });
+
+  it('lists skills in the Ollama system prompt only', async () => {
+    const ollama = new FakeEngine('ollama', (_i, sink) => sink.appendText('ok'));
+    const claude = new FakeEngine('claude-code', (_i, sink) => sink.appendText('ok'));
+    const t = await setup({ engines: [claude, ollama], catalog: fakeCatalog(caps()) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'ollama' }), sig);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'claude-code' }), sig);
+    expect(ollama.calls[0]!.systemPrompt).toContain('/a (Does a)');
+    expect(claude.calls[0]!.systemPrompt).not.toContain('/a');
+  });
+
+  it('hints at ego lite only on this PC and only when it is missing', async () => {
+    const t = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false })) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(t.engines[0]!.calls[0]!.systemPrompt).toContain('ego lite');
+
+    const other = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false })) });
+    const foreign = job(other.db, 'chat', { prompt: 'x' });
+    await other.proc.handle({ ...foreign, deviceId: '33333333-3333-4333-8333-333333333333' }, sig);
+    expect(other.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
+
+    const has = await setup({ catalog: fakeCatalog(caps({ egoBrowser: true })) });
+    await has.proc.handle(job(has.db, 'chat', { prompt: 'x' }), sig);
+    expect(has.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
   });
 });
 
