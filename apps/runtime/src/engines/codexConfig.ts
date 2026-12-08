@@ -33,6 +33,8 @@ export function codexSupports(spec: McpServerSpec): boolean {
   return spec.type === 'stdio' || spec.type === 'http';
 }
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 function specStrings(spec: McpServerSpec): string[] {
   return spec.type === 'stdio'
     ? [spec.command, ...(spec.args ?? []), ...Object.entries(spec.env ?? {}).flat()]
@@ -49,7 +51,7 @@ export function codexConfigToml(servers: Record<string, McpServerSpec>, log: Log
       continue;
     }
     // A lone surrogate cannot be written as valid TOML and Codex would reject the whole file.
-    if (!specStrings(spec).every((v) => v.isWellFormed())) {
+    if (!specStrings(spec).every((v) => !LONE_SURROGATE.test(v))) {
       log.warn('codex: skipping MCP server with an unencodable value', { name });
       continue;
     }
