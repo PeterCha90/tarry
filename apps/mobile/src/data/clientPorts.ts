@@ -16,6 +16,7 @@ import {
 import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
 import type { SurfaceStore } from '@tarry/a2ui';
 import {
+  AgentCatalogSchema,
   MemoryStatusSchema,
   type AgentJob,
   type Bookmark,
@@ -264,6 +265,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     const shared = (live as ReturnType<typeof client.live.getSnapshot>).shared;
     const core = deriveCoreStatus(devices, now as number);
     const queued = ((pending as Snap<AgentJob[]>).data ?? []).filter((j) => j.status === 'queued').length;
+    const parsedCatalog = AgentCatalogSchema.safeParse(core.core?.agent_catalog);
     const parsedMemory = MemoryStatusSchema.safeParse(core.core?.memory_status);
     const ov = override as { engine: CoreStatus['engine']; sharedEngine: CoreStatus['engine'] } | null;
     // a local engine choice stays until the runtime reports a different engine than the one we saw when choosing
@@ -276,6 +278,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       availableEngines: shared.availableEngines,
       queueLength: Math.max(shared.queueLength, queued),
       memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
+      agentCatalog: parsedCatalog.success ? parsedCatalog.data : null,
       lastSeenAt: core.lastSeenAt,
     };
   });

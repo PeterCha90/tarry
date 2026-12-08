@@ -155,6 +155,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
       {isNotes ? null : <FloatingAgent name={agentLabel} presetId={agent.preset_id} gaze={gaze} activity={activity} top={headerHeight - AGENT_FULL / 2 + AGENT_DROP} />}
 
       <Composer
+        slashCatalog={isNotes ? undefined : core.agentCatalog}
         {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
         onSend={async (text, attachments) => {
           const res = await chat.send(text, { attachments, ...(isNotes ? {} : { engine: core.engine ?? undefined }) });
