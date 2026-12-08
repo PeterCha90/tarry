@@ -16,6 +16,7 @@ import { ReconnectBanner } from '../calendar/CalendarScreen';
 import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
+import { SkillsSection } from './SkillsSection';
 
 function Section({ icon, title, desc, children, id }: { icon: IconName; title: string; desc?: string; children: ReactNode; id: string }) {
   return (
@@ -37,6 +38,7 @@ const NAV = [
   { id: 's-devices', label: 'settings.nav.devices' },
   { id: 's-engine', label: 'settings.nav.engine' },
   { id: 's-core', label: 'settings.nav.core' },
+  { id: 's-skills', label: 'settings.nav.skills' },
   { id: 's-gcal', label: 'settings.nav.gcal' },
   { id: 's-notify', label: 'settings.nav.notify' },
   { id: 's-keys', label: 'settings.nav.keys' },
@@ -46,6 +48,8 @@ const NAV = [
   { id: 's-language', label: 'settings.nav.language' },
   { id: 's-account', label: 'settings.nav.account' },
 ] as const;
+
+const CORE_ONLY_NAV = new Set<string>(['s-skills']);
 
 export function SettingsScreen() {
   const { t } = useTranslation();
@@ -58,13 +62,14 @@ export function SettingsScreen() {
       <PageHeader title={t('nav.settings')} />
       <div className="settings">
         <nav className="settings-nav" aria-label={t('settings.shortcuts')}>
-          {NAV.map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{t(n.label)}</button>)}
+          {NAV.filter((n) => !CORE_ONLY_NAV.has(n.id) || core.isThisDeviceCore).map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{t(n.label)}</button>)}
         </nav>
         <div className="settings-main">
           <Section id="s-profile" icon="user" title={t('settings.profile.title')} desc={t('settings.profile.desc')}><ProfileSection /></Section>
           <Section id="s-devices" icon="device" title={t('settings.devices.title')} desc={t('settings.devices.desc')}><DevicesSection /></Section>
           <Section id="s-engine" icon="sparkle" title={t('settings.engine.title')} desc={t('settings.engine.desc')}><EngineSection /></Section>
           {core.isThisDeviceCore && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}
+          {core.isThisDeviceCore && <Section id="s-skills" icon="sparkle" title={t('settings.skills.title')} desc={t('settings.skills.desc')}><SkillsSection /></Section>}
           <Section id="s-gcal" icon="calendar" title={t('settings.gcal.title')} desc={t('settings.gcal.desc')}><GoogleCalendars /></Section>
           <Section id="s-notify" icon="bell" title={t('settings.notify.title')} desc={t('settings.notify.desc')}><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>
@@ -142,7 +147,10 @@ function GoogleCalendars() {
 function EngineSection() {
   const { t } = useTranslation();
   const core = useCoreStatus();
+  const s = useSettings();
+  const toast = useToast();
   return (
+    <>
     <div className="setting-row">
       <div className="grow">
         <strong>{t('settings.engine.use')}</strong>
@@ -153,6 +161,14 @@ function EngineSection() {
         {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
       </Select>
     </div>
+    <div className="setting-row">
+      <div className="grow">
+        <strong>{t('settings.engine.allowWrites')}</strong>
+        <p className="muted small">{t('settings.engine.allowWritesHint')}</p>
+      </div>
+      <Switch label={t('settings.engine.allowWrites')} checked={s.allowWrites} onChange={(v) => void s.setAllowWrites(v).catch((e) => toast.show(errMessage(e), 'danger'))} />
+    </div>
+    </>
   );
 }
 

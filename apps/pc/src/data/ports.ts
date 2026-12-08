@@ -13,6 +13,8 @@
 import type { SurfaceStore } from '@tarry/a2ui';
 import type {
   AgentProfile,
+  CatalogView,
+  McpServerSpec,
   Bookmark,
   BookmarkCategory,
   CalendarEvent,
@@ -341,12 +343,30 @@ export interface SettingsState {
   /** PRD 7.1: restrict agent file access to these folders (empty = no restriction). */
   workspaceFolders: string[];
   autoStartOnLogin: boolean;
+  /** Engines may create and edit files inside the working folders. */
+  allowWrites: boolean;
 }
 
 export interface SettingsPort extends Store<SettingsState> {
   addWorkspaceFolder(path: string): Promise<void>;
   removeWorkspaceFolder(path: string): Promise<void>;
   setAutoStart(enabled: boolean): Promise<void>;
+  setAllowWrites(enabled: boolean): Promise<void>;
+}
+
+// ---- skills and MCP ---------------------------------------------------------------------
+
+/** The assistant's own registry of agent skills and MCP servers (Core PC only; the runtime owns it). */
+export interface CatalogPort {
+  get(): Promise<CatalogView>;
+  /** `source` is a folder path or a GitHub URL. */
+  installSkill(source: string, replace?: boolean): Promise<void>;
+  removeSkill(name: string): Promise<void>;
+  addMcp(name: string, server: McpServerSpec, replace?: boolean): Promise<void>;
+  removeMcp(name: string): Promise<void>;
+  setEnabled(kind: 'skill' | 'mcp', name: string, enabled: boolean): Promise<void>;
+  /** Adopt an item found in another tool's config. */
+  importFound(kind: 'skill' | 'mcp', name: string): Promise<void>;
 }
 
 // ---- language ---------------------------------------------------------------------------
@@ -382,6 +402,7 @@ export interface TarryClient {
   memory: MemoryPort;
   subscription: SubscriptionPort;
   settings: SettingsPort;
+  catalog: CatalogPort;
   language: LanguagePort;
   /** Live only: the theme follows the account across devices. Without it the theme stays local. */
   theme?: ThemeAccountPort;

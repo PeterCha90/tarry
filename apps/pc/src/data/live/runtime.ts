@@ -66,7 +66,7 @@ export interface RuntimeController extends Store<RuntimeView> {
   /** `POST /control`. Rejects when the runtime is not running or refuses. */
   control(cmd: Record<string, unknown>): Promise<Record<string, unknown>>;
   switchEngine(engine: Engine): Promise<void>;
-  /** Push changed settings (workspace allowlist) into the running runtime. */
+  /** Push changed settings (workspace allowlist, write access) into the running runtime. */
   reloadConfig(): Promise<void>;
   /** Wire up native events; resolves once the first status snapshot was applied. */
   attach(): Promise<void>;
@@ -152,6 +152,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       engines: {
         ...(s.defaultEngine ? { defaultEngine: s.defaultEngine } : {}),
         ...(deps.ollamaModel ? { ollamaModel: deps.ollamaModel } : {}),
+        allowWrites: s.allowWrites,
       },
       workspaces: s.workspaceFolders,
       http: { allowedOrigins: typeof window === 'undefined' ? [] : [window.location.origin] },
@@ -304,8 +305,9 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     async reloadConfig() {
       if (store.getSnapshot().phase !== 'ready') return;
       const cfg = await buildConfig();
+      const s = deps.settings.getSnapshot();
       // the secrets are Rust-owned and already in the running process; send only what can change here
-      await sendControl({ action: 'reload_config', config: { workspaces: cfg.workspaces } });
+      await sendControl({ action: 'reload_config', config: { workspaces: cfg.workspaces, engines: { allowWrites: s.allowWrites } } });
     },
 
     snapshot(): RuntimeSnapshot {

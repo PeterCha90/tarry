@@ -14,6 +14,7 @@ import { createTarryQueryClient, qk, runBelongsTo } from '@tarry/client/react';
 import {
   INITIAL_SHARED_STATE,
   type AgentProfile,
+  type CatalogView,
   type Conversation,
   type Device,
   type Engine,
@@ -770,7 +771,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
 
   // ---- settings -----------------------------------------------------------------------
   const settingsPort: TarryClient['settings'] = {
-    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin })),
+    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin, allowWrites: s.allowWrites })),
     async addWorkspaceFolder(path) {
       const p = path.trim().replace(/[\\/]+$/, '') || path.trim();
       if (!p) return;
@@ -785,6 +786,36 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async setAutoStart(enabled) {
       settings.patch({ autoStartOnLogin: enabled });
+    },
+    async setAllowWrites(enabled) {
+      settings.patch({ allowWrites: enabled });
+      await runtime.reloadConfig().catch(() => undefined);
+    },
+  };
+
+  // ---- skills and MCP: the runtime owns the registry, every call is a control command ----
+  const catalogPort: TarryClient['catalog'] = {
+    async get() {
+      const res = await runtime.control({ action: 'catalog_get' });
+      return res.catalog as CatalogView;
+    },
+    async installSkill(source, replace) {
+      await runtime.control({ action: 'skill_install', source, ...(replace ? { replace } : {}) });
+    },
+    async removeSkill(name) {
+      await runtime.control({ action: 'skill_remove', name });
+    },
+    async addMcp(name, server, replace) {
+      await runtime.control({ action: 'mcp_add', name, server, ...(replace ? { replace } : {}) });
+    },
+    async removeMcp(name) {
+      await runtime.control({ action: 'mcp_remove', name });
+    },
+    async setEnabled(kind, name, enabled) {
+      await runtime.control({ action: 'catalog_set_enabled', kind, name, enabled });
+    },
+    async importFound(kind, name) {
+      await runtime.control({ action: 'catalog_import', kind, name });
     },
   };
 
@@ -968,6 +999,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     memory,
     subscription,
     settings: settingsPort,
+    catalog: catalogPort,
     language: {
       async get() {
         const { data: s } = await sdk.supabase.auth.getSession();

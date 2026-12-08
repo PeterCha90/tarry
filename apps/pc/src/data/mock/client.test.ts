@@ -188,3 +188,30 @@ describe('bookmarks', () => {
     expect(s.bookmarks.some((x) => x.category_id === a!.id)).toBe(false);
   });
 });
+
+describe('mock settings and catalog', () => {
+  it('setAllowWrites updates the settings snapshot', async () => {
+    const c = mk();
+    expect(c.settings.getSnapshot().allowWrites).toBe(true);
+    await c.settings.setAllowWrites(false);
+    expect(c.settings.getSnapshot().allowWrites).toBe(false);
+  });
+
+  it('keeps a catalog with items in every group and applies changes', async () => {
+    const c = mk();
+    const v = await c.catalog.get();
+    expect(v.builtin.length).toBeGreaterThan(0);
+    expect(v.skills.length).toBeGreaterThan(0);
+    expect(v.mcp.length).toBeGreaterThan(0);
+    expect(v.found.skills.length + v.found.mcp.length).toBeGreaterThan(0);
+    await c.catalog.setEnabled('mcp', 'ha', false);
+    expect((await c.catalog.get()).mcp.find((m) => m.name === 'ha')?.enabled).toBe(false);
+    await c.catalog.addMcp('docs', { type: 'http', url: 'https://x.test/mcp', headers: { A: 'b' } });
+    const added = (await c.catalog.get()).mcp.find((m) => m.name === 'docs');
+    expect(added).toMatchObject({ type: 'http', target: 'https://x.test/mcp' });
+    expect(JSON.stringify(await c.catalog.get())).not.toContain('"b"');
+    await expect(c.catalog.addMcp('docs', { type: 'http', url: 'https://y.test' })).rejects.toThrow();
+    await c.catalog.importFound('mcp', 'github');
+    expect((await c.catalog.get()).found.mcp.some((m) => m.name === 'github')).toBe(false);
+  });
+});
