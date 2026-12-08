@@ -174,7 +174,7 @@ describe('settings', () => {
 
     it('adds an MCP server', async () => {
       const { user, client, section } = await open();
-      const add = vi.spyOn(client.catalog, 'addMcp');
+      const add = vi.spyOn(client.catalog, 'addMcp').mockResolvedValue(undefined);
       await user.type(within(section).getByLabelText('MCP 이름'), 'ha');
       await user.selectOptions(within(section).getByLabelText('MCP 종류'), 'http');
       await user.type(within(section).getByLabelText('MCP 주소'), 'https://ha.local/mcp');
@@ -185,11 +185,14 @@ describe('settings', () => {
       await user.type(value, 'Bearer x');
       await user.click(within(section).getByRole('button', { name: 'MCP 서버 추가' }));
       expect(add).toHaveBeenCalledWith('ha', { type: 'http', url: 'https://ha.local/mcp', headers: { Authorization: 'Bearer x' } });
+      await waitFor(() => expect(within(section).queryByLabelText('헤더 값 1')).not.toBeInTheDocument());
+      expect(within(section).getByLabelText('MCP 이름')).toHaveValue('');
+      expect(document.body.textContent).not.toContain('Bearer x');
     });
 
     it('adds a stdio MCP server with env', async () => {
       const { user, client, section } = await open();
-      const add = vi.spyOn(client.catalog, 'addMcp');
+      const add = vi.spyOn(client.catalog, 'addMcp').mockResolvedValue(undefined);
       await user.type(within(section).getByLabelText('MCP 이름'), 'files');
       await user.selectOptions(within(section).getByLabelText('MCP 종류'), 'stdio');
       await user.type(within(section).getByLabelText('실행 명령'), 'npx');
@@ -199,6 +202,28 @@ describe('settings', () => {
       await user.type(within(section).getByLabelText('환경 변수 값 1'), 's3');
       await user.click(within(section).getByRole('button', { name: 'MCP 서버 추가' }));
       expect(add).toHaveBeenCalledWith('files', { type: 'stdio', command: 'npx', args: ['-y', '@acme/files'], env: { TOKEN: 's3' } });
+      await waitFor(() => expect(within(section).queryByLabelText('환경 변수 값 1')).not.toBeInTheDocument());
+      expect(within(section).getByLabelText('MCP 이름')).toHaveValue('');
+    });
+
+    it('keeps the MCP form and says why when a value has no name', async () => {
+      const { user, client, section } = await open();
+      const add = vi.spyOn(client.catalog, 'addMcp');
+      await user.type(within(section).getByLabelText('MCP 이름'), 'ha');
+      await user.type(within(section).getByLabelText('MCP 주소'), 'https://ha.local/mcp');
+      await user.click(within(section).getByRole('button', { name: '헤더 추가' }));
+      await user.type(within(section).getByLabelText('헤더 값 1'), 'secret');
+      await user.click(within(section).getByRole('button', { name: 'MCP 서버 추가' }));
+      expect(await within(section).findByText('값을 넣은 헤더에는 이름도 입력하세요')).toBeInTheDocument();
+      expect(add).not.toHaveBeenCalled();
+      expect(within(section).getByRole('button', { name: '헤더 1 제거' })).toBeInTheDocument();
+    });
+
+    it('shows a message when the list cannot be reloaded after an action', async () => {
+      const { user, client, section } = await open();
+      vi.spyOn(client.catalog, 'get').mockRejectedValue(new Error('runtime offline'));
+      await user.click(within(section).getByRole('switch', { name: 'meeting-notes' }));
+      expect(await within(section).findByText(/runtime offline/)).toBeInTheDocument();
     });
 
     it('only on the core PC', async () => {
@@ -213,6 +238,15 @@ describe('settings', () => {
       expect(within(section).getByText('엔진이 작업 폴더 안에서만 파일을 만들고 고쳐요.')).toBeInTheDocument();
       await user.click(within(section).getByRole('switch', { name: '파일 쓰기 허용' }));
       await waitFor(() => expect(client.settings.getSnapshot().allowWrites).toBe(false));
+    });
+
+    it('a failed write switch shows a toast and keeps the old value', async () => {
+      const { user, client } = renderApp({ route: '/settings' });
+      vi.spyOn(client.settings, 'setAllowWrites').mockRejectedValue(new Error('runtime unreachable'));
+      const section = await screen.findByLabelText('AI 엔진', { selector: 'section, div' });
+      await user.click(within(section).getByRole('switch', { name: '파일 쓰기 허용' }));
+      expect(await screen.findByText('runtime unreachable')).toBeInTheDocument();
+      expect(client.settings.getSnapshot().allowWrites).toBe(true);
     });
   });
 });

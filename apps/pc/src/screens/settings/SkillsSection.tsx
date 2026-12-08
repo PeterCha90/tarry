@@ -50,6 +50,7 @@ export function SkillsSection() {
   return (
     <div className="stack-lg">
       <p className="muted small">{t('settings.skills.warning')}</p>
+      {cat.error && <p className="field-error" role="alert">{t('settings.skills.loadFailed')}: {cat.error}</p>}
 
       <div className="stack">
         <h3>{t('settings.skills.builtin')}</h3>
@@ -172,10 +173,15 @@ function McpAdd({ busy, onAdd }: { busy: boolean; onAdd: (name: string, server: 
   const ready = name.trim() !== '' && (stdio ? command.trim() !== '' : url.trim() !== '');
 
   const setRow = (i: number, patch: Partial<Pair>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const pairLabel = stdio ? 'env' : 'header';
+  const [rowError, setRowError] = useState<string | null>(null);
 
   async function submit() {
     if (!ready || busy) return;
+    if (rows.some((r) => !r.key.trim() && r.value)) {
+      setRowError(t(stdio ? 'settings.skills.envNameRequired' : 'settings.skills.headerNameRequired'));
+      return;
+    }
+    setRowError(null);
     const extra = toRecord(rows);
     const server: McpServerSpec = stdio
       ? { type: 'stdio', command: command.trim(), ...(args.trim() ? { args: args.trim().split(/\s+/) } : {}), ...(extra ? { env: extra } : {}) }
@@ -213,9 +219,10 @@ function McpAdd({ busy, onAdd }: { busy: boolean; onAdd: (name: string, server: 
         <div key={i} className="row">
           <Input aria-label={t(stdio ? 'settings.skills.envName' : 'settings.skills.headerName', { n: i + 1 })} className="mono" value={r.key} onChange={(e) => setRow(i, { key: e.target.value })} />
           <Input type="password" autoComplete="off" aria-label={t(stdio ? 'settings.skills.envValue' : 'settings.skills.headerValue', { n: i + 1 })} className="mono" value={r.value} onChange={(e) => setRow(i, { value: e.target.value })} />
-          <IconButton icon="trash" label={t('settings.skills.removeLabel', { name: `${pairLabel} ${i + 1}` })} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} />
+          <IconButton icon="trash" label={t(stdio ? 'settings.skills.removeEnv' : 'settings.skills.removeHeader', { n: i + 1 })} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} />
         </div>
       ))}
+      {rowError && <p className="field-error" role="alert">{rowError}</p>}
       <div className="row">
         <Button icon="plus" variant="ghost" onClick={() => setRows((r) => [...r, { key: '', value: '' }])}>{t(stdio ? 'settings.skills.addEnv' : 'settings.skills.addHeader')}</Button>
         <Button icon="plus" disabled={!ready || busy} onClick={() => void submit()}>{t('settings.skills.addMcp')}</Button>

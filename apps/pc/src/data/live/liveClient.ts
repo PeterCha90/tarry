@@ -14,7 +14,6 @@ import { createTarryQueryClient, qk, runBelongsTo } from '@tarry/client/react';
 import {
   INITIAL_SHARED_STATE,
   type AgentProfile,
-  type CatalogView,
   type Conversation,
   type Device,
   type Engine,
@@ -59,6 +58,7 @@ import {
   type KeyValueStorage,
   type SettingsStore,
 } from './platform';
+import { createAllowWritesSetter, createCatalogPort } from './localControls';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
@@ -787,37 +787,11 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async setAutoStart(enabled) {
       settings.patch({ autoStartOnLogin: enabled });
     },
-    async setAllowWrites(enabled) {
-      settings.patch({ allowWrites: enabled });
-      await runtime.reloadConfig().catch(() => undefined);
-    },
+    setAllowWrites: createAllowWritesSetter(settings, runtime),
   };
 
   // ---- skills and MCP: the runtime owns the registry, every call is a control command ----
-  const catalogPort: TarryClient['catalog'] = {
-    async get() {
-      const res = await runtime.control({ action: 'catalog_get' });
-      return res.catalog as CatalogView;
-    },
-    async installSkill(source, replace) {
-      await runtime.control({ action: 'skill_install', source, ...(replace ? { replace } : {}) });
-    },
-    async removeSkill(name) {
-      await runtime.control({ action: 'skill_remove', name });
-    },
-    async addMcp(name, server, replace) {
-      await runtime.control({ action: 'mcp_add', name, server, ...(replace ? { replace } : {}) });
-    },
-    async removeMcp(name) {
-      await runtime.control({ action: 'mcp_remove', name });
-    },
-    async setEnabled(kind, name, enabled) {
-      await runtime.control({ action: 'catalog_set_enabled', kind, name, enabled });
-    },
-    async importFound(kind, name) {
-      await runtime.control({ action: 'catalog_import', kind, name });
-    },
-  };
+  const catalogPort = createCatalogPort(runtime);
 
   // ---- auth / core / devices ports ----------------------------------------------------
   // only the newest provider sign-in may complete (its PKCE proof lives in memory); an older wait ends as cancelled

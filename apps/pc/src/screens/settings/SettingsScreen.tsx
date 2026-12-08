@@ -151,23 +151,23 @@ function EngineSection() {
   const toast = useToast();
   return (
     <>
-    <div className="setting-row">
-      <div className="grow">
-        <strong>{t('settings.engine.use')}</strong>
-        <p className="muted small">{t('settings.engine.installedOnly')}</p>
+      <div className="setting-row">
+        <div className="grow">
+          <strong>{t('settings.engine.use')}</strong>
+          <p className="muted small">{t('settings.engine.installedOnly')}</p>
+        </div>
+        <Select aria-label={t('settings.engine.title')} className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
+          {core.availableEngines.length === 0 && <option value="">{t('settings.engine.none')}</option>}
+          {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
+        </Select>
       </div>
-      <Select aria-label={t('settings.engine.title')} className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
-        {core.availableEngines.length === 0 && <option value="">{t('settings.engine.none')}</option>}
-        {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
-      </Select>
-    </div>
-    <div className="setting-row">
-      <div className="grow">
-        <strong>{t('settings.engine.allowWrites')}</strong>
-        <p className="muted small">{t('settings.engine.allowWritesHint')}</p>
+      <div className="setting-row">
+        <div className="grow">
+          <strong>{t('settings.engine.allowWrites')}</strong>
+          <p className="muted small">{t('settings.engine.allowWritesHint')}</p>
+        </div>
+        <Switch label={t('settings.engine.allowWrites')} checked={s.allowWrites} onChange={(v) => void s.setAllowWrites(v).catch((e) => toast.show(errMessage(e), 'danger'))} />
       </div>
-      <Switch label={t('settings.engine.allowWrites')} checked={s.allowWrites} onChange={(v) => void s.setAllowWrites(v).catch((e) => toast.show(errMessage(e), 'danger'))} />
-    </div>
     </>
   );
 }
