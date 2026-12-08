@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TARRY_CATALOG_ID } from '@tarry/a2ui';
 import type { AguiEnvelope, Engine } from '@tarry/shared';
 import type { Catalog } from '../src/catalog/registry.js';
@@ -428,12 +428,14 @@ describe('memory card summaries', () => {
     });
   const writesOf = (t: Awaited<ReturnType<typeof setup>>) => t.transport.calls.filter((x) => x.name === 'memory_write_page');
   const settle = () => new Promise((r) => setTimeout(r, 50));
+  /** Waits for the summary rewrite instead of sleeping a fixed time, which was too short on a loaded machine. */
+  const summarized = (t: Awaited<ReturnType<typeof setup>>) => vi.waitFor(() => expect(writesOf(t)).toHaveLength(2), { timeout: 5000 });
 
   it('stores the question right away, then rewrites the page with a model title and description from the same engine', async () => {
     const e = summarizing('내일 회의는 오후 3시로 옮겼어요.', '{"title":"회의 시간 옮기기","description":"내일 아침 회의를 오후 3시로 옮겼어요."}');
     const t = await setup({ engines: [e], memory: true });
     await t.proc.handle(job(t.db, 'chat', { prompt: '내일 아침에 있는 회의를 오후로 옮겨줄 수 있을까? 너무 일찍이라 힘들어' }), sig);
-    await settle();
+    await summarized(t);
     const w = writesOf(t);
     expect(w).toHaveLength(2);
     expect(String(w[0]!.args.body)).toMatch(/^# 내일 아침에 있는 회의를/); // fallback: the question
@@ -469,7 +471,7 @@ describe('memory card summaries', () => {
     await t.proc.handle(job(t.db, 'chat', { prompt: '질문' }), sig); // resolves while the summary is still pending
     expect(writesOf(t)).toHaveLength(1);
     release();
-    await settle();
+    await summarized(t);
     expect(writesOf(t)).toHaveLength(2);
   });
 
@@ -478,7 +480,7 @@ describe('memory card summaries', () => {
     const t = await setup({ engines: [e], memory: true });
     t.db.seed('profiles', [{ id: USER, locale: 'en' }]);
     await t.proc.handle(job(t.db, 'chat', { prompt: 'move my meeting' }), sig);
-    await settle();
+    await summarized(t);
     expect(e.calls[1]!.prompt).toContain('Summarize the conversation');
     expect(String(writesOf(t)[1]!.args.body)).toMatch(/^# Move the meeting\n\n> Moved/);
   });
