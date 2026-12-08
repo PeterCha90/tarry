@@ -10,6 +10,10 @@ mkdirSync(join(dir, 'pdf'));
 writeFileSync(join(dir, 'pdf', 'SKILL.md'), '---\nname: pdf\ndescription: PDFs\n---\n\nRead the file first.\n');
 const caps: RunCapabilities = { pluginRoot: '/p', skills: [{ name: 'pdf', description: 'PDFs', dir: join(dir, 'pdf') }], mcpServers: {}, egoBrowser: false };
 
+mkdirSync(join(dir, 'big'));
+writeFileSync(join(dir, 'big', 'SKILL.md'), `---\nname: big\ndescription: B\n---\n\n${'x'.repeat(40_000)}`);
+const bigCaps: RunCapabilities = { ...caps, skills: [{ name: 'big', description: 'B', dir: join(dir, 'big') }] };
+
 describe('expandSkillCommand', () => {
   it('rewrites per engine', async () => {
     expect(await expandSkillCommand('/pdf sum a.pdf', caps, 'claude-code', 'en')).toBe('Use the Skill tool to run the `tarry-skills:pdf` skill for this request.\n\nsum a.pdf');
@@ -20,5 +24,18 @@ describe('expandSkillCommand', () => {
   it('leaves unknown names and plain text unchanged', async () => {
     expect(await expandSkillCommand('/nope x', caps, 'codex', 'en')).toBe('/nope x');
     expect(await expandSkillCommand('hello', caps, 'codex', 'en')).toBe('hello');
+  });
+
+  it('has no dangling request line or trailing blank lines without a request', async () => {
+    expect(await expandSkillCommand('/pdf', caps, 'claude-code', 'en')).toBe('Use the Skill tool to run the `tarry-skills:pdf` skill for this request.');
+    expect(await expandSkillCommand('/pdf', caps, 'codex', 'ko')).toBe('`pdf` 스킬을 써서 이 요청을 처리해 줘.');
+    expect(await expandSkillCommand('/pdf', caps, 'ollama', 'en')).toBe('Follow these skill instructions (pdf):\n\nRead the file first.');
+  });
+
+  it('clips a long SKILL.md body for Ollama and says so', async () => {
+    const out = await expandSkillCommand('/big go', bigCaps, 'ollama', 'en');
+    expect(out).toContain('x'.repeat(32_000) + '\n(skill instructions cut here');
+    expect(out).not.toContain('x'.repeat(32_001));
+    expect(out.endsWith('Request:\ngo')).toBe(true);
   });
 });

@@ -320,7 +320,7 @@ export class JobProcessor {
     const lang = await this.langs.get();
     const userText = this.userText(p, lang);
     const slash = p.prompt !== undefined && !p.action ? parseSlashCommand(p.prompt) : null;
-    if (slash?.name === 'mcp' && slash.rest === '') return this.runMcpCommand(v, lang);
+    if (slash?.name === 'mcp' && slash.rest === '') return this.runMcpCommand(v, lang, signal);
     const linkDrop = p.prompt !== undefined && !p.action && isLinkDrop(p.prompt);
     const requested = p.engine ?? (EngineSchema.safeParse(job.engine).success ? (job.engine as Engine) : undefined);
     const engine = this.pickEngine(requested);
@@ -433,7 +433,7 @@ export class JobProcessor {
   }
 
   /** `/mcp`: the runtime answers by itself. Checks run in parallel; one failing server never fails the reply. */
-  private async runMcpCommand(v: VerifiedJob, lang: Language): Promise<JobHandlerResult> {
+  private async runMcpCommand(v: VerifiedJob, lang: Language, signal: AbortSignal): Promise<JobHandlerResult> {
     const convId = v.job.conversation_id;
     const runId = randomUUID();
     const messageId = randomUUID();
@@ -456,19 +456,22 @@ export class JobProcessor {
     render.lang = lang;
     emitter.runStarted();
     try {
-      emitter.appendText(await this.mcpStatusReport(lang));
+      const report = await this.mcpStatusReport(lang, signal);
+      if (signal.aborted) throw new EngineError('aborted', 'aborted');
+      emitter.appendText(report);
       await this.finalize(messageId, emitter.fullText, render, 'complete');
       emitter.runFinished({ messageId, engine: null, surfaces: [], uiFallback: false });
       return { result: { run_id: runId, message_id: messageId, engine: null, surfaces: [], ui_fallback: false, intent: 'command' } };
     } catch (e) {
-      const msg = errMessage(e);
+      const aborted = e instanceof EngineError && e.code === 'aborted';
+      const msg = aborted ? rt(lang, 'runtimeAborted') : errMessage(e);
       await this.finalize(messageId, emitter.fullText, render, 'error').catch(() => undefined);
-      emitter.runError(msg, 'failed');
-      throw new JobFailure(msg, 'failed');
+      emitter.runError(msg, aborted ? 'aborted' : 'failed');
+      throw new JobFailure(msg, aborted ? 'aborted' : 'failed');
     }
   }
 
-  private async mcpStatusReport(lang: Language): Promise<string> {
+  private async mcpStatusReport(lang: Language, signal: AbortSignal): Promise<string> {
     // Tarry's own server lists exactly TOOL_DEFS (see McpGateway.buildServer).
     const rows: McpReportRow[] = [{ name: 'tarry', type: 'builtin', enabled: true, check: { ok: true, tools: TOOL_DEFS.length } }];
     const view = await this.d.catalog.list().catch((e) => {
@@ -480,7 +483,7 @@ export class JobProcessor {
       (view?.mcp ?? []).map(async (m): Promise<McpCheck | undefined> => {
         if (!m.enabled) return undefined;
         const spec = specs[m.name];
-        return spec ? checkMcpServer(spec) : { ok: false, reason: 'not available' };
+        return spec ? checkMcpServer(spec, undefined, signal) : { ok: false, reason: 'unavailable' };
       }),
     );
     (view?.mcp ?? []).forEach((m, i) => {
