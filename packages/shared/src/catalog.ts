@@ -36,6 +36,8 @@ export interface FoundMcp {
   name: string;
   type: McpType;
   from: 'claude-code';
+  /** Command with masked args, or URL without query; same form as McpView.target. */
+  target?: string;
 }
 
 export interface BuiltinTool {

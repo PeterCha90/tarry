@@ -6,6 +6,8 @@ import { normalizeDateTime, ymdInTz } from '../time.js';
 import { normalizeCategory, saveBookmark } from './bookmarks.js';
 import { defineTool, fail, ok, type ToolContext, type ToolDef } from './types.js';
 import { rt } from '../i18n.js';
+import { catalogTools } from './catalogTools.js';
+import { askApproval } from './approval.js';
 
 // ---- shared arg helpers ---------------------------------------------------
 
@@ -388,15 +390,15 @@ const confirmAction = defineTool({
     cancel_label: z.string().trim().min(1).max(20).optional().describe('button label, default "취소" / "Cancel" in the user\'s language'),
   }),
   async handler(ctx, a) {
-    const { surfaceId, result } = ctx.render.confirmSurface({
+    const asked = await askApproval(ctx, {
       title: a.title,
       description: a.description,
       risk: a.risk,
-      confirm: a.confirm_label ?? rt(ctx.lang, 'confirmApprove'),
-      cancel: a.cancel_label ?? rt(ctx.lang, 'confirmCancel'),
+      confirm: a.confirm_label,
+      cancel: a.cancel_label,
     });
-    if (result.isError) return fail(rt(ctx.lang, 'confirmCardFailed', { error: result.text }));
-    const decision = await ctx.confirm.wait(surfaceId, ctx.confirmTimeoutMs, ctx.signal);
+    if ('error' in asked) return fail(rt(ctx.lang, 'confirmCardFailed', { error: asked.error }));
+    const { decision, surfaceId } = asked;
     return decision === 'approved'
       ? ok(json({ decision: 'approved', surfaceId }))
       : fail(json({ decision, surfaceId, instruction: rt(ctx.lang, 'doNotRun') }));
@@ -413,6 +415,7 @@ export const TOOL_DEFS: ReadonlyArray<ToolDef<z.ZodType>> = [
   saveBookmarkTool,
   listBookmarks,
   confirmAction,
+  ...catalogTools,
 ] as unknown as ReadonlyArray<ToolDef<z.ZodType>>;
 
 export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);
