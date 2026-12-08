@@ -5,7 +5,7 @@ import { LanguageResolver, rt } from '../i18n.js';
 import type { RuntimeConfig } from '../config.js';
 import { resolveStateDir } from '../config.js';
 import { EventHub, RunEmitter } from '../agui/hub.js';
-import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock } from '../engines/prompt.js';
+import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, turnContextBlock } from '../engines/prompt.js';
 import { EngineManager } from '../engines/manager.js';
 import { EngineError, type HistoryMessage } from '../engines/types.js';
 import { categorizePrompt, handleLinkDrop, sanitizeForPrompt, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
@@ -450,15 +450,19 @@ export class JobProcessor {
     }
 
     const sessionId = convId ? this.d.sessions.sessionFor(convId, a.engine, a.ws.cwd) : null;
+    const agentName = await this.agentName(a.lang);
+    const now = this.now();
     const systemPrompt = buildSystemPrompt({
-      agentName: await this.agentName(a.lang),
-      now: this.now(),
+      agentName,
+      now,
       timezone: a.timezone,
       workspaceName: a.ws.name,
       memoryEnabled: useMemory,
       lang: a.lang,
     });
-    const prompt = composePrompt({ handoff, memory, user: a.userText });
+    // the name and the clock also ride with the message: a resumed session never sees a new system prompt
+    const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });
+    const prompt = composePrompt({ handoff, memory, context, user: a.userText });
 
     const res = await this.d.engines.run(
       a.engine,

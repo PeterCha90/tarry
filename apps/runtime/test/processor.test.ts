@@ -311,7 +311,24 @@ describe('ai-memory integration (PRD 5.7)', () => {
     expect(t.memory.current).toBe('unavailable');
     const out = await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
     expect((out.result as any).message_id).toBeTruthy();
-    expect(t.engines[0]!.calls[0]!.prompt).toBe('x');
+    const prompt = t.engines[0]!.calls[0]!.prompt;
+    // no memory block: only the per-message context, then what the user wrote
+    expect(prompt).not.toContain('<tarry_memory');
+    expect(prompt.startsWith('<tarry_context>')).toBe(true);
+    expect(prompt.endsWith('</tarry_context>\n\nx')).toBe(true);
+  });
+
+  it('a rename in Settings reaches the very next message, also in a conversation that is already going', async () => {
+    const t = await setup();
+    await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }), sig);
+    expect(t.engines[0]!.calls[0]!.prompt).toContain('당신의 이름: "태리"');
+    t.db.seed('agent_profiles', [{ user_id: USER, name: '봄이' }]);
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이름이 뭐야?' }), sig);
+    const second = t.engines[0]!.calls[1]!;
+    // a resumed session keeps its first system prompt, so the name must be in the message itself
+    expect(second.prompt).toContain('당신의 이름: "봄이"');
+    expect(second.prompt).not.toContain('"태리"');
+    expect(second.systemPrompt).toContain('"봄이"');
   });
 
   it('writes the exchange to memory whichever engine answered (MEM-5; no hooks, Claude auto-memory is off)', async () => {

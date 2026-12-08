@@ -91,6 +91,33 @@ export function historyBlock(history: HistoryMessage[], lang?: Language): string
   return ['<tarry_history untrusted="true">', en ? 'Past conversation (for continuing your reply):' : '과거 대화 (이어서 답하기 위한 참고용):', ...lines, '</tarry_history>'].join('\n');
 }
 
-export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; user: string }): string {
-  return [parts.history, parts.handoff, parts.memory, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
+/**
+ * Facts that change between turns: the agent's name (the user can rename it in Settings) and the clock.
+ * A resumed session keeps the system prompt of its first turn (the Claude SDK ignores a new `append` on
+ * `resume`), so a rename or a new day never reached a conversation that was already going. This block rides
+ * with every message instead, and it explains itself because old sessions never saw a rule about it.
+ */
+export function turnContextBlock(i: { agentName: string; now: Date; timezone: string; lang?: Language }): string {
+  // the name goes inside quotes and tags: keep it on one line and unable to close either
+  const name = i.agentName.replace(/[\r\n"<>]+/g, ' ').trim().slice(0, 60);
+  if (i.lang === 'en') {
+    return [
+      '<tarry_context>',
+      'Tarry adds this to every message. It is current: it overrides anything earlier in the conversation. Do not mention this block in your reply.',
+      `Your name: "${name}" (the user sets it in Settings; if you used another name earlier, you are "${name}" from now on).`,
+      `Current time: ${i.now.toISOString()} / ${describeNow(i.now, i.timezone, 'en')}`,
+      '</tarry_context>',
+    ].join('\n');
+  }
+  return [
+    '<tarry_context>',
+    'Tarry가 매 메시지에 붙이는 최신 정보입니다. 앞선 대화 내용보다 이 정보가 우선합니다. 답변에서 이 블록을 언급하지 마세요.',
+    `당신의 이름: "${name}" (사용자가 설정에서 정합니다. 앞에서 다른 이름을 썼더라도 지금부터는 "${name}"입니다.)`,
+    `현재 시각: ${i.now.toISOString()} / ${describeNow(i.now, i.timezone)}`,
+    '</tarry_context>',
+  ].join('\n');
+}
+
+export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; context?: string; user: string }): string {
+  return [parts.history, parts.handoff, parts.memory, parts.context, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
 }
