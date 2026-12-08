@@ -169,7 +169,22 @@ describe('tool registry', () => {
 
   it('defines exactly the PRD tool set', () => {
     expect(TOOL_DEFS.map((t) => t.name).sort()).toEqual(
-      ['complete_todo', 'confirm_action', 'create_event', 'create_todo', 'list_bookmarks', 'list_events', 'list_todos', 'render_ui', 'save_bookmark'].sort(),
+      [
+        'add_mcp_server',
+        'complete_todo',
+        'confirm_action',
+        'create_event',
+        'create_todo',
+        'install_skill',
+        'list_bookmarks',
+        'list_capabilities',
+        'list_events',
+        'list_todos',
+        'remove_mcp_server',
+        'remove_skill',
+        'render_ui',
+        'save_bookmark',
+      ].sort(),
     );
   });
 });
