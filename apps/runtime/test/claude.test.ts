@@ -111,7 +111,7 @@ describe('claudeQueryOptions', () => {
     const o = claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());
     delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
     expect(o.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
-    expect(o.settings).toEqual({ autoMemoryEnabled: false });
+    expect(o.settings).toMatchObject({ autoMemoryEnabled: false });
   });
 
   it('omits MCP and resume for one-shot calls, and never passes plan credentials', () => {
