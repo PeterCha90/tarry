@@ -8,6 +8,7 @@ import {
   DEFAULT_REMINDER_OFFSETS_MIN,
   MAX_REMINDERS_PER_ITEM,
   planReminders,
+  type AgentCatalog,
   type AgentProfile,
   type Bookmark,
   type BookmarkCategory,
@@ -53,6 +54,18 @@ import {
   seedTodos,
   uid,
 } from './seed';
+
+const SAMPLE_AGENT_CATALOG: AgentCatalog = {
+  v: 1,
+  commands: [{ name: 'mcp', description: 'List connected MCP servers' }],
+  skills: [
+    { name: 'pdf', description: 'Read, merge and fill PDF files', enabled: true },
+    { name: 'docx', description: 'Write and edit Word documents', enabled: true },
+    { name: 'summarize', description: 'Summarize long text or web pages', enabled: true },
+    { name: 'legacy-export', description: 'Old export helper', enabled: false },
+  ],
+  mcp: [],
+};
 
 export interface MockOptions {
   /** Account language to start with (`profiles.locale`); `null` = never set. */
@@ -117,6 +130,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     memoryStatus: coreMode === 'none' ? 'off' : 'ready',
     coreDeviceName: coreMode === 'none' ? null : coreMode === 'elsewhere' ? tr('mock.officePc') : tr('mock.thisPc'),
     lastSeenAt: coreMode === 'none' ? null : ts(),
+    agentCatalog: coreMode === 'none' ? null : SAMPLE_AGENT_CATALOG,
   });
   function syncCoreFromDevices() {
     const core = deviceStore.getSnapshot().devices.find((d) => d.is_core && !d.revoked_at);

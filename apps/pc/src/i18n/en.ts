@@ -214,6 +214,7 @@ export const en: Messages = {
     placeholderOffline: 'If you send now, it will be handled when your PC is on',
     removeAttachment: 'Remove attachment {{name}}',
     send: 'Send',
+    slashLabel: 'Commands and skills',
     stop: 'Stop response',
     tooLarge: '{{name}} is over 100 MB and cannot be sent',
     uploadProgress: 'Upload progress of {{name}}',

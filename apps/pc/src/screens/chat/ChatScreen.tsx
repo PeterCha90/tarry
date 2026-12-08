@@ -150,6 +150,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         placeholder={isNotes ? t('chat.notesPlaceholder') : undefined}
         hint={isNotes ? t('chat.notesHint', { name: agentName }) : undefined}
         dropTarget={paneRef}
+        slashCatalog={isNotes ? undefined : core.agentCatalog}
         onSend={(text, files, onUploadProgress) => send({ text, engine: isNotes ? null : core.engine, attachments: files, onUploadProgress })}
       />
     </section>
