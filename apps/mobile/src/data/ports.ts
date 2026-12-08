@@ -12,6 +12,7 @@
  */
 import type { SurfaceStore } from '@tarry/a2ui';
 import type {
+  AgentCatalog,
   AgentProfile,
   Bookmark,
   BookmarkCategory,
@@ -117,6 +118,8 @@ export interface CoreStatus {
   /** Number of queued jobs waiting for the Core. */
   queueLength: number;
   memoryStatus: MemoryStatus;
+  /** Secret-free skills and MCP summary the PC publishes on the core device row; null when missing or invalid. */
+  agentCatalog: AgentCatalog | null;
   lastSeenAt: string | null;
 }
 

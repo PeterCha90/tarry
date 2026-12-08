@@ -13,6 +13,7 @@ import {
   type TarryClient,
   type ToolCallView,
 } from '@tarry/client';
+import { catalogFromDevice } from './agentCatalog';
 import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
 import type { SurfaceStore } from '@tarry/a2ui';
 import {
@@ -276,6 +277,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       availableEngines: shared.availableEngines,
       queueLength: Math.max(shared.queueLength, queued),
       memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
+      agentCatalog: catalogFromDevice(core.core),
       lastSeenAt: core.lastSeenAt,
     };
   });
