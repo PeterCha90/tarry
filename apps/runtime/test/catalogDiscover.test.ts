@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -60,7 +60,7 @@ describe('found items', () => {
     await writeFile(join(homeDir, '.claude.json'), '{not json');
     expect((await cat.list()).found.mcp).toEqual([]);
     await mkdir(join(homeDir, 'empty'));
-    const other = new Catalog({ agentDir, homeDir: join(homeDir, 'empty'), stateDir: homeDir, log: nullLogger });
+    const other = new Catalog({ agentDir, homeDir: join(homeDir, 'empty'), stateDir: homeDir, log: nullLogger, pathEnv: '' });
     expect((await other.list()).found.mcp).toEqual([]);
   });
 
@@ -79,6 +79,7 @@ describe('found items', () => {
     expect((await cat.list()).mcp).toMatchObject([{ name: 'ha', source: 'claude-code', type: 'http' }]);
     const file = JSON.parse(await readFile(join(agentDir, 'registry.json'), 'utf8'));
     expect(file.mcp.ha.headers).toEqual({ Authorization: 'Bearer s3cret' });
+    expect(JSON.stringify(await cat.list())).not.toContain('s3cret');
   });
 
   it('rejects importing something that is not found', async () => {
@@ -106,11 +107,44 @@ describe('ego-browser', () => {
     const fresh = new Catalog({ agentDir, homeDir, stateDir: homeDir, log: nullLogger, pathEnv: '' });
     await fresh.list();
     expect(fresh.skillDir('ego-browser')).toBe(dir);
-    await fresh.removeSkill('ego-browser');
-    expect(await readFile(join(dir, 'SKILL.md'), 'utf8')).toContain('Browse');
-    await cat.list();
     await cat.setEnabled('skill', 'ego-browser', false);
     expect((await cat.list()).skills[0]).toMatchObject({ enabled: false });
+  });
+
+  it('resolves the ego folder on a fresh instance before any async call', async () => {
+    const dir = await installEgo();
+    await cat.list();
+    const fresh = new Catalog({ agentDir, homeDir, stateDir: homeDir, log: nullLogger, pathEnv: '' });
+    expect(fresh.skillDir('ego-browser')).toBe(dir);
+    const empty = new Catalog({ agentDir: await mkdtemp(join(tmpdir(), 'disc-none-')), homeDir, stateDir: homeDir, log: nullLogger });
+    expect(empty.skillDir('ego-browser')).toBe(join(empty.skillDir('x'), '..', 'ego-browser'));
+  });
+
+  it('does not bring ego back after the user removes it, and leaves its folder alone', async () => {
+    const dir = await installEgo();
+    await cat.list();
+    await cat.removeSkill('ego-browser');
+    expect((await cat.list()).skills).toEqual([]);
+    expect(await readFile(join(dir, 'SKILL.md'), 'utf8')).toContain('Browse');
+    expect(JSON.parse(await readFile(join(agentDir, 'registry.json'), 'utf8')).egoDismissed).toBe(true);
+  });
+
+  it('forgets ego folders when the registry file disappears', async () => {
+    const dir = await installEgo();
+    await cat.list();
+    expect(cat.skillDir('ego-browser')).toBe(dir);
+    await rm(join(agentDir, 'registry.json'));
+    await cat.setEnabled('skill', 'x', true).catch(() => undefined);
+    expect(cat.skillDir('ego-browser')).toBe(join(agentDir, 'skills', 'ego-browser'));
+  });
+
+  it('notifies listeners when ego is auto-added', async () => {
+    await installEgo();
+    let n = 0;
+    cat.onChange(() => n++);
+    await cat.list();
+    await cat.list();
+    expect(n).toBe(1);
   });
 
   it('adds nothing without the command', async () => {
@@ -128,7 +162,7 @@ describe('ego-browser', () => {
     await writeFile(join(dir, 'SKILL.md'), '---\nname: ego-browser\ndescription: x\n---\n');
     const c = new Catalog({ agentDir, homeDir, stateDir: homeDir, log: nullLogger, pathEnv: bin });
     expect((await c.list()).skills).toHaveLength(1);
-    await (await import('node:fs/promises')).rm(dir, { recursive: true });
+    await rm(dir, { recursive: true });
     expect((await c.list()).skills[0]).toMatchObject({ name: 'ego-browser', missing: true });
   });
 });
