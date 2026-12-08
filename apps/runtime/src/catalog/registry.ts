@@ -9,6 +9,7 @@ import type {
   SkillView,
 } from '@tarry/shared';
 import { errMessage, type Logger } from '../log.js';
+import { codexSupports } from '../engines/codexConfig.js';
 import { parseSkillMd } from './skillmd.js';
 import { CatalogError, NAME_RE, type Registry, type RegistryMcp, registrySchema } from './types.js';
 
@@ -321,7 +322,7 @@ function mcpView(name: string, e: RegistryMcp): McpView {
     enabled: e.enabled,
     source: e.source,
     target: e.type === 'stdio' ? e.command : stripQuery(e.url),
-    codex: true,
+    codex: codexSupports(e),
   };
 }
 

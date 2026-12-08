@@ -1,8 +1,12 @@
-import { chmodSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CodexAdapter, CodexStreamParser, codexArgs } from '../src/engines/codex.js';
+import type { AdapterInput } from '../src/engines/types.js';
+import { codexConfigToml, codexSupports, linkCodexSkills } from '../src/engines/codexConfig.js';
+import { Catalog } from '../src/catalog/registry.js';
+import { nullLogger } from '../src/log.js';
 import { testConfig } from './helpers/config.js';
 import { expectValidAgui, lines, RecordingSink, recordingEmitter } from './helpers/recording.js';
 
@@ -58,6 +62,13 @@ describe('codexArgs', () => {
     expect(args).not.toContain('resume');
   });
 
+  it('uses read-only when writes are off', () => {
+    const off = codexArgs(testConfig({ engines: { allowWrites: false } }), { ...base, mcp: null });
+    expect(off).toContain('sandbox_mode="read-only"');
+    const on = codexArgs(testConfig({ engines: { allowWrites: true } }), { ...base, mcp: null });
+    expect(on).toContain('sandbox_mode="workspace-write"');
+  });
+
   it('resumes a thread', () => {
     const args = codexArgs(testConfig(), { ...base, mcp: null, sessionId: 'thread-9' });
     expect(args.slice(-3)).toEqual(['resume', 'thread-9', '-']);
@@ -98,5 +109,101 @@ describe('CodexAdapter.run (fake CLI process)', () => {
         new RecordingSink(),
       ),
     ).rejects.toMatchObject({ code: 'auth' });
+  });
+});
+
+const ha = { type: 'http' as const, url: 'https://ha.local/mcp', headers: { Authorization: 'Bearer s3cret-header' } };
+const fs = { type: 'stdio' as const, command: 'npx', args: ['-y', 'fs-server', '/tmp'], env: { FS_TOKEN: 's3cret-env' } };
+const sse = { type: 'sse' as const, url: 'https://old.example/sse' };
+
+function runWith(capabilities: AdapterInput['capabilities'], over: Record<string, unknown> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'tarry-codex-'));
+  chmodSync(FAKE, 0o755);
+  process.env.FAKE_OUT = join(dir, 'out.json');
+  process.env.FAKE_FIXTURE = new URL('./fixtures/codex-mixed.jsonl', import.meta.url).pathname;
+  process.env.FAKE_EXIT = '0';
+  const config = testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'sk', ...over }, stateDir: dir });
+  const done = new CodexAdapter(() => config).run(
+    { prompt: 'p', systemPrompt: '', cwd: dir, mcp: { url: 'http://127.0.0.1:1/mcp', token: 'tok' }, tools: null, signal: new AbortController().signal, capabilities },
+    new RecordingSink(),
+  );
+  return { dir, done, rec: () => JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8')), home: join(dir, 'codex-home') };
+}
+
+describe('Codex registry capabilities', () => {
+  it('writes registry MCP servers to CODEX_HOME, not argv', async () => {
+    const r = runWith({ pluginRoot: null, skills: [], mcpServers: { ha, fs }, egoBrowser: false });
+    await r.done;
+    const toml = readFileSync(join(r.home, 'config.toml'), 'utf8');
+    expect(toml).toContain('[mcp_servers.fs]');
+    expect(toml).toContain('command = "npx"');
+    expect(toml).toContain('args = ["-y", "fs-server", "/tmp"]');
+    expect(toml).toContain('env = { "FS_TOKEN" = "s3cret-env" }');
+    expect(toml).toContain('http_headers = { "Authorization" = "Bearer s3cret-header" }');
+    expect(statSync(join(r.home, 'config.toml')).mode & 0o777).toBe(0o600);
+    const argv: string[] = r.rec().argv;
+    expect(argv.join(' ')).not.toContain('s3cret');
+    expect(argv).toContain('mcp_servers.tarry.url="http://127.0.0.1:1/mcp"');
+    expect(argv).toContain('mcp_servers.tarry.bearer_token_env_var="TARRY_MCP_TOKEN"');
+  });
+
+  it('rewrites config.toml each run and treats missing capabilities as none', async () => {
+    const first = runWith({ pluginRoot: null, skills: [], mcpServers: { fs }, egoBrowser: false });
+    await first.done;
+    expect(readFileSync(join(first.home, 'config.toml'), 'utf8')).toContain('mcp_servers.fs');
+    const again = new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'sk' }, stateDir: first.dir }));
+    await again.run({ prompt: 'p', systemPrompt: '', cwd: first.dir, mcp: null, tools: null, signal: new AbortController().signal }, new RecordingSink());
+    expect(readFileSync(join(first.home, 'config.toml'), 'utf8')).not.toContain('mcp_servers');
+  });
+
+  it('leaves out servers Codex cannot take', async () => {
+    expect(codexSupports(sse)).toBe(false);
+    expect(codexSupports(ha)).toBe(true);
+    expect(codexSupports(fs)).toBe(true);
+    expect(codexConfigToml({ sse, fs })).not.toContain('sse');
+    const r = runWith({ pluginRoot: null, skills: [], mcpServers: { sse, fs }, egoBrowser: false });
+    await r.done;
+    expect(readFileSync(join(r.home, 'config.toml'), 'utf8')).not.toContain('mcp_servers.sse');
+
+    const stateDir = mkdtempSync(join(tmpdir(), 'cat-state-'));
+    const cat = new Catalog({ agentDir: mkdtempSync(join(tmpdir(), 'cat-agent-')), homeDir: mkdtempSync(join(tmpdir(), 'cat-home-')), stateDir, log: nullLogger });
+    await cat.addMcp('old', sse);
+    await cat.addMcp('fs', fs);
+    const view = (await cat.list()).mcp;
+    expect(view.find((m) => m.name === 'old')?.codex).toBe(false);
+    expect(view.find((m) => m.name === 'fs')?.codex).toBe(true);
+  });
+
+  it('escapes TOML strings', () => {
+    const toml = codexConfigToml({ fs: { type: 'stdio', command: 'x', env: { 'A B': 'q"\\\n\u007f' } } });
+    expect(toml).toContain('env = { "A B" = "q\\"\\\\\\n\\u007f" }');
+  });
+
+  it('links skills into CODEX_HOME and removes stale links', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'codex-home-'));
+    const mk = (n: string) => {
+      const d = mkdtempSync(join(tmpdir(), `skill-${n}-`));
+      return { name: n, description: n, dir: d };
+    };
+    const [a, b, c] = [mk('a'), mk('b'), mk('c')];
+    mkdirSync(join(home, 'skills', '.system'), { recursive: true });
+    await linkCodexSkills(home, [a, b]);
+    expect(readlinkSync(join(home, 'skills', 'a'))).toBe(a.dir);
+    expect(readlinkSync(join(home, 'skills', 'b'))).toBe(b.dir);
+    await linkCodexSkills(home, [c, a]);
+    expect(readdirSync(join(home, 'skills')).sort()).toEqual(['.system', 'a', 'c']);
+    expect(lstatSync(join(home, 'skills', 'c')).isSymbolicLink()).toBe(true);
+    symlinkSync(a.dir, join(home, 'skills', 'gone'));
+    await linkCodexSkills(home, []);
+    expect(readdirSync(join(home, 'skills'))).toEqual(['.system']);
+  });
+
+  it('adds ~/.local/bin to PATH for ego-browser', async () => {
+    const on = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: true });
+    await on.done;
+    expect(on.rec().env.PATH.endsWith(join(homedir(), '.local', 'bin'))).toBe(true);
+    const off = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false });
+    await off.done;
+    expect(off.rec().env.PATH).toBe(process.env.PATH);
   });
 });
