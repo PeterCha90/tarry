@@ -186,6 +186,7 @@ const M = {
     ko: '다음 스킬 지침을 따라 줘 ({name}):\n\n{body}\n\n요청:\n{rest}',
     en: 'Follow these skill instructions ({name}):\n\n{body}\n\nRequest:\n{rest}',
   },
+  cmdMcp: { ko: 'MCP 서버 목록과 연결 상태', en: 'MCP servers and their status' },
 } as const satisfies Record<string, Record<Language, string>>;
 
 export type RtKey = keyof typeof M;
