@@ -2,12 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Catalog } from './catalog/registry.js';
-import { publicKeyFromSecret } from '@tarry/shared';
+import { catalogControl, isCatalogCommand } from './catalog/control.js';
+import { DEFAULT_LANGUAGE, publicKeyFromSecret, type Language } from '@tarry/shared';
 import { EventHub, StateEmitter } from './agui/hub.js';
 import { ConfigError, mergeConfig, parseConfig, resolveStateDir, type RuntimeConfig } from './config.js';
 import { DeviceGuard, RevokedMarker, type DeviceRow } from './device/guard.js';
 import { EngineManager } from './engines/manager.js';
 import { ControlCommandSchema, LocalHttpServer, type ControlCommand } from './http/server.js';
+import { rt } from './i18n.js';
 import { JobProcessor } from './jobs/processor.js';
 import { JobQueue } from './jobs/queue.js';
 import { errMessage, type Logger } from './log.js';
@@ -37,6 +39,7 @@ export interface RuntimeOptions {
   /** Test seams. */
   fetchOg?: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   engines?: EngineManager;
+  catalog?: Catalog;
 }
 
 /** Wires everything together. One instance per process. */
@@ -57,6 +60,7 @@ export class Runtime {
   private bookmarkEnricher: BookmarkEnricher | null = null;
   private guard: DeviceGuard | null = null;
   private processor!: JobProcessor;
+  private catalog!: Catalog;
   private stopped = false;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private readonly abort = new AbortController();
@@ -65,6 +69,7 @@ export class Runtime {
 
   constructor(private readonly o: RuntimeOptions) {
     this.controlToken = randomBytes(24).toString('base64url');
+    if (o.catalog) this.catalog = o.catalog;
   }
 
   get log(): Logger {
@@ -172,6 +177,7 @@ export class Runtime {
     const sessions = SessionStore.at(stateDir);
     await sessions.load();
 
+    this.catalog ??= new Catalog({ agentDir: c.agentDir ?? join(homedir(), '.tarry', 'agent'), homeDir: homedir(), stateDir, log });
     this.processor = new JobProcessor({
       sb: this.sb,
       userId: this.userId,
@@ -184,7 +190,7 @@ export class Runtime {
       memory: this.memory,
       sessions,
       confirm,
-      catalog: new Catalog({ agentDir: c.agentDir ?? join(homedir(), '.tarry', 'agent'), homeDir: homedir(), stateDir, log }),
+      catalog: this.catalog,
       fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)),
     });
 
@@ -297,6 +303,11 @@ export class Runtime {
   /** Commands from POST /control. */
   async control(cmd: ControlCommand): Promise<Record<string, unknown>> {
     ControlCommandSchema.parse(cmd);
+    if (isCatalogCommand(cmd)) {
+      const lang = await this.language();
+      if (!this.catalog) throw new Error(rt(lang, 'catalogNotReady'));
+      return catalogControl(this.catalog, cmd, lang);
+    }
     switch (cmd.action) {
       case 'switch_engine': {
         if (!this.engines.setCurrent(cmd.engine)) throw new Error(`${cmd.engine} 엔진을 사용할 수 없어요`);
@@ -331,6 +342,10 @@ export class Runtime {
         return { stopping: true };
       }
     }
+  }
+
+  private async language(): Promise<Language> {
+    return (await this.processor?.language().catch(() => undefined)) ?? DEFAULT_LANGUAGE;
   }
 
   async stop(): Promise<void> {
