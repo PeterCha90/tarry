@@ -14,7 +14,8 @@ describe('database.types compatibility (compile-time)', () => {
   it('entity schemas match supabase row types', () => {
     ok<Same<Tables<'profiles'>, E.Profile>>();
     // session_id is server-internal (migration 07 bind_device_session); clients never read it.
-    ok<Same<Omit<Tables<'devices'>, 'session_id'>, E.Device>>();
+    // agent_catalog is jsonb in the DB and validated with AgentCatalogSchema by readers, so the entity keeps it unknown
+    ok<Same<Omit<Tables<'devices'>, 'session_id' | 'agent_catalog'>, Omit<E.Device, 'agent_catalog'>>>();
     ok<Same<Tables<'agent_profiles'>, E.AgentProfile>>();
     ok<Same<Tables<'conversations'>, E.Conversation>>();
     // edited_at is optional in the entity so older rows / fixtures without it still type-check

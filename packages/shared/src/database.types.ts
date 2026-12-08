@@ -342,6 +342,7 @@ export type Database = {
       }
       devices: {
         Row: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -359,6 +360,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          agent_catalog?: Json | null
           created_at?: string
           id?: string
           is_core?: boolean
@@ -376,6 +378,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          agent_catalog?: Json | null
           created_at?: string
           id?: string
           is_core?: boolean
