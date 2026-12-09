@@ -134,6 +134,18 @@ describe('content', () => {
     expect(flat(screen.getByText('1.').props.style).minWidth).toBe(18);
   });
 
+  it('Markdown code: the sideways scroller keeps its own height instead of stretching the bubble around it', async () => {
+    await renderSurface(root('Markdown', { content: '설명\n\n```\nlong code line\n```' }));
+    // a scroll view grows and shrinks by default; inside a bubble that hugs its content that made the bubble as tall
+    // as the whole message list
+    let node: { parent: unknown; props: Record<string, unknown> } | null = screen.getByText('long code line');
+    while (node && node.props.horizontal !== true) node = node.parent as typeof node;
+    expect(node).not.toBeNull();
+    const scroller = flat(node?.props.style);
+    expect(scroller.flexGrow).toBe(0);
+    expect(scroller.flexShrink).toBe(0);
+  });
+
   it('Markdown never opens non-https links', async () => {
     await renderSurface(root('Markdown', { content: '[나쁜](javascript:alert(1))' }));
     expect(screen.queryByRole('link')).toBeNull();

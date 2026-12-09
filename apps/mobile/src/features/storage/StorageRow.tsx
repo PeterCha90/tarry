@@ -38,6 +38,9 @@ export function StorageRow({
   return (
     <>
       <View style={[styles.row, { paddingLeft: t.spacing.lg, paddingRight: onMenu ? t.spacing.xs : t.spacing.lg }]}>
+        {/* The pressable only styles its inner view, so the row's remaining width is claimed out here. Without this
+            the pressable shrank to the thumbnail and the name and the size line had no room at all. */}
+        <View style={styles.grow}>
         <PressableScale
           testID={testID}
           accessibilityRole="button"
@@ -57,7 +60,7 @@ export function StorageRow({
               <Icon name={icon} size={20} color={t.colors.primary} />
             )}
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={styles.text}>
             <AppText variant="body" weight="medium" numberOfLines={1}>
               {title}
             </AppText>
@@ -67,6 +70,7 @@ export function StorageRow({
           </View>
           {chevron ? <Icon name="chevron-forward" size={18} color={t.colors.textMuted} /> : null}
         </PressableScale>
+        </View>
         {onMenu ? <IconButton name="ellipsis-horizontal" label={menuLabel ?? ''} size={20} onPress={onMenu} testID={testID ? `${testID}-menu` : undefined} /> : null}
       </View>
       <Separator />
@@ -76,7 +80,9 @@ export function StorageRow({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
-  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10 },
+  grow: { flex: 1, minWidth: 0 },
+  main: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10 },
+  text: { flex: 1, minWidth: 0 },
   thumb: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   thumbImage: { width: 40, height: 40 },
 });
