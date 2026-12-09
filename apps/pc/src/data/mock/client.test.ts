@@ -229,3 +229,24 @@ describe('mock settings and catalog', () => {
     expect((await c.catalog.get()).found.mcp.some((m) => m.name === 'github')).toBe(false);
   });
 });
+
+describe('message search', () => {
+  it('finds messages in every conversation and the notes, newest first, case-insensitively', async () => {
+    const c = mk();
+    const notes = c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!;
+    await c.chat.send(notes.id, { text: 'Remember the PASSPORT', engine: null });
+    const hits = await c.chat.search('passport');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ conversationId: notes.id, role: 'user', text: 'Remember the PASSPORT' });
+    const wide = await c.chat.search('정리');
+    expect(wide.length).toBeGreaterThanOrEqual(2);
+    expect(wide.map((h) => h.createdAt)).toEqual([...wide.map((h) => h.createdAt)].sort().reverse());
+    expect(wide.some((h) => h.role === 'agent')).toBe(true);
+  });
+
+  it('returns nothing for a blank keyword and resolves revealMessage at once', async () => {
+    const c = mk();
+    await expect(c.chat.search('   ')).resolves.toEqual([]);
+    await expect(c.chat.revealMessage('any', new Date().toISOString())).resolves.toBeUndefined();
+  });
+});

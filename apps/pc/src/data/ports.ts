@@ -178,6 +178,15 @@ export interface ChatMessage extends Message {
   replyToId?: string | null;
 }
 
+/** One message found by keyword search (a user's own or the agent's), in any conversation or 메모장. */
+export interface SearchHit {
+  messageId: string;
+  conversationId: string;
+  role: 'user' | 'agent';
+  text: string;
+  createdAt: string;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
   /** An agent message is currently streaming. */
@@ -238,6 +247,13 @@ export interface ChatPort {
    * Nothing is deleted from the relay. A note left with no text and no files goes away.
    */
   hideAttachment(messageId: string, a: AttachmentRef): Promise<void>;
+  /** Keyword search over every conversation and 메모장 (case-insensitive), newest first. A blank keyword gives `[]`. Rejects when the search fails. */
+  search(keyword: string): Promise<SearchHit[]>;
+  /**
+   * Makes sure the message sent at `createdAt` is loaded in that conversation's message list: when the list starts
+   * later, it reloads from that moment. Resolves once the data is there.
+   */
+  revealMessage(conversationId: string, createdAt: string): Promise<void>;
 }
 
 // ---- todos / reminders ------------------------------------------------------------------

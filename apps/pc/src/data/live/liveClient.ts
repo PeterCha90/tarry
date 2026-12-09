@@ -38,6 +38,7 @@ import type {
   ChatMessage,
   ChatState,
   CoreStatus,
+  SearchHit,
   DevicesState,
   MemoryItem,
   ProfileState,
@@ -381,22 +382,28 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const conversations: Store<Conversation[]> = derived([conversationsQ], (q) => q.data ?? NO_CONVERSATIONS);
 
   const chatStores = new Map<string, Store<ChatState>>();
+  const chatPageKey = (conversationId: string) => [...qk.chat, 'pc', conversationId] as const;
+  /** Per conversation: the moment its message list was widened back to (search jumps to an older message). Kept for the session. */
+  const sinceByConversation = new Map<string, string>();
+  const loadPage = async (conversationId: string) => {
+    const since = sinceByConversation.get(conversationId);
+    const page = await (since ? sdk.chat.listMessages(conversationId, { since }) : sdk.chat.listMessages(conversationId, { limit: 100 }));
+    const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
+    const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
+    // 메모장 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
+    const transfers = new Map<string, AttachmentRef>();
+    if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
+      for (const t of await sdk.files.listTransfers().catch(() => [])) {
+        transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type, expiresAt: t.expires_at });
+      }
+    }
+    return { messages: page.messages, surfaces, transfers };
+  };
+
   function messagesStore(conversationId: string): Store<ChatState> {
     const hit = chatStores.get(conversationId);
     if (hit) return hit;
-    const pageQ = queryStore([...qk.chat, 'pc', conversationId], async () => {
-      const page = await sdk.chat.listMessages(conversationId, { limit: 100 });
-      const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
-      const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
-      // 메모장 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
-      const transfers = new Map<string, AttachmentRef>();
-      if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
-        for (const t of await sdk.files.listTransfers().catch(() => [])) {
-          transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type, expiresAt: t.expires_at });
-        }
-      }
-      return { messages: page.messages, surfaces, transfers };
-    });
+    const pageQ = queryStore(chatPageKey(conversationId), () => loadPage(conversationId));
     const jobsQ = queryStore(qk.jobsFor(conversationId), () => sdk.jobs.listRecent(conversationId));
     const store = derived([pageQ, jobsQ, liveStore, coreStore, authStore], (page, jobs, live, core, auth): ChatState => {
       const runs: Record<string, (typeof live.runs)[string]> = {};
@@ -543,6 +550,23 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await sdk.chat.removeAttachment(messageId, a.id);
       await invalidate(qk.storage);
       await invalidate([...qk.chat, 'pc']);
+    },
+    async search(keyword) {
+      const rows = await sdk.chat.searchMessages(keyword);
+      const hits: SearchHit[] = [];
+      for (const m of rows) {
+        if (m.conversation_id) hits.push({ messageId: m.id, conversationId: m.conversation_id, role: m.role === 'user' ? 'user' : 'agent', text: m.content ?? '', createdAt: m.created_at });
+      }
+      return hits;
+    },
+    async revealMessage(conversationId, createdAt) {
+      const key = chatPageKey(conversationId);
+      const loaded = qc.getQueryData<{ messages: Message[] }>(key)?.messages[0];
+      // already inside the loaded range
+      if (loaded && Date.parse(loaded.created_at) <= Date.parse(createdAt)) return;
+      const have = sinceByConversation.get(conversationId);
+      if (!have || Date.parse(createdAt) < Date.parse(have)) sinceByConversation.set(conversationId, createdAt);
+      await qc.fetchQuery({ queryKey: key, queryFn: () => loadPage(conversationId), staleTime: 0 });
     },
     async editMessage(id, text) {
       const key = [...qk.chat, 'pc'];

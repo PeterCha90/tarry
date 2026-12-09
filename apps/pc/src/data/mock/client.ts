@@ -36,6 +36,7 @@ import type {
   CalendarState,
   ChatMessage,
   ChatState,
+  SearchHit,
   CoreStatus,
   DevicesState,
   MemoryItem,
@@ -866,6 +867,20 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
             }),
           }));
         }
+      },
+      async search(keyword) {
+        const word = keyword.trim().toLowerCase();
+        if (!word) return [];
+        const hits: SearchHit[] = [];
+        for (const [conversationId, st] of chatStores) {
+          for (const m of st.getSnapshot().messages) {
+            if (m.content.toLowerCase().includes(word)) hits.push({ messageId: m.id, conversationId, role: m.role, text: m.content, createdAt: m.created_at });
+          }
+        }
+        return hits.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 50);
+      },
+      async revealMessage() {
+        // the mock keeps every message loaded
       },
       async editMessage(id, text) {
         const next = text.trim();
