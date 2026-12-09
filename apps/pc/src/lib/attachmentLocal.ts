@@ -45,11 +45,16 @@ export function resetAttachmentCache() {
   pending.clear();
 }
 
+/** The type to hand an `<img>`: the file name's ending first, then what the sender reported. */
+export function imageMime(name: string, mime: string | null | undefined): string {
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  return MIME_BY_EXT[ext] ?? mime ?? 'application/octet-stream';
+}
+
 /** null where object URLs do not exist (a test DOM): the tile then falls back to its icon instead of throwing. */
 function objectUrl(bytes: Uint8Array, name: string, mime: string | null | undefined): string | null {
   if (typeof URL.createObjectURL !== 'function') return null;
-  const ext = name.split('.').pop()?.toLowerCase() ?? '';
-  return URL.createObjectURL(new Blob([bytes as BlobPart], { type: MIME_BY_EXT[ext] ?? mime ?? 'application/octet-stream' }));
+  return URL.createObjectURL(new Blob([bytes as BlobPart], { type: imageMime(name, mime) }));
 }
 
 /**

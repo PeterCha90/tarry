@@ -199,6 +199,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   });
 
   // ---- 저장소 (storage) ---------------------------------------------------------------
+  /** Files uploaded in this session, by transfer id: opening one shows what was really uploaded. */
+  const uploadedFiles = new Map<string, File>();
   const storageStore = createStore<StorageState>({
     folders: demo ? seedStorageFolders(now()) : [],
     files: demo ? seedStorageFiles(now()) : [],
@@ -266,6 +268,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
         mime_type: file.type || null, size: file.size, created_at: t, updated_at: t,
       };
+      uploadedFiles.set(row.transfer_id, file);
       storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
       return row;
     },
@@ -807,6 +810,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         void runReply(conversationId, text, input.engine);
       },
       async fetchAttachment(a) {
+        const kept = uploadedFiles.get(a.id);
+        if (kept) return { bytes: new Uint8Array(await kept.arrayBuffer()), name: a.name };
         // a real (tiny) picture for image names, so the browser preview shows thumbnails
         if (/\.(png|jpe?g|gif|webp)$/i.test(a.name)) {
           let h = 0;
