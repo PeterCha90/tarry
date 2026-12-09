@@ -183,6 +183,11 @@
 .attach-chip-btn:hover:not(:disabled) { border-color: var(--c-primary); }
 .attach-chip-btn:disabled { cursor: default; }
 .attach-chip-btn.is-expired { opacity: 0.6; }
+/* image attachments: a clickable thumbnail instead of a chip; the placeholder keeps the list from jumping while it loads */
+.attach-thumb { display: inline-flex; padding: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--c-border); background: var(--c-surface-sunken); cursor: pointer; font: inherit; color: inherit; }
+.attach-thumb:hover:not(:disabled) { border-color: var(--c-primary); }
+.attach-thumb img { display: block; max-width: 240px; max-height: 240px; width: auto; height: auto; object-fit: contain; }
+.attach-thumb-loading { width: 160px; height: 160px; cursor: default; }
 /* my own files sit on the right, under my bubble */
 .msg-user .attach-list { justify-content: flex-end; }
 /* 메모장: × on the chip's corner, shown on hover or keyboard focus */
@@ -426,16 +431,25 @@
 .shell[data-sidebar='collapsed'] .user-row .grow { display: none; }
 .shell[data-sidebar='collapsed'] .nav-item { justify-content: center; padding-left: 0; padding-right: 0; }
 .shell[data-sidebar='collapsed'] .user-row { flex-direction: column; padding: 0; }
-.chat { position: relative; grid-template-columns: minmax(0, 1fr) var(--convs-w); }
-.chat[data-convs='closed'] { grid-template-columns: minmax(0, 1fr); }
+/* The list slides: its column grows from the right edge and the chat pane resizes with it. A docked column that
+   pushes its neighbour has no transform equivalent, so this is the one place a track size is animated. */
+.chat { --convs-slide: 280ms; position: relative; grid-template-columns: minmax(0, 1fr) var(--convs-w); transition: grid-template-columns var(--convs-slide) cubic-bezier(0.32, 0.72, 0, 1); }
+.chat[data-convs='closed'] { grid-template-columns: minmax(0, 1fr) 0px; }
+/* dragging the edge sets the width directly: a transition would trail behind the pointer */
+body.is-col-resizing .chat { transition: none; }
 .chat > .chat-pane, .chat > .center-fill { grid-column: 1; grid-row: 1; }
-.convs-wrap { grid-column: 2; grid-row: 1; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--c-border); background: var(--c-bg); }
-.convs-wrap[hidden] { display: none; }
+.convs-wrap { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; border-left: 1px solid var(--c-border); background: var(--c-bg); }
+/* closed: stays laid out while it slides away, then leaves the tab order and the accessibility tree */
+.convs-wrap[hidden] { display: flex; visibility: hidden; transition: visibility 0s linear var(--convs-slide); }
 /* list header: collapse toggle on the left, new conversation on the right (no title, no bulk delete) */
-.convs-wrap .convs { flex: 1; border-right: 0; }
+/* fixed width: the rows keep their line breaks while the column around them grows or shrinks */
+.convs-wrap .convs { flex: 1; align-self: flex-start; width: calc(var(--convs-w) - 1px); border-right: 0; }
 .convs-wrap .convs-head { padding: 4px 12px 2px 10px; }
 .convs-head > :last-child { margin-left: auto; }
-.convs-toggle { position: absolute; top: 4px; right: 12px; z-index: 2; }
+.convs-toggle { position: absolute; top: 4px; right: 12px; z-index: 2; animation: convs-toggle-in 140ms ease-out 200ms backwards; }
+/* the expand button shows up once the list has mostly slid away, not on top of it */
+@keyframes convs-toggle-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .convs-wrap[hidden] { transition: none; } .convs-toggle { animation: none; } }
 
 /* drag the column edges to resize the open side columns (double-click resets) */
 .shell { position: relative; }

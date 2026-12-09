@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { LocalAttachment } from '../attachments.js';
 import type { RuntimeConfig } from '../config.js';
 import { callTool, TOOL_DEFS, toolJsonSchema } from '../tools/handlers.js';
 import {
@@ -123,7 +125,7 @@ export class OllamaAdapter implements EngineAdapter {
     const messages: OllamaMessage[] = [
       { role: 'system', content: input.systemPrompt },
       ...(input.history ?? []).map((h) => ({ role: h.role, content: h.content }) as OllamaMessage),
-      { role: 'user', content: input.prompt },
+      { role: 'user', content: input.prompt + (await ollamaAttachmentText(input.attachments ?? [], input.lang)) },
     ];
     let useTools = Boolean(input.tools);
     let usage: unknown;
@@ -220,4 +222,44 @@ function safeParse(s: string): unknown {
   } catch {
     return {};
   }
+}
+
+const OLLAMA_TEXT_MAX_BYTES = 200 * 1024;
+const OLLAMA_TEXT_MAX_CHARS = 60_000;
+
+/**
+ * Ollama has no file tools here, so small text attachments travel inside the prompt. Everything else is named in
+ * the attachments block; this adds the line that stops the model from guessing at what it cannot open.
+ */
+export async function ollamaAttachmentText(attachments: LocalAttachment[], lang?: Language): Promise<string> {
+  if (attachments.length === 0) return '';
+  const en = lang === 'en';
+  const parts: string[] = [];
+  const unread: string[] = [];
+  for (const a of attachments) {
+    let text: string | null = null;
+    if (a.kind === 'text' && a.size <= OLLAMA_TEXT_MAX_BYTES) {
+      try {
+        text = await readFile(a.path, 'utf8');
+      } catch {
+        text = null;
+      }
+    }
+    if (text === null) {
+      unread.push(a.name.replace(/[\r\n<>]+/g, ' ').trim());
+      continue;
+    }
+    const clipped = text.length > OLLAMA_TEXT_MAX_CHARS;
+    const note = clipped ? (en ? `\n[clipped: showing the first ${OLLAMA_TEXT_MAX_CHARS} of ${text.length} characters]` : `\n[잘림: ${text.length}자 중 앞의 ${OLLAMA_TEXT_MAX_CHARS}자만 보여 줍니다]`) : '';
+    const name = a.name.replace(/[\r\n"<>]+/g, ' ').trim();
+    parts.push(`<tarry_attachment_content name="${name}">\n${clipped ? text.slice(0, OLLAMA_TEXT_MAX_CHARS) : text}${note}\n</tarry_attachment_content>`);
+  }
+  if (unread.length > 0) {
+    parts.push(
+      en
+        ? `You cannot open these attached files: ${unread.join(', ')}. Say so to the user instead of guessing what they contain.`
+        : `다음 첨부 파일은 열 수 없습니다: ${unread.join(', ')}. 내용을 추측하지 말고 열 수 없다고 사용자에게 알려 주세요.`,
+    );
+  }
+  return `\n\n${parts.join('\n\n')}`;
 }

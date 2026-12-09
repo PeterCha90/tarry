@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { displayAgentName, EngineSchema, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
 import { LanguageResolver, rt } from '../i18n.js';
 import type { RuntimeConfig } from '../config.js';
-import { resolveStateDir } from '../config.js';
+import { resolveAttachmentsDir, resolveStateDir } from '../config.js';
+import { attachmentsBlock, resolveAttachments } from '../attachments.js';
 import { EventHub, RunEmitter } from '../agui/hub.js';
 import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, turnContextBlock } from '../engines/prompt.js';
 import { EngineManager } from '../engines/manager.js';
@@ -45,6 +46,8 @@ export interface ProcessorDeps {
   fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   now?: () => Date;
   confirmTimeoutMs?: number;
+  /** How long to wait for attachment copies the PC app is still downloading (default 60 s). */
+  attachmentWaitMs?: number;
 }
 
 type ChatPayload = JobPayloadMap['chat'];
@@ -319,9 +322,11 @@ export class JobProcessor {
     const config = this.d.getConfig();
     const lang = await this.langs.get();
     const userText = this.userText(p, lang);
-    const slash = p.prompt !== undefined && !p.action ? parseSlashCommand(p.prompt) : null;
+    // a message with files is always a question for the engine: never the /mcp report or a bookmark drop
+    const hasFiles = (p.attachment_transfer_ids?.length ?? 0) > 0;
+    const slash = p.prompt !== undefined && !p.action && !hasFiles ? parseSlashCommand(p.prompt) : null;
     if (slash?.name === 'mcp' && slash.rest === '') return this.runMcpCommand(v, lang, signal);
-    const linkDrop = p.prompt !== undefined && !p.action && isLinkDrop(p.prompt);
+    const linkDrop = p.prompt !== undefined && !p.action && !hasFiles && isLinkDrop(p.prompt);
     const requested = p.engine ?? (EngineSchema.safeParse(job.engine).success ? (job.engine as Engine) : undefined);
     const engine = this.pickEngine(requested);
 
@@ -522,8 +527,8 @@ export class JobProcessor {
     const noMemory = isNoMemoryRequest(a.userText);
     const useMemory = this.d.memory.ready && !noMemory;
 
-    // MEM-3: relevant memories, labelled as untrusted.
-    const hits = useMemory ? await this.d.memory.query(a.userText, scope) : [];
+    // MEM-3: relevant memories, labelled as untrusted. A message that is only files has no text to search with.
+    const hits = useMemory && a.userText.trim() !== '' ? await this.d.memory.query(a.userText, scope) : [];
     const memory = memoryBlock(hits.map((h) => ({ path: h.path, text: h.text, trust: h.trust })), a.lang);
 
     const history = convId ? await this.loadHistory(convId, job) : [];
@@ -558,11 +563,18 @@ export class JobProcessor {
     // the name and the clock also ride with the message: a resumed session never sees a new system prompt
     const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });
     // the engine acts on the rewritten text; memory and history keep what the user typed
-    const prompt = composePrompt({ handoff, memory, context, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
+    // files travel with the prompt only: history and memory keep what the user typed
+    const attachmentIds = a.p.attachment_transfer_ids ?? [];
+    const { found, missing } = attachmentIds.length
+      ? await resolveAttachments(resolveAttachmentsDir(this.d.getConfig()), attachmentIds, { waitMs: this.d.attachmentWaitMs, signal: a.signal })
+      : { found: [], missing: [] };
+    if (missing.length) this.d.log.warn('attachments not received', { missing: missing.length });
+    const attachments = attachmentsBlock(found, missing, a.lang);
+    const prompt = composePrompt({ handoff, memory, context, attachments, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
 
     const res = await this.d.engines.run(
       a.engine,
-      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang, capabilities },
+      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang, capabilities, ...(found.length ? { attachments: found } : {}) },
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
@@ -570,7 +582,7 @@ export class JobProcessor {
 
     // MEM-5: Tarry's engines run without ai-memory hooks (and Claude's own auto-memory is off), so Tarry
     // records the exchange itself, whichever engine answered.
-    if (useMemory && a.emitter.fullText.trim()) {
+    if (useMemory && a.userText.trim() !== '' && a.emitter.fullText.trim()) {
       const day = this.now().toISOString().slice(0, 10);
       const path = `conversations/${day}/${a.emitter.ids.runId}.md`;
       const rest = `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`;

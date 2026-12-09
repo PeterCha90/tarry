@@ -347,6 +347,14 @@ describe('chat view reconciliation', () => {
     expect(surfaceStoreFromRows([])).toBeNull();
   });
 
+  it('a user message without its own file ids takes them from the job payload', () => {
+    const run = (m: Partial<Message>, j: Partial<AgentJob>) =>
+      buildChatItems({ messages: [msg({ id: 'u1', role: 'user', ...m })], surfaceRows: [], runs: {}, runOrder: [], jobs: [job(j)] })[0];
+    expect(run({}, { payload: { prompt: 'q', attachment_transfer_ids: ['t1', 7, 't2'] } })?.attachmentTransferIds).toEqual(['t1', 't2']);
+    expect(run({ attachment_transfer_ids: ['own'] }, { payload: { attachment_transfer_ids: ['t1'] } })?.attachmentTransferIds).toEqual(['own']);
+    expect(run({}, { payload: { prompt: 'q' } })?.attachmentTransferIds).toBeUndefined();
+  });
+
   it('failed jobs surface their error on the user message', () => {
     const items = buildChatItems({ messages: [msg({ id: 'u1', role: 'user' })], surfaceRows: [], runs: {}, runOrder: [], jobs: [job({ status: 'failed', error: 'engine missing' })] });
     expect(items[0]).toMatchObject({ delivery: 'failed', error: 'engine missing' });

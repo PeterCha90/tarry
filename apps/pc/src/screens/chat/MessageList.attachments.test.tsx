@@ -1,10 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentRef, ChatMessage } from '../../data/ports';
 import { createMockClient } from '../../data/mock/client';
 import { createBrowserNative } from '../../native/bridge';
 import { renderWithProviders } from '../../test/render';
-import { MessageList } from './MessageList';
+import { MessageList, resetAttachmentCache } from './MessageList';
 
 const NOW = Date.now();
 function note(content: string, attachments: AttachmentRef[], id = 'm1'): ChatMessage {
@@ -106,5 +106,84 @@ describe('mock client deleteAttachment', () => {
     expect(store.getSnapshot().messages.at(-1)!.attachments.map((a) => a.name)).toEqual(['b.md']);
     await client.chat.deleteAttachment(msg.id, msg.attachments[1]!);
     expect(store.getSnapshot().messages.find((m) => m.id === msg.id)).toBeUndefined();
+  });
+});
+
+describe('image attachments', () => {
+  const PNG = new Uint8Array([137, 80, 78, 71]);
+  const mk = (id: string, name: string, over: Partial<AttachmentRef> = {}) => ref(id, name, { mime: 'image/png', ...over });
+
+  beforeEach(() => {
+    resetAttachmentCache();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:thumb'), revokeObjectURL: vi.fn() }));
+  });
+
+  function setupLocal(messages: ChatMessage[], keep: Record<string, string> = {}) {
+    const native = createBrowserNative();
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const fetchAttachment = vi.fn(async () => {
+      throw new Error('gone');
+    });
+    (client.chat as { fetchAttachment: unknown }).fetchAttachment = fetchAttachment;
+    const utils = renderWithProviders(<MessageList messages={messages} agentName="Tarry" />, { client, native });
+    return { ...utils, native, fetchAttachment, keep };
+  }
+
+  it('shows an image with a local copy as a thumbnail and a pdf as a chip', async () => {
+    const native = createBrowserNative();
+    await native.saveAttachment('i1', 'shot.png', PNG);
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    renderWithProviders(<MessageList messages={[note('', [mk('i1', 'shot.png'), ref('p1', 'a.pdf')])]} agentName="Tarry" />, { client, native });
+    const img = await screen.findByRole('img', { name: 'shot.png' });
+    expect(img).toHaveAttribute('src', 'blob:thumb');
+    expect(screen.getByRole('button', { name: /a\.pdf/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+  });
+
+  it('falls back to the chip when no bytes can be had anywhere', async () => {
+    const { fetchAttachment } = setupLocal([note('', [mk('i2', 'lost.png')])]);
+    expect(await screen.findByRole('button', { name: /lost\.png/ })).toBeInTheDocument();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(fetchAttachment).toHaveBeenCalled();
+  });
+
+  it('never asks the relay for an expired image without a local copy', async () => {
+    const { fetchAttachment } = setupLocal([note('', [mk('i3', 'old.png', { expiresAt: new Date(NOW - 1000).toISOString() })])]);
+    const chip = await screen.findByRole('button', { name: /old\.png/ });
+    expect(chip).toBeDisabled();
+    expect(fetchAttachment).not.toHaveBeenCalled();
+  });
+
+  it('an expired transfer with a local copy is still clickable and downloads the local bytes', async () => {
+    const native = createBrowserNative({ onDownload: vi.fn() });
+    await native.saveAttachment('p9', 'old.pdf', new Uint8Array([7]));
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const fetchAttachment = vi.fn(async (a: AttachmentRef) => ({ bytes: new Uint8Array([7]), name: a.name }));
+    (client.chat as { fetchAttachment: unknown }).fetchAttachment = fetchAttachment;
+    const { user } = renderWithProviders(
+      <MessageList messages={[note('', [ref('p9', 'old.pdf', { expiresAt: new Date(NOW - 1000).toISOString() })])]} agentName="Tarry" />,
+      { client, native },
+    );
+    const chip = screen.getByRole('button', { name: /old\.pdf/ });
+    await waitFor(() => expect(chip).toBeEnabled());
+    await user.click(chip);
+    await waitFor(() => expect(fetchAttachment).toHaveBeenCalled());
+  });
+
+  it('a transfer the app has no row for takes its name from the local copy', async () => {
+    const native = createBrowserNative();
+    await native.saveAttachment('u1', 'notes.txt', new Uint8Array([1]));
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    renderWithProviders(<MessageList messages={[note('', [{ id: 'u1', name: '첨부 파일', size: 0, mime: null }])]} agentName="Tarry" />, { client, native });
+    expect(await screen.findByRole('button', { name: /notes\.txt/ })).toBeInTheDocument();
+  });
+
+  it('메모장: an image note keeps its × next to the thumbnail', async () => {
+    const native = createBrowserNative();
+    await native.saveAttachment('i5', 'pic.png', PNG);
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    renderWithProviders(<MessageList messages={[note('', [mk('i5', 'pic.png')])]} agentName="Tarry" onDeleteFile={async () => undefined} />, { client, native });
+    await screen.findByRole('img', { name: 'pic.png' });
+    expect(screen.getByRole('button', { name: 'pic.png 삭제' })).toBeInTheDocument();
   });
 });

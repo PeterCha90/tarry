@@ -167,7 +167,11 @@ export class CodexStreamParser {
 export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] {
   const e = config.engines;
   const sandbox = e.allowWrites ? e.codexSandbox : 'read-only';
-  const args = ['exec', '--json', '--skip-git-repo-check', '-c', `sandbox_mode=${tomlStr(sandbox)}`, '-c', 'approval_policy="never"'];
+  // Codex takes images as flags; text and PDF files are read from the path named in the prompt. A comma would
+  // split one path into two values, so such a file is left to the prompt too.
+  const images = (input.attachments ?? []).filter((a) => a.kind === 'image' && !a.path.includes(',')).map((a) => a.path);
+  // `exec --image` takes a variable number of values, so a flag always follows it (never the `-` prompt marker)
+  const args = ['exec', '--json', ...(images.length && !input.sessionId ? ['--image', images.join(',')] : []), '--skip-git-repo-check', '-c', `sandbox_mode=${tomlStr(sandbox)}`, '-c', 'approval_policy="never"'];
   if (input.mcp) {
     args.push(
       '-c',
@@ -181,7 +185,11 @@ export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] 
     );
   }
   if (e.codexModel) args.push('-m', e.codexModel);
-  if (input.sessionId) args.push('resume', input.sessionId);
+  if (input.sessionId) {
+    args.push('resume', input.sessionId);
+    // `resume --image` takes one (comma-delimited) value, so the `-` after it is safe
+    if (images.length) args.push('--image', images.join(','));
+  }
   args.push('-'); // prompt from stdin
   return args;
 }

@@ -1,4 +1,5 @@
 import type { Engine, Language } from '@tarry/shared';
+import type { LocalAttachment } from '../attachments.js';
 import { rt } from '../i18n.js';
 import type { RunCapabilities } from '../catalog/active.js';
 import type { ToolContext } from '../tools/types.js';
@@ -40,6 +41,8 @@ export interface AdapterInput {
   /** Language of text shown to the user (errors, summaries). Default Korean. */
   lang?: Language;
   capabilities?: RunCapabilities;
+  /** Files the user attached to this message (local plain copies). */
+  attachments?: LocalAttachment[];
 }
 
 export interface AdapterResult {

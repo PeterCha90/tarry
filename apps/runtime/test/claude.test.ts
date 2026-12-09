@@ -106,6 +106,13 @@ describe('claudeQueryOptions', () => {
     expect(o.settingSources).toEqual([]);
   });
 
+  it('grants Read access to the folders of the attachments, once each', () => {
+    const att = (path: string) => ({ id: 'i', path, name: 'n', size: 1, kind: 'image' as const });
+    const o = claudeQueryOptions(testConfig(), { ...base, mcp: null, attachments: [att('/s/a/x.png'), att('/s/a/y.png'), att('/s/b/z.png')] }, '/bin/claude', new AbortController());
+    expect(o.additionalDirectories).toEqual(['/s/a', '/s/b']);
+    expect(claudeQueryOptions(testConfig(), { ...base, mcp: null }, '/bin/claude', new AbortController()).additionalDirectories).toBeUndefined();
+  });
+
   it("turns Claude Code's own auto-memory off (Tarry's memory is ai-memory only), despite CLAUDE_* env stripping", () => {
     process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '0';
     const o = claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());

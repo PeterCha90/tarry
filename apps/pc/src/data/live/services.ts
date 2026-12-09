@@ -172,6 +172,7 @@ export function createServices(deps: ServicesDeps): Services {
         const file = await relay.fetchFile(t.id);
         const name = t.file_name ?? file.fileName ?? `tarry-${t.id.slice(0, 8)}`;
         await native.saveDownload(name, file.bytes); // FILE-2: store locally first ...
+        await native.saveAttachment(t.id, name, file.bytes); // ... also where the agent and the chat read it from ...
         await relay.ack(t.id, deviceId); // ... then acknowledge
         settings.patch({ receivedTransferIds: [...settings.getSnapshot().receivedTransferIds, t.id].slice(-MAX_REMEMBERED_IDS) });
         await native.notify(tr('notify.fileReceived'), `${name} · Downloads/Tarry`).catch(() => undefined);

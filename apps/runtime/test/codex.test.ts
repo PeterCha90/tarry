@@ -70,6 +70,22 @@ describe('codexArgs', () => {
     expect(on).toContain('sandbox_mode="workspace-write"');
   });
 
+  it('passes image attachments with --image, before another flag on a fresh run', () => {
+    const att = (path: string, kind: 'image' | 'text' = 'image') => ({ id: 'i', path, name: 'n', size: 1, kind });
+    const args = codexArgs(testConfig(), { ...base, mcp: null, attachments: [att('/a/1.png'), att('/a/2.jpg'), att('/a/n.txt', 'text'), att('/a/c,d.png')] });
+    const i = args.indexOf('--image');
+    expect(args[i + 1]).toBe('/a/1.png,/a/2.jpg');
+    expect(args[i + 2]!.startsWith('-')).toBe(true);
+    expect(args.at(-1)).toBe('-');
+    expect(codexArgs(testConfig(), { ...base, mcp: null, attachments: [att('/a/n.txt', 'text')] })).not.toContain('--image');
+  });
+
+  it('passes --image after `resume <id>` and before the prompt marker', () => {
+    const args = codexArgs(testConfig(), { ...base, mcp: null, sessionId: 't1', attachments: [{ id: 'i', path: '/a/1.png', name: '1.png', size: 1, kind: 'image' }] });
+    expect(args.slice(-5)).toEqual(['resume', 't1', '--image', '/a/1.png', '-']);
+    expect(args.filter((a) => a === '--image')).toHaveLength(1);
+  });
+
   it('resumes a thread', () => {
     const args = codexArgs(testConfig(), { ...base, mcp: null, sessionId: 'thread-9' });
     expect(args.slice(-3)).toEqual(['resume', 'thread-9', '-']);
