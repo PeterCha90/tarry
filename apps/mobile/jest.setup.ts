@@ -9,6 +9,9 @@ afterEach(async () => {
   if (i18n.language !== 'ko') await act(() => i18n.changeLanguage('ko'));
 });
 
+// The keyboard library's own mock: its views are plain Views, its provider renders its children.
+jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
+
 // Reanimated is replaced by a light mock (layout animations are inert in tests).
 jest.mock('react-native-reanimated', () => {
   const React = require('react');
