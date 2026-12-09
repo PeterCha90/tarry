@@ -51,6 +51,7 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
   // with the chip the category lives on the right, so the meta line only carries the due date
   const metaCategory = onPickCategory ? null : categoryName;
   const paper = t.paper;
+  const memoLine = todo.memo?.split('\n').find((l) => l.trim())?.trim();
 
   return (
     <Animated.View layout={reduced ? undefined : rowReflow()} entering={reduced ? undefined : FadeIn.duration(200)} style={{ overflow: 'hidden' }}>
@@ -102,6 +103,11 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
             <AppText weight="semibold" numberOfLines={1} style={todo.done ? { textDecorationLine: 'line-through', color: t.colors.textMuted, fontFamily: sans.medium } : { color: paper.text }}>
               {todo.title}
             </AppText>
+            {memoLine ? (
+              <AppText variant="caption" tone="muted" numberOfLines={1} testID={`todo-memo-${todo.id}`}>
+                {memoLine}
+              </AppText>
+            ) : null}
             {todo.due_at || metaCategory ? (
               <View style={styles.meta}>
                 {todo.due_at ? (

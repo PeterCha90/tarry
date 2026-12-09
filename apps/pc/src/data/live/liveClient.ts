@@ -532,6 +532,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         title: draft.title,
         categoryId: draft.categoryId,
         dueAt: draft.dueAt,
+        memo: draft.memo,
         reminders: draft.reminderOffsets ?? 'default',
       });
       await invalidate(qk.todos, qk.reminders);

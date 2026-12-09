@@ -737,6 +737,7 @@ export const en: Messages = {
     emptyHint: 'Add one with the box above or in chat.',
     emptyNone: 'No to-dos yet',
     hideDone: 'Hide completed',
+    memo: 'Notes',
     new: 'New to-do',
     pastSkippedNotice: '{{remaining}}. Reminders that had already passed were skipped',
     pageNext: 'Next page',

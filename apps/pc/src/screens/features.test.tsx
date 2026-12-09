@@ -184,6 +184,34 @@ describe('todo', () => {
     expect(screen.getByText('세탁기 돌리고 건조대에 널기')).toBeInTheDocument();
   });
 
+  it('saves a memo from the edit dialog, pre-fills it, and clears it to null', async () => {
+    const { user, client } = renderApp({ route: '/todo' });
+    const title = '치과 예약 전화하기';
+    const memoOf = () => client.todos.getSnapshot().todos.find((t) => t.title === title)?.memo ?? null;
+    await user.click(await screen.findByText(title));
+    await user.type(within(await screen.findByRole('dialog')).getByLabelText('메모'), '  첫 줄\n둘째 줄  ');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(memoOf()).toBe('첫 줄\n둘째 줄'));
+
+    await user.click(await screen.findByText(title));
+    const box = within(await screen.findByRole('dialog')).getByLabelText('메모');
+    expect(box).toHaveValue('첫 줄\n둘째 줄');
+    await user.clear(box);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(memoOf()).toBeNull());
+  });
+
+  it('shows only the first memo line under the title, and nothing for a to-do without a memo', async () => {
+    const { client } = renderApp({ route: '/todo' });
+    await screen.findByText('치과 예약 전화하기');
+    const [a, b] = client.todos.getSnapshot().todos;
+    await client.todos.update(a!.id, { memo: '첫 줄\n둘째 줄' });
+    expect(await screen.findByText('첫 줄')).toHaveClass('todo-memo');
+    expect(screen.queryByText(/둘째 줄/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.todo-memo')).toHaveLength(1);
+    void b;
+  });
+
   it('quick add, complete, hide done and delete', async () => {
     const { user } = renderApp({ route: '/todo' });
     await user.type(await screen.findByLabelText('할 일 빠르게 추가'), '우유 사기{Enter}');

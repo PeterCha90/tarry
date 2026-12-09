@@ -55,6 +55,20 @@ describe('todos + reminders (NOTI-9)', () => {
     expect(c.reminders.getSnapshot().reminders.some((x) => x.target_id === r.todo.id && x.offset_min === 120)).toBe(true);
   });
 
+  it('stores a trimmed memo, and blank memo becomes null', async () => {
+    const c = mk();
+    const r = await c.todos.create({ title: '메모 있음', categoryId: null, dueAt: null, memo: '  내용  ' });
+    expect(r.todo.memo).toBe('내용');
+    const r2 = await c.todos.create({ title: '메모 없음', categoryId: null, dueAt: null, memo: '   ' });
+    expect(r2.todo.memo).toBeNull();
+    await c.todos.update(r2.todo.id, { memo: ' 새 메모 ' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBe('새 메모');
+    await c.todos.update(r2.todo.id, { memo: '' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBeNull();
+    await c.todos.update(r2.todo.id, { title: '제목만' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBeNull();
+  });
+
   it('caps reminders at 5', async () => {
     const c = mk();
     const t = c.todos.getSnapshot().todos[0]!;

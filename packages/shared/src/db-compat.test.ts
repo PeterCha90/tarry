@@ -24,7 +24,9 @@ describe('database.types compatibility (compile-time)', () => {
     ok<Same<Tables<'ui_surfaces'>, E.UiSurface>>();
     ok<Same<Tables<'agent_jobs'>, E.AgentJob>>();
     ok<Same<Tables<'todo_categories'>, E.TodoCategory>>();
-    ok<Same<Tables<'todos'>, E.Todo>>();
+    // memo is optional in the entity so rows / fixtures without it still type-check
+    ok<Same<Omit<Tables<'todos'>, 'memo'>, Omit<E.Todo, 'memo'>>>();
+    ok<Same<{ memo: Tables<'todos'>['memo'] }, { memo: NonNullable<E.Todo['memo']> | null }>>();
     ok<Same<Tables<'bookmark_categories'>, E.BookmarkCategory>>();
     ok<Same<Tables<'bookmarks'>, E.Bookmark>>();
     ok<Same<Tables<'calendar_events'>, E.CalendarEvent>>();

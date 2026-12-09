@@ -23,6 +23,7 @@ import type {
   TodosState,
   PlanSummary,
 } from './ports';
+import { cleanMemo } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
@@ -185,12 +186,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const catWork = { id: uid(), user_id: userId, name: '업무', sort_order: 0, created_at: iso(t0), updated_at: iso(t0) };
   const catLife = { id: uid(), user_id: userId, name: '개인', sort_order: 1, created_at: iso(t0), updated_at: iso(t0) };
   const catShop = { id: uid(), user_id: userId, name: '장보기', sort_order: 2, created_at: iso(t0), updated_at: iso(t0) };
-  const mkTodo = (title: string, categoryId: string | null, dueAt: string | null, done = false, ageMin = 0): Todo => ({
+  const mkTodo = (title: string, categoryId: string | null, dueAt: string | null, done = false, ageMin = 0, memo: string | null = null): Todo => ({
     id: uid(),
     user_id: userId,
     category_id: categoryId,
     title,
     due_at: dueAt,
+    memo,
     done,
     done_at: done ? iso(t0 - HOUR) : null,
     created_at: iso(t0 - ageMin * MIN),
@@ -643,7 +645,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async createTodo(input) {
         const title = input.title.trim();
         if (!title) return fail(t('errors.enterTodo'));
-        const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0);
+        const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0, cleanMemo(input.memo));
         todosStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
         const offsets = input.dueAt ? offsetsFor(input.reminderOffsetsMin) : [];
         if (input.reminderOffsetsMin) {
@@ -659,6 +661,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           title: patch.title !== undefined ? patch.title.trim() || prev.title : prev.title,
           category_id: patch.categoryId !== undefined ? patch.categoryId : prev.category_id,
           due_at: patch.dueAt !== undefined ? patch.dueAt : prev.due_at,
+          memo: patch.memo !== undefined ? cleanMemo(patch.memo) : (prev.memo ?? null),
           updated_at: iso(now()),
         };
         todosStore.update((s) => ({ ...s, todos: s.todos.map((t) => (t.id === id ? next : t)) }));

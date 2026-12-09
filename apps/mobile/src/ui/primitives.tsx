@@ -188,7 +188,7 @@ export function TextField({ label, error, hint, icon, right, containerStyle, ...
           accessibilityLabel={input.accessibilityLabel ?? label}
           placeholderTextColor={t.colors.textMuted}
           selectionColor={t.colors.primary}
-          style={[styles.input, { color: t.colors.text, fontFamily: sans.regular, fontSize: t.type.body.fontSize }]}
+          style={[styles.input, input.multiline && styles.inputMulti, { color: t.colors.text, fontFamily: sans.regular, fontSize: t.type.body.fontSize }]}
         />
         {right}
       </View>
@@ -394,6 +394,8 @@ const styles = StyleSheet.create({
   iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   field: { minHeight: 50, borderWidth: 1, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   input: { flex: 1, paddingVertical: 12 },
+  // a note box: a few lines tall, text starts at the top
+  inputMulti: { minHeight: 96, maxHeight: 220, textAlignVertical: 'top' },
   // minHeight = a 40pt button row plus the padding: a title sits at the same height with or without buttons beside it
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 2, paddingBottom: 8, minHeight: 50 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },

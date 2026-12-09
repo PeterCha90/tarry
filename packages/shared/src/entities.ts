@@ -191,6 +191,8 @@ export const TodoSchema = z.object({
   user_id: UuidSchema,
   category_id: UuidSchema.nullable(),
   title: z.string(),
+  /** Free-text memo. Optional so a row read before the column existed still parses. */
+  memo: z.string().nullable().optional(),
   due_at: TimestampSchema.nullable(),
   done: z.boolean(),
   done_at: TimestampSchema.nullable(),

@@ -216,6 +216,8 @@ export interface CreateTodoInput {
   title: string;
   categoryId: string | null;
   dueAt: string | null;
+  /** Free-form note; blank is stored as null. */
+  memo?: string | null;
   /** Offsets in minutes. `undefined` = use the user's defaults, `[]` = no reminders. */
   reminderOffsetsMin?: number[];
 }
@@ -224,6 +226,7 @@ export interface UpdateTodoInput {
   title?: string;
   categoryId?: string | null;
   dueAt?: string | null;
+  memo?: string | null;
   reminderOffsetsMin?: number[];
 }
 

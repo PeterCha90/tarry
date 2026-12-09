@@ -738,6 +738,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             title: input.title,
             categoryId: input.categoryId,
             dueAt: input.dueAt,
+            ...(input.memo !== undefined ? { memo: input.memo } : {}),
             reminders: offsetsToSpec(input.reminderOffsetsMin),
           });
           await Promise.all([qc.invalidateQueries({ queryKey: qk.todos }), invalidateReminders()]);
@@ -749,6 +750,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             ...(patch.title !== undefined ? { title: patch.title } : {}),
             ...(patch.categoryId !== undefined ? { category_id: patch.categoryId } : {}),
             ...(patch.dueAt !== undefined ? { due_at: patch.dueAt } : {}),
+            ...(patch.memo !== undefined ? { memo: patch.memo } : {}),
           };
           // an empty update is not a valid PostgREST request (reminder-only edits)
           const todo = Object.keys(fields).length > 0 ? await client.todos.update(id, fields) : await requireTodo(id);

@@ -24,6 +24,7 @@ import {
   type Todo,
   type TodoCategory,
 } from '@tarry/shared';
+import { cleanMemo } from '../../screens/todo/todoLogic';
 import type {
   AuthState,
   AuthUser,
@@ -386,7 +387,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async create(draft) {
       await wait();
       const t = ts();
-      const todo: Todo = { id: uid(), user_id: MOCK_USER_ID, category_id: draft.categoryId, title: draft.title.trim(), due_at: draft.dueAt, done: false, done_at: null, created_at: t, updated_at: t };
+      const todo: Todo = { id: uid(), user_id: MOCK_USER_ID, category_id: draft.categoryId, title: draft.title.trim(), due_at: draft.dueAt, memo: cleanMemo(draft.memo), done: false, done_at: null, created_at: t, updated_at: t };
       todoStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
       let skipped = 0;
       let remainingText: string | null = null;
@@ -401,7 +402,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
     async update(id, patch) {
       await wait();
-      todoStore.update((s) => ({ ...s, todos: s.todos.map((x) => (x.id === id ? { ...x, ...patch, updated_at: ts() } : x)) }));
+      todoStore.update((s) => ({ ...s, todos: s.todos.map((x) => (x.id === id ? { ...x, ...patch, ...(patch.memo !== undefined ? { memo: cleanMemo(patch.memo) } : {}), updated_at: ts() } : x)) }));
     },
     async setDone(id, done) {
       await wait();

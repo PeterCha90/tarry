@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { MAX_REMINDERS_PER_ITEM, type Todo } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { RemindersEditor } from '../../components/RemindersEditor';
-import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, errMessage, useToast } from '../../components/ui';
+import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, Textarea, errMessage, useToast } from '../../components/ui';
 import { useReminders, useTodos } from '../../data/hooks';
 import { remainingText } from '../../i18n/sharedText';
 import { formatDate, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
-import { ALL_TAB, countByCategory, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
+import { ALL_TAB, TODO_MEMO_MAX, countByCategory, firstLine, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
 
 export function TodoScreen() {
   const { t } = useTranslation();
@@ -92,6 +92,7 @@ export function TodoScreen() {
                 {paged.items.map((item) => {
                   const tone = dueTone(item, now);
                   const due = item.due_at ? new Date(item.due_at) : null;
+                  const memoLine = firstLine(item.memo);
                   const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === item.id).length;
                   return (
                     <li key={item.id} className={`todo${item.done ? ' todo-done' : ''}`}>
@@ -99,7 +100,10 @@ export function TodoScreen() {
                         {item.done && <Icon name="check" size={14} strokeWidth={3} />}
                       </button>
                       <button type="button" className="todo-main" onClick={() => setEditing(item)}>
-                        <span className="todo-title">{item.title}</span>
+                        <span className="todo-text">
+                          <span className="todo-title">{item.title}</span>
+                          {memoLine && <span className="todo-memo">{memoLine}</span>}
+                        </span>
                         <span className="todo-meta">
                           {due && <Badge tone={tone} icon="clock">{relativeDay(due, now)} {formatTime(due)}</Badge>}
                           {rem > 0 && <Badge icon="bell">{rem}</Badge>}
@@ -163,6 +167,7 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
   const [categoryId, setCategoryId] = useState<string>(todo?.category_id ?? defaultCategory ?? '');
   const [due, setDue] = useState(toLocalInput(todo?.due_at));
   const [offsets, setOffsets] = useState<number[]>(() => (todo ? rem.reminders.map((r) => r.offset_min) : [...rem.defaults.offsets_min]));
+  const [memo, setMemo] = useState(todo?.memo ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dueIso = fromLocalInput(due);
@@ -173,10 +178,11 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
     setError(null);
     try {
       if (todo) {
-        await todos.update(todo.id, { title: title.trim(), category_id: categoryId || null, due_at: dueIso });
+        // an untouched memo is left out, so editing a title never rewrites it
+        await todos.update(todo.id, { title: title.trim(), category_id: categoryId || null, due_at: dueIso, ...(memo.trim() !== (todo.memo ?? '') ? { memo } : {}) });
         await rem.setForTarget('todo', todo.id, dueIso ? offsets : []);
       } else {
-        const r = await todos.create({ title: title.trim(), categoryId: categoryId || null, dueAt: dueIso, reminderOffsets: dueIso ? offsets : [] });
+        const r = await todos.create({ title: title.trim(), categoryId: categoryId || null, dueAt: dueIso, ...(memo.trim() ? { memo } : {}), reminderOffsets: dueIso ? offsets : [] });
         if (r.remainingText && dueIso) onNotice(t('todo.pastSkippedNotice', { remaining: remainingText(Date.parse(dueIso) - Date.now(), 'due') }));
       }
       onClose();
@@ -214,6 +220,9 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
           <Input id="todo-due" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
         </Field>
       </div>
+      <Field label={t('todo.memo')} htmlFor="todo-memo">
+        <Textarea id="todo-memo" value={memo} maxLength={TODO_MEMO_MAX} onChange={(e) => setMemo(e.target.value)} placeholder={t('common.optional')} />
+      </Field>
       {dueIso ? (
         <RemindersEditor offsets={offsets} onChange={setOffsets} targetAt={dueIso} max={MAX_REMINDERS_PER_ITEM} />
       ) : (
