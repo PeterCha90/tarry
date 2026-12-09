@@ -12,7 +12,8 @@ import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
 import { PAPER_MARGIN_X, PAPER_ROW, TodoRow } from '@/features/todo/TodoRow';
-import { ALL_TAB, visibleTodos, type TodoSort } from '@/features/todo/todoLogic';
+import { ALL_TAB, visibleTodos } from '@/features/todo/todoLogic';
+import { useListPrefs } from '@/features/listPrefs';
 import { planMessage } from '@/lib/planMessage';
 import { haptic } from '@/native/haptics';
 
@@ -22,9 +23,9 @@ export default function TodoTab() {
   const toast = useToast();
   const { highlight } = useLocalSearchParams<{ highlight?: string }>();
   const todos = useTodos();
-  const [tab, setTab] = useState<string>(ALL_TAB);
-  const [sort, setSort] = useState<TodoSort>('due');
-  const [hideDone, setHideDone] = useState(false);
+  // category, sort and hide-done are remembered on this device (see listPrefs)
+  const [prefs, setPrefs] = useListPrefs();
+  const { todoCategory: tab, todoSort: sort, todoHideDone: hideDone } = prefs;
   const [draft, setDraft] = useState('');
   const [manage, setManage] = useState(false);
   // the todo whose category is being picked; kept after close so the sheet does not flicker while it slides out
@@ -74,7 +75,7 @@ export default function TodoTab() {
               testID="category-filter"
               label={tr('todo.categoryFilter')}
               value={activeTab}
-              onChange={setTab}
+              onChange={(key) => void setPrefs({ todoCategory: key })}
               options={[{ key: ALL_TAB, label: tr('common.all') }, ...todos.categories.map((c) => ({ key: c.id, label: c.name }))]}
               action={{ label: tr('todo.manageCategories'), icon: 'options-outline', onPress: () => setManage(true), testID: 'manage-categories' }}
             />
@@ -83,8 +84,8 @@ export default function TodoTab() {
         }
       />
       <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, alignItems: 'center' }}>
-        <Chip label={sort === 'due' ? tr('todo.sortDue') : tr('todo.sortCreated')} icon="swap-vertical" onPress={() => setSort((s) => (s === 'due' ? 'created' : 'due'))} testID="sort-toggle" />
-        <Chip label={tr('todo.hideDone')} icon={hideDone ? 'eye-off' : 'eye-outline'} selected={hideDone} onPress={() => setHideDone((v) => !v)} testID="hide-done" />
+        <Chip label={sort === 'due' ? tr('todo.sortDue') : tr('todo.sortCreated')} icon="swap-vertical" onPress={() => void setPrefs({ todoSort: sort === 'due' ? 'created' : 'due' })} testID="sort-toggle" />
+        <Chip label={tr('todo.hideDone')} icon={hideDone ? 'eye-off' : 'eye-outline'} selected={hideDone} onPress={() => void setPrefs({ todoHideDone: !hideDone })} testID="hide-done" />
       </View>
 
       <FlatList

@@ -6,6 +6,7 @@ import TodoTab from '@/app/(tabs)/todo';
 import BookmarkTab from '@/app/(tabs)/bookmark';
 import CalendarTab from '@/app/(tabs)/calendar';
 import { resetCalendarView } from '@/features/calendar/viewPref';
+import { DEFAULT_LIST_PREFS, LIST_PREFS_KEY, bootstrapListPrefs, parseListPrefs, resetListPrefs } from '@/features/listPrefs';
 import { rangeLabel } from '@/features/calendar/calendarLogic';
 import { addDays, startOfDay } from '@/lib/format';
 import SettingsTab from '@/app/(tabs)/settings';
@@ -19,9 +20,21 @@ import DevicesScreen from '@/app/devices';
 import { ReminderEditor } from '@/ui/ReminderEditor';
 import { getMockRouter, renderScreen, setMockParams } from '@/test/utils';
 
+const secureStore = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
+
+/** What an app restart does: memory is gone and the saved options are read back. */
+async function restartListPrefs() {
+  await act(async () => {
+    resetListPrefs();
+    await bootstrapListPrefs();
+  });
+}
+
 beforeEach(() => {
   setMockParams({});
   resetCalendarView();
+  resetListPrefs();
+  secureStore.delete(LIST_PREFS_KEY);
   for (const fn of Object.values(getMockRouter())) fn.mockClear();
 });
 
@@ -186,6 +199,32 @@ describe('todo', () => {
     expect(screen.queryByText('운동화 세탁')).toBeNull();
   });
 
+  it('remembers the sort and hide-done options after the app restarts', async () => {
+    const first = await renderScreen(<TodoTab />);
+    expect(screen.getByText('마감일순')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('sort-toggle'));
+    await fireEvent.press(screen.getByTestId('hide-done'));
+    await waitFor(() => expect(parseListPrefs(secureStore.get(LIST_PREFS_KEY) ?? null)).toMatchObject({ todoSort: 'created', todoHideDone: true }));
+    await first.unmount();
+    await restartListPrefs();
+    await renderScreen(<TodoTab />);
+    expect(screen.getByText('생성순')).toBeTruthy();
+    expect(screen.getByTestId('hide-done').props.accessibilityState.selected).toBe(true);
+  });
+
+  it('remembers the category, and shows 전체 when the remembered one no longer exists', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
+    const shop = ports.todos.state.getSnapshot().categories.find((c) => c.name === '장보기')!;
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByTestId(`category-filter-${shop.id}`));
+    await waitFor(() => expect(parseListPrefs(secureStore.get(LIST_PREFS_KEY) ?? null).todoCategory).toBe(shop.id));
+    await restartListPrefs();
+    expect(screen.getByTestId('category-filter').props.accessibilityLabel).toBe('카테고리: 장보기');
+    await act(async () => resetListPrefs({ ...DEFAULT_LIST_PREFS, todoCategory: 'deleted-category' }));
+    expect(screen.getByTestId('category-filter').props.accessibilityLabel).toBe('카테고리: 전체');
+    expect(screen.getByText('주간 보고서 쓰기')).toBeTruthy();
+  });
+
   it('sets a category from the row chip without opening the editor', async () => {
     const { ports } = await renderScreen(<TodoTab />);
     const pushes = getMockRouter().push.mock.calls.length;
@@ -301,6 +340,17 @@ describe('bookmark', () => {
     expect(screen.getByTestId('unread-only').props.accessibilityState.selected).toBe(false);
     expect(screen.getByText('안 읽음만')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('unread-only'));
+    expect(screen.getByTestId('unread-only').props.accessibilityState.selected).toBe(true);
+    expect(screen.queryByText('Expo Changelog')).toBeNull();
+  });
+
+  it('remembers 안 읽음만 after the app restarts', async () => {
+    const first = await renderScreen(<BookmarkTab />);
+    await fireEvent.press(screen.getByTestId('unread-only'));
+    await waitFor(() => expect(parseListPrefs(secureStore.get(LIST_PREFS_KEY) ?? null).bookmarkUnreadOnly).toBe(true));
+    await first.unmount();
+    await restartListPrefs();
+    await renderScreen(<BookmarkTab />);
     expect(screen.getByTestId('unread-only').props.accessibilityState.selected).toBe(true);
     expect(screen.queryByText('Expo Changelog')).toBeNull();
   });
