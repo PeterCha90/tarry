@@ -5,8 +5,8 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { agentName, useTr } from '@/i18n';
-import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
-import { latestChatId, setActiveConversation, useActiveConversationId, useAppState } from '@/state/app';
+import { useChat, useConversations, useCoreStatus, useMessageSearch, useProfile } from '@/data/hooks';
+import { latestChatId, setActiveConversation, setFocusMessage, useActiveConversationId, useAppState } from '@/state/app';
 import { haptic } from '@/native/haptics';
 import { useTheme } from '@/theme';
 import { titleFont } from '@/theme/fonts';
@@ -21,7 +21,7 @@ import { getDraft, setReplyTarget, subscribeDrafts } from '@/features/chat/draft
 import { ChatTopFade, CHAT_FADE_HEIGHT } from '@/features/chat/ChatTopFade';
 import { useSteadyActivity } from '@/features/chat/useSteadyActivity';
 import { swipeTarget } from '@/features/chat/swipe';
-import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
+import { HIGHLIGHT_MS, MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
 import type { ChatMessage } from '@/data/ports';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
@@ -55,7 +55,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const core = useCoreStatus();
   const { agent } = useProfile();
   const { conversations, ensureConversation } = useConversations();
-  const { lastChatId } = useAppState();
+  const { lastChatId, focusMessage } = useAppState();
+  const { revealMessage } = useMessageSearch();
   // 메모장 (notes-to-self): no agent, no engine, no offline queue
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   // the floating avatar glances toward the last touch anywhere in the chat
@@ -96,6 +97,49 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const [notesTab, setNotesTab] = useState<'memo' | 'storage'>('memo');
   const showStorage = isNotes && notesTab === 'storage';
   useEffect(() => setNotesTab('memo'), [conversationId]);
+
+  // A message picked in the search: bring it to the middle of the list and tint it for a moment. A hit older than what
+  // is loaded is fetched first (once per target); if it is still not there after that, we give up and say so.
+  const target = focusMessage && focusMessage.conversationId === conversationId ? focusMessage : null;
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [revealedId, setRevealedId] = useState<string | null>(null);
+  const revealing = useRef<string | null>(null);
+  useEffect(() => {
+    if (!target) return;
+    // 메모장 hits live in the memo view, not in the file drawer
+    if (isNotes && notesTab !== 'memo') {
+      setNotesTab('memo');
+      return;
+    }
+    if (data.some((m) => m.id === target.messageId)) {
+      // handled: clear the target first so a re-render never jumps again
+      setFocusMessage(null);
+      revealing.current = null;
+      setRevealedId(null);
+      haptic.light();
+      setHighlightId(target.messageId);
+      jumpToMessage(target.messageId);
+      return;
+    }
+    if (revealing.current !== target.messageId) {
+      revealing.current = target.messageId;
+      void revealMessage(conversationId, target.createdAt).then(() => setRevealedId(target.messageId));
+      return;
+    }
+    if (revealedId === target.messageId) {
+      // loaded back to its moment and still absent (deleted, or further back than one load reaches)
+      setFocusMessage(null);
+      revealing.current = null;
+      setRevealedId(null);
+      toast.show({ message: tr('conversations.searchGone') });
+    }
+  }, [target, data, isNotes, notesTab, revealedId, conversationId, revealMessage, jumpToMessage, toast, tr]);
+  useEffect(() => {
+    if (!highlightId) return;
+    const timer = setTimeout(() => setHighlightId(null), HIGHLIGHT_MS + 100);
+    return () => clearTimeout(timer);
+  }, [highlightId]);
+  useEffect(() => setHighlightId(null), [conversationId]);
 
   // The list is inverted, so offset 0 is the newest message. State changes only when the threshold is crossed,
   // so scrolling does not re-render the screen on every frame.
@@ -230,6 +274,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
             onFileMenu={editing.onFileMenu}
             {...(isNotes ? {} : { onReply: startReply, onAgentMenu: editing.onAgentMenu, onQuotePress: jumpToMessage })}
             replyOriginal={item.replyToId ? byId.get(item.replyToId) : undefined}
+            highlighted={item.id === highlightId}
           />
         )}
         // a bubble far off screen has no measured height yet: scroll to roughly where it is, then try again once it is rendered

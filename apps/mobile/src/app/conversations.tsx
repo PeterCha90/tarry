@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { Alert, BackHandler, FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, BackHandler, FlatList, Keyboard, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { BlurView } from 'expo-blur';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -8,7 +8,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useTr } from '@/i18n';
 import { usePorts } from '@/data/provider';
 import { useConversations } from '@/data/hooks';
-import { setActiveConversation, useAppState } from '@/state/app';
+import { setActiveConversation, setFocusMessage, useAppState } from '@/state/app';
+import type { SearchHit } from '@/data/ports';
+import { SearchField, SearchResults } from '@/features/chat/MessageSearch';
 import { useTheme } from '@/theme';
 import { AppText, Button, Card, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
@@ -90,6 +92,21 @@ export default function Conversations() {
   const { activeConversationId } = useAppState();
   const currentId = activeConversationId ?? conversations.find((c) => c.kind !== 'notes')?.id;
 
+  // typing in the search field swaps the conversation rows for the messages that match
+  const [query, setQuery] = useState('');
+  const searching = query.trim().length > 0;
+  const titleOf = (id: string): string | null => {
+    const c = conversations.find((x) => x.id === id);
+    if (!c) return null;
+    return c.kind === 'notes' ? tr('chat.notes') : c.title || tr('conversations.newConversation');
+  };
+  const openHit = (hit: SearchHit) => {
+    Keyboard.dismiss();
+    setFocusMessage({ conversationId: hit.conversationId, messageId: hit.messageId, createdAt: hit.createdAt });
+    setActiveConversation(hit.conversationId);
+    close();
+  };
+
   const remove = (id: string, title: string | null) => {
     Alert.alert(tr('conversations.deleteConfirm'), tr('conversations.deleteBody', { title: title ?? tr('conversations.newConversation') }), [
       { text: tr('common.cancel'), style: 'cancel' },
@@ -140,6 +157,10 @@ export default function Conversations() {
           />
         }
       />
+      <SearchField value={query} onChangeText={setQuery} />
+      {searching ? (
+        <SearchResults query={query} titleOf={titleOf} onPick={openHit} />
+      ) : (
       <FlatList
         data={conversations}
         keyExtractor={(c) => c.id}
@@ -192,6 +213,7 @@ export default function Conversations() {
           </Card>
         )}
       />
+      )}
     </Screen>
         </Animated.View>
       </GestureDetector>
