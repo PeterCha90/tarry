@@ -179,6 +179,29 @@ describe('todo', () => {
     expect(screen.getByText('세탁기 돌리고 건조대에 널기')).toBeInTheDocument();
   });
 
+  it('remembers the category, sort and hide-done options after the screen is reopened', async () => {
+    const first = renderApp({ route: '/todo' });
+    const tabs = await screen.findByRole('tablist', { name: '카테고리' });
+    await first.user.click(within(tabs).getByRole('tab', { name: /^집안일/ }));
+    await first.user.click(screen.getByRole('radio', { name: '생성순' }));
+    await first.user.click(screen.getByRole('switch', { name: '완료 숨기기' }));
+    first.unmount();
+    renderApp({ route: '/todo', keepStorage: true });
+    const again = await screen.findByRole('tablist', { name: '카테고리' });
+    await waitFor(() => expect(within(again).getByRole('tab', { name: /^집안일/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('radio', { name: '생성순' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: '완료 숨기기' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText('분기 보고서 초안 쓰기')).not.toBeInTheDocument();
+  });
+
+  it('shows 전체 when the remembered category no longer exists', async () => {
+    localStorage.setItem('tarry.pc.todoTab', 'deleted-category');
+    renderApp({ route: '/todo', keepStorage: true });
+    const tabs = await screen.findByRole('tablist', { name: '카테고리' });
+    expect(within(tabs).getByRole('tab', { name: /^전체/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('분기 보고서 초안 쓰기')).toBeInTheDocument();
+  });
+
   it('saves a memo from the edit dialog, pre-fills it, and clears it to null', async () => {
     const { user, client } = renderApp({ route: '/todo' });
     const title = '치과 예약 전화하기';
@@ -304,6 +327,19 @@ describe('bookmark', () => {
     expect(screen.getByText('Tauri 2.0')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '안 읽음으로 표시' }));
     expect(client.bookmarks.getSnapshot().bookmarks.find((b) => b.title === 'Tauri 2.0')?.is_read).toBe(false);
+  });
+
+  it('remembers the category and read filter after the screen is reopened', async () => {
+    const first = renderApp({ route: '/bookmark' });
+    expect(await screen.findByText('React 블로그')).toBeInTheDocument();
+    await first.user.click(within(screen.getByRole('tablist', { name: '북마크 카테고리' })).getByRole('tab', { name: /^디자인/ }));
+    await first.user.click(screen.getByRole('radio', { name: '안 읽음' }));
+    first.unmount();
+    renderApp({ route: '/bookmark', keepStorage: true });
+    const again = await screen.findByRole('tablist', { name: '북마크 카테고리' });
+    await waitFor(() => expect(within(again).getByRole('tab', { name: /^디자인/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('radio', { name: '안 읽음' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText('React 블로그')).not.toBeInTheDocument();
   });
 
   it('saves a pasted link', async () => {

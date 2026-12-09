@@ -14,6 +14,7 @@ import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
 import { ALL_TAB, UNSORTED_TAB, visibleBookmarks } from '@/features/bookmark/bookmarkLogic';
+import { useListPrefs } from '@/features/listPrefs';
 import { formatAgo, hostOf } from '@/lib/format';
 import { haptic } from '@/native/haptics';
 
@@ -22,9 +23,10 @@ export default function BookmarkTab() {
   const tr = useTr();
   const toast = useToast();
   const bm = useBookmarks();
-  const [tab, setTab] = useState(ALL_TAB);
+  // category and unread-only are remembered on this device (see listPrefs); the search text is not
+  const [prefs, setPrefs] = useListPrefs();
+  const { bookmarkCategory: tab, bookmarkUnreadOnly: unreadOnly } = prefs;
   const [query, setQuery] = useState('');
-  const [unreadOnly, setUnreadOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
@@ -34,7 +36,9 @@ export default function BookmarkTab() {
   const [moveOpen, setMoveOpen] = useState(false);
 
   const unsortedCount = bm.bookmarks.filter((b) => b.category_id === null).length;
-  const activeTab = tab === ALL_TAB || tab === UNSORTED_TAB || bm.categories.some((c) => c.id === tab) ? tab : ALL_TAB;
+  // a remembered category can be gone (deleted, or nothing is unsorted any more): show All then
+  const tabExists = tab === UNSORTED_TAB ? unsortedCount > 0 : bm.categories.some((c) => c.id === tab);
+  const activeTab = tab === ALL_TAB || tabExists ? tab : ALL_TAB;
   const list = useMemo(() => visibleBookmarks(bm.bookmarks, { tab: activeTab, unreadOnly, query }), [bm.bookmarks, activeTab, unreadOnly, query]);
   const catName = (id: string | null) => bm.categories.find((c) => c.id === id)?.name ?? tr('bookmark.unsorted');
 
@@ -74,13 +78,13 @@ export default function BookmarkTab() {
         title="Bookmark"
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, flexShrink: 1 }}>
-            <Chip compact label={tr('bookmark.unreadOnly')} selected={unreadOnly} onPress={() => setUnreadOnly((v) => !v)} testID="unread-only" />
+            <Chip compact label={tr('bookmark.unreadOnly')} selected={unreadOnly} onPress={() => void setPrefs({ bookmarkUnreadOnly: !unreadOnly })} testID="unread-only" />
             <Dropdown
               maxWidth={104}
               testID="category-filter"
               label={tr('todo.categoryFilter')}
               value={activeTab}
-              onChange={setTab}
+              onChange={(key) => void setPrefs({ bookmarkCategory: key })}
               options={[
                 { key: ALL_TAB, label: tr('common.all') },
                 ...(unsortedCount > 0 ? [{ key: UNSORTED_TAB, label: tr('bookmark.unsortedCount', { count: unsortedCount }) }] : []),

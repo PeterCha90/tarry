@@ -7,22 +7,34 @@ import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Mod
 import { useReminders, useTodos } from '../../data/hooks';
 import { remainingText } from '../../i18n/sharedText';
 import { formatDate, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
+import { usePersistentFlag } from '../../lib/usePersistentFlag';
+import { usePersistentString } from '../../lib/usePersistentString';
 import { ALL_TAB, TODO_MEMO_MAX, countByCategory, firstLine, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
+
+// the list options the user last picked, remembered on this machine
+export const TODO_TAB_KEY = 'tarry.pc.todoTab';
+export const TODO_SORT_KEY = 'tarry.pc.todoSort';
+export const TODO_HIDE_DONE_KEY = 'tarry.pc.todoHideDone';
+const TODO_SORTS: readonly TodoSort[] = ['due', 'created'];
 
 export function TodoScreen() {
   const { t } = useTranslation();
   const todos = useTodos();
   const reminders = useReminders();
   const toast = useToast();
-  const [tab, setTab] = useState<string>(ALL_TAB);
-  const [sort, setSort] = useState<TodoSort>('due');
-  const [hideDone, setHideDone] = useState(false);
+  const [savedTab, setTab] = usePersistentString<string>(TODO_TAB_KEY, ALL_TAB);
+  const [sort, setSort] = usePersistentString<TodoSort>(TODO_SORT_KEY, 'due', TODO_SORTS);
+  const [hideDone, setHideDone] = usePersistentFlag(TODO_HIDE_DONE_KEY, false);
   const [quick, setQuick] = useState('');
   const [editing, setEditing] = useState<Todo | 'new' | null>(null);
   const [catsOpen, setCatsOpen] = useState(false);
   const [toDelete, setToDelete] = useState<Todo | null>(null);
   const now = new Date();
 
+  const hasUncategorized = todos.todos.some((x) => x.category_id === null);
+  // a remembered category can be gone (deleted, or nothing is uncategorized any more): show All then
+  const tabExists = savedTab === 'none' ? hasUncategorized : todos.categories.some((c) => c.id === savedTab);
+  const tab = savedTab === ALL_TAB || tabExists ? savedTab : ALL_TAB;
   const counts = useMemo(() => countByCategory(todos.todos, hideDone), [todos.todos, hideDone]);
   const visible = useMemo(() => selectTodos(todos.todos, { categoryId: tab, sort, hideDone }), [todos.todos, tab, sort, hideDone]);
   // the page resets whenever the tab / sort / hideDone view changes (state is keyed by the view)
@@ -30,7 +42,6 @@ export function TodoScreen() {
   const [pageState, setPageState] = useState({ key: viewKey, page: 0 });
   const paged = paginate(visible, pageState.key === viewKey ? pageState.page : 0);
   const goPage = (page: number) => setPageState({ key: viewKey, page });
-  const hasUncategorized = todos.todos.some((x) => x.category_id === null);
 
   const tabs = [
     { id: ALL_TAB, label: t('common.all'), count: counts.get(ALL_TAB) ?? 0 },

@@ -4,8 +4,14 @@ import type { Bookmark } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton, Input, Modal, PageHeader, SearchInput, Segmented, Select, Tabs, errMessage, useToast } from '../../components/ui';
 import { useBookmarks } from '../../data/hooks';
+import { usePersistentString } from '../../lib/usePersistentString';
 
 type ReadFilter = 'all' | 'unread' | 'read';
+
+// the list options the user last picked, remembered on this machine
+export const BOOKMARK_TAB_KEY = 'tarry.pc.bookmarkTab';
+export const BOOKMARK_READ_KEY = 'tarry.pc.bookmarkRead';
+const READ_FILTERS: readonly ReadFilter[] = ['all', 'unread', 'read'];
 
 export function hostOf(url: string): string {
   try {
@@ -30,17 +36,20 @@ export function BookmarkScreen() {
   const { t } = useTranslation();
   const bm = useBookmarks();
   const toast = useToast();
-  const [tab, setTab] = useState('all');
+  const [savedTab, setTab] = usePersistentString<string>(BOOKMARK_TAB_KEY, 'all');
   const [query, setQuery] = useState('');
-  const [read, setRead] = useState<ReadFilter>('all');
+  const [read, setRead] = usePersistentString<ReadFilter>(BOOKMARK_READ_KEY, 'all', READ_FILTERS);
   const [url, setUrl] = useState('');
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [catsOpen, setCatsOpen] = useState(false);
   const [toDelete, setToDelete] = useState<Bookmark | null>(null);
 
-  const visible = useMemo(() => filterBookmarks(bm.bookmarks, { tab, query, read }), [bm.bookmarks, tab, query, read]);
   const uncategorized = bm.bookmarks.filter((b) => b.category_id === null).length;
+  // a remembered category can be gone (deleted, or nothing is uncategorized any more): show All then
+  const tabExists = savedTab === 'none' ? uncategorized > 0 : bm.categories.some((c) => c.id === savedTab);
+  const tab = savedTab === 'all' || tabExists ? savedTab : 'all';
+  const visible = useMemo(() => filterBookmarks(bm.bookmarks, { tab, query, read }), [bm.bookmarks, tab, query, read]);
   const tabs = [
     { id: 'all', label: t('common.all'), count: bm.bookmarks.length },
     ...bm.categories.map((c) => ({ id: c.id, label: c.name, count: bm.bookmarks.filter((b) => b.category_id === c.id).length })),
