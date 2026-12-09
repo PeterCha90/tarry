@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Platform, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { agentName, useTr } from '@/i18n';
 import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
-import { useActiveConversationId } from '@/state/app';
+import { latestChatId, setActiveConversation, useActiveConversationId, useAppState } from '@/state/app';
+import { haptic } from '@/native/haptics';
 import { useTheme } from '@/theme';
 import { titleFont } from '@/theme/fonts';
 import { AppText, Banner, Chip, Icon, IconButton, Screen } from '@/ui/primitives';
@@ -17,6 +19,7 @@ import { Composer } from '@/features/chat/Composer';
 import { useMessageEditing } from '@/features/chat/MessageActions';
 import { ChatTopFade, CHAT_FADE_HEIGHT } from '@/features/chat/ChatTopFade';
 import { useSteadyActivity } from '@/features/chat/useSteadyActivity';
+import { swipeTarget } from '@/features/chat/swipe';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
@@ -25,6 +28,8 @@ import { StorageView } from '@/features/storage/StorageView';
 
 /** How far (in points) the list must be scrolled up before the jump-to-latest button appears. */
 const JUMP_THRESHOLD = 300;
+/** Wider than any screen: a sideways limit the finger cannot reach. */
+const SWIPE_NO_LIMIT = 100_000;
 /** The avatar's full height (portrait + ring); half of it overlaps the header row. */
 const AGENT_FULL = AGENT_SIZE + AGENT_RING * 2;
 /** Nudge below the exact half-and-half line, so the face sits a touch lower than the name. */
@@ -48,7 +53,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const core = useCoreStatus();
   const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment);
   const { agent } = useProfile();
-  const { conversations } = useConversations();
+  const { conversations, ensureConversation } = useConversations();
+  const { lastChatId } = useAppState();
   // 메모장 (notes-to-self): no agent, no engine, no offline queue
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   // the floating avatar glances toward the last touch anywhere in the chat
@@ -87,16 +93,41 @@ function ChatView({ conversationId }: { conversationId: string }) {
     setShowJump(false);
   }, [conversationId]);
 
+  // 메모장 only: a swipe to the right goes back to the chat that was talked in last. The chat then comes in from the
+  // left, the way the finger moved; with reduced motion it just appears.
+  const reduced = useReducedMotion();
+  const enter = useSharedValue(0);
+  const enterStyle = useAnimatedStyle(() => ({ opacity: 1 - enter.value, transform: [{ translateX: -36 * enter.value }] }));
+  const openLatestChat = () => {
+    const show = (id: string) => {
+      haptic.light();
+      if (!reduced) {
+        enter.value = 1;
+        enter.value = withTiming(0, { duration: 220, easing: Easing.bezier(0.23, 1, 0.32, 1) });
+      }
+      setActiveConversation(id);
+    };
+    const id = latestChatId(conversations, lastChatId);
+    if (id) show(id);
+    // an account with no chat yet gets its first one
+    else void ensureConversation().then((c) => show(c.id));
+  };
+
   // swipe left anywhere in the chat -> the conversation drawer slides in from the right (swipe right or a tap on
   // the blurred strip closes it). Vertical drags fail fast so the message list keeps scrolling normally.
+  // In 메모장 the same gesture also takes a swipe to the right (see openLatestChat).
   const openList = usePanGesture({
-    activeOffsetX: -24,
-    failOffsetX: 24,
+    activeOffsetX: isNotes ? [-24, 24] : -24,
+    // a chat gives up on a move to the right; 메모장 must not (a range this wide is never left).
+    // Spelled out as a value: the worklets compiler does not take a spread in this object.
+    failOffsetX: isNotes ? [-SWIPE_NO_LIMIT, SWIPE_NO_LIMIT] : 24,
     failOffsetY: [-14, 14],
     runOnJS: true,
     onDeactivate: (e) => {
       if (e.canceled) return;
-      if (e.translationX < -70 || e.velocityX < -600) router.push('/conversations');
+      const target = swipeTarget(e, isNotes);
+      if (target === 'conversations') router.push('/conversations');
+      else if (target === 'latest-chat') openLatestChat();
     },
   });
 
@@ -108,7 +139,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
         so dragging the keyboard down left a gap under the composer. This one follows it frame by frame. */}
     <KeyboardAvoidingView testID="chat-keyboard" style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <GestureDetector gesture={openList}>
-    <View style={{ flex: 1 }} onTouchStart={onTouch} onTouchMove={onTouch}>
+    <Animated.View testID="chat-swipe-area" style={[{ flex: 1 }, enterStyle]} onTouchStart={onTouch} onTouchMove={onTouch}>
       <View
         onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingTop: 2, paddingBottom: t.spacing.sm }}
@@ -123,11 +154,6 @@ function ChatView({ conversationId }: { conversationId: string }) {
           <AppText variant="h4" numberOfLines={1} testID="chat-title" style={[{ fontFamily: titleFont(chatTitle) }, isNotes ? undefined : { maxWidth: '50%', paddingRight: AGENT_FULL / 2 - 8 }]}>
             {chatTitle}
           </AppText>
-          {isNotes ? (
-            <AppText variant="caption" tone="muted" testID="notes-subtitle">
-              {tr('chat.notesSubtitle')}
-            </AppText>
-          ) : null}
         </View>
         <IconButton name="albums-outline" label={tr('chat.conversations')} onPress={() => router.push('/conversations')} testID="conversations-button" />
       </View>
@@ -223,7 +249,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
       </>
       )}
       {editing.element}
-    </View>
+    </Animated.View>
     </GestureDetector>
     </KeyboardAvoidingView>
     </ConversationIdContext.Provider>

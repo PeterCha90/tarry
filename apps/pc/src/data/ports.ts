@@ -196,6 +196,8 @@ export interface SendInput {
   text: string;
   engine: Engine | null;
   attachments?: File[];
+  /** Files already uploaded with `uploadAttachment`: sent as they are, nothing is uploaded again. */
+  uploaded?: AttachmentRef[];
   /** Called while attachments upload (the sent bytes of the encrypted blob, so slightly above the file size). */
   onUploadProgress?: (p: UploadProgress) => void;
 }
@@ -213,6 +215,13 @@ export interface ChatPort {
   /** CHAT-8: delete messages older than `before` across all conversations. */
   deleteBefore(before: Date): Promise<number>;
   send(conversationId: string, input: SendInput): Promise<void>;
+  /**
+   * Uploads one file ahead of its message: the composer starts this the moment a file is attached, so sending
+   * does not wait for it. The result goes into `SendInput.uploaded`.
+   */
+  uploadAttachment(conversationId: string, file: File, onProgress?: (sent: number, total: number) => void): Promise<AttachmentRef>;
+  /** Takes back an uploaded file that was never sent (removed from the composer). Best effort, never rejects. */
+  discardAttachment(a: AttachmentRef): Promise<void>;
   cancel(conversationId: string): Promise<void>;
   /** Edit the text of one of the user's own messages (the agent's earlier answer stays). Rejects when it fails. */
   editMessage(id: string, text: string): Promise<void>;

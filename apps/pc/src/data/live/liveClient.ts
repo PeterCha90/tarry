@@ -482,7 +482,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
       // 메모장 files stay on the relay for the full 72 h (the sender opens them again later)
-      const transferIds = await attachmentIds(input.attachments, input.onUploadProgress, isNotes, !isNotes);
+      const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...(await attachmentIds(input.attachments, input.onUploadProgress, isNotes, !isNotes))];
       if (isNotes) {
         // 메모장: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
@@ -496,6 +496,15 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
       });
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
+    },
+    async uploadAttachment(conversationId, file, onProgress) {
+      const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
+      // same rules as a send: 메모장 files stay on the relay, chat files are also kept on this PC for the agent
+      const [id] = await attachmentIds([file], onProgress ? (p) => onProgress(p.sent, p.total) : undefined, isNotes, !isNotes);
+      return { id: id!, name: file.name, size: file.size, mime: file.type || null };
+    },
+    async discardAttachment(a) {
+      await relay?.deleteFile(a.id).catch(() => undefined);
     },
     async fetchAttachment(a) {
       // the copy kept on this PC first: the relay deletes chat files once every device has them

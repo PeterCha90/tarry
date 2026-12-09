@@ -8,9 +8,11 @@ export interface AppState {
   pairingSkipped: boolean;
   /** Conversation shown in the chat tab (null = most recent). */
   activeConversationId: string | null;
+  /** The chat conversation that was open last (never 메모장): where a swipe out of 메모장 goes back to. */
+  lastChatId: string | null;
 }
 
-export const appStateStore = createStore<AppState>({ pairingSkipped: false, activeConversationId: null });
+export const appStateStore = createStore<AppState>({ pairingSkipped: false, activeConversationId: null, lastChatId: null });
 
 export function useAppState(): AppState {
   return useStore(appStateStore);
@@ -25,7 +27,7 @@ export function setActiveConversation(id: string | null): void {
 }
 
 export function resetAppState(): void {
-  appStateStore.set({ pairingSkipped: false, activeConversationId: null });
+  appStateStore.set({ pairingSkipped: false, activeConversationId: null, lastChatId: null });
   clearAllDrafts();
 }
 
@@ -39,5 +41,19 @@ export function useActiveConversationId(): string | null {
     // waits for the conversation list to load, so an existing account never gets a stray empty conversation
     if (!current) void ensureConversation();
   }, [current, ensureConversation]);
+  // remember the chat that is open, so 메모장 knows which one was talked in last
+  const chatId = current && current.kind !== 'notes' ? current.id : null;
+  useEffect(() => {
+    if (chatId && appStateStore.getSnapshot().lastChatId !== chatId) appStateStore.update((s) => ({ ...s, lastChatId: chatId }));
+  }, [chatId]);
   return current?.id ?? null;
+}
+
+/**
+ * The chat to show when leaving 메모장: the one that was open last, else the newest in the list (the same pick the
+ * chat tab makes by default). null when the account has no chat conversation yet.
+ */
+export function latestChatId(conversations: readonly { id: string; kind: string }[], lastChatId: string | null): string | null {
+  const chats = conversations.filter((c) => c.kind !== 'notes');
+  return (chats.find((c) => c.id === lastChatId) ?? chats[0])?.id ?? null;
 }

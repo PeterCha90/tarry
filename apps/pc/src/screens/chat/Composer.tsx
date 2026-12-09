@@ -1,15 +1,17 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
-import { IconButton, useToast } from '../../components/ui';
+import { errMessage, IconButton, useToast } from '../../components/ui';
 import { defaultAgentName } from '../../i18n';
 import { useProfile } from '../../data/hooks';
-import type { UploadProgress } from '../../data/ports';
+import type { AttachmentRef, UploadProgress } from '../../data/ports';
+import { isThumbImage } from '../../lib/attachmentLocal';
 import { formatBytes } from '../../lib/format';
 import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
 import { SlashMenu, slashOptionId } from './SlashMenu';
 import { useFileDrop } from '../../lib/useFileDrop';
 import { clearDraft, getDraft, setDraft } from './drafts';
+import { forgetUpload, startUpload, subscribeUploads, uploadOf, uploadsVersion, type Uploader } from './uploads';
 
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
@@ -25,8 +27,22 @@ function fitHeight(el: HTMLTextAreaElement): void {
   if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
 }
 
+/** The picture itself, straight from the file: it shows before a single byte is uploaded. */
+function FileThumb({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof URL.createObjectURL !== 'function') return;
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return url ? <img src={url} alt={file.name} draggable={false} /> : <Icon name="image" size={22} />;
+}
+
 export function Composer({
   onSend,
+  onUpload,
+  onDiscard,
   disabled,
   streaming,
   onCancel,
@@ -41,7 +57,14 @@ export function Composer({
   placeholder?: string;
   hint?: string;
   /** Resolves `false` when sending failed: the text and files stay so the user can retry. */
-  onSend: (text: string, files: File[], onUploadProgress: (p: UploadProgress) => void) => void | boolean | Promise<void | boolean>;
+  onSend: (text: string, files: File[], onUploadProgress: (p: UploadProgress) => void, uploaded?: AttachmentRef[]) => void | boolean | Promise<void | boolean>;
+  /**
+   * Uploads a file the moment it is attached, so Enter sends at once. The message then goes out with `uploaded`
+   * and an empty `files`. Without it, files upload when the message is sent (the box shows their progress).
+   */
+  onUpload?: Uploader | undefined;
+  /** An uploaded file was taken off the box again before it was sent. */
+  onDiscard?: (a: AttachmentRef) => void;
   disabled?: boolean;
   streaming?: boolean;
   onCancel?: () => void;
@@ -68,7 +91,15 @@ export function Composer({
   const toast = useToast();
   // upload progress per attachment index; null when nothing is uploading
   const [progress, setProgress] = useState<Record<number, { sent: number; total: number }> | null>(null);
-  const uploading = progress !== null;
+  // waiting for early uploads to land (or the send itself) after Enter
+  const [sending, setSending] = useState(false);
+  const uploading = progress !== null || sending;
+  useSyncExternalStore(subscribeUploads, uploadsVersion);
+  // also covers a draft restored into a new box: a file that is already on its way is not started twice
+  useEffect(() => {
+    if (!onUpload) return;
+    for (const f of files) if (!uploadOf(f)) startUpload(f, onUpload);
+  }, [files, onUpload]);
 
   const slashId = useId();
   const [active, setActive] = useState(0);
@@ -124,6 +155,24 @@ export function Composer({
       void onSend(text, [], () => undefined);
       if (key) clearDraft(key);
       resetBox();
+      return;
+    }
+    if (onUpload) {
+      // usually already uploaded while the message was being typed; a failed one is tried once more here
+      setSending(true);
+      try {
+        const uploaded = await Promise.all(files.map((f) => startUpload(f, onUpload).promise));
+        const ok = await onSend(text, [], () => undefined, uploaded);
+        if (ok !== false) {
+          files.forEach(forgetUpload);
+          if (key) clearDraft(key);
+          resetBox();
+        }
+      } catch (e) {
+        toast.show(t('chat.sendFailed', { error: errMessage(e) }), 'danger');
+      } finally {
+        setSending(false);
+      }
       return;
     }
     // with attachments the box stays until the upload is done, so its progress is visible
@@ -190,6 +239,17 @@ export function Composer({
     if (fileRef.current) fileRef.current.value = '';
   }
 
+  function removeFile(index: number) {
+    const f = files[index];
+    if (f) {
+      // already uploaded, or still on its way: take it back from the relay once it has landed
+      const job = uploadOf(f);
+      forgetUpload(f);
+      if (job && onDiscard) void job.promise.then(onDiscard, () => undefined);
+    }
+    setFiles((c) => c.filter((_, j) => j !== index));
+  }
+
   const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading, dropActive);
 
   return (
@@ -204,30 +264,41 @@ export function Composer({
       )}
       {files.length > 0 && (
         <ul className="attach-list composer-files" aria-label={t('composer.attachments')}>
-          {files.map((f, i) => (
-            <li key={`${f.name}-${i}`} className="attach-chip" data-uploading={uploading || undefined}>
-              <Icon name="paperclip" size={13} /> {f.name} <span className="muted">{formatBytes(f.size)}</span>
-              {uploading ? (
-                <>
-                  <span
-                    className="upload-bar"
-                    role="progressbar"
-                    aria-label={t('composer.uploadProgress', { name: f.name })}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={percentOf(progress[i])}
-                  >
-                    <span className="upload-bar-fill" style={{ width: `${percentOf(progress[i])}%` }} />
-                  </span>
-                  <span className="upload-pct small muted">{percentOf(progress[i])}%</span>
-                </>
-              ) : (
-                <button type="button" className="chip-x" aria-label={t('composer.removeAttachment', { name: f.name })} onClick={() => setFiles((c) => c.filter((_, j) => j !== i))}>
-                  <Icon name="x" size={12} />
-                </button>
-              )}
-            </li>
-          ))}
+          {files.map((f, i) => {
+            const job = onUpload ? uploadOf(f) : undefined;
+            const pct = job ? (job.status === 'done' ? 100 : percentOf(job)) : percentOf(progress?.[i]);
+            // an early upload shows its bar while it runs; the old way shows it for every file during the send
+            const showBar = job ? job.status === 'uploading' : progress !== null;
+            const failed = job?.status === 'error';
+            const bar = showBar && (
+              <span className="upload-bar" role="progressbar" aria-label={t('composer.uploadProgress', { name: f.name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+                <span className="upload-bar-fill" style={{ width: `${pct}%` }} />
+              </span>
+            );
+            const remove = !uploading && (
+              <button type="button" className="chip-x" aria-label={t('composer.removeAttachment', { name: f.name })} onClick={() => removeFile(i)}>
+                <Icon name="x" size={12} />
+              </button>
+            );
+            if (isThumbImage(f.name, f.type)) {
+              return (
+                <li key={`${f.name}-${i}`} className="attach-tile" title={f.name} data-uploading={showBar || undefined} data-failed={failed || undefined}>
+                  <FileThumb file={f} />
+                  {bar}
+                  {failed && <span className="attach-tile-failed">{t('composer.uploadFailed')}</span>}
+                  {remove}
+                </li>
+              );
+            }
+            return (
+              <li key={`${f.name}-${i}`} className="attach-chip" data-uploading={showBar || undefined} data-failed={failed || undefined}>
+                <Icon name="paperclip" size={13} /> {f.name} <span className="muted">{failed ? t('composer.uploadFailed') : formatBytes(f.size)}</span>
+                {bar}
+                {showBar && <span className="upload-pct small muted">{pct}%</span>}
+                {remove}
+              </li>
+            );
+          })}
         </ul>
       )}
       {menuOpen && (

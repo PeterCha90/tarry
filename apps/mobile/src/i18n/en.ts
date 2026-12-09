@@ -109,7 +109,6 @@ const en: typeof ko = {
   },
   chat: {
     notes: 'Notes',
-    notesSubtitle: 'Your private notes. Tarry does not reply here.',
     notesPrivate: 'Private notes',
     notesPlaceholder: 'Write a note to yourself',
     notesEmptyTitle: 'Notes to self',

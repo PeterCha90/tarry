@@ -230,6 +230,16 @@
 .suggestion:hover { border-color: var(--c-primary); transform: translateY(-1px); }
 .composer { padding: 8px 28px 16px; max-width: 876px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .attach-chip[data-uploading] { padding-right: 10px; }
+.attach-chip[data-failed] .muted, .attach-tile-failed { color: var(--tone-danger-solid); }
+/* a picture waiting in the message box: shown at once, with its upload bar along the bottom */
+.composer-files { align-items: center; }
+.attach-tile { position: relative; width: 72px; height: 72px; flex: none; display: grid; place-items: center; border-radius: 12px; overflow: hidden; border: 1px solid var(--c-border); background: var(--c-surface-sunken); color: var(--c-text-muted); }
+.attach-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.attach-tile[data-uploading] img { opacity: 0.55; }
+.attach-tile .upload-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; width: auto; height: 4px; background: rgba(255, 255, 255, 0.7); }
+.attach-tile-failed { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0; font-size: 10px; text-align: center; background: var(--c-surface); }
+.attach-tile .chip-x { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 0; background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; }
+.attach-tile .chip-x:hover { background: rgba(0, 0, 0, 0.75); color: #fff; }
 .upload-bar { position: relative; width: 84px; height: 6px; border-radius: 3px; background: var(--c-border); overflow: hidden; flex: none; }
 .upload-bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--c-primary); transition: width var(--motion-fast, 120ms) linear; }
 .upload-pct { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }

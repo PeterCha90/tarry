@@ -788,14 +788,18 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async send(conversationId, input) {
         const text = input.text.trim();
-        if (!text && !(input.attachments?.length)) return;
+        if (!text && !(input.attachments?.length) && !(input.uploaded?.length)) return;
         (input.attachments ?? []).forEach((f, index) => {
           input.onUploadProgress?.({ index, sent: 0, total: f.size });
           input.onUploadProgress?.({ index, sent: f.size, total: f.size });
         });
         const st = chatStore(conversationId);
         const um = baseMessage(conversationId, 'user', text, input.engine);
-        um.attachments = (input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null, expiresAt: new Date(Date.now() + 72 * 3600_000).toISOString() }));
+        const expiresAt = new Date(Date.now() + 72 * 3600_000).toISOString();
+        um.attachments = [
+          ...(input.uploaded ?? []).map((a) => ({ ...a, expiresAt })),
+          ...(input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null, expiresAt })),
+        ];
         const first = st.getSnapshot().messages.length === 0;
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
         // 메모장: only store the note, the agent never answers
@@ -808,6 +812,17 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           return;
         }
         void runReply(conversationId, text, input.engine);
+      },
+      async uploadAttachment(_conversationId, file, onProgress) {
+        onProgress?.(0, file.size);
+        await wait();
+        onProgress?.(file.size, file.size);
+        const a = { id: uid(), name: file.name, size: file.size, mime: file.type || null };
+        uploadedFiles.set(a.id, file);
+        return a;
+      },
+      async discardAttachment(a) {
+        uploadedFiles.delete(a.id);
       },
       async fetchAttachment(a) {
         const kept = uploadedFiles.get(a.id);
