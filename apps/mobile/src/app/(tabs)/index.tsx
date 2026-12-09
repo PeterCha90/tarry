@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, View, type GestureResponderEvent } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Platform, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -12,6 +12,7 @@ import { AppText, Banner, Chip, Icon, IconButton, Screen } from '@/ui/primitives
 import { AGENT_RING, AGENT_SIZE, FloatingAgent } from '@/ui/FloatingAgent';
 import { describeActivity } from '@/lib/agentActivity';
 import { createGazeSource } from '@/lib/agentEyes';
+import { JumpToLatestButton } from '@/features/chat/JumpToLatestButton';
 import { Composer } from '@/features/chat/Composer';
 import { useMessageEditing } from '@/features/chat/MessageActions';
 import { ChatTopFade, CHAT_FADE_HEIGHT } from '@/features/chat/ChatTopFade';
@@ -20,6 +21,8 @@ import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
 
+/** How far (in points) the list must be scrolled up before the jump-to-latest button appears. */
+const JUMP_THRESHOLD = 300;
 /** The avatar's full height (portrait + ring); half of it overlaps the header row. */
 const AGENT_FULL = AGENT_SIZE + AGENT_RING * 2;
 /** Nudge below the exact half-and-half line, so the face sits a touch lower than the name. */
@@ -60,6 +63,23 @@ function ChatView({ conversationId }: { conversationId: string }) {
   // Inverted list: newest first.
   const data = useMemo(() => [...chat.messages].reverse(), [chat.messages]);
   const offline = !core.online && !isNotes;
+
+  // The list is inverted, so offset 0 is the newest message. State changes only when the threshold is crossed,
+  // so scrolling does not re-render the screen on every frame.
+  const listRef = useRef<FlatList>(null);
+  const jumpShown = useRef(false);
+  const [showJump, setShowJump] = useState(false);
+  const onListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const far = e.nativeEvent.contentOffset.y > JUMP_THRESHOLD;
+    if (far === jumpShown.current) return;
+    jumpShown.current = far;
+    setShowJump(far);
+  }, []);
+  // another conversation opens at its newest message (the list below is keyed by conversation), so the button starts hidden
+  useEffect(() => {
+    jumpShown.current = false;
+    setShowJump(false);
+  }, [conversationId]);
 
   // swipe left anywhere in the chat -> the conversation drawer slides in from the right (swipe right or a tap on
   // the blurred strip closes it). Vertical drags fail fast so the message list keeps scrolling normally.
@@ -122,6 +142,10 @@ function ChatView({ conversationId }: { conversationId: string }) {
 
       <View style={{ flex: 1 }}>
       <FlatList
+        key={conversationId}
+        ref={listRef}
+        onScroll={onListScroll}
+        scrollEventThrottle={16}
         testID="message-list"
         data={data}
         inverted
@@ -156,11 +180,14 @@ function ChatView({ conversationId }: { conversationId: string }) {
         }
       />
       <ChatTopFade />
+      <JumpToLatestButton visible={showJump} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
       </View>
       {/* over the header and the list, so it straddles the name row */}
       {isNotes ? null : <FloatingAgent name={agentLabel} presetId={agent.preset_id} gaze={gaze} activity={activity} top={headerHeight - AGENT_FULL / 2 + AGENT_DROP} />}
 
       <Composer
+        key={conversationId}
+        draftKey={conversationId}
         slashCatalog={isNotes ? undefined : core.agentCatalog}
         {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
         onSend={async (text, attachments) => {

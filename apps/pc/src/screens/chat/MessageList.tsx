@@ -14,6 +14,8 @@ import type { NativeApi } from '../../native/bridge';
 import { t as tr } from '../../i18n';
 import { useTheme } from '../../theme/ThemeProvider';
 
+/** The jump button shows once the newest message is further than this below the visible area. */
+const JUMP_DISTANCE = 200;
 const FALLBACK_HEIGHT = 640;
 const FALLBACK_WIDTH = 760;
 
@@ -419,6 +421,7 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [showJump, setShowJump] = useState(false);
 
   const virt = useVirtualizer({
     count: messages.length,
@@ -437,15 +440,33 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
 
+  const measureJump = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > JUMP_DISTANCE);
+  }, []);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
       stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      measureJump();
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [measureJump]);
+
+  // new content can push the bottom away without any scroll event
+  useLayoutEffect(measureJump, [tick, measureJump]);
+
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // re-arm the auto-scroll: streaming replies keep following from here
+    stick.current = true;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  };
 
   return (
     <>
@@ -463,6 +484,17 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
         </div>
       </div>
       <OverlayScrollbar scrollRef={scrollRef} />
+      <button
+        type="button"
+        className="jump-latest"
+        data-visible={showJump || undefined}
+        aria-label={t('chat.jumpToLatest')}
+        aria-hidden={showJump ? undefined : true}
+        disabled={!showJump}
+        onClick={jumpToLatest}
+      >
+        <Icon name="chevron-down" size={18} />
+      </button>
     </>
   );
 }

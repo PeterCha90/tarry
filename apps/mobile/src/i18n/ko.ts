@@ -123,6 +123,7 @@ const ko = {
     placeholder: '태리에게 메시지 보내기',
     attachCancel: '{{name}} 첨부 취소',
     attachFile: '파일 첨부',
+    jumpToLatest: '맨 아래로',
     messageInput: '메시지 입력',
     slashMenu: '슬래시 명령',
     send: '보내기',

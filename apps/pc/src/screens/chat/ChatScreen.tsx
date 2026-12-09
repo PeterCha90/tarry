@@ -144,6 +144,8 @@ function ChatPane({ conversationId }: { conversationId: string }) {
       </div>
 
       <Composer
+        key={conversationId}
+        draftKey={conversationId}
         offline={offline}
         streaming={chat.streaming}
         onCancel={() => void chat.cancel()}

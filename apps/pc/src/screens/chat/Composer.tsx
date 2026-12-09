@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { IconButton, useToast } from '../../components/ui';
@@ -8,6 +8,7 @@ import type { UploadProgress } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
 import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
 import { SlashMenu, slashOptionId } from './SlashMenu';
+import { clearDraft, getDraft, setDraft } from './drafts';
 
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
@@ -105,6 +106,7 @@ export function Composer({
   hint,
   dropTarget,
   slashCatalog,
+  draftKey,
 }: {
   placeholder?: string;
   hint?: string;
@@ -118,11 +120,16 @@ export function Composer({
   dropTarget?: RefObject<HTMLElement | null>;
   /** Commands and skills offered after a leading "/". Leave out (notes) or null to turn the menu off. */
   slashCatalog?: AgentCatalog | null;
+  /**
+   * Conversation whose draft this box shows. The caller must remount the Composer (`key`) when it changes, so the
+   * state below (slash menu, upload progress, dismissed flag) never leaks from one conversation to the next.
+   */
+  draftKey?: string;
 }) {
   const { t } = useTranslation();
   const { profile } = useProfile();
-  const [text, setText] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState(() => (draftKey ? getDraft(draftKey).text : ''));
+  const [files, setFiles] = useState<File[]>(() => (draftKey ? getDraft(draftKey).files : []));
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -140,6 +147,19 @@ export function Composer({
   const menuOpen = slashItems.length > 0 && !dismissed;
   const activeIndex = Math.min(active, Math.max(0, slashItems.length - 1));
 
+  // draftKey never changes for a mounted instance, so this cannot write into another conversation's draft
+  useEffect(() => {
+    if (draftKey) setDraft(draftKey, { text, files });
+  }, [draftKey, text, files]);
+
+  // a restored multi-line draft must fit on mount; onChange only handles typing
+  useLayoutEffect(() => {
+    const el = taRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, []);
+
   const canSend = !disabled && !uploading && (text.trim().length > 0 || files.length > 0);
 
   function resetBox() {
@@ -153,8 +173,11 @@ export function Composer({
 
   async function submit() {
     if (!canSend) return;
+    // the conversation the send started in: the user may switch rooms while an upload runs
+    const key = draftKey;
     if (files.length === 0) {
       void onSend(text, [], () => undefined);
+      if (key) clearDraft(key);
       resetBox();
       return;
     }
@@ -162,7 +185,10 @@ export function Composer({
     setProgress({});
     try {
       const ok = await onSend(text, files, (p) => setProgress((cur) => (cur ? { ...cur, [p.index]: { sent: p.sent, total: p.total } } : cur)));
-      if (ok !== false) resetBox();
+      if (ok !== false) {
+        if (key) clearDraft(key);
+        resetBox();
+      }
     } catch {
       // the caller reports the error; keep the draft
     } finally {

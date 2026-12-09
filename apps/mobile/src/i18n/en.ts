@@ -125,6 +125,7 @@ const en: typeof ko = {
     placeholder: 'Message Tarry',
     attachCancel: 'Remove attachment {{name}}',
     attachFile: 'Attach file',
+    jumpToLatest: 'Jump to latest',
     messageInput: 'Message',
     slashMenu: 'Slash commands',
     send: 'Send',

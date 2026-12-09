@@ -156,6 +156,7 @@ export const ko = {
     edited: '수정됨',
     emptyTitle: '무엇을 도와드릴까요?',
     expandList: '대화 목록 펼치기',
+    jumpToLatest: '맨 아래로',
     listLabel: '대화 목록',
     listWidth: '대화 목록 너비',
     messages: '대화 내용',

@@ -157,6 +157,7 @@ export const en: Messages = {
     edited: 'edited',
     emptyTitle: 'How can I help?',
     expandList: 'Expand conversation list',
+    jumpToLatest: 'Jump to latest',
     listLabel: 'Conversations',
     listWidth: 'Conversation list width',
     messages: 'Conversation',
