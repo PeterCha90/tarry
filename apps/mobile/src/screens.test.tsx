@@ -87,6 +87,14 @@ describe('auth', () => {
 });
 
 describe('chat', () => {
+  it('keeps the keyboard view as the direct child of the screen, outside the swipe wrapper', async () => {
+    // inside the gesture wrapper it measures its top as 0, lifts too little, and the composer hides behind the keyboard
+    await renderScreen(<ChatTab />);
+    const keyboardView = await screen.findByTestId('chat-keyboard');
+    expect(keyboardView.parent?.props.testID).toBe('chat-screen');
+    expect(screen.getByTestId('composer-input')).toBeTruthy();
+  });
+
   it('sends a message and renders the streamed agent reply with a collapsed work-steps accordion', async () => {
     await renderScreen(<ChatTab />);
     await fireEvent.changeText(screen.getByTestId('composer-input'), '금요일까지 보고서 쓰기');

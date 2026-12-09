@@ -75,8 +75,11 @@ function ChatView({ conversationId }: { conversationId: string }) {
 
   return (
     <ConversationIdContext.Provider value={conversationId}>
+    {/* The keyboard view stays the screen's direct child: it works out how far to lift from its own position in
+        its parent, and inside the gesture wrapper that position reads 0, so the composer ended up behind the keyboard. */}
+    <KeyboardAvoidingView testID="chat-keyboard" style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <GestureDetector gesture={openList}>
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} onTouchStart={onTouch} onTouchMove={onTouch}>
+    <View style={{ flex: 1 }} onTouchStart={onTouch} onTouchMove={onTouch}>
       <View
         onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingTop: 2, paddingBottom: t.spacing.sm }}
@@ -163,8 +166,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
         }}
       />
       {editing.element}
-    </KeyboardAvoidingView>
+    </View>
     </GestureDetector>
+    </KeyboardAvoidingView>
     </ConversationIdContext.Provider>
   );
 }

@@ -1,7 +1,8 @@
 import { memo, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import Animated, { FadeIn, LinearTransition, useAnimatedStyle, useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
+import { rowReflow } from '@/ui/motion';
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -52,7 +53,7 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
   const paper = t.paper;
 
   return (
-    <Animated.View layout={reduced ? undefined : LinearTransition.springify().damping(22)} entering={reduced ? undefined : FadeIn.duration(200)} style={{ overflow: 'hidden' }}>
+    <Animated.View layout={reduced ? undefined : rowReflow()} entering={reduced ? undefined : FadeIn.duration(200)} style={{ overflow: 'hidden' }}>
       <ReanimatedSwipeable
         ref={ref}
         testID={`todo-swipe-${todo.id}`}
