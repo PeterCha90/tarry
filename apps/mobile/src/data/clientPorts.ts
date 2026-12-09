@@ -52,6 +52,7 @@ import {
   type CalendarState,
   type ChatAttachment,
   type ChatMessage,
+  type SearchHit,
   type CoreStatus,
   type DevicesState,
   type MemoryItem,
@@ -339,17 +340,23 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     };
   };
 
+  // how far back each conversation's messages are loaded for this session (a search hit older than the first page)
+  const revealedSince = new Map<string, string>();
+  accountResets.push(() => revealedSince.clear());
+  const loadPortData = async (conversationId: string): Promise<PortChatData> => {
+    const since = revealedSince.get(conversationId);
+    const page = await client.chat.listMessages(conversationId, since ? { since } : { limit: 60 });
+    const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
+    const surfaces = ids.length > 0 ? await client.chat.listSurfaces(ids) : [];
+    return { messages: page.messages, surfaces };
+  };
+
   const messagesOf = (conversationId: string): Store<ChatMessage[]> => {
     const existing = messageStores.get(conversationId);
     if (existing) return existing;
     const dataQ = queryStore<PortChatData>(qc, {
       queryKey: [...qk.chat, 'port', conversationId],
-      queryFn: async () => {
-        const page = await client.chat.listMessages(conversationId, { limit: 60 });
-        const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
-        const surfaces = ids.length > 0 ? await client.chat.listSurfaces(ids) : [];
-        return { messages: page.messages, surfaces };
-      },
+      queryFn: () => loadPortData(conversationId),
     });
     const jobsQ = queryStore<AgentJob[]>(qc, { queryKey: qk.jobsFor(conversationId), queryFn: () => client.jobs.listRecent(conversationId) });
     const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages, transfersQ], ([d, j, l, local, f]) => {
@@ -692,6 +699,23 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           return fail(describeError(e));
         }
       },
+      search: (keyword) =>
+        attempt(async () => {
+          const rows = await client.chat.searchMessages(keyword);
+          const hits: SearchHit[] = [];
+          for (const m of rows) {
+            if (m.conversation_id === null) continue;
+            hits.push({ messageId: m.id, conversationId: m.conversation_id, role: m.role === 'user' ? 'user' : 'agent', text: m.content, createdAt: m.created_at });
+          }
+          return hits;
+        }),
+      revealMessage: (conversationId, createdAt) =>
+        attempt(async () => {
+          const known = revealedSince.get(conversationId);
+          if (!known || createdAt < known) revealedSince.set(conversationId, createdAt);
+          // loads now (even with no screen watching it); later refetches keep the same reach
+          await qc.fetchQuery({ queryKey: [...qk.chat, 'port', conversationId], queryFn: () => loadPortData(conversationId), staleTime: 0 });
+        }),
       async editMessage(id, text) {
         const trimmed = text.trim();
         if (!trimmed) return fail(t('errors.enterContent'));

@@ -18,6 +18,7 @@ import type {
   ProfileState,
   RemindersState,
   Result,
+  SearchHit,
   StorageState,
   SupportState,
   TarryPorts,
@@ -669,6 +670,22 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         if (conversationsStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') return fail(t('errors.notesUndeletable'));
         conversationsStore.update((l) => l.filter((c) => c.id !== id));
         messageStores.delete(id);
+        return okVoid();
+      },
+      async search(keyword) {
+        const word = keyword.trim().toLowerCase();
+        if (!word) return ok([]);
+        const hits: SearchHit[] = [];
+        for (const [conversationId, store] of messageStores) {
+          for (const m of store.getSnapshot()) {
+            if (m.content.toLowerCase().includes(word)) hits.push({ messageId: m.id, conversationId, role: m.role, text: m.content, createdAt: m.createdAt });
+          }
+        }
+        hits.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        return ok(hits.slice(0, 50));
+      },
+      // every message is already in memory
+      async revealMessage() {
         return okVoid();
       },
       async editMessage(id, text) {

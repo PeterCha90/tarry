@@ -306,3 +306,28 @@ describe('mock adapter: storage (저장소)', () => {
     expect(moved.every((f) => f.folder_id === null)).toBe(true);
   });
 });
+
+describe('mock adapter: message search', () => {
+  it('finds messages in chats and 메모장, newest first, ignoring case', async () => {
+    const { ports } = make();
+    const chat = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
+    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
+    await ports.chat.send({ conversationId: chat.id, text: 'Buy MILK' });
+    const res = await ports.chat.search('milk');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value[0]).toMatchObject({ role: 'user', text: 'Buy MILK', conversationId: chat.id });
+    const bank = await ports.chat.search('은행');
+    expect(bank.ok && bank.value.map((h) => h.conversationId)).toEqual([notes.id]);
+    const times = res.value.map((h) => Date.parse(h.createdAt));
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+  });
+
+  it('finds nothing for a blank or unknown keyword, and reveals at once', async () => {
+    const { ports } = make();
+    expect(await ports.chat.search('   ')).toEqual({ ok: true, value: [] });
+    expect(await ports.chat.search('zzzzqqq')).toEqual({ ok: true, value: [] });
+    const chat = ports.chat.conversations.getSnapshot()[0]!;
+    expect(await ports.chat.revealMessage(chat.id, '2020-01-01T00:00:00.000Z')).toEqual({ ok: true, value: undefined });
+  });
+});

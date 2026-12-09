@@ -10,9 +10,18 @@ export interface AppState {
   activeConversationId: string | null;
   /** The chat conversation that was open last (never 메모장): where a swipe out of 메모장 goes back to. */
   lastChatId: string | null;
+  /** A message the chat screen should bring to the middle of its list (picked in the search); cleared once handled. */
+  focusMessage: FocusMessage | null;
 }
 
-export const appStateStore = createStore<AppState>({ pairingSkipped: false, activeConversationId: null, lastChatId: null });
+export interface FocusMessage {
+  conversationId: string;
+  messageId: string;
+  /** ISO moment of the message: how far back an older hit has to be loaded. */
+  createdAt: string;
+}
+
+export const appStateStore = createStore<AppState>({ pairingSkipped: false, activeConversationId: null, lastChatId: null, focusMessage: null });
 
 export function useAppState(): AppState {
   return useStore(appStateStore);
@@ -26,8 +35,12 @@ export function setActiveConversation(id: string | null): void {
   appStateStore.update((s) => ({ ...s, activeConversationId: id }));
 }
 
+export function setFocusMessage(target: FocusMessage | null): void {
+  appStateStore.update((s) => ({ ...s, focusMessage: target }));
+}
+
 export function resetAppState(): void {
-  appStateStore.set({ pairingSkipped: false, activeConversationId: null, lastChatId: null });
+  appStateStore.set({ pairingSkipped: false, activeConversationId: null, lastChatId: null, focusMessage: null });
   clearAllDrafts();
 }
 

@@ -13,8 +13,10 @@ import { usePersistentString } from '../../lib/usePersistentString';
 import { useColumnWidth } from '../../lib/useColumnWidth';
 import { ResizeHandle } from '../../components/ResizeHandle';
 import { Composer } from './Composer';
+import type { SearchHit } from '../../data/ports';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
+import { clearSearchTarget, setSearchTarget, useSearchTarget } from './searchTarget';
 import { NOTES_TABS, NOTES_TAB_KEY, NotesTabs, notesPanelId, notesTabId } from './NotesTabs';
 import { StorageView } from '../storage/StorageView';
 
@@ -31,6 +33,7 @@ export function ChatScreen() {
   const navigate = useNavigate();
   const { conversations, createConversation, ensureConversation } = useConversations();
   const resolving = useRef(false);
+  const client = useTarryClient();
 
   // Resolve which conversation is open. The list store is still empty right after login, so ask
   // the server (ensureConversation) instead of creating a new conversation every time.
@@ -51,6 +54,13 @@ export function ChatScreen() {
   const newConversation = async () => {
     const c = await createConversation();
     navigate(`/chat/${c.id}`);
+  };
+
+  // A search result: load back to that message if needed, leave it as the target, then open its conversation.
+  const openHit = async (hit: SearchHit) => {
+    await client.chat.revealMessage(hit.conversationId, hit.createdAt).catch(() => undefined);
+    setSearchTarget(hit.conversationId, hit.messageId);
+    if (hit.conversationId !== conversationId) navigate(`/chat/${hit.conversationId}`);
   };
 
   return (
@@ -78,7 +88,7 @@ export function ChatScreen() {
         />
       )}
       <div className="convs-wrap" id="conversation-list" hidden={listCollapsed}>
-        <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} onCollapse={() => setListCollapsed(true)} />
+        <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} onCollapse={() => setListCollapsed(true)} onOpenHit={(hit) => void openHit(hit)} />
       </div>
     </div>
   );
@@ -112,6 +122,11 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   // remembered per device; only the notes conversation has tabs
   const [notesTab, setNotesTab] = usePersistentString(NOTES_TAB_KEY, 'memo', NOTES_TABS);
   const showStorage = isNotes && notesTab === 'storage';
+  // a search result in 메모장 is in the memo view
+  const searchTarget = useSearchTarget(conversationId);
+  useEffect(() => {
+    if (searchTarget && isNotes) setNotesTab('memo');
+  }, [searchTarget, isNotes, setNotesTab]);
 
   const chatBody = (
     <>
@@ -131,7 +146,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a), onHideFile: (id, a) => client.chat.hideAttachment(id, a) } : {})} />
+          <MessageList messages={chat.messages} agentName={agentName} target={searchTarget?.messageId ?? null} onTargetHandled={clearSearchTarget} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a), onHideFile: (id, a) => client.chat.hideAttachment(id, a) } : {})} />
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (

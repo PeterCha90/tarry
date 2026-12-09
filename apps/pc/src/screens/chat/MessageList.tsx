@@ -16,6 +16,8 @@ import { useTheme } from '../../theme/ThemeProvider';
 
 /** The jump button shows once the newest message is further than this below the visible area. */
 const JUMP_DISTANCE = 200;
+/** How long a message found by search stays marked. */
+const HIT_MS = 1600;
 const FALLBACK_HEIGHT = 640;
 const FALLBACK_WIDTH = 760;
 
@@ -239,7 +241,7 @@ function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | un
   );
 }
 
-const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDeleteFile, onHideFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined; onHideFile?: DeleteFile | undefined }) {
+const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, onDeleteFile, onHideFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; hit?: boolean; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined; onHideFile?: DeleteFile | undefined }) {
   const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
@@ -265,7 +267,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDel
     </ul>
   );
   return (
-    <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}`} data-status={m.status}>
+    <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}${hit ? ' msg-hit' : ''}`} data-status={m.status}>
       <div className="msg-col">
         {!isUser && (
           <div className="msg-meta">
@@ -327,7 +329,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDel
   );
 });
 
-export function MessageList({ messages, agentName, onEdit, onDeleteFile, onHideFile }: { messages: ChatMessage[]; agentName: string; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile; onHideFile?: DeleteFile }) {
+export function MessageList({ messages, agentName, target = null, onTargetHandled, onEdit, onDeleteFile, onHideFile }: { messages: ChatMessage[]; agentName: string; target?: string | null; onTargetHandled?: () => void; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile; onHideFile?: DeleteFile }) {
   const { t } = useTranslation();
   const toast = useToast();
   const edit = useCallback(
@@ -369,6 +371,20 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile, onHideF
     stick.current = false;
     virt.scrollToIndex(i, { align: 'center' });
   }, [indexById, virt]);
+
+  // A search result asked for this message: bring it to the middle, mark it for a moment, then forget the request.
+  const [hitId, setHitId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!target || !indexById.has(target)) return;
+    jumpTo(target);
+    setHitId(target);
+    onTargetHandled?.();
+  }, [target, indexById, jumpTo, onTargetHandled]);
+  useEffect(() => {
+    if (!hitId) return;
+    const timer = setTimeout(() => setHitId(null), HIT_MS);
+    return () => clearTimeout(timer);
+  }, [hitId]);
 
   const last = messages[messages.length - 1];
   const tick = `${messages.length}:${last?.content.length ?? 0}:${last?.toolCalls.length ?? 0}`;
@@ -415,7 +431,7 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile, onHideF
             if (!m) return null;
             return (
               <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
-                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} onHideFile={onHideFile} />
+                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} hit={m.id === hitId} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} onHideFile={onHideFile} />
               </div>
             );
           })}
