@@ -889,6 +889,9 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .preview-stage:focus-visible, .preview-pdf:focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: 2px; }
 .preview-text { margin: 0; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .preview-md { max-width: 72ch; }
+/* Markdown joins lines that have no blank line between them into one paragraph. A note file is usually written
+   one fact per line, so the preview keeps those line breaks. Only on text blocks: on lists it would add gaps. */
+.preview-md .a2-markdown :is(p, h1, h2, h3, h4, h5, h6, td, th) { white-space: pre-line; }
 .preview-image { display: grid; place-items: center; padding: 12px; background: var(--c-surface-sunken); border: 0; }
 .preview-image img { display: block; max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; border-radius: 6px; }
 .preview-pdf { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; min-height: 240px; }
