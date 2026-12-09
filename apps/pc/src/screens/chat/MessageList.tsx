@@ -132,13 +132,15 @@ type DeleteFile = (messageId: string, a: AttachmentRef) => Promise<void>;
 /**
  * A file: click to download. Images become a thumbnail, everything else a chip.
  * Files stay on the relay for 72 h after upload, then the chip reads "만료됨", unless this PC kept its own copy.
- * With `onDelete` (메모장) a small × removes the file after a confirmation.
+ * With `onDelete` (메모장) a small × removes the file after a confirmation; with `onHide` a second small button
+ * takes it out of the note at once and leaves it in 저장소.
  */
-function AttachmentChip({ a, onDelete }: { a: AttachmentRef; onDelete?: (() => Promise<void>) | undefined }) {
+function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: (() => Promise<void>) | undefined; onHide?: (() => Promise<void>) | undefined }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { busy, download: fetchAndSave } = useAttachmentDownload();
   const [confirming, setConfirming] = useState(false);
+  const [hiding, setHiding] = useState(false);
   const expMs = a.expiresAt ? Date.parse(a.expiresAt) : NaN;
   const relayExpired = Number.isFinite(expMs) && expMs <= Date.now();
   const generic = a.name === tr('chat.attachment');
@@ -181,6 +183,24 @@ function AttachmentChip({ a, onDelete }: { a: AttachmentRef; onDelete?: (() => P
   return (
     <span className="attach-item">
       {main}
+      {onHide && (
+        <IconButton
+          icon="eyeOff"
+          size={11}
+          className="attach-del attach-hide"
+          label={t('chat.hideFile', { name })}
+          disabled={hiding}
+          onClick={() => {
+            setHiding(true);
+            void onHide()
+              .then(() => toast.show(t('chat.fileHidden', { name })))
+              .catch((e: unknown) => {
+                setHiding(false);
+                toast.show(e instanceof Error && e.message ? e.message : t('chat.hideFailed'), 'danger');
+              });
+          }}
+        />
+      )}
       <IconButton icon="x" size={11} className="attach-del" label={t('chat.deleteFile', { name })} onClick={() => setConfirming(true)} />
       <ConfirmDialog
         open={confirming}
@@ -219,7 +239,7 @@ function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | un
   );
 }
 
-const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDeleteFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined }) {
+const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDeleteFile, onHideFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined; onHideFile?: DeleteFile | undefined }) {
   const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
@@ -240,7 +260,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDel
   const files = m.attachments.length > 0 && (
     <ul className="attach-list">
       {m.attachments.map((a) => (
-        <li key={a.id}><AttachmentChip a={a} onDelete={onDeleteFile && isUser ? () => onDeleteFile(m.id, a) : undefined} /></li>
+        <li key={a.id}><AttachmentChip a={a} onDelete={onDeleteFile && isUser ? () => onDeleteFile(m.id, a) : undefined} onHide={onHideFile && isUser ? () => onHideFile(m.id, a) : undefined} /></li>
       ))}
     </ul>
   );
@@ -307,7 +327,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDel
   );
 });
 
-export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { messages: ChatMessage[]; agentName: string; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile }) {
+export function MessageList({ messages, agentName, onEdit, onDeleteFile, onHideFile }: { messages: ChatMessage[]; agentName: string; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile; onHideFile?: DeleteFile }) {
   const { t } = useTranslation();
   const toast = useToast();
   const edit = useCallback(
@@ -395,7 +415,7 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
             if (!m) return null;
             return (
               <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
-                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} />
+                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} onHideFile={onHideFile} />
               </div>
             );
           })}

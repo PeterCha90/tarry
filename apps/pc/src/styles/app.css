@@ -222,6 +222,9 @@
 .attach-item:hover .attach-del, .attach-del:focus-visible { opacity: 1; }
 .attach-del.icon-btn:hover { color: var(--c-danger); border-color: var(--c-danger); }
 @media (hover: none) { .attach-del.icon-btn { opacity: 1; } }
+/* 'hide from the notes' sits left of the ×, and is not a destructive action */
+.attach-hide.icon-btn { right: 15px; }
+.attach-hide.icon-btn:hover { color: var(--c-primary); border-color: var(--c-primary); }
 .chip-x { border: 0; background: none; padding: 2px; color: var(--c-text-muted); display: grid; place-items: center; border-radius: 50%; }
 .chip-x:hover { color: var(--tone-danger-solid); }
 /* .msg-col shrink-wraps to the bubble text: give A2UI surfaces their own width instead of the bubble's */

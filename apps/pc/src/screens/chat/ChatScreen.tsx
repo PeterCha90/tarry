@@ -131,7 +131,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a) } : {})} />
+          <MessageList messages={chat.messages} agentName={agentName} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a), onHideFile: (id, a) => client.chat.hideAttachment(id, a) } : {})} />
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (
