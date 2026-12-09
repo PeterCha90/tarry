@@ -21,7 +21,8 @@ type Dialog =
   | { kind: 'deleteFolder'; folder: StorageFolder }
   | { kind: 'renameFile'; item: FileItem }
   | { kind: 'moveFile'; item: FileItem }
-  | { kind: 'deleteFile'; item: FileItem };
+  | { kind: 'deleteFile'; item: FileItem }
+  | { kind: 'deleteMemoFile'; item: FileItem };
 
 interface Upload {
   id: number;
@@ -37,7 +38,16 @@ const percentOf = (u: Upload): number => (u.total > 0 ? Math.min(100, Math.floor
  * 저장소: the file drawer of the 메모장 pane. Folders and files of one level as tiles, a breadcrumb to go back up,
  * upload by button or by dropping files on `dropTarget`. Bytes follow the chat attachment rules (see storageLogic).
  */
-export function StorageView({ messages, dropTarget }: { messages: ChatMessage[]; dropTarget: RefObject<HTMLElement | null> }) {
+export function StorageView({
+  messages,
+  dropTarget,
+  onDeleteMemoFile,
+}: {
+  messages: ChatMessage[];
+  dropTarget: RefObject<HTMLElement | null>;
+  /** Deletes one file of a note (the note loses it too). Without it, memo files can only be opened or moved. */
+  onDeleteMemoFile?: (messageId: string, file: FileItem['ref']) => Promise<void>;
+}) {
   const { t } = useTranslation();
   const toast = useToast();
   const store = useStorage();
@@ -141,8 +151,12 @@ export function StorageView({ messages, dropTarget }: { messages: ChatMessage[];
   const fileMenu = (item: FileItem) => (open: () => void): MenuItem[] => [
     { id: 'open', label: t('storage.menuOpen'), icon: 'external', onSelect: open },
     { id: 'move', label: t('storage.menuMove'), icon: 'folder', onSelect: () => setDialog({ kind: 'moveFile', item }) },
-    // a memo attachment can only be opened or filed into a folder
-    ...(!item.entry ? [] : [{ id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFile', item }) } as MenuItem,
+    // a memo attachment has no name of its own to change; deleting it takes it out of its note as well
+    ...(!item.entry
+      ? item.messageId && onDeleteMemoFile
+        ? [{ id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteMemoFile', item }) } as MenuItem]
+        : []
+      : [{ id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFile', item }) } as MenuItem,
     { id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteFile', item }) } as MenuItem]),
   ];
   const folderMenu = (folder: StorageFolder): MenuItem[] => [
@@ -289,6 +303,24 @@ export function StorageView({ messages, dropTarget }: { messages: ChatMessage[];
         onConfirm={async () => {
           if (d?.kind !== 'deleteFile' || !d.item.entry) return;
           await store.deleteFile(d.item.entry.id);
+          toast.show(t('storage.deleted', { name: d.item.name }));
+        }}
+      />
+      <ConfirmDialog
+        open={d?.kind === 'deleteMemoFile'}
+        title={t('storage.deleteFileTitle')}
+        message={
+          <>
+            <strong>{d?.kind === 'deleteMemoFile' ? d.item.name : ''}</strong>
+            <br />
+            {t('storage.deleteMemoFileBody')}
+          </>
+        }
+        confirmLabel={t('common.delete')}
+        onClose={closeDialog}
+        onConfirm={async () => {
+          if (d?.kind !== 'deleteMemoFile' || !d.item.messageId || !onDeleteMemoFile) return;
+          await onDeleteMemoFile(d.item.messageId, d.item.ref);
           toast.show(t('storage.deleted', { name: d.item.name }));
         }}
       />

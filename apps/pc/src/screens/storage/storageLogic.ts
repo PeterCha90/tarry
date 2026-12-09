@@ -56,8 +56,10 @@ export interface FileItem {
   createdAt: string;
   /** What the chat attachment code (local copy, relay, download) works with. */
   ref: AttachmentRef;
-  /** Present for storage entries; memo attachments are read-only and have none. */
+  /** Present for storage entries; memo attachments have none. */
   entry?: StorageFile;
+  /** Present for memo attachments: the note the file belongs to (deleting the file edits that note). */
+  messageId?: string;
 }
 
 export function storageFileItem(f: StorageFile): FileItem {
@@ -79,5 +81,5 @@ export function storageFileItem(f: StorageFile): FileItem {
 export function memoFileItems(messages: readonly ChatMessage[], stored: ReadonlySet<string> = new Set()): FileItem[] {
   return [...messages]
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    .flatMap((m) => m.attachments.filter((a) => !stored.has(a.id)).map((a): FileItem => ({ key: `${m.id}:${a.id}`, name: a.name, size: a.size, mime: a.mime, createdAt: m.created_at, ref: a })));
+    .flatMap((m) => m.attachments.filter((a) => !stored.has(a.id)).map((a): FileItem => ({ key: `${m.id}:${a.id}`, name: a.name, size: a.size, mime: a.mime, createdAt: m.created_at, ref: a, messageId: m.id })));
 }

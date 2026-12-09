@@ -369,7 +369,7 @@ describe('메모에 올린 파일', () => {
     expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument();
   });
 
-  it('lists every memo attachment newest first, without rename or delete, and is not a move target', async () => {
+  it('lists every memo attachment newest first, without rename, and is not a move target', async () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const id = notesId(client);
     await client.chat.send(id, { text: '', engine: null, attachments: [new File(['1'], 'old.pdf')] });
@@ -383,7 +383,7 @@ describe('메모에 올린 파일', () => {
     const nav = screen.getByRole('navigation', { name: '폴더 경로' });
     expect(within(nav).getByText('메모에 올린 파일')).toHaveAttribute('aria-current', 'page');
     expect(fileNames()).toEqual(['new.pdf', 'old.pdf']);
-    // no rename/delete, no toolbar actions, no empty-state upload hint (the only menu entry point is open + move)
+    // no toolbar actions and no empty-state upload hint; each file has its own menu
     expect(screen.getAllByRole('button', { name: /메뉴/ })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: '새 폴더' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '파일 올리기' })).not.toBeInTheDocument();
@@ -415,13 +415,34 @@ async function clientWithMemoFiles() {
 }
 
 describe('메모에 올린 파일 → 폴더로 이동', () => {
-  it('offers only open and move for a memo item, and says it can be moved', async () => {
+  it('offers open, move and delete for a memo item (no rename), and says it can be moved', async () => {
     const client = await clientWithMemoFiles();
     const { user } = await openStorage({ client });
     await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
     expect(screen.getByText('메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeInTheDocument();
     await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['열기', '폴더로 이동']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['열기', '폴더로 이동', '삭제']);
+  });
+
+  it('deleting a memo item asks first, then takes the file out of its note as well', async () => {
+    const client = await clientWithMemoFiles();
+    const deleteAttachment = vi.spyOn(client.chat, 'deleteAttachment');
+    const notes = notesId(client);
+    const attachmentsNow = () => client.chat.messages(notes).getSnapshot().messages.flatMap((m) => m.attachments.map((a) => a.name));
+    expect(attachmentsNow()).toEqual(['old.pdf']);
+    const { user } = await openStorage({ client });
+    await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
+    await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('메모에서도 함께 지워지고, 다시 받을 수 없어요.')).toBeInTheDocument();
+    // nothing is deleted until the confirm
+    expect(deleteAttachment).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(deleteAttachment).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ name: 'old.pdf' })));
+    await waitFor(() => expect(attachmentsNow()).toEqual([]));
+    // it was the only memo file, so the built-in folder is gone and we are back at the top
+    await waitFor(() => expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument());
   });
 
   it('moving a memo item files the existing upload and it leaves the built-in folder; deleting the entry brings it back', async () => {

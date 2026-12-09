@@ -316,7 +316,26 @@ describe('storage view: folder actions', () => {
 describe('built-in folder 메모에 올린 파일', () => {
   const memoAtts = (ports: TarryPorts) => ports.chat.messages(notesIdOf(ports)).getSnapshot().flatMap((m) => m.attachments);
 
-  it('offers open and move only, and moving files it into the chosen folder', async () => {
+  it('deleting a memo file asks first, then takes it out of its note as well', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await openStorage();
+    ports.chat.deleteAttachment = jest.fn(ports.chat.deleteAttachment);
+    const before = memoAtts(ports);
+    const att = before[0]!;
+    await fireEvent.press(screen.getByTestId('storage-memo-folder'));
+    await fireEvent.press(screen.getByTestId(`storage-memo-file-${att.id}-menu`));
+    await fireEvent.press(await screen.findByTestId('storage-memo-delete'));
+    expect(alert).toHaveBeenCalledWith('파일을 삭제할까요?', '메모에서도 함께 지워지고, 다시 받을 수 없어요.', expect.any(Array));
+    // nothing is deleted until the confirm
+    expect(ports.chat.deleteAttachment).not.toHaveBeenCalled();
+    await confirmDestructive(alert);
+    await waitFor(() => expect(ports.chat.deleteAttachment).toHaveBeenCalledWith(expect.any(String), att.id));
+    await waitFor(() => expect(memoAtts(ports).map((a) => a.id)).toEqual(before.slice(1).map((a) => a.id)));
+    await waitFor(() => expect(screen.queryByTestId(`storage-memo-file-${att.id}`)).toBeNull());
+    alert.mockRestore();
+  });
+
+  it('offers open, move and delete (no rename), and moving files it into the chosen folder', async () => {
     const { ports } = await openStorage();
     ports.storage.addExisting = jest.fn(ports.storage.addExisting);
     const att = memoAtts(ports)[0]!;
@@ -325,6 +344,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     await fireEvent(screen.getByTestId(`storage-memo-file-${att.id}`), 'longPress');
     expect(await screen.findByTestId('storage-memo-open')).toBeTruthy();
     expect(screen.getByTestId('storage-memo-move')).toBeTruthy();
+    expect(screen.getByTestId('storage-memo-delete')).toBeTruthy();
     expect(screen.queryByTestId('storage-file-rename')).toBeNull();
     expect(screen.queryByTestId('storage-file-delete')).toBeNull();
     await fireEvent.press(screen.getByTestId('storage-memo-open'));
