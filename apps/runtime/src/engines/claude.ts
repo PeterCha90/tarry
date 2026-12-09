@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { query as sdkQuery, type Options as SdkOptions, type PermissionMode } from '@anthropic-ai/claude-agent-sdk';
 import type { RuntimeConfig } from '../config.js';
 import { NO_CAPABILITIES } from '../catalog/active.js';
@@ -192,6 +192,7 @@ export function claudeQueryOptions(
     caps.egoBrowser && allowWrites
       ? { ...baseEnv, PATH: [baseEnv.PATH, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) }
       : baseEnv;
+  const attachmentDirs = [...new Set((input.attachments ?? []).map((a) => dirname(a.path)))];
   const mcpServers: NonNullable<SdkOptions['mcpServers']> = {
     // secrets in env/headers go only into the engine process options; nothing here is logged
     ...Object.fromEntries(
@@ -222,6 +223,8 @@ export function claudeQueryOptions(
     systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.systemPrompt ? { append: input.systemPrompt } : {}) },
     ...(caps.pluginRoot ? { plugins: [{ type: 'local', path: caps.pluginRoot, skipMcpDiscovery: true }], skills: 'all' } : {}),
     ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
+    // the files sit outside cwd (~/.tarry/attachments/<id>/): Read needs their folders
+    ...(attachmentDirs.length ? { additionalDirectories: attachmentDirs } : {}),
     ...(allowed.length ? { allowedTools: [...new Set(allowed)] } : {}),
     ...(mode ? { permissionMode: mode } : {}),
     // Bash only runs inside the OS sandbox, which confines writes to cwd; without a sandbox it is not auto-approved

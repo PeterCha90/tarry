@@ -141,6 +141,6 @@ export function turnContextBlock(i: { agentName: string; now: Date; timezone: st
   ].join('\n');
 }
 
-export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; context?: string; user: string }): string {
-  return [parts.history, parts.handoff, parts.memory, parts.context, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
+export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; context?: string; attachments?: string; user: string }): string {
+  return [parts.history, parts.handoff, parts.memory, parts.context, parts.attachments, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
 }

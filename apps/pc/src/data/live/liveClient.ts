@@ -188,6 +188,26 @@ function memoryStatusOf(core: Device | null, shared: SharedState, coreRunning: b
 
 // ---- the client -------------------------------------------------------------------------
 
+/**
+ * Uploads each file and returns the transfer ids. With `keepLocalOn`, the file is also kept on this PC under its
+ * transfer id: the agent reads chat files from that copy, not from the relay, so a failure here fails the send.
+ */
+export async function uploadAttachments(
+  files: readonly File[] | undefined,
+  send: (f: File, index: number) => Promise<{ transferId: string }>,
+  keepLocalOn: Pick<NativeApi, 'saveAttachment'> | null,
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const [index, f] of (files ?? []).entries()) {
+    const { transferId } = await send(f, index);
+    if (keepLocalOn && typeof keepLocalOn.saveAttachment === 'function') {
+      await keepLocalOn.saveAttachment(transferId, f.name, new Uint8Array(await f.arrayBuffer()));
+    }
+    ids.push(transferId);
+  }
+  return ids;
+}
+
 export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const { env } = opts;
   const storage = opts.storage ?? safeStorage();
@@ -407,20 +427,19 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return store;
   }
 
-  const attachmentIds = async (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress'], retain = false): Promise<string[]> => {
-    const ids: string[] = [];
-    for (const [index, f] of (files ?? []).entries()) {
-      const { transferId } = await sdk.files.send({
-        data: f,
-        fileName: f.name,
-        ...(f.type ? { mimeType: f.type } : {}),
-        ...(retain ? { retain: true } : {}),
-        ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
-      });
-      ids.push(transferId);
-    }
-    return ids;
-  };
+  const attachmentIds = (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress'], retain = false, keepLocal = false): Promise<string[]> =>
+    uploadAttachments(
+      files,
+      (f, index) =>
+        sdk.files.send({
+          data: f,
+          fileName: f.name,
+          ...(f.type ? { mimeType: f.type } : {}),
+          ...(retain ? { retain: true } : {}),
+          ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
+        }),
+      keepLocal ? nativeRaw : null,
+    );
 
   let ensuringConversation: Promise<Conversation> | null = null;
   const chat: TarryClient['chat'] = {
@@ -462,7 +481,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
       // 메모장 files stay on the relay for the full 72 h (the sender opens them again later)
-      const transferIds = await attachmentIds(input.attachments, input.onUploadProgress, isNotes);
+      const transferIds = await attachmentIds(input.attachments, input.onUploadProgress, isNotes, !isNotes);
       if (isNotes) {
         // 메모장: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
@@ -478,6 +497,9 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
     },
     async fetchAttachment(a) {
+      // the copy kept on this PC first: the relay deletes chat files once every device has them
+      const local = typeof nativeRaw.readAttachment === 'function' ? await nativeRaw.readAttachment(a.id).catch(() => null) : null;
+      if (local) return local;
       if (!relay) throw new Error(tr('chat.downloadFailed'));
       try {
         const f = await relay.fetchFile(a.id); // no ack: the uploader is already acked, other devices ack in their own sweep

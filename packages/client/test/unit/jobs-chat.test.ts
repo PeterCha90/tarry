@@ -122,6 +122,13 @@ describe('chat api', () => {
     expect(job!.payload).toEqual({ prompt: '안녕', engine: 'codex', attachment_transfer_ids: ['t1'] });
   });
 
+  it('sendMessage also keeps the file ids on the message row', async () => {
+    const fake = fakeSupabase(echoInsert);
+    const ctx = makeCtx(fake);
+    const { message } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'conv-1', text: 'hi', attachmentTransferIds: ['t1'] });
+    expect(message.attachment_transfer_ids).toEqual(['t1']);
+  });
+
   it('rolls the message back when the job insert fails', async () => {
     const fake = fakeSupabase((call) => {
       if (call.name === 'agent_jobs') return { error: { message: 'new row violates row-level security policy: device_not_active' } };

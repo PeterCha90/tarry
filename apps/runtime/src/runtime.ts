@@ -6,7 +6,8 @@ import { catalogControl, isCatalogCommand } from './catalog/control.js';
 import { startCatalogPublisher } from './catalog/publish.js';
 import { DEFAULT_LANGUAGE, publicKeyFromSecret, type Language } from '@tarry/shared';
 import { EventHub, StateEmitter } from './agui/hub.js';
-import { ConfigError, mergeConfig, parseConfig, resolveStateDir, type RuntimeConfig } from './config.js';
+import { pruneAttachments } from './attachments.js';
+import { ConfigError, mergeConfig, parseConfig, resolveAttachmentsDir, resolveStateDir, type RuntimeConfig } from './config.js';
 import { DeviceGuard, RevokedMarker, type DeviceRow } from './device/guard.js';
 import { EngineManager } from './engines/manager.js';
 import { ControlCommandSchema, LocalHttpServer, type ControlCommand } from './http/server.js';
@@ -195,6 +196,8 @@ export class Runtime {
       catalog: this.catalog,
       fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)),
     });
+    // attachment copies older than 30 days go; failure only costs disk space
+    void pruneAttachments(resolveAttachmentsDir(c)).catch((e) => log.warn('attachment cleanup failed', errMessage(e)));
     this.stopCatalogPublisher = startCatalogPublisher({
       catalog: this.catalog,
       sb: this.sb,

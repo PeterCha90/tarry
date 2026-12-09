@@ -183,6 +183,11 @@
 .attach-chip-btn:hover:not(:disabled) { border-color: var(--c-primary); }
 .attach-chip-btn:disabled { cursor: default; }
 .attach-chip-btn.is-expired { opacity: 0.6; }
+/* image attachments: a clickable thumbnail instead of a chip; the placeholder keeps the list from jumping while it loads */
+.attach-thumb { display: inline-flex; padding: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--c-border); background: var(--c-surface-sunken); cursor: pointer; font: inherit; color: inherit; }
+.attach-thumb:hover:not(:disabled) { border-color: var(--c-primary); }
+.attach-thumb img { display: block; max-width: 240px; max-height: 240px; width: auto; height: auto; object-fit: contain; }
+.attach-thumb-loading { width: 160px; height: 160px; cursor: default; }
 /* my own files sit on the right, under my bubble */
 .msg-user .attach-list { justify-content: flex-end; }
 /* 메모장: × on the chip's corner, shown on hover or keyboard focus */

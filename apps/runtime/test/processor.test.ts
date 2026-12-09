@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -98,6 +98,7 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     confirm,
     catalog: opts.catalog ?? makeCatalog(),
     now: () => NOW,
+    attachmentWaitMs: 100,
     fetchOg: async (url) => ({ url, title: 'React 공식 문서', description: '배우기', thumbnail: null, siteName: null, ok: true }),
   });
   return { db, proc, manager, envelopes, hub, transport, memory, sessions, confirm, stateDir, engines, mcp };
@@ -892,3 +893,48 @@ describe('slash commands in chat', () => {
 });
 
 void JobFailure;
+
+describe('chat job with attachments', () => {
+  const ID = '0b6f6a52-4e0e-4a1c-9d3f-2a1f5b7c9e10';
+  const GONE = '11111111-2222-4333-8444-555555555555';
+  const place = (dir: string, id: string, name: string, body = 'x') => {
+    mkdirSync(join(dir, id), { recursive: true });
+    writeFileSync(join(dir, id, name), body);
+  };
+
+  it('hands the engine the file path and keeps history and memory text free of the block', async () => {
+    const engine = new FakeEngine('claude-code', (_i, sink) => sink.appendText('봤어요'));
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-att-'));
+    const t = await setup({ engines: [engine], config: { attachmentsDir: dir } });
+    place(dir, ID, 'receipt.png');
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이 영수증 봐줘', attachment_transfer_ids: [ID, GONE] }, { conversation: 'conv-a' }), sig);
+
+    const input = engine.calls[0]!;
+    expect(input.attachments).toEqual([expect.objectContaining({ id: ID, name: 'receipt.png', kind: 'image', path: join(dir, ID, 'receipt.png') })]);
+    expect(input.prompt).toContain('<tarry_attachments>');
+    expect(input.prompt).toContain(join(dir, ID, 'receipt.png'));
+    expect(input.prompt).toContain('받지 못한 파일 1개');
+    expect(input.prompt.indexOf('<tarry_attachments>')).toBeLessThan(input.prompt.indexOf('이 영수증 봐줘'));
+    expect(agentMsg(t.db)[0]).toMatchObject({ status: 'complete', content: '봤어요' });
+  });
+
+  it('runs the engine for files without any text, even when the text is a bare link', async () => {
+    const engine = new FakeEngine('claude-code', (_i, sink) => sink.appendText('읽었어요'));
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-att-'));
+    const t = await setup({ engines: [engine], config: { attachmentsDir: dir } });
+    place(dir, ID, 'a.txt');
+    await t.proc.handle(job(t.db, 'chat', { prompt: '', attachment_transfer_ids: [ID] }), sig);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'https://example.com/a', attachment_transfer_ids: [ID] }), sig);
+    expect(engine.calls).toHaveLength(2);
+    expect(engine.calls[0]!.prompt).toContain('a.txt');
+    expect(agentMsg(t.db).map((m) => m.status)).toEqual(['complete', 'complete']);
+  });
+
+  it('sends no attachments field when the message has none', async () => {
+    const engine = new FakeEngine('claude-code', (_i, sink) => sink.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }), sig);
+    expect(engine.calls[0]!.attachments).toBeUndefined();
+    expect(engine.calls[0]!.prompt).not.toContain('tarry_attachments');
+  });
+});

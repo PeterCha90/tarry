@@ -259,6 +259,8 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
           engine: input.engine ?? null,
           device_id: key.deviceId,
           status: 'complete',
+          // also kept on the row (not only in the job payload) so every device can show the files after the job ages out
+          ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
         })
         .select('*')
         .single();

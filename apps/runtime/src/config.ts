@@ -71,6 +71,8 @@ export const ConfigSchema = z.object({
   workspaces: z.array(z.string()).default([]),
   /** Where session ids / revoked markers live. Default `~/.tarry/runtime`. */
   stateDir: z.string().optional(),
+  /** Plain copies of chat attachments written by the PC app. Default `~/.tarry/attachments`. */
+  attachmentsDir: z.string().optional(),
   /** Skill folders and the registry live here. Default: ~/.tarry/agent. */
   agentDir: z.string().optional(),
   http: z
@@ -108,6 +110,10 @@ export function parseConfig(raw: unknown): RuntimeConfig {
 
 export function resolveStateDir(config: RuntimeConfig): string {
   return config.stateDir ?? join(homedir(), '.tarry', 'runtime');
+}
+
+export function resolveAttachmentsDir(config: RuntimeConfig): string {
+  return config.attachmentsDir ?? join(homedir(), '.tarry', 'attachments');
 }
 
 /** Deep merge for `reload_config` patches (arrays are replaced). */

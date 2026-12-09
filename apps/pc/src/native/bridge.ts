@@ -98,6 +98,13 @@ export interface NativeApi {
   saveDownload(fileName: string, bytes: Uint8Array): Promise<string>;
   /** Show a file saved by `saveDownload` selected in Finder / Explorer. */
   revealDownload(path: string): Promise<void>;
+  /**
+   * Keeps a chat attachment on this PC (`~/.tarry/attachments/<transferId>/<name>`), resolves with its path.
+   * The agent reads the file there, and the chat shows it from there once the relay has deleted its copy.
+   */
+  saveAttachment(transferId: string, fileName: string, bytes: Uint8Array): Promise<string>;
+  /** The copy `saveAttachment` kept, or null when this PC has none. */
+  readAttachment(transferId: string): Promise<{ name: string; bytes: Uint8Array } | null>;
   /** Open an https link in the system browser. */
   openExternal(url: string): Promise<void>;
   autostartEnabled(): Promise<boolean>;
@@ -183,6 +190,13 @@ export async function createTauriNative(): Promise<NativeApi> {
     saveDownload: (fileName, bytes) =>
       invoke<string>('save_download', bytes, { headers: { 'x-file-name': encodeURIComponent(fileName) } }),
     revealDownload: (path) => invoke('reveal_download', { path }),
+    saveAttachment: (transferId, fileName, bytes) =>
+      invoke<string>('attachment_save', bytes, { headers: { 'x-transfer-id': transferId, 'x-file-name': encodeURIComponent(fileName) } }),
+    readAttachment: async (transferId) => {
+      const name = await invoke<string | null>('attachment_name', { transferId });
+      if (name === null) return null;
+      return { name, bytes: new Uint8Array(await invoke<ArrayBuffer>('attachment_read', { transferId })) };
+    },
     openExternal: (url) => invoke('open_external', { url }),
     autostartEnabled: async () => (await import('@tauri-apps/plugin-autostart')).isEnabled(),
     setAutostart: async (enabled) => {
@@ -278,6 +292,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
   let pending: Uint8Array | null = null;
   let pendingGroups: string[] = [];
   let autostart = opts.autostart ?? false;
+  const attachments = new Map<string, { name: string; bytes: Uint8Array }>();
   let runtime: RuntimeSnapshot = { state: 'stopped', running: false, lastStatus: null };
   let memory: MemorySnapshot = { status: 'off', port: null, mcpUrl: null, binary: null, message: null };
   const runtimeListeners = new Set<(e: RuntimeEvent) => void>();
@@ -383,6 +398,11 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     revealDownload: async (path) => {
       opts.onReveal?.(path);
     },
+    saveAttachment: async (transferId, fileName, bytes) => {
+      attachments.set(transferId, { name: fileName, bytes });
+      return `~/.tarry/attachments/${transferId}/${fileName}`;
+    },
+    readAttachment: async (transferId) => attachments.get(transferId) ?? null,
     openExternal: async (url) => {
       opts.onOpenExternal?.(url);
     },
