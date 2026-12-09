@@ -189,6 +189,16 @@ export interface SendMessageInput {
   replyToId?: string;
 }
 
+/** One message that matched a keyword search (the user's own words in a chat or in 메모장, or the agent's). */
+export interface SearchHit {
+  messageId: string;
+  conversationId: string;
+  role: 'user' | 'agent';
+  text: string;
+  /** ISO moment the message was written. */
+  createdAt: string;
+}
+
 export interface ChatPort {
   conversations: Store<Conversation[]>;
   /** Messages are ordered oldest -> newest. */
@@ -213,6 +223,13 @@ export interface ChatPort {
    * Nothing is deleted from the relay. A note left with no text and no files disappears.
    */
   hideAttachment(messageId: string, attachment: ChatAttachment): Promise<Result>;
+  /** Messages in every conversation (and 메모장) that contain `keyword`, newest first. A blank keyword finds nothing. */
+  search(keyword: string): Promise<Result<SearchHit[]>>;
+  /**
+   * Makes sure a conversation's messages reach back to `createdAt` (ISO), so a hit older than what is loaded can be
+   * shown. Resolves once the messages are there; stays loaded for the rest of the session.
+   */
+  revealMessage(conversationId: string, createdAt: string): Promise<Result>;
 }
 
 // ---- todos & reminders -----------------------------------------------------

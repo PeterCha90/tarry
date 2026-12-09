@@ -61,6 +61,12 @@ export function useConversations() {
   return { conversations, createConversation: chat.createConversation, ensureConversation: chat.ensureConversation };
 }
 
+/** Keyword search over messages, and bringing an old hit into the loaded list. */
+export function useMessageSearch() {
+  const { chat } = usePorts();
+  return { search: chat.search, revealMessage: chat.revealMessage };
+}
+
 export function useCoreStatus() {
   const { core } = usePorts();
   const status = useStore(core.state);

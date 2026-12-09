@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports';
@@ -175,6 +175,26 @@ function ReplyQuote({ original, agentName, onPress }: { original: ChatMessage | 
   );
 }
 
+/** How long the tint of a message found by search stays (fade in, hold, fade out). */
+export const HIGHLIGHT_MS = 1600;
+
+/**
+ * A tint over the row of a message the user just came to from the search. Opacity only, on the UI thread; with
+ * reduced motion it is a plain tint that is removed when the time is up. Mounted only while it should show.
+ */
+function SearchFlash() {
+  const t = useTheme();
+  const reduced = useReducedMotion();
+  const o = useSharedValue(reduced ? 0.22 : 0);
+  useEffect(() => {
+    o.value = reduced
+      ? withDelay(HIGHLIGHT_MS, withTiming(0, { duration: 0 }))
+      : withSequence(withTiming(0.28, { duration: 160 }), withDelay(HIGHLIGHT_MS - 160 - 480, withTiming(0.28, { duration: 0 })), withTiming(0, { duration: 480 }));
+  }, [o, reduced]);
+  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Animated.View testID="search-highlight" pointerEvents="none" style={[styles.flash, { backgroundColor: t.colors.primary, borderRadius: t.radius.lg }, style]} />;
+}
+
 export const MessageBubble = memo(function MessageBubble({
   message,
   agent,
@@ -184,6 +204,7 @@ export const MessageBubble = memo(function MessageBubble({
   onAgentMenu,
   replyOriginal,
   onQuotePress,
+  highlighted = false,
 }: {
   message: ChatMessage;
   agent: AgentIdentity;
@@ -196,6 +217,8 @@ export const MessageBubble = memo(function MessageBubble({
   /** For a user message that comments on another: that message, when it is loaded. */
   replyOriginal?: ChatMessage | undefined;
   onQuotePress?: (id: string) => void;
+  /** Tint this message for a moment: it is the one the search brought the user to. */
+  highlighted?: boolean;
 }) {
   const t = useTheme();
   const tr = useTr();
@@ -231,6 +254,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   return (
     <Animated.View entering={FadeInDown.duration(220)} style={[styles.row, mine ? styles.rowMine : styles.rowAgent]}>
+      {highlighted ? <SearchFlash /> : null}
       <View style={{ maxWidth: `${BUBBLE_MAX * 100}%`, alignItems: mine ? 'flex-end' : 'flex-start' }}>
         {!mine ? (
           <AppText variant="caption" tone="muted" weight="semibold" style={{ marginBottom: 3, marginLeft: 4 }}>
@@ -325,6 +349,7 @@ export const MessageBubble = memo(function MessageBubble({
 const BUBBLE_MAX = 0.82;
 
 const styles = StyleSheet.create({
+  flash: { position: 'absolute', left: 8, right: 8, top: -3, bottom: -3 },
   row: { flexDirection: 'row', paddingHorizontal: 16, marginVertical: 5 },
   rowMine: { justifyContent: 'flex-end' },
   rowAgent: { justifyContent: 'flex-start' },
