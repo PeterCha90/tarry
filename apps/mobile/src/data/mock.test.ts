@@ -233,3 +233,61 @@ describe('mock adapter: calendar', () => {
     expect(good.value.plan?.remainingText).toBe('30분 뒤 시작해요');
   });
 });
+
+describe('mock adapter: storage (저장소)', () => {
+  const snap = (p: ReturnType<typeof make>['ports']) => p.storage.state.getSnapshot();
+
+  it('is seeded with nested folders and image and document files', () => {
+    const { ports } = make();
+    const { folders, files } = snap(ports);
+    const byName = (n: string) => folders.find((f) => f.name === n)!;
+    expect(byName('영수증').parent_id).toBe(byName('문서').id);
+    expect(byName('2026').parent_id).toBe(byName('영수증').id);
+    expect(files.some((f) => f.mime_type?.startsWith('image/'))).toBe(true);
+    expect(files.some((f) => f.mime_type === 'application/pdf')).toBe(true);
+    expect(snap(make({ seed: false }).ports).folders).toEqual([]);
+  });
+
+  it('creates, renames and refuses duplicate or too deep folders', async () => {
+    const { ports } = make();
+    const docs = snap(ports).folders.find((f) => f.name === '문서')!;
+    const year = snap(ports).folders.find((f) => f.name === '2026')!;
+    const made = await ports.storage.createFolder('  계약서 ', docs.id);
+    expect(made.ok && made.value.name).toBe('계약서');
+    expect((await ports.storage.createFolder('계약서', docs.id)).ok).toBe(false);
+    // the same name is fine under another parent
+    expect((await ports.storage.createFolder('계약서', null)).ok).toBe(true);
+    const deep = await ports.storage.createFolder('4단계', year.id);
+    expect(deep.ok).toBe(false);
+    expect((await ports.storage.createFolder('   ', null)).ok).toBe(false);
+    expect((await ports.storage.renameFolder(docs.id, '여행')).ok).toBe(false);
+    expect((await ports.storage.renameFolder(docs.id, '서류')).ok).toBe(true);
+    expect(snap(ports).folders.find((f) => f.id === docs.id)?.name).toBe('서류');
+  });
+
+  it('uploads into a folder, moves, renames and deletes files', async () => {
+    const { ports } = make();
+    const travel = snap(ports).folders.find((f) => f.name === '여행')!;
+    const up = await ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 99, kind: 'image' }, travel.id);
+    if (!up.ok) throw new Error('expected ok');
+    expect(up.value).toMatchObject({ file_name: 'a.png', folder_id: travel.id, size: 99, mime_type: 'image/png' });
+    expect(snap(ports).files[0]?.id).toBe(up.value.id);
+    await ports.storage.moveFile(up.value.id, null);
+    expect(snap(ports).files.find((f) => f.id === up.value.id)?.folder_id).toBeNull();
+    expect((await ports.storage.renameFile(up.value.id, '')).ok).toBe(false);
+    await ports.storage.renameFile(up.value.id, 'b.png');
+    expect(snap(ports).files.find((f) => f.id === up.value.id)?.file_name).toBe('b.png');
+    await ports.storage.deleteFile(up.value.id);
+    expect(snap(ports).files.some((f) => f.id === up.value.id)).toBe(false);
+  });
+
+  it('deleting a folder removes its subfolders and moves their files to the top', async () => {
+    const { ports } = make();
+    const docs = snap(ports).folders.find((f) => f.name === '문서')!;
+    await ports.storage.deleteFolder(docs.id);
+    expect(snap(ports).folders.map((f) => f.name)).toEqual(['여행']);
+    const moved = snap(ports).files.filter((f) => ['이력서.docx', '12월 영수증.pdf', '카페 영수증.png'].includes(f.file_name));
+    expect(moved).toHaveLength(3);
+    expect(moved.every((f) => f.folder_id === null)).toBe(true);
+  });
+});

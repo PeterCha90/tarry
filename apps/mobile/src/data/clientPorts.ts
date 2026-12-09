@@ -20,6 +20,8 @@ import {
   MemoryStatusSchema,
   type AgentJob,
   type Bookmark,
+  type StorageFile,
+  type StorageFolder,
   type CalendarEvent,
   type GoogleCalendar,
   type Conversation,
@@ -38,7 +40,7 @@ import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
 import { createOAuthReturn } from './oauthReturn';
 import { currentPlatform } from '@/native/pairing';
-import { readLocalFile } from '@/native/fileTransfer';
+import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
 import { presetOnlyAgent } from './agentProfile';
 import { createSupportPort } from './supportPort';
 import * as iap from '@/native/iap';
@@ -46,6 +48,7 @@ import {
   summarizePlan,
   type AuthState,
   type BookmarksState,
+  type StorageState,
   type CalendarState,
   type ChatAttachment,
   type ChatMessage,
@@ -168,6 +171,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   const todoCatsQ = queryStore(qc, { queryKey: qk.todoCategories, queryFn: () => client.todos.listCategories() });
   const bookmarksQ = queryStore<Bookmark[]>(qc, { queryKey: qk.bookmarkList, queryFn: () => client.bookmarks.list() });
   const bookmarkCatsQ = queryStore(qc, { queryKey: qk.bookmarkCategories, queryFn: () => client.bookmarks.listCategories() });
+  // realtime changes to storage_folders / storage_files invalidate qk.storage (see keys.ts), so both refetch on their own
+  const storageFoldersQ = queryStore<StorageFolder[]>(qc, { queryKey: qk.storageFolders, queryFn: () => client.storage.listFolders() });
+  const storageFilesQ = queryStore<StorageFile[]>(qc, { queryKey: qk.storageFiles, queryFn: () => client.storage.listFiles() });
   /** Conversation list with the account's 메모장 (notes) always present and first; it is created on first load. */
   const loadConversations = async (): Promise<Conversation[]> => {
     const list = await client.chat.listConversations();
@@ -859,6 +865,60 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.bookmarks.renameCategory(id, name);
           await qc.invalidateQueries({ queryKey: qk.bookmarks });
+        }),
+    },
+
+    storage: {
+      state: derive<StorageState>([storageFoldersQ, storageFilesQ], ([fo, fi]) => {
+        const folders = fo as Snap<StorageFolder[]>;
+        const files = fi as Snap<StorageFile[]>;
+        return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]) };
+      }),
+      createFolder: (name, parentId) =>
+        attempt(async () => {
+          const f = await client.storage.createFolder(name, parentId);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return f;
+        }),
+      renameFolder: (id, name) =>
+        attempt(async () => {
+          await client.storage.renameFolder(id, name);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      deleteFolder: (id) =>
+        attempt(async () => {
+          await client.storage.deleteFolder(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      upload: (file, folderId) =>
+        attempt(async () => {
+          const bytes = await readLocalFile(file.uri);
+          // retain: the relay keeps the blob for the full 72 hours even after another device has fetched it
+          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true });
+          // the relay never sends a device its own upload back: keep a copy where openers and thumbnails look
+          try {
+            writeReceivedFile(transferId, file.name, bytes);
+          } catch {
+            // the upload itself worked; only opening it here after 72 hours is affected
+          }
+          const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
+        }),
+      moveFile: (id, folderId) =>
+        attempt(async () => {
+          await client.storage.moveFile(id, folderId);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      renameFile: (id, fileName) =>
+        attempt(async () => {
+          await client.storage.renameFile(id, fileName);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      deleteFile: (id) =>
+        attempt(async () => {
+          await client.storage.deleteFile(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
         }),
     },
 

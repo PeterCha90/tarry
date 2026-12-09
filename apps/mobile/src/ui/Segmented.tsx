@@ -20,7 +20,7 @@ export interface SegmentedItem<T extends string> {
  * The light pill slides under the picked choice. Its position is a share of its own width, so nothing has to be
  * measured and the first frame is already right. With reduced motion the pill jumps instead of sliding.
  */
-export function Segmented<T extends string>({ items, value, onChange, label }: { items: readonly SegmentedItem<T>[]; value: T; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ items, value, onChange, label, kind = 'radio' }: { items: readonly SegmentedItem<T>[]; value: T; onChange: (v: T) => void; label: string; /** `tab` when the choices switch between views (a tab bar), `radio` when they set a value. */ kind?: 'radio' | 'tab' }) {
   const t = useTheme();
   const reduced = useReducedMotion();
   const index = Math.max(0, items.findIndex((i) => i.id === value));
@@ -33,7 +33,7 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
   const pill = useAnimatedStyle(() => ({ transform: [{ translateX: `${at.value * 100}%` }] }));
 
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.track, { backgroundColor: t.colors.surfaceSunken, borderRadius: t.radius.md }]}>
+    <View accessibilityRole={kind === 'tab' ? 'tablist' : 'radiogroup'} accessibilityLabel={label} style={[styles.track, { backgroundColor: t.colors.surfaceSunken, borderRadius: t.radius.md }]}>
       <View style={styles.row}>
         <Animated.View
           pointerEvents="none"
@@ -49,9 +49,9 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
             <Pressable
               key={item.id}
               testID={item.testID}
-              accessibilityRole="radio"
+              accessibilityRole={kind}
               accessibilityLabel={item.label}
-              accessibilityState={{ checked: picked }}
+              accessibilityState={kind === 'tab' ? { selected: picked } : { checked: picked }}
               // the row is 38pt tall inside a 44pt track: the slop makes every choice a full 44pt target
               hitSlop={{ top: INSET, bottom: INSET }}
               onPress={() => {

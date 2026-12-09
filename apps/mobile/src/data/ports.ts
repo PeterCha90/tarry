@@ -27,6 +27,8 @@ import type {
   MessageStatus,
   PlannedReminder,
   Profile,
+  StorageFile,
+  StorageFolder,
   ReminderPlan,
   Subscription,
   Todo,
@@ -296,6 +298,30 @@ export interface BookmarksPort {
   renameCategory(id: string, name: string): Promise<Result>;
 }
 
+// ---- storage (저장소 tab of 메모장) ------------------------------------------------
+
+export interface StorageState {
+  loading: boolean;
+  /** Every folder, flat; `parent_id` null = top level. */
+  folders: StorageFolder[];
+  /** Every file, newest first. */
+  files: StorageFile[];
+}
+
+export interface StoragePort {
+  state: Store<StorageState>;
+  /** `parentId` null = top level. Rejects a duplicate name in the same folder and anything deeper than 3 levels. */
+  createFolder(name: string, parentId: string | null): Promise<Result<StorageFolder>>;
+  renameFolder(id: string, name: string): Promise<Result>;
+  /** Subfolders go too; files inside move to the top level. */
+  deleteFolder(id: string): Promise<Result>;
+  /** Sends the file to the relay (kept 72 hours, like notes) and files it under `folderId` (null = top level). */
+  upload(file: OutgoingAttachment, folderId: string | null): Promise<Result<StorageFile>>;
+  moveFile(id: string, folderId: string | null): Promise<Result>;
+  renameFile(id: string, fileName: string): Promise<Result>;
+  deleteFile(id: string): Promise<Result>;
+}
+
 // ---- calendar --------------------------------------------------------------
 
 export interface CalendarState {
@@ -426,6 +452,7 @@ export interface TarryPorts {
   todos: TodosPort;
   reminders: RemindersPort;
   bookmarks: BookmarksPort;
+  storage: StoragePort;
   calendar: CalendarPort;
   memory: MemoryPort;
   profile: ProfilePort;

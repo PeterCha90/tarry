@@ -20,6 +20,8 @@ import { useSteadyActivity } from '@/features/chat/useSteadyActivity';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
+import { Segmented } from '@/ui/Segmented';
+import { StorageView } from '@/features/storage/StorageView';
 
 /** How far (in points) the list must be scrolled up before the jump-to-latest button appears. */
 const JUMP_THRESHOLD = 300;
@@ -63,6 +65,10 @@ function ChatView({ conversationId }: { conversationId: string }) {
   // Inverted list: newest first.
   const data = useMemo(() => [...chat.messages].reverse(), [chat.messages]);
   const offline = !core.online && !isNotes;
+  // 메모장 only: the memo view (this screen as it always was) or the file drawer. Memo each time the screen opens.
+  const [notesTab, setNotesTab] = useState<'memo' | 'storage'>('memo');
+  const showStorage = isNotes && notesTab === 'storage';
+  useEffect(() => setNotesTab('memo'), [conversationId]);
 
   // The list is inverted, so offset 0 is the newest message. State changes only when the threshold is crossed,
   // so scrolling does not re-render the screen on every frame.
@@ -126,6 +132,25 @@ function ChatView({ conversationId }: { conversationId: string }) {
         <IconButton name="albums-outline" label={tr('chat.conversations')} onPress={() => router.push('/conversations')} testID="conversations-button" />
       </View>
 
+      {isNotes ? (
+        <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm }}>
+          <Segmented
+            kind="tab"
+            label={tr('storage.tabsLabel')}
+            value={notesTab}
+            onChange={setNotesTab}
+            items={[
+              { id: 'memo', label: tr('storage.tabMemo'), testID: 'notes-tab-memo' },
+              { id: 'storage', label: tr('storage.tabStorage'), testID: 'notes-tab-storage' },
+            ]}
+          />
+        </View>
+      ) : null}
+
+      {showStorage ? (
+        <StorageView conversationId={conversationId} />
+      ) : (
+      <>
       {offline ? (
         <View style={{ paddingHorizontal: t.spacing.lg, paddingTop: AGENT_FULL / 2 + AGENT_DROP + t.spacing.xs, paddingBottom: t.spacing.sm }}>
           <Banner
@@ -195,6 +220,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
           if (!res.ok) toast.show({ message: res.error, tone: 'danger' });
         }}
       />
+      </>
+      )}
       {editing.element}
     </View>
     </GestureDetector>
