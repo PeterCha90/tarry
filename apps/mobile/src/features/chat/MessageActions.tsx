@@ -12,6 +12,11 @@ export function canEditMessage(m: ChatMessage): boolean {
   return m.role === 'user' && m.content.trim().length > 0 && m.status !== 'error' && m.delivery !== 'failed' && !m.id.startsWith('local:');
 }
 
+/** An agent bubble that can be commented on (댓글): finished, with text, not an error. */
+export function canReplyTo(m: ChatMessage): boolean {
+  return m.role === 'agent' && m.status === 'complete' && m.content.trim().length > 0 && !m.id.startsWith('local:');
+}
+
 /** A file of the user's own message that can be deleted (sent, not still uploading). */
 export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean {
   return m.role === 'user' && !m.id.startsWith('local:') && a.transfer !== 'uploading';
@@ -23,7 +28,8 @@ export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean 
 export function useMessageEditing(
   editMessage: (id: string, text: string) => Promise<Result>,
   deleteAttachment?: (messageId: string, attachmentId: string) => Promise<Result>,
-): { onEdit: (m: ChatMessage) => void; onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void; element: ReactNode } {
+  onReply?: (m: ChatMessage) => void,
+): { onEdit: (m: ChatMessage) => void; onAgentMenu?: (m: ChatMessage) => void; onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void; element: ReactNode } {
   const toast = useToast();
   const tr = useTr();
   const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
@@ -76,7 +82,18 @@ export function useMessageEditing(
   const element = (
     <>
       <Sheet visible={menuFor !== null} onClose={() => setMenuFor(null)} testID="message-menu">
-        {menuFor ? <ListRow icon="create-outline" title={tr('chat.edit')} onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
+        {menuFor && menuFor.role === 'user' ? <ListRow icon="create-outline" title={tr('chat.edit')} onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
+        {menuFor && menuFor.role !== 'user' && onReply ? (
+          <ListRow
+            icon="chatbubble-outline"
+            title={tr('chat.replyAction')}
+            onPress={() => {
+              setMenuFor(null);
+              onReply(menuFor);
+            }}
+            testID="message-menu-reply"
+          />
+        ) : null}
       </Sheet>
       <Sheet visible={fileMenu !== null} onClose={() => setFileMenu(null)} title={fileMenu?.attachment.name} testID="file-menu">
         <AppText variant="caption" tone="muted" style={{ marginBottom: 8 }}>
@@ -113,6 +130,14 @@ export function useMessageEditing(
       haptic.medium();
       setMenuFor(m);
     },
+    ...(onReply
+      ? {
+          onAgentMenu: (m: ChatMessage) => {
+            haptic.medium();
+            setMenuFor(m);
+          },
+        }
+      : {}),
     ...(deleteAttachment
       ? {
           onFileMenu: (m: ChatMessage, a: ChatAttachment) => {

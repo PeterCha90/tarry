@@ -45,7 +45,7 @@ export function useChat(conversationId: string) {
     streaming,
     online: status.online,
     queueLength: status.queueLength,
-    send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[] }) =>
+    send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[]; replyToId?: string }) =>
       chat.send({ conversationId, text, ...extra }),
     deleteConversation: () => chat.deleteConversation(conversationId),
     editMessage: (id: string, text: string) => chat.editMessage(id, text),
