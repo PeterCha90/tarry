@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StorageFolder } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
@@ -5,6 +6,8 @@ import { MenuButton, type MenuItem } from '../../components/Menu';
 import { useToast } from '../../components/ui';
 import { isThumbImage, useAttachmentDownload, useLocalEntry } from '../../lib/attachmentLocal';
 import { formatBytes, formatDate } from '../../lib/format';
+import { FilePreview } from './FilePreview';
+import { previewKind } from './previewKind';
 import type { FileItem } from './storageLogic';
 
 /** Drop-target handlers of a folder tile or a breadcrumb part (built by StorageView). */
@@ -37,12 +40,15 @@ export function FolderTile({ folder, count, onOpen, menu, drop, over }: { folder
 
 /**
  * A file: image thumbnail when this PC (or the relay) still has the bytes, a file icon otherwise.
- * Clicking opens it like a chat attachment: save to Downloads and reveal.
+ * Clicking shows a picture, PDF, Markdown or text file in place first; anything else is saved to Downloads and
+ * revealed, like a chat attachment. `menu` gets `download` only for files that open as a preview.
  */
-export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?: (open: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean }) {
+export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?: (open: () => void, download?: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { busy, download } = useAttachmentDownload();
+  const [previewing, setPreviewing] = useState(false);
+  const kind = previewKind(item.name, item.mime);
   const { ref } = item;
   const expMs = ref.expiresAt ? Date.parse(ref.expiresAt) : NaN;
   const relayExpired = Number.isFinite(expMs) && expMs <= Date.now();
@@ -50,7 +56,7 @@ export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?
   const { entry } = useLocalEntry(ref, relayExpired, true);
   // the copy this PC kept still opens after the relay's 72 hours
   const expired = relayExpired && !entry?.local;
-  const open = () => {
+  const save = () => {
     if (busy) return;
     if (expired) {
       toast.show(t('chat.fileGone'), 'danger');
@@ -58,6 +64,8 @@ export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?
     }
     void download(ref);
   };
+  // nothing to look at once the bytes are gone: the click says so, like a download would
+  const open = () => (kind && !expired ? setPreviewing(true) : save());
   return (
     <li className={`storage-tile${dragging ? ' is-dragging' : ''}`} draggable={drag ? true : undefined} {...drag}>
       <button type="button" className={`storage-main${expired ? ' is-expired' : ''}`} aria-label={t('storage.openFile', { name: item.name })} aria-busy={busy || undefined} onClick={open}>
@@ -69,7 +77,8 @@ export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?
           {expired ? t('chat.fileExpired') : formatBytes(item.size)} · {formatDate(new Date(item.createdAt), false)}
         </span>
       </button>
-      {menu && <MenuButton className="storage-more" label={t('storage.fileMenu', { name: item.name })} items={menu(open)} />}
+      {menu && <MenuButton className="storage-more" label={t('storage.fileMenu', { name: item.name })} items={menu(open, kind ? save : undefined)} />}
+      {previewing && kind && <FilePreview name={item.name} mime={item.mime} file={ref} kind={kind} downloading={busy} onDownload={save} onClose={() => setPreviewing(false)} />}
     </li>
   );
 }

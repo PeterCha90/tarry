@@ -20,3 +20,5 @@ supabase/.branches/
 supabase/.temp/
 
 .claude/worktrees/
+# pdf.js data files copied from node_modules (apps/pc/scripts/pdfjs-assets.mjs)
+apps/pc/public/pdfjs/

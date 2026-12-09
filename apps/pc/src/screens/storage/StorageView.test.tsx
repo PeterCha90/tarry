@@ -134,14 +134,16 @@ describe('저장소 content', () => {
     expect(tile('계약서 초안.pdf').querySelector('img')).toBeNull();
   });
 
-  it('opening a file saves it to Downloads and reveals it; an expired file says so and fetches nothing', async () => {
+  it('opening a file the app cannot show saves it to Downloads and reveals it; an expired file says so and fetches nothing', async () => {
     const onDownload = vi.fn();
     const onReveal = vi.fn();
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    await client.storage.upload(new File(['zip'], '자료.zip', { type: 'application/zip' }), null);
     const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
     const { user } = await openStorage({ client, native: createBrowserNative({ onDownload, onReveal }) });
-    await user.click(screen.getByRole('button', { name: '계약서 초안.pdf 열기' }));
-    await waitFor(() => expect(onDownload).toHaveBeenCalledWith('계약서 초안.pdf', expect.anything()));
+    await user.click(screen.getByRole('button', { name: '자료.zip 열기' }));
+    await waitFor(() => expect(onDownload).toHaveBeenCalledWith('자료.zip', expect.anything()));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(onReveal).toHaveBeenCalled());
     fetchAttachment.mockClear();
     await enter(user, '여행', '도쿄 2026');
@@ -421,7 +423,7 @@ describe('메모에 올린 파일 → 폴더로 이동', () => {
     await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
     expect(screen.getByText('메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeInTheDocument();
     await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['열기', '폴더로 이동', '삭제']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['열기', '다운로드', '폴더로 이동', '삭제']);
   });
 
   it('deleting a memo item asks first, then takes the file out of its note as well', async () => {

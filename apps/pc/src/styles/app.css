@@ -872,6 +872,21 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-tile > .storage-more .icon-btn { width: 28px; height: 28px; background: var(--c-surface); border: 1px solid var(--c-border); box-shadow: var(--shadow-sm); }
 .storage-tile:hover > .storage-more, .storage-tile:focus-within > .storage-more, .storage-tile > .storage-more[data-open] { opacity: 1; }
 @media (hover: none) { .storage-tile > .storage-more { opacity: 1; } }
+/* file preview (FilePreview.tsx): one scrolling stage inside the dialog, so its title and Download stay put */
+.preview-stage, .preview-pdf { flex: 1 1 auto; min-height: 0; overflow: auto; border-radius: 12px; background: var(--c-surface-sunken); }
+/* text sits on the plain surface so code blocks and quotes inside it still stand out */
+.preview-stage { padding: 16px 18px; background: var(--c-surface); border: 1px solid var(--c-border); }
+.preview-stage:focus-visible, .preview-pdf:focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: 2px; }
+.preview-text { margin: 0; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview-md { max-width: 72ch; }
+.preview-image { display: grid; place-items: center; padding: 12px; background: var(--c-surface-sunken); border: 0; }
+.preview-image img { display: block; max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; border-radius: 6px; }
+.preview-pdf { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; min-height: 240px; }
+.preview-pdf-page { flex: none; background: #fff; box-shadow: var(--shadow-sm); }
+.preview-pdf-page canvas { display: block; width: 100%; height: 100%; }
+.preview-wait { display: grid; place-items: center; min-height: 220px; color: var(--c-text-muted); }
+.preview-error { margin: 0; padding: 40px 12px; text-align: center; color: var(--c-text-muted); }
+.preview-note { margin: 12px 0 0; font-size: 12px; text-align: center; }
 .menu { position: relative; display: inline-flex; }
 /* drawn on the body at a place worked out from its button (Menu.tsx), so no list or panel can cut it off */
 .menu-list { position: fixed; z-index: 30; min-width: 168px; list-style: none; margin: 0; padding: 4px; background: var(--c-surface-raised, var(--c-surface)); border: 1px solid var(--c-border-strong); border-radius: 12px; box-shadow: var(--shadow-md); }
