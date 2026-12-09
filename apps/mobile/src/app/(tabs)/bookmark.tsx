@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { rowReflow } from '@/ui/motion';
 import type { Bookmark } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useBookmarks } from '@/data/hooks';
@@ -110,7 +111,7 @@ export default function BookmarkTab() {
           />
         }
         renderItem={({ item }) => (
-          <Animated.View entering={FadeIn.duration(200)} layout={LinearTransition.springify().damping(22)}>
+          <Animated.View entering={FadeIn.duration(200)} layout={rowReflow()}>
             <PressableScale
               testID={`bookmark-${item.id}`}
               accessibilityRole="link"

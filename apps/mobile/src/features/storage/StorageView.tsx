@@ -1,0 +1,509 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, BackHandler, FlatList, StyleSheet, View } from 'react-native';
+import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import type { StorageFile, StorageFolder } from '@tarry/shared';
+import { useTr } from '@/i18n';
+import { useChat, useStorage } from '@/data/hooks';
+import type { ChatAttachment, OutgoingAttachment, Result } from '@/data/ports';
+import { formatDateShort } from '@/lib/format';
+import { pickDocument, pickImage, takePhoto, formatBytes } from '@/native/filePicker';
+import { listReceivedFiles } from '@/native/fileTransfer';
+import { haptic } from '@/native/haptics';
+import { attachmentIcon, useOpenAttachment } from '@/native/openAttachment';
+import { useTheme } from '@/theme';
+import { AppText, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
+import { Sheet } from '@/ui/Sheet';
+import { useToast } from '@/ui/Toast';
+import { NameSheet } from './NameSheet';
+import { StorageRow } from './StorageRow';
+import { MEMO_FILES_ID, childFolders, filesIn, folderPath, folderTree, itemCount, memoAttachments, transferPrefix, type MemoFile, type Place } from './storageTree';
+import { canDeleteAttachment } from '@/features/chat/MessageActions';
+
+type Overlay =
+  | { kind: 'add' }
+  | { kind: 'newFolder' }
+  | { kind: 'fileMenu'; file: StorageFile }
+  | { kind: 'folderMenu'; folder: StorageFolder }
+  | { kind: 'renameFile'; file: StorageFile }
+  | { kind: 'renameFolder'; folder: StorageFolder }
+  | { kind: 'move'; file: StorageFile }
+  | { kind: 'memoMenu'; item: MemoFile }
+  | { kind: 'memoMove'; item: MemoFile };
+
+type Row =
+  | { key: string; type: 'pending'; name: string; size: number | null }
+  | { key: string; type: 'memoFolder'; count: number }
+  | { key: string; type: 'folder'; folder: StorageFolder; count: number }
+  | { key: string; type: 'file'; file: StorageFile }
+  | { key: string; type: 'memoFile'; item: MemoFile };
+
+interface Pending {
+  id: number;
+  name: string;
+  size: number | null;
+  folderId: string | null;
+}
+
+let pendingSeq = 0;
+
+/** Copies already on this phone, by the first 8 characters of their transfer id. Read once per list change. */
+function useLocalCopies(dep: unknown): ReadonlyMap<string, string> {
+  return useMemo(() => {
+    const map = new Map<string, string>();
+    try {
+      for (const f of listReceivedFiles()) {
+        const m = /\/([0-9a-f]{8})-[^/]*$/.exec(f.uri);
+        if (m?.[1]) map.set(m[1], f.uri);
+      }
+    } catch {
+      // no readable folder (or no file system, as in sample mode): file-type icons are shown instead
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dep]);
+}
+
+/**
+ * 저장소: the file drawer of the 메모장. Folders (3 levels) and files in one scrolling list, plus the built-in
+ * folder with memo attachments that are not filed yet (open, move or delete; deleting takes the file out of its note). Bytes are never stored in the cloud; a row only names a
+ * relay transfer, and the phone keeps its own copy.
+ */
+export function StorageView({ conversationId, active = true }: { conversationId: string; active?: boolean }) {
+  const t = useTheme();
+  const tr = useTr();
+  const toast = useToast();
+  const storage = useStorage();
+  const { messages, deleteAttachment } = useChat(conversationId);
+  const open = useOpenAttachment();
+  const { folders, files } = storage;
+
+  const [place, setPlace] = useState<Place>(null);
+  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
+
+  const memoFiles = useMemo(() => memoAttachments(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
+  const inMemo = place === MEMO_FILES_ID;
+  const copies = useLocalCopies(files);
+
+  // a folder that vanished (deleted on another device) leaves the user at the top
+  useEffect(() => {
+    if (place !== null && !inMemo && !storage.loading && !folders.some((f) => f.id === place)) setPlace(null);
+  }, [place, inMemo, folders, storage.loading]);
+
+  // moving the last file out of the built-in folder hides it, so leave it rather than sit in a vanished place
+  useEffect(() => {
+    if (inMemo && memoFiles.length === 0) setPlace(null);
+  }, [inMemo, memoFiles.length]);
+
+  const path = useMemo(() => (inMemo ? [] : folderPath(folders, place)), [folders, place, inMemo]);
+  const goUp = useCallback(() => setPlace(inMemo ? null : (path[path.length - 1]?.parent_id ?? null)), [inMemo, path]);
+
+  // the hardware back button leaves a folder before it leaves the screen
+  useEffect(() => {
+    if (!active || place === null) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      goUp();
+      return true;
+    });
+    return () => sub.remove();
+  }, [active, place, goUp]);
+
+  const depth = inMemo ? 0 : storageFolderDepth(folders, place);
+  const atMaxDepth = depth >= STORAGE_MAX_DEPTH;
+
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = [];
+    if (inMemo) {
+      for (const item of memoFiles) out.push({ key: `m:${item.attachment.id}`, type: 'memoFile', item });
+      return out;
+    }
+    for (const p of pending) if (p.folderId === place) out.push({ key: `p:${p.id}`, type: 'pending', name: p.name, size: p.size });
+    if (place === null && memoFiles.length > 0) out.push({ key: MEMO_FILES_ID, type: 'memoFolder', count: memoFiles.length });
+    for (const folder of childFolders(folders, place)) out.push({ key: folder.id, type: 'folder', folder, count: itemCount(folders, files, folder.id) });
+    for (const file of filesIn(files, place)) out.push({ key: file.id, type: 'file', file });
+    return out;
+  }, [inMemo, memoFiles, pending, folders, files, place]);
+  // the built-in folder and uploads in progress do not make storage "not empty"
+  const hasContent = rows.some((r) => r.type === 'folder' || r.type === 'file' || r.type === 'memoFile' || r.type === 'pending');
+
+  // ---- results ----------------------------------------------------------------------------------------------------
+
+  /** Commit feedback: one light tap on success, the message on failure. Returns whether it worked. */
+  const settle = (res: Result<unknown>): boolean => {
+    if (res.ok) {
+      haptic.light();
+      return true;
+    }
+    toast.show({ message: res.error, tone: 'danger' });
+    return false;
+  };
+
+  // ---- opening ----------------------------------------------------------------------------------------------------
+
+  const toAttachment = (file: StorageFile): ChatAttachment => ({
+    id: file.transfer_id,
+    name: file.file_name,
+    mimeType: file.mime_type,
+    size: file.size,
+    kind: file.mime_type?.startsWith('image/') ? 'image' : 'file',
+    uri: null,
+    transfer: 'ready',
+  });
+  // useOpenAttachment looks for a copy on this phone itself; null (sample data, no relay) means nothing can be opened
+  const openAttachment = (a: ChatAttachment) => {
+    if (open) void open(a);
+  };
+
+  // ---- adding -----------------------------------------------------------------------------------------------------
+
+  const startUpload = async (file: OutgoingAttachment) => {
+    const id = ++pendingSeq;
+    setPending((l) => [...l, { id, name: file.name, size: file.size, folderId: place }]);
+    const res = await storage.upload(file, place);
+    setPending((l) => l.filter((p) => p.id !== id));
+    settle(res);
+  };
+
+  const pick = async (fn: typeof pickImage) => {
+    setOverlay(null);
+    // Let the sheet close before the system picker presents (iOS modal stacking).
+    await new Promise((r) => setTimeout(r, 260));
+    const res = await fn();
+    if (!res.ok) return toast.show({ message: res.error, tone: 'warning' });
+    if (res.value) void startUpload(res.value);
+  };
+
+  // ---- file and folder actions ------------------------------------------------------------------------------------
+
+  const afterAction = async (res: Promise<Result<unknown>>) => {
+    settle(await res);
+  };
+
+  const moveTo = async (file: StorageFile, folderId: string | null) => {
+    setOverlay(null);
+    if (file.folder_id === folderId) return;
+    if (settle(await storage.moveFile(file.id, folderId))) toast.show({ message: tr('storage.movedToast', { name: file.file_name }), tone: 'success' });
+  };
+
+  const moveMemoTo = async (item: MemoFile, folderId: string | null) => {
+    setOverlay(null);
+    const a = item.attachment;
+    // size or type may be unknown for an attachment; the storage row then simply shows less
+    const res = await storage.addExisting({ transferId: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }, folderId);
+    if (settle(res)) toast.show({ message: tr('storage.movedToast', { name: a.name }), tone: 'success' });
+  };
+
+  /** A memo file has no storage entry: deleting it takes the file out of its note (and off the relay), like in the memo tab. */
+  const confirmDeleteMemo = (item: MemoFile) => {
+    setOverlay(null);
+    Alert.alert(tr('storage.deleteMemoFileTitle'), tr('storage.deleteMemoFileBody'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      {
+        text: tr('common.delete'),
+        style: 'destructive',
+        onPress: () =>
+          void deleteAttachment(item.message.id, item.attachment.id).then((res) => {
+            if (settle(res)) toast.show({ message: tr('storage.deletedToast', { name: item.attachment.name }), tone: 'success' });
+          }),
+      },
+    ]);
+  };
+
+  const confirmDeleteFile = (file: StorageFile) => {
+    setOverlay(null);
+    Alert.alert(tr('storage.deleteFileTitle'), tr('storage.deleteFileBody'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('common.delete'), style: 'destructive', onPress: () => void afterAction(storage.deleteFile(file.id)) },
+    ]);
+  };
+
+  const confirmDeleteFolder = (folder: StorageFolder) => {
+    setOverlay(null);
+    Alert.alert(tr('storage.deleteFolderTitle', { name: folder.name }), tr('storage.deleteFolderBody'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('common.delete'), style: 'destructive', onPress: () => void afterAction(storage.deleteFolder(folder.id)) },
+    ]);
+  };
+
+  // ---- rendering --------------------------------------------------------------------------------------------------
+
+  const countLabel = (n: number) => tr(n === 1 ? 'storage.itemCountOne' : 'storage.itemCount', { count: n });
+  const fileMeta = (size: number | null, at: string) => [size == null ? '' : formatBytes(size), formatDateShort(at)].filter(Boolean).join(' · ');
+  const thumbOf = (transferId: string, mime: string | null, name: string, known?: string | null) =>
+    attachmentIcon(mime, name) === 'image-outline' ? (known ?? copies.get(transferPrefix(transferId)) ?? null) : null;
+
+  const renderRow = ({ item }: { item: Row }) => {
+    switch (item.type) {
+      case 'pending':
+        return <StorageRow icon="cloud-upload-outline" busy title={item.name} subtitle={tr('storage.uploading')} testID="storage-pending" />;
+      case 'memoFolder':
+        return <StorageRow testID="storage-memo-folder" icon="pin" title={tr('storage.memoFiles')} subtitle={countLabel(item.count)} chevron onPress={() => setPlace(MEMO_FILES_ID)} />;
+      case 'folder':
+        return (
+          <StorageRow
+            testID={`storage-folder-${item.folder.id}`}
+            icon="folder-outline"
+            title={item.folder.name}
+            subtitle={countLabel(item.count)}
+            chevron
+            onPress={() => setPlace(item.folder.id)}
+            onLongPress={() => setOverlay({ kind: 'folderMenu', folder: item.folder })}
+            menuLabel={tr('storage.more', { name: item.folder.name })}
+            onMenu={() => setOverlay({ kind: 'folderMenu', folder: item.folder })}
+          />
+        );
+      case 'file': {
+        const f = item.file;
+        return (
+          <StorageRow
+            testID={`storage-file-${f.id}`}
+            icon={attachmentIcon(f.mime_type, f.file_name)}
+            thumbUri={thumbOf(f.transfer_id, f.mime_type, f.file_name)}
+            title={f.file_name}
+            subtitle={fileMeta(f.size, f.created_at)}
+            onPress={() => openAttachment(toAttachment(f))}
+            onLongPress={() => setOverlay({ kind: 'fileMenu', file: f })}
+            menuLabel={tr('storage.more', { name: f.file_name })}
+            onMenu={() => setOverlay({ kind: 'fileMenu', file: f })}
+          />
+        );
+      }
+      case 'memoFile': {
+        const a = item.item.attachment;
+        return (
+          <StorageRow
+            testID={`storage-memo-file-${a.id}`}
+            icon={attachmentIcon(a.mimeType, a.name)}
+            thumbUri={thumbOf(a.id, a.mimeType, a.name, a.uri)}
+            title={a.name}
+            subtitle={fileMeta(a.size, item.item.createdAt)}
+            onPress={() => openAttachment(a)}
+            onLongPress={() => setOverlay({ kind: 'memoMenu', item: item.item })}
+            menuLabel={tr('storage.more', { name: a.name })}
+            onMenu={() => setOverlay({ kind: 'memoMenu', item: item.item })}
+          />
+        );
+      }
+    }
+  };
+
+  const tree = overlay?.kind === 'move' || overlay?.kind === 'memoMove' ? folderTree(folders) : [];
+
+  return (
+    <View style={{ flex: 1 }} testID="storage-view">
+      <View style={[styles.pathRow, { paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xs }]}>
+        {place !== null ? <IconButton name="chevron-back" label={tr('storage.up')} onPress={goUp} testID="storage-up" /> : null}
+        <View style={styles.path}>
+          <PathPart label={tr('storage.root')} current={place === null} first onPress={() => setPlace(null)} testID="storage-path-root" />
+          {inMemo ? (
+            <PathPart label={tr('storage.memoFiles')} current />
+          ) : (
+            path.map((f, i) => <PathPart key={f.id} label={f.name} current={i === path.length - 1} onPress={() => setPlace(f.id)} testID={`storage-path-${f.id}`} />)
+          )}
+        </View>
+        {inMemo ? null : <IconButton name="add" label={tr('storage.add')} tone="filled" onPress={() => setOverlay({ kind: 'add' })} testID="storage-add" />}
+      </View>
+
+      <FlatList
+        testID="storage-list"
+        data={rows}
+        keyExtractor={(r) => r.key}
+        renderItem={renderRow}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: t.spacing.xl }}
+        ListHeaderComponent={
+          rows.length > 0 ? (
+            <>
+              {inMemo ? (
+                <AppText variant="caption" tone="muted" testID="storage-memo-hint" style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm }}>
+                  {tr('storage.memoFilesHint')}
+                </AppText>
+              ) : null}
+              <Separator />
+            </>
+          ) : undefined
+        }
+        ListFooterComponent={
+          hasContent ? undefined : (
+            <EmptyState
+              icon="folder-open-outline"
+              title={place === null ? tr('storage.emptyTitle') : tr('storage.emptyFolderTitle')}
+              description={place === null ? tr('storage.emptyHint') : tr('storage.emptyFolderHint')}
+            />
+          )
+        }
+      />
+
+      <Sheet visible={overlay?.kind === 'add'} onClose={() => setOverlay(null)} title={tr('storage.addTitle')} testID="storage-add-sheet">
+        {atMaxDepth ? (
+          <View testID="storage-add-folder" accessible accessibilityRole="button" accessibilityState={{ disabled: true }} style={{ opacity: 0.45 }}>
+            <ListRow icon="folder-outline" title={tr('storage.newFolder')} subtitle={tr('storage.folderDepthLimit')} right={<View />} />
+          </View>
+        ) : (
+          <ListRow icon="folder-outline" title={tr('storage.newFolder')} onPress={() => setOverlay({ kind: 'newFolder' })} testID="storage-add-folder" />
+        )}
+        <Separator />
+        <ListRow icon="images-outline" title={tr('chat.photoLibrary')} onPress={() => void pick(pickImage)} testID="storage-add-photo" />
+        <Separator />
+        <ListRow icon="camera-outline" title={tr('chat.takePhoto')} onPress={() => void pick(takePhoto)} testID="storage-add-camera" />
+        <Separator />
+        <ListRow icon="document-outline" title={tr('chat.chooseFile')} subtitle={tr('chat.maxSize')} onPress={() => void pick(pickDocument)} testID="storage-add-file" />
+      </Sheet>
+
+      <Sheet visible={overlay?.kind === 'fileMenu'} onClose={() => setOverlay(null)} title={overlay?.kind === 'fileMenu' ? overlay.file.file_name : undefined} testID="storage-file-menu">
+        {overlay?.kind === 'fileMenu' ? (
+          <>
+            <ListRow
+              icon="open-outline"
+              title={tr('common.open')}
+              onPress={() => {
+                setOverlay(null);
+                openAttachment(toAttachment(overlay.file));
+              }}
+              testID="storage-file-open"
+            />
+            <Separator />
+            <ListRow icon="folder-open-outline" title={tr('storage.moveTo')} onPress={() => setOverlay({ kind: 'move', file: overlay.file })} testID="storage-file-move" />
+            <Separator />
+            <ListRow icon="create-outline" title={tr('storage.rename')} onPress={() => setOverlay({ kind: 'renameFile', file: overlay.file })} testID="storage-file-rename" />
+            <Separator />
+            <ListRow icon="trash-outline" title={tr('common.delete')} tone="danger" onPress={() => confirmDeleteFile(overlay.file)} testID="storage-file-delete" />
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet visible={overlay?.kind === 'memoMenu'} onClose={() => setOverlay(null)} title={overlay?.kind === 'memoMenu' ? overlay.item.attachment.name : undefined} testID="storage-memo-menu">
+        {overlay?.kind === 'memoMenu' ? (
+          <>
+            <ListRow
+              icon="open-outline"
+              title={tr('common.open')}
+              onPress={() => {
+                setOverlay(null);
+                openAttachment(overlay.item.attachment);
+              }}
+              testID="storage-memo-open"
+            />
+            <Separator />
+            <ListRow icon="folder-open-outline" title={tr('storage.moveTo')} onPress={() => setOverlay({ kind: 'memoMove', item: overlay.item })} testID="storage-memo-move" />
+            {canDeleteAttachment(overlay.item.message, overlay.item.attachment) ? (
+              <>
+                <Separator />
+                <ListRow icon="trash-outline" title={tr('common.delete')} tone="danger" onPress={() => confirmDeleteMemo(overlay.item)} testID="storage-memo-delete" />
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet visible={overlay?.kind === 'folderMenu'} onClose={() => setOverlay(null)} title={overlay?.kind === 'folderMenu' ? overlay.folder.name : undefined} testID="storage-folder-menu">
+        {overlay?.kind === 'folderMenu' ? (
+          <>
+            <ListRow icon="create-outline" title={tr('storage.rename')} onPress={() => setOverlay({ kind: 'renameFolder', folder: overlay.folder })} testID="storage-folder-rename" />
+            <Separator />
+            <ListRow icon="trash-outline" title={tr('common.delete')} tone="danger" onPress={() => confirmDeleteFolder(overlay.folder)} testID="storage-folder-delete" />
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet visible={overlay?.kind === 'move'} onClose={() => setOverlay(null)} title={tr('storage.moveTitle')} testID="storage-move-sheet">
+        {overlay?.kind === 'move' ? (
+          <>
+            <MoveTarget label={tr('storage.moveRoot')} depth={0} icon="home-outline" current={overlay.file.folder_id === null} testID="storage-move-root" onPress={() => void moveTo(overlay.file, null)} />
+            {tree.map(({ folder, depth: d }) => (
+              <MoveTarget key={folder.id} label={folder.name} depth={d} icon="folder-outline" current={overlay.file.folder_id === folder.id} testID={`storage-move-${folder.id}`} onPress={() => void moveTo(overlay.file, folder.id)} />
+            ))}
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet visible={overlay?.kind === 'memoMove'} onClose={() => setOverlay(null)} title={tr('storage.moveTitle')} testID="storage-memo-move-sheet">
+        {overlay?.kind === 'memoMove' ? (
+          <>
+            <MoveTarget label={tr('storage.moveRoot')} depth={0} icon="home-outline" current={false} testID="storage-move-root" onPress={() => void moveMemoTo(overlay.item, null)} />
+            {tree.map(({ folder, depth: d }) => (
+              <MoveTarget key={folder.id} label={folder.name} depth={d} icon="folder-outline" current={false} testID={`storage-move-${folder.id}`} onPress={() => void moveMemoTo(overlay.item, folder.id)} />
+            ))}
+          </>
+        ) : null}
+      </Sheet>
+
+      <NameSheet
+        visible={overlay?.kind === 'newFolder'}
+        title={tr('storage.newFolderTitle')}
+        label={tr('storage.folderName')}
+        initial=""
+        submitLabel={tr('storage.create')}
+        onSubmit={async (name) => {
+          const res = await storage.createFolder(name, place);
+          if (res.ok) {
+            setOverlay(null);
+            haptic.light();
+          }
+          return res;
+        }}
+        onClose={() => setOverlay(null)}
+        testID="storage-name-sheet"
+      />
+      <NameSheet
+        visible={overlay?.kind === 'renameFolder' || overlay?.kind === 'renameFile'}
+        title={overlay?.kind === 'renameFile' ? tr('storage.renameFileTitle') : tr('storage.renameFolderTitle')}
+        label={overlay?.kind === 'renameFile' ? tr('storage.fileName') : tr('storage.folderName')}
+        initial={overlay?.kind === 'renameFile' ? overlay.file.file_name : overlay?.kind === 'renameFolder' ? overlay.folder.name : ''}
+        submitLabel={tr('common.save')}
+        onSubmit={async (name) => {
+          if (overlay?.kind !== 'renameFile' && overlay?.kind !== 'renameFolder') return { ok: true, value: undefined };
+          const res = overlay.kind === 'renameFile' ? await storage.renameFile(overlay.file.id, name) : await storage.renameFolder(overlay.folder.id, name);
+          if (res.ok) {
+            setOverlay(null);
+            haptic.light();
+          }
+          return res;
+        }}
+        onClose={() => setOverlay(null)}
+        testID="storage-rename-sheet"
+      />
+    </View>
+  );
+}
+
+function PathPart({ label, current, first = false, onPress, testID }: { label: string; current: boolean; first?: boolean; onPress?: () => void; testID?: string }) {
+  const t = useTheme();
+  return (
+    <View style={styles.part}>
+      {first ? null : <Icon name="chevron-forward" size={14} color={t.colors.textMuted} />}
+      {current || !onPress ? (
+        <AppText variant="label" weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }} accessibilityRole="header">
+          {label}
+        </AppText>
+      ) : (
+        <PressableScale testID={testID} accessibilityRole="button" accessibilityLabel={label} hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }} onPress={onPress} scaleTo={0.96} style={{ flexShrink: 1 }}>
+          <AppText variant="label" tone="muted" numberOfLines={1}>
+            {label}
+          </AppText>
+        </PressableScale>
+      )}
+    </View>
+  );
+}
+
+function MoveTarget({ label, depth, icon, current, onPress, testID }: { label: string; depth: number; icon: 'home-outline' | 'folder-outline'; current: boolean; onPress: () => void; testID: string }) {
+  const t = useTheme();
+  const tr = useTr();
+  return (
+    <PressableScale testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: current }} onPress={onPress} scaleTo={0.98} style={[styles.target, { paddingLeft: t.spacing.sm + Math.max(0, depth - 1) * 20 }]}>
+      <Icon name={icon} size={20} color={t.colors.primary} />
+      <AppText variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>
+        {label}
+      </AppText>
+      {current ? <AppText variant="caption" tone="muted">{tr('storage.currentPlace')}</AppText> : null}
+    </PressableScale>
+  );
+}
+
+const styles = StyleSheet.create({
+  pathRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48 },
+  path: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 2 },
+  part: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 2 },
+  target: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingRight: 8 },
+});

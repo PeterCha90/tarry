@@ -9,6 +9,9 @@ afterEach(async () => {
   if (i18n.language !== 'ko') await act(() => i18n.changeLanguage('ko'));
 });
 
+// The keyboard library's own mock: its views are plain Views, its provider renders its children.
+jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
+
 // Reanimated is replaced by a light mock (layout animations are inert in tests).
 jest.mock('react-native-reanimated', () => {
   const React = require('react');
@@ -30,6 +33,8 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: () => ({}),
     useAnimatedScrollHandler: (h: unknown) => (typeof h === 'function' ? h : (h as { onScroll?: unknown }).onScroll),
     useReducedMotion: () => false,
+    // gesture-handler 3 composes hook gestures (useSimultaneousGestures) through it
+    useComposedEventHandler: () => undefined,
     withSpring: value,
     withTiming: value,
     withDelay: (_d: number, v: unknown) => v,
@@ -40,6 +45,9 @@ jest.mock('react-native-reanimated', () => {
     Easing: builder,
     FadeIn: builder, FadeInDown: builder, FadeInUp: builder, FadeOut: builder, FadeOutDown: builder,
     SlideInDown: builder, SlideOutDown: builder, LinearTransition: builder,
+    Keyframe: function Keyframe() {
+      return builder;
+    },
   };
 });
 jest.mock('react-native-worklets', () => ({ __esModule: true, scheduleOnRN: (fn: (...a: unknown[]) => void, ...args: unknown[]) => fn(...args) }));
@@ -125,6 +133,8 @@ jest.mock('expo-image-picker', () => ({
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'dismiss' })) }));
 jest.mock('expo-image', () => ({ Image: 'Image' }));
+
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('expo-blur', () => ({ BlurView: 'BlurView' }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
 jest.mock('@react-native-masked-view/masked-view', () => {

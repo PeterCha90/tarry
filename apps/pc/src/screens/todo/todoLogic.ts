@@ -62,3 +62,18 @@ export function paginate<T>(items: T[], page: number, size: number = PAGE_SIZE):
   const clamped = Math.min(Math.max(0, Number.isFinite(page) ? Math.floor(page) : 0), pageCount - 1);
   return { items: items.slice(clamped * size, (clamped + 1) * size), page: clamped, pageCount };
 }
+
+/** First non-blank line of a memo, for the one-line caption on a row. */
+export function firstLine(memo: string | null | undefined): string | null {
+  const line = memo?.split('\n').find((l) => l.trim() !== '');
+  return line ? line.trim() : null;
+}
+
+/** Mirrors `TODO_MEMO_MAX` in @tarry/client; kept local so screens and the mock do not import the Supabase client. */
+export const TODO_MEMO_MAX = 4000;
+
+/** Same rule as the real client: trimmed, blank becomes null, cut to the limit. */
+export function cleanMemo(memo: string | null | undefined): string | null {
+  const m = memo?.trim();
+  return m ? m.slice(0, TODO_MEMO_MAX) : null;
+}

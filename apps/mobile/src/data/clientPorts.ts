@@ -13,12 +13,15 @@ import {
   type TarryClient,
   type ToolCallView,
 } from '@tarry/client';
+import { catalogFromDevice } from './agentCatalog';
 import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
 import type { SurfaceStore } from '@tarry/a2ui';
 import {
   MemoryStatusSchema,
   type AgentJob,
   type Bookmark,
+  type StorageFile,
+  type StorageFolder,
   type CalendarEvent,
   type GoogleCalendar,
   type Conversation,
@@ -37,7 +40,7 @@ import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
 import { createOAuthReturn } from './oauthReturn';
 import { currentPlatform } from '@/native/pairing';
-import { readLocalFile } from '@/native/fileTransfer';
+import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
 import { presetOnlyAgent } from './agentProfile';
 import { createSupportPort } from './supportPort';
 import * as iap from '@/native/iap';
@@ -45,9 +48,11 @@ import {
   summarizePlan,
   type AuthState,
   type BookmarksState,
+  type StorageState,
   type CalendarState,
   type ChatAttachment,
   type ChatMessage,
+  type SearchHit,
   type CoreStatus,
   type DevicesState,
   type MemoryItem,
@@ -167,6 +172,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   const todoCatsQ = queryStore(qc, { queryKey: qk.todoCategories, queryFn: () => client.todos.listCategories() });
   const bookmarksQ = queryStore<Bookmark[]>(qc, { queryKey: qk.bookmarkList, queryFn: () => client.bookmarks.list() });
   const bookmarkCatsQ = queryStore(qc, { queryKey: qk.bookmarkCategories, queryFn: () => client.bookmarks.listCategories() });
+  // realtime changes to storage_folders / storage_files invalidate qk.storage (see keys.ts), so both refetch on their own
+  const storageFoldersQ = queryStore<StorageFolder[]>(qc, { queryKey: qk.storageFolders, queryFn: () => client.storage.listFolders() });
+  const storageFilesQ = queryStore<StorageFile[]>(qc, { queryKey: qk.storageFiles, queryFn: () => client.storage.listFiles() });
   /** Conversation list with the account's 메모장 (notes) always present and first; it is created on first load. */
   const loadConversations = async (): Promise<Conversation[]> => {
     const list = await client.chat.listConversations();
@@ -276,6 +284,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       availableEngines: shared.availableEngines,
       queueLength: Math.max(shared.queueLength, queued),
       memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
+      agentCatalog: catalogFromDevice(core.core),
       lastSeenAt: core.lastSeenAt,
     };
   });
@@ -297,7 +306,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   let ensuring: Promise<Conversation> | null = null;
 
   const mapItem = (item: ChatItem, jobs: readonly AgentJob[], rows: readonly Message[] = [], transfers: ReadonlyMap<string, FileTransfer> | null = null): ChatMessage => {
-    const editedAt = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId)?.edited_at ?? null : null;
+    const row = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId) : undefined;
+    const editedAt = row?.edited_at ?? null;
+    // 댓글: the agent bubble this message comments on (absent on rows read before the column existed)
+    const replyToId = row?.reply_to_id ?? null;
     const now = Date.now();
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
     if (attachments.length === 0 && item.attachmentTransferIds?.length) {
@@ -324,7 +336,19 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       surfaces: item.surfaces,
       delivery: item.delivery === 'queued' ? 'queued' : item.delivery === 'failed' ? 'failed' : 'sent',
       ...(editedAt ? { editedAt } : {}),
+      ...(replyToId ? { replyToId } : {}),
     };
+  };
+
+  // how far back each conversation's messages are loaded for this session (a search hit older than the first page)
+  const revealedSince = new Map<string, string>();
+  accountResets.push(() => revealedSince.clear());
+  const loadPortData = async (conversationId: string): Promise<PortChatData> => {
+    const since = revealedSince.get(conversationId);
+    const page = await client.chat.listMessages(conversationId, since ? { since } : { limit: 60 });
+    const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
+    const surfaces = ids.length > 0 ? await client.chat.listSurfaces(ids) : [];
+    return { messages: page.messages, surfaces };
   };
 
   const messagesOf = (conversationId: string): Store<ChatMessage[]> => {
@@ -332,12 +356,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     if (existing) return existing;
     const dataQ = queryStore<PortChatData>(qc, {
       queryKey: [...qk.chat, 'port', conversationId],
-      queryFn: async () => {
-        const page = await client.chat.listMessages(conversationId, { limit: 60 });
-        const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
-        const surfaces = ids.length > 0 ? await client.chat.listSurfaces(ids) : [];
-        return { messages: page.messages, surfaces };
-      },
+      queryFn: () => loadPortData(conversationId),
     });
     const jobsQ = queryStore<AgentJob[]>(qc, { queryKey: qk.jobsFor(conversationId), queryFn: () => client.jobs.listRecent(conversationId) });
     const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages, transfersQ], ([d, j, l, local, f]) => {
@@ -618,7 +637,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         });
         return ensuring;
       },
-      async send({ conversationId, text, engine, attachments }) {
+      async send({ conversationId, text, engine, attachments, replyToId }) {
         const files = attachments ?? [];
         const trimmed = text.trim();
         if (!trimmed && files.length === 0) return fail(t('errors.nothingToSend'));
@@ -644,6 +663,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             attachments: localAtts,
             surfaceIds: [],
             delivery: 'sent',
+            ...(replyToId ? { replyToId } : {}),
           };
           localMessages.update((m) => ({ ...m, [conversationId]: [...(m[conversationId] ?? []), pending] }));
         }
@@ -668,6 +688,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
                 text: trimmed || (files.length > 0 ? t('chat.sentFile') : ''),
                 ...(engine ? { engine } : {}),
                 ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+                ...(replyToId ? { replyToMessageId: replyToId } : {}),
               });
           if (files.length > 0) sentAttachments.set(res.message.id, localAtts.map((a) => ({ ...a, transfer: 'ready' as const })));
           await invalidateChat();
@@ -678,6 +699,23 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           return fail(describeError(e));
         }
       },
+      search: (keyword) =>
+        attempt(async () => {
+          const rows = await client.chat.searchMessages(keyword);
+          const hits: SearchHit[] = [];
+          for (const m of rows) {
+            if (m.conversation_id === null) continue;
+            hits.push({ messageId: m.id, conversationId: m.conversation_id, role: m.role === 'user' ? 'user' : 'agent', text: m.content, createdAt: m.created_at });
+          }
+          return hits;
+        }),
+      revealMessage: (conversationId, createdAt) =>
+        attempt(async () => {
+          const known = revealedSince.get(conversationId);
+          if (!known || createdAt < known) revealedSince.set(conversationId, createdAt);
+          // loads now (even with no screen watching it); later refetches keep the same reach
+          await qc.fetchQuery({ queryKey: [...qk.chat, 'port', conversationId], queryFn: () => loadPortData(conversationId), staleTime: 0 });
+        }),
       async editMessage(id, text) {
         const trimmed = text.trim();
         if (!trimmed) return fail(t('errors.enterContent'));
@@ -726,6 +764,15 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await qc.invalidateQueries({ queryKey: qk.chat });
           await qc.invalidateQueries({ queryKey: qk.files });
         }),
+      hideAttachment: (messageId, a) =>
+        attempt(async () => {
+          // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
+          const stored = (await client.storage.listFiles()).some((f) => f.transfer_id === a.id);
+          if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId: null });
+          await client.chat.removeAttachment(messageId, a.id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          await qc.invalidateQueries({ queryKey: qk.chat });
+        }),
     },
 
     todos: {
@@ -736,6 +783,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             title: input.title,
             categoryId: input.categoryId,
             dueAt: input.dueAt,
+            ...(input.memo !== undefined ? { memo: input.memo } : {}),
             reminders: offsetsToSpec(input.reminderOffsetsMin),
           });
           await Promise.all([qc.invalidateQueries({ queryKey: qk.todos }), invalidateReminders()]);
@@ -747,6 +795,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             ...(patch.title !== undefined ? { title: patch.title } : {}),
             ...(patch.categoryId !== undefined ? { category_id: patch.categoryId } : {}),
             ...(patch.dueAt !== undefined ? { due_at: patch.dueAt } : {}),
+            ...(patch.memo !== undefined ? { memo: patch.memo } : {}),
           };
           // an empty update is not a valid PostgREST request (reminder-only edits)
           const todo = Object.keys(fields).length > 0 ? await client.todos.update(id, fields) : await requireTodo(id);
@@ -855,6 +904,66 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.bookmarks.renameCategory(id, name);
           await qc.invalidateQueries({ queryKey: qk.bookmarks });
+        }),
+    },
+
+    storage: {
+      state: derive<StorageState>([storageFoldersQ, storageFilesQ], ([fo, fi]) => {
+        const folders = fo as Snap<StorageFolder[]>;
+        const files = fi as Snap<StorageFile[]>;
+        return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]) };
+      }),
+      createFolder: (name, parentId) =>
+        attempt(async () => {
+          const f = await client.storage.createFolder(name, parentId);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return f;
+        }),
+      renameFolder: (id, name) =>
+        attempt(async () => {
+          await client.storage.renameFolder(id, name);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      deleteFolder: (id) =>
+        attempt(async () => {
+          await client.storage.deleteFolder(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      upload: (file, folderId) =>
+        attempt(async () => {
+          const bytes = await readLocalFile(file.uri);
+          // retain: the relay keeps the blob for the full 72 hours even after another device has fetched it
+          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true });
+          // the relay never sends a device its own upload back: keep a copy where openers and thumbnails look
+          try {
+            writeReceivedFile(transferId, file.name, bytes);
+          } catch {
+            // the upload itself worked; only opening it here after 72 hours is affected
+          }
+          const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
+        }),
+      addExisting: (file, folderId) =>
+        attempt(async () => {
+          const row = await client.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mimeType, size: file.size, folderId });
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
+        }),
+      moveFile: (id, folderId) =>
+        attempt(async () => {
+          await client.storage.moveFile(id, folderId);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      renameFile: (id, fileName) =>
+        attempt(async () => {
+          await client.storage.renameFile(id, fileName);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      deleteFile: (id) =>
+        attempt(async () => {
+          await client.storage.deleteFile(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
         }),
     },
 

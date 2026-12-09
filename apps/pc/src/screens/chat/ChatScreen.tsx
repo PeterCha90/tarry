@@ -9,11 +9,16 @@ import { defaultAgentName } from '../../i18n';
 import { describeActivity } from '../../lib/agentActivity';
 import { useSteadyActivity } from '../../lib/useSteadyActivity';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
+import { usePersistentString } from '../../lib/usePersistentString';
 import { useColumnWidth } from '../../lib/useColumnWidth';
 import { ResizeHandle } from '../../components/ResizeHandle';
 import { Composer } from './Composer';
+import type { SearchHit } from '../../data/ports';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
+import { clearSearchTarget, setSearchTarget, useSearchTarget } from './searchTarget';
+import { NOTES_TABS, NOTES_TAB_KEY, NotesTabs, notesPanelId, notesTabId } from './NotesTabs';
+import { StorageView } from '../storage/StorageView';
 
 export const CONVS_COLLAPSED_KEY = 'tarry.pc.convsCollapsed';
 export const CONVS_WIDTH_KEY = 'tarry.pc.convsWidth';
@@ -28,6 +33,7 @@ export function ChatScreen() {
   const navigate = useNavigate();
   const { conversations, createConversation, ensureConversation } = useConversations();
   const resolving = useRef(false);
+  const client = useTarryClient();
 
   // Resolve which conversation is open. The list store is still empty right after login, so ask
   // the server (ensureConversation) instead of creating a new conversation every time.
@@ -48,6 +54,13 @@ export function ChatScreen() {
   const newConversation = async () => {
     const c = await createConversation();
     navigate(`/chat/${c.id}`);
+  };
+
+  // A search result: load back to that message if needed, leave it as the target, then open its conversation.
+  const openHit = async (hit: SearchHit) => {
+    await client.chat.revealMessage(hit.conversationId, hit.createdAt).catch(() => undefined);
+    setSearchTarget(hit.conversationId, hit.messageId);
+    if (hit.conversationId !== conversationId) navigate(`/chat/${hit.conversationId}`);
   };
 
   return (
@@ -75,7 +88,7 @@ export function ChatScreen() {
         />
       )}
       <div className="convs-wrap" id="conversation-list" hidden={listCollapsed}>
-        <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} onCollapse={() => setListCollapsed(true)} />
+        <ConversationList activeId={known ? conversationId : undefined} onSelect={(id) => navigate(`/chat/${id}`)} onCreate={() => void newConversation()} onCollapse={() => setListCollapsed(true)} onOpenHit={(hit) => void openHit(hit)} />
       </div>
     </div>
   );
@@ -106,19 +119,17 @@ function ChatPane({ conversationId }: { conversationId: string }) {
       },
     );
   const paneRef = useRef<HTMLElement>(null);
+  // remembered per device; only the notes conversation has tabs
+  const [notesTab, setNotesTab] = usePersistentString(NOTES_TAB_KEY, 'memo', NOTES_TABS);
+  const showStorage = isNotes && notesTab === 'storage';
+  // a search result in 메모장 is in the memo view
+  const searchTarget = useSearchTarget(conversationId);
+  useEffect(() => {
+    if (searchTarget && isNotes) setNotesTab('memo');
+  }, [searchTarget, isNotes, setNotesTab]);
 
-  return (
-    <section ref={paneRef} className="chat-pane" data-resize-room aria-label={isNotes ? t('chat.notes') : t('chat.paneLabel', { name: agentName })}>
-      {offline && (
-        <div className="chat-banner">
-          <Banner tone="warning" icon="wifi-off" title={t('chat.offlineTitle')}>
-            {chat.queued > 0 || core.queueLength > 0
-              ? t('chat.offlineQueued', { count: Math.max(chat.queued, core.queueLength) })
-              : t('chat.offlineBody')}
-          </Banner>
-        </div>
-      )}
-
+  const chatBody = (
+    <>
       <div className="chat-stage">
         {chat.messages.length === 0 && isNotes ? (
           <div className="chat-empty">
@@ -135,7 +146,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a) } : {})} />
+          <MessageList messages={chat.messages} agentName={agentName} target={searchTarget?.messageId ?? null} onTargetHandled={clearSearchTarget} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a), onHideFile: (id, a) => client.chat.hideAttachment(id, a) } : {})} />
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (
@@ -144,14 +155,49 @@ function ChatPane({ conversationId }: { conversationId: string }) {
       </div>
 
       <Composer
+        key={conversationId}
+        draftKey={conversationId}
         offline={offline}
         streaming={chat.streaming}
         onCancel={() => void chat.cancel()}
         placeholder={isNotes ? t('chat.notesPlaceholder') : undefined}
         hint={isNotes ? t('chat.notesHint', { name: agentName }) : undefined}
         dropTarget={paneRef}
-        onSend={(text, files, onUploadProgress) => send({ text, engine: isNotes ? null : core.engine, attachments: files, onUploadProgress })}
+        dropActive={!showStorage}
+        slashCatalog={isNotes ? undefined : core.agentCatalog}
+        onUpload={conversationId ? (file, onProgress) => client.chat.uploadAttachment(conversationId, file, onProgress) : undefined}
+        onDiscard={(a) => void client.chat.discardAttachment(a)}
+        onSend={(text, files, onUploadProgress, uploaded) => send({ text, engine: isNotes ? null : core.engine, attachments: files, onUploadProgress, ...(uploaded?.length ? { uploaded } : {}) })}
       />
+    </>
+  );
+
+  return (
+    <section ref={paneRef} className="chat-pane" data-notes={isNotes || undefined} data-resize-room aria-label={isNotes ? t('chat.notes') : t('chat.paneLabel', { name: agentName })}>
+      {offline && (
+        <div className="chat-banner">
+          <Banner tone="warning" icon="wifi-off" title={t('chat.offlineTitle')}>
+            {chat.queued > 0 || core.queueLength > 0
+              ? t('chat.offlineQueued', { count: Math.max(chat.queued, core.queueLength) })
+              : t('chat.offlineBody')}
+          </Banner>
+        </div>
+      )}
+
+      {isNotes && <NotesTabs value={notesTab} onChange={setNotesTab} />}
+      {showStorage && (
+        <div className="notes-panel" role="tabpanel" id={notesPanelId('storage')} aria-labelledby={notesTabId('storage')}>
+          <StorageView messages={chat.messages} dropTarget={paneRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} />
+        </div>
+      )}
+      {isNotes ? (
+        // The memo view stays mounted behind the storage tab: its scroll position and an upload in progress survive a switch.
+        <div className="notes-panel" role="tabpanel" id={notesPanelId('memo')} aria-labelledby={notesTabId('memo')} hidden={showStorage}>
+          {chatBody}
+        </div>
+      ) : (
+        chatBody
+      )}
     </section>
   );
 }

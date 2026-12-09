@@ -4,7 +4,7 @@
  * Realtime + signed agent jobs); names are kept 1:1 with that package's brief:
  *
  *   createTarryClient, TarryDataProvider,
- *   useTodos, useChat(conversationId), useCoreStatus, useDevices, useBookmarks,
+ *   useTodos, useChat(conversationId), useCoreStatus, useDevices, useBookmarks, useStorage,
  *   useCalendar, useMemory, useProfile, useReminders, useSubscription
  *
  * Every port exposes an external store (`subscribe` + `getSnapshot`) read through
@@ -12,9 +12,14 @@
  */
 import type { SurfaceStore } from '@tarry/a2ui';
 import type {
+  AgentCatalog,
   AgentProfile,
+  CatalogView,
+  McpServerSpec,
   Bookmark,
   BookmarkCategory,
+  StorageFile,
+  StorageFolder,
   CalendarEvent,
   GoogleCalendar,
   Conversation,
@@ -86,6 +91,8 @@ export interface CoreStatus {
   memoryStatus: MemoryStatus;
   coreDeviceName: string | null;
   lastSeenAt: string | null;
+  /** Secret-free skills/MCP summary the core PC publishes on its device row; null when absent or unreadable. */
+  agentCatalog: AgentCatalog | null;
 }
 
 export interface PairingCode {
@@ -167,6 +174,17 @@ export interface ChatMessage extends Message {
   error?: string | null;
   /** User messages: state of the answering job (queued = waiting for the Core). */
   delivery?: 'queued' | 'running' | 'done' | 'failed' | null;
+  /** User messages: the (agent) message this one comments on; undefined or null when it is a normal message. */
+  replyToId?: string | null;
+}
+
+/** One message found by keyword search (a user's own or the agent's), in any conversation or 메모장. */
+export interface SearchHit {
+  messageId: string;
+  conversationId: string;
+  role: 'user' | 'agent';
+  text: string;
+  createdAt: string;
 }
 
 export interface ChatState {
@@ -189,6 +207,10 @@ export interface SendInput {
   text: string;
   engine: Engine | null;
   attachments?: File[];
+  /** Files already uploaded with `uploadAttachment`: sent as they are, nothing is uploaded again. */
+  uploaded?: AttachmentRef[];
+  /** The agent message this one comments on. */
+  replyToId?: string;
   /** Called while attachments upload (the sent bytes of the encrypted blob, so slightly above the file size). */
   onUploadProgress?: (p: UploadProgress) => void;
 }
@@ -206,6 +228,13 @@ export interface ChatPort {
   /** CHAT-8: delete messages older than `before` across all conversations. */
   deleteBefore(before: Date): Promise<number>;
   send(conversationId: string, input: SendInput): Promise<void>;
+  /**
+   * Uploads one file ahead of its message: the composer starts this the moment a file is attached, so sending
+   * does not wait for it. The result goes into `SendInput.uploaded`.
+   */
+  uploadAttachment(conversationId: string, file: File, onProgress?: (sent: number, total: number) => void): Promise<AttachmentRef>;
+  /** Takes back an uploaded file that was never sent (removed from the composer). Best effort, never rejects. */
+  discardAttachment(a: AttachmentRef): Promise<void>;
   cancel(conversationId: string): Promise<void>;
   /** Edit the text of one of the user's own messages (the agent's earlier answer stays). Rejects when it fails. */
   editMessage(id: string, text: string): Promise<void>;
@@ -213,6 +242,18 @@ export interface ChatPort {
   fetchAttachment(a: AttachmentRef): Promise<{ bytes: Uint8Array; name: string }>;
   /** 메모장: deletes one file (from the relay and from the note). A note left with no text and no files goes away. */
   deleteAttachment(messageId: string, a: AttachmentRef): Promise<void>;
+  /**
+   * 메모장: takes one file out of its note but keeps it in 저장소 (filed at the top level when it has no entry yet).
+   * Nothing is deleted from the relay. A note left with no text and no files goes away.
+   */
+  hideAttachment(messageId: string, a: AttachmentRef): Promise<void>;
+  /** Keyword search over every conversation and 메모장 (case-insensitive), newest first. A blank keyword gives `[]`. Rejects when the search fails. */
+  search(keyword: string): Promise<SearchHit[]>;
+  /**
+   * Makes sure the message sent at `createdAt` is loaded in that conversation's message list: when the list starts
+   * later, it reloads from that moment. Resolves once the data is there.
+   */
+  revealMessage(conversationId: string, createdAt: string): Promise<void>;
 }
 
 // ---- todos / reminders ------------------------------------------------------------------
@@ -221,6 +262,8 @@ export interface TodoDraft {
   title: string;
   categoryId: string | null;
   dueAt: string | null;
+  /** Optional free-text memo; trimmed, blank is stored as null. */
+  memo?: string | null;
   /** Reminder offsets (minutes before due). Omit to use the user's defaults. */
   reminderOffsets?: number[];
 }
@@ -233,7 +276,7 @@ export interface TodosState {
 
 export interface TodosPort extends Store<TodosState> {
   create(draft: TodoDraft): Promise<{ todo: Todo; skippedReminders: number; remainingText: string | null }>;
-  update(id: string, patch: Partial<Pick<Todo, 'title' | 'category_id' | 'due_at'>>): Promise<void>;
+  update(id: string, patch: Partial<Pick<Todo, 'title' | 'category_id' | 'due_at' | 'memo'>>): Promise<void>;
   setDone(id: string, done: boolean): Promise<void>;
   remove(id: string): Promise<void>;
   createCategory(name: string): Promise<TodoCategory>;
@@ -273,6 +316,38 @@ export interface BookmarksPort extends Store<BookmarksState> {
   removeCategory(id: string): Promise<void>;
 }
 
+// ---- 저장소 (storage) -------------------------------------------------------------------
+
+export interface StorageState {
+  /** Every folder, flat (`parent_id` null = top level). */
+  folders: StorageFolder[];
+  /** Every file of every folder, newest first. */
+  files: StorageFile[];
+  loading: boolean;
+}
+
+export interface StoragePort extends Store<StorageState> {
+  /** Rejects with the server's localized message for a taken name, a name length or a 4th level. */
+  createFolder(name: string, parentId: string | null): Promise<StorageFolder>;
+  renameFolder(id: string, name: string): Promise<void>;
+  /** Subfolders go with it; files inside move to the top level. */
+  deleteFolder(id: string): Promise<void>;
+  /**
+   * Uploads one file to the relay (kept 72 h), keeps a copy on this device and files it under `folderId`
+   * (null = top level). Rejects, leaving no entry behind, when the upload or the filing fails.
+   */
+  upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void): Promise<StorageFile>;
+  /**
+   * Files an upload that already exists (a 메모 attachment) under `folderId` without uploading again. Rejects when
+   * that transfer already has a storage entry.
+   */
+  addExisting(file: { transferId: string; name: string; mime: string | null; size: number }, folderId: string | null): Promise<StorageFile>;
+  moveFile(id: string, folderId: string | null): Promise<void>;
+  renameFile(id: string, name: string): Promise<void>;
+  /** Removes the entry only: copies already on devices stay. */
+  deleteFile(id: string): Promise<void>;
+}
+
 // ---- calendar ---------------------------------------------------------------------------
 
 export interface CalendarState {
@@ -300,7 +375,7 @@ export interface EventDraft {
 export interface CalendarPort extends Store<CalendarState> {
   /** Starts Google OAuth (CAL-1). Resolves when connected. */
   connectGoogle(): Promise<void>;
-  /** Sync a calendar into Tarry or stop syncing it (its events leave Tarry; Google itself is untouched). */
+  /** Sync a calendar into Tarry or stop syncing it (its events leave Tarry; Google itself is untouched). The own calendar ('primary') may be turned off too: only events Tarry has synced from Google leave, Tarry-only ones stay and are pushed to Google when it is turned on again. */
   setCalendarSelected(calendarId: string, selected: boolean): Promise<void>;
   /** View-only: keep a synced calendar out of the calendar views (instant both ways). */
   setCalendarHidden(calendarId: string, hidden: boolean): Promise<void>;
@@ -341,12 +416,30 @@ export interface SettingsState {
   /** PRD 7.1: restrict agent file access to these folders (empty = no restriction). */
   workspaceFolders: string[];
   autoStartOnLogin: boolean;
+  /** Engines may create and edit files inside the working folders. */
+  allowWrites: boolean;
 }
 
 export interface SettingsPort extends Store<SettingsState> {
   addWorkspaceFolder(path: string): Promise<void>;
   removeWorkspaceFolder(path: string): Promise<void>;
   setAutoStart(enabled: boolean): Promise<void>;
+  setAllowWrites(enabled: boolean): Promise<void>;
+}
+
+// ---- skills and MCP ---------------------------------------------------------------------
+
+/** The assistant's own registry of agent skills and MCP servers (Core PC only; the runtime owns it). */
+export interface CatalogPort {
+  get(): Promise<CatalogView>;
+  /** `source` is a folder path or a GitHub URL. */
+  installSkill(source: string, replace?: boolean): Promise<void>;
+  removeSkill(name: string): Promise<void>;
+  addMcp(name: string, server: McpServerSpec, replace?: boolean): Promise<void>;
+  removeMcp(name: string): Promise<void>;
+  setEnabled(kind: 'skill' | 'mcp', name: string, enabled: boolean): Promise<void>;
+  /** Adopt an item found in another tool's config. */
+  importFound(kind: 'skill' | 'mcp', name: string): Promise<void>;
 }
 
 // ---- language ---------------------------------------------------------------------------
@@ -378,10 +471,12 @@ export interface TarryClient {
   todos: TodosPort;
   reminders: RemindersPort;
   bookmarks: BookmarksPort;
+  storage: StoragePort;
   calendar: CalendarPort;
   memory: MemoryPort;
   subscription: SubscriptionPort;
   settings: SettingsPort;
+  catalog: CatalogPort;
   language: LanguagePort;
   /** Live only: the theme follows the account across devices. Without it the theme stays local. */
   theme?: ThemeAccountPort;

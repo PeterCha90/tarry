@@ -121,6 +121,31 @@ describe('content', () => {
     expect(h.calls[0]?.context).toMatchObject({ name: 'open.url', target: 'local', values: { url: 'https://example.com/a' } });
   });
 
+  it('Markdown list: the item text gives the row its width, and the marker sits close to it', async () => {
+    await renderSurface(root('Markdown', { content: '제목\n\n- 하나\n\n1. 첫째' }));
+    // `flex: 1` has a zero basis, so a chat bubble that hugs its content shrank to the widest paragraph
+    for (const label of ['하나', '첫째']) {
+      const item = flat(screen.getByText(label).props.style);
+      expect(item.flex).toBeUndefined();
+      expect(item.flexShrink).toBe(1);
+    }
+    expect(flat(screen.getByText('•').props.style).minWidth).toBeUndefined();
+    // numbers keep a column so 1. to 9. line up
+    expect(flat(screen.getByText('1.').props.style).minWidth).toBe(18);
+  });
+
+  it('Markdown code: the sideways scroller keeps its own height instead of stretching the bubble around it', async () => {
+    await renderSurface(root('Markdown', { content: '설명\n\n```\nlong code line\n```' }));
+    // a scroll view grows and shrinks by default; inside a bubble that hugs its content that made the bubble as tall
+    // as the whole message list
+    let node: { parent: unknown; props: Record<string, unknown> } | null = screen.getByText('long code line');
+    while (node && node.props.horizontal !== true) node = node.parent as typeof node;
+    expect(node).not.toBeNull();
+    const scroller = flat(node?.props.style);
+    expect(scroller.flexGrow).toBe(0);
+    expect(scroller.flexShrink).toBe(0);
+  });
+
   it('Markdown never opens non-https links', async () => {
     await renderSurface(root('Markdown', { content: '[나쁜](javascript:alert(1))' }));
     expect(screen.queryByRole('link')).toBeNull();

@@ -55,6 +55,20 @@ describe('todos + reminders (NOTI-9)', () => {
     expect(c.reminders.getSnapshot().reminders.some((x) => x.target_id === r.todo.id && x.offset_min === 120)).toBe(true);
   });
 
+  it('stores a trimmed memo, and blank memo becomes null', async () => {
+    const c = mk();
+    const r = await c.todos.create({ title: '메모 있음', categoryId: null, dueAt: null, memo: '  내용  ' });
+    expect(r.todo.memo).toBe('내용');
+    const r2 = await c.todos.create({ title: '메모 없음', categoryId: null, dueAt: null, memo: '   ' });
+    expect(r2.todo.memo).toBeNull();
+    await c.todos.update(r2.todo.id, { memo: ' 새 메모 ' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBe('새 메모');
+    await c.todos.update(r2.todo.id, { memo: '' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBeNull();
+    await c.todos.update(r2.todo.id, { title: '제목만' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBeNull();
+  });
+
   it('caps reminders at 5', async () => {
     const c = mk();
     const t = c.todos.getSnapshot().todos[0]!;
@@ -186,5 +200,53 @@ describe('bookmarks', () => {
     const s = c.bookmarks.getSnapshot();
     expect(s.categories.find((x) => x.id === a!.id)).toBeUndefined();
     expect(s.bookmarks.some((x) => x.category_id === a!.id)).toBe(false);
+  });
+});
+
+describe('mock settings and catalog', () => {
+  it('setAllowWrites updates the settings snapshot', async () => {
+    const c = mk();
+    expect(c.settings.getSnapshot().allowWrites).toBe(true);
+    await c.settings.setAllowWrites(false);
+    expect(c.settings.getSnapshot().allowWrites).toBe(false);
+  });
+
+  it('keeps a catalog with items in every group and applies changes', async () => {
+    const c = mk();
+    const v = await c.catalog.get();
+    expect(v.builtin.length).toBeGreaterThan(0);
+    expect(v.skills.length).toBeGreaterThan(0);
+    expect(v.mcp.length).toBeGreaterThan(0);
+    expect(v.found.skills.length + v.found.mcp.length).toBeGreaterThan(0);
+    await c.catalog.setEnabled('mcp', 'ha', false);
+    expect((await c.catalog.get()).mcp.find((m) => m.name === 'ha')?.enabled).toBe(false);
+    await c.catalog.addMcp('docs', { type: 'http', url: 'https://x.test/mcp', headers: { A: 'b' } });
+    const added = (await c.catalog.get()).mcp.find((m) => m.name === 'docs');
+    expect(added).toMatchObject({ type: 'http', target: 'https://x.test/mcp' });
+    expect(JSON.stringify(await c.catalog.get())).not.toContain('"b"');
+    await expect(c.catalog.addMcp('docs', { type: 'http', url: 'https://y.test' })).rejects.toThrow();
+    await c.catalog.importFound('mcp', 'github');
+    expect((await c.catalog.get()).found.mcp.some((m) => m.name === 'github')).toBe(false);
+  });
+});
+
+describe('message search', () => {
+  it('finds messages in every conversation and the notes, newest first, case-insensitively', async () => {
+    const c = mk();
+    const notes = c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!;
+    await c.chat.send(notes.id, { text: 'Remember the PASSPORT', engine: null });
+    const hits = await c.chat.search('passport');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ conversationId: notes.id, role: 'user', text: 'Remember the PASSPORT' });
+    const wide = await c.chat.search('정리');
+    expect(wide.length).toBeGreaterThanOrEqual(2);
+    expect(wide.map((h) => h.createdAt)).toEqual([...wide.map((h) => h.createdAt)].sort().reverse());
+    expect(wide.some((h) => h.role === 'agent')).toBe(true);
+  });
+
+  it('returns nothing for a blank keyword and resolves revealMessage at once', async () => {
+    const c = mk();
+    await expect(c.chat.search('   ')).resolves.toEqual([]);
+    await expect(c.chat.revealMessage('any', new Date().toISOString())).resolves.toBeUndefined();
   });
 });

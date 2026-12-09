@@ -184,6 +184,34 @@ describe('todo', () => {
     expect(screen.getByText('세탁기 돌리고 건조대에 널기')).toBeInTheDocument();
   });
 
+  it('saves a memo from the edit dialog, pre-fills it, and clears it to null', async () => {
+    const { user, client } = renderApp({ route: '/todo' });
+    const title = '치과 예약 전화하기';
+    const memoOf = () => client.todos.getSnapshot().todos.find((t) => t.title === title)?.memo ?? null;
+    await user.click(await screen.findByText(title));
+    await user.type(within(await screen.findByRole('dialog')).getByLabelText('메모'), '  첫 줄\n둘째 줄  ');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(memoOf()).toBe('첫 줄\n둘째 줄'));
+
+    await user.click(await screen.findByText(title));
+    const box = within(await screen.findByRole('dialog')).getByLabelText('메모');
+    expect(box).toHaveValue('첫 줄\n둘째 줄');
+    await user.clear(box);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(memoOf()).toBeNull());
+  });
+
+  it('shows only the first memo line under the title, and nothing for a to-do without a memo', async () => {
+    const { client } = renderApp({ route: '/todo' });
+    await screen.findByText('치과 예약 전화하기');
+    const [a, b] = client.todos.getSnapshot().todos;
+    await client.todos.update(a!.id, { memo: '첫 줄\n둘째 줄' });
+    expect(await screen.findByText('첫 줄')).toHaveClass('todo-memo');
+    expect(screen.queryByText(/둘째 줄/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.todo-memo')).toHaveLength(1);
+    void b;
+  });
+
   it('quick add, complete, hide done and delete', async () => {
     const { user } = renderApp({ route: '/todo' });
     await user.type(await screen.findByLabelText('할 일 빠르게 추가'), '우유 사기{Enter}');
@@ -465,6 +493,25 @@ describe('google calendars', () => {
     await user.type(within(dialog).getByLabelText('제목'), '회사 일정');
     await user.click(within(dialog).getByRole('button', { name: '저장' }));
     await waitFor(() => expect(client.calendar.getSnapshot().events.find((e) => e.title === '회사 일정')?.calendar_id).toBe(WORK));
+  });
+
+  it('keeps Tarry-only events while the own calendar is off, and brings Google ones back when it is on', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    await client.calendar.setCalendarSelected('primary', false);
+    await waitFor(() => expect(screen.queryByText('팀 스탠드업')).not.toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: '새 일정' }));
+    const dialog = await screen.findByRole('dialog');
+    const select = within(dialog).getByLabelText('캘린더');
+    expect(select).toHaveValue('primary');
+    expect(within(select).getByRole('option', { name: 'Tarry에만 저장' })).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('제목'), '나만 보는 일정');
+    await user.click(within(dialog).getByRole('button', { name: '저장' }));
+    expect(await screen.findByText('나만 보는 일정')).toBeInTheDocument();
+    expect(client.calendar.getSnapshot().events.find((e) => e.title === '나만 보는 일정')?.google_event_id).toBeNull();
+    await client.calendar.setCalendarSelected('primary', true);
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    expect(screen.getByText('나만 보는 일정')).toBeInTheDocument();
   });
 
   it('asks to reconnect Google when the calendar-list permission is missing', async () => {

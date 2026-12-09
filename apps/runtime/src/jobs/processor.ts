@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { displayAgentName, EngineSchema, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
+import { displayAgentName, EngineSchema, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
 import { LanguageResolver, rt } from '../i18n.js';
 import type { RuntimeConfig } from '../config.js';
-import { resolveStateDir } from '../config.js';
+import { resolveAttachmentsDir, resolveStateDir } from '../config.js';
+import { attachmentsBlock, resolveAttachments } from '../attachments.js';
 import { EventHub, RunEmitter } from '../agui/hub.js';
-import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, turnContextBlock } from '../engines/prompt.js';
+import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, replyBlock, turnContextBlock } from '../engines/prompt.js';
 import { EngineManager } from '../engines/manager.js';
 import { EngineError, type HistoryMessage } from '../engines/types.js';
 import { categorizePrompt, handleLinkDrop, sanitizeForPrompt, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
@@ -18,7 +19,12 @@ import { extractUrls, isLinkDrop, type OgMetadata } from '../net/og.js';
 import { SessionStore } from '../sessions.js';
 import type { Sb } from '../supabase.js';
 import { systemTimezone } from '../time.js';
+import { TOOL_DEFS } from '../tools/handlers.js';
 import { ConfirmBroker, RenderSession } from '../tools/render.js';
+import { NO_CAPABILITIES, type RunCapabilities } from '../catalog/active.js';
+import { checkMcpServer, mcpReport, type McpCheck, type McpReportRow } from '../catalog/check.js';
+import { expandSkillCommand } from '../catalog/invoke.js';
+import type { Catalog } from '../catalog/registry.js';
 import type { ToolContext } from '../tools/types.js';
 import { resolveWorkspace, WorkspaceError } from '../workspace.js';
 import { JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
@@ -36,9 +42,12 @@ export interface ProcessorDeps {
   memory: MemoryService;
   sessions: SessionStore;
   confirm: ConfirmBroker;
+  catalog: Catalog;
   fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   now?: () => Date;
   confirmTimeoutMs?: number;
+  /** How long to wait for attachment copies the PC app is still downloading (default 60 s). */
+  attachmentWaitMs?: number;
 }
 
 type ChatPayload = JobPayloadMap['chat'];
@@ -235,6 +244,19 @@ export class JobProcessor {
     return parts.join('\n\n');
   }
 
+  /**
+   * The bubble the user commented on. It only counts when it is a text message of this same user and conversation,
+   * so a forged id in a payload cannot pull in someone else's (or another chat's) text. Anything off means no block.
+   */
+  private async loadReplyTarget(id: string | undefined, job: JobRow): Promise<{ text: string; by: 'agent' | 'user' } | null> {
+    if (!id) return null;
+    let q = this.d.sb.from('messages').select('role,content').eq('id', id).eq('user_id', this.d.userId);
+    q = job.conversation_id ? q.eq('conversation_id', job.conversation_id) : q.is('conversation_id', null);
+    const { data } = await q.maybeSingle();
+    if (!data || (data.role !== 'agent' && data.role !== 'user') || !data.content?.trim()) return null;
+    return { text: data.content, by: data.role };
+  }
+
   private async loadHistory(conversationId: string, job: JobRow, limit: number | null = HISTORY_LIMIT): Promise<HistoryMessage[]> {
     let q = this.d.sb
       .from('messages')
@@ -245,10 +267,22 @@ export class JobProcessor {
       .limit(limit ?? HISTORY_LIMIT);
     if (job.message_id) q = q.neq('id', job.message_id);
     const { data } = await q;
-    return (data ?? [])
-      .filter((m) => m.status === 'complete' && m.content.trim() !== '')
-      .reverse()
-      .map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('assistant' as const), content: m.content.slice(0, HISTORY_CHARS) }));
+    const rows = (data ?? []).filter((m) => m.status === 'complete' && m.content.trim() !== '').reverse();
+    // `/mcp` and its reply are runtime output, not conversation the engine should see.
+    const out: HistoryMessage[] = [];
+    let skipReply = false;
+    for (const m of rows) {
+      if (m.role === 'user') {
+        const cmd = parseSlashCommand(m.content);
+        skipReply = cmd?.name === 'mcp' && cmd.rest === '';
+        if (skipReply) continue;
+      } else if (skipReply) {
+        skipReply = false;
+        continue;
+      }
+      out.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.slice(0, HISTORY_CHARS) });
+    }
+    return out;
   }
 
   private async lastEngineOf(conversationId: string): Promise<Engine | undefined> {
@@ -301,7 +335,11 @@ export class JobProcessor {
     const config = this.d.getConfig();
     const lang = await this.langs.get();
     const userText = this.userText(p, lang);
-    const linkDrop = p.prompt !== undefined && !p.action && isLinkDrop(p.prompt);
+    // a message with files is always a question for the engine: never the /mcp report or a bookmark drop
+    const hasFiles = (p.attachment_transfer_ids?.length ?? 0) > 0;
+    const slash = p.prompt !== undefined && !p.action && !hasFiles ? parseSlashCommand(p.prompt) : null;
+    if (slash?.name === 'mcp' && slash.rest === '') return this.runMcpCommand(v, lang, signal);
+    const linkDrop = p.prompt !== undefined && !p.action && !hasFiles && isLinkDrop(p.prompt);
     const requested = p.engine ?? (EngineSchema.safeParse(job.engine).success ? (job.engine as Engine) : undefined);
     const engine = this.pickEngine(requested);
 
@@ -356,6 +394,7 @@ export class JobProcessor {
       signal,
       render,
       confirm: this.d.confirm,
+      catalog: this.d.catalog,
       fetchOg: this.d.fetchOg,
       confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
       lang,
@@ -411,6 +450,77 @@ export class JobProcessor {
     }
   }
 
+  /** `/mcp`: the runtime answers by itself. Checks run in parallel; one failing server never fails the reply. */
+  private async runMcpCommand(v: VerifiedJob, lang: Language, signal: AbortSignal): Promise<JobHandlerResult> {
+    const convId = v.job.conversation_id;
+    const runId = randomUUID();
+    const messageId = randomUUID();
+    const ins = await this.d.sb.from('messages').insert({
+      id: messageId,
+      user_id: this.d.userId,
+      conversation_id: convId,
+      role: 'agent',
+      content: '',
+      engine: null,
+      device_id: this.d.deviceId,
+      run_id: runId,
+      status: 'streaming',
+      surface_ids: [],
+    });
+    if (ins.error) throw new JobFailure(rt(lang, 'replyNotCreated', { error: ins.error.message }), 'persist_failed');
+
+    const emitter = new RunEmitter(this.d.hub, { runId, threadId: convId ?? v.job.id, messageId }, { coalesceMs: STREAM_COALESCE_MS });
+    const render = new RenderSession(emitter);
+    render.lang = lang;
+    emitter.runStarted();
+    try {
+      const report = await this.mcpStatusReport(lang, signal);
+      if (signal.aborted) throw new EngineError('aborted', 'aborted');
+      emitter.appendText(report);
+      await this.finalize(messageId, emitter.fullText, render, 'complete');
+      emitter.runFinished({ messageId, engine: null, surfaces: [], uiFallback: false });
+      return { result: { run_id: runId, message_id: messageId, engine: null, surfaces: [], ui_fallback: false, intent: 'command' } };
+    } catch (e) {
+      const aborted = e instanceof EngineError && e.code === 'aborted';
+      const msg = aborted ? rt(lang, 'runtimeAborted') : errMessage(e);
+      await this.finalize(messageId, emitter.fullText, render, 'error').catch(() => undefined);
+      emitter.runError(msg, aborted ? 'aborted' : 'failed');
+      throw new JobFailure(msg, aborted ? 'aborted' : 'failed');
+    }
+  }
+
+  private async mcpStatusReport(lang: Language, signal: AbortSignal): Promise<string> {
+    // Tarry's own server lists exactly TOOL_DEFS (see McpGateway.buildServer).
+    const rows: McpReportRow[] = [{ name: 'tarry', type: 'builtin', enabled: true, check: { ok: true, tools: TOOL_DEFS.length } }];
+    const view = await this.d.catalog.list().catch((e) => {
+      this.d.log.warn('could not list MCP servers for /mcp', { error: errMessage(e) });
+      return null;
+    });
+    const specs = (await this.prepareCapabilities()).mcpServers;
+    const checks = await Promise.all(
+      (view?.mcp ?? []).map(async (m): Promise<McpCheck | undefined> => {
+        if (!m.enabled) return undefined;
+        const spec = specs[m.name];
+        return spec ? checkMcpServer(spec, undefined, signal) : { ok: false, reason: 'unavailable' };
+      }),
+    );
+    (view?.mcp ?? []).forEach((m, i) => {
+      const check = checks[i];
+      rows.push({ name: m.name, type: m.type, enabled: m.enabled, ...(check ? { check } : {}) });
+    });
+    return mcpReport(rows, lang);
+  }
+
+  /** A registry problem never fails a chat run: it goes ahead without skills or MCP servers. */
+  private async prepareCapabilities(): Promise<RunCapabilities> {
+    try {
+      return await this.d.catalog.prepareRun();
+    } catch (e) {
+      this.d.log.warn('could not prepare skills and MCP servers for this run', { error: errMessage(e) });
+      return NO_CAPABILITIES;
+    }
+  }
+
   private async engineTurn(a: {
     v: VerifiedJob;
     p: ChatPayload;
@@ -430,8 +540,8 @@ export class JobProcessor {
     const noMemory = isNoMemoryRequest(a.userText);
     const useMemory = this.d.memory.ready && !noMemory;
 
-    // MEM-3: relevant memories, labelled as untrusted.
-    const hits = useMemory ? await this.d.memory.query(a.userText, scope) : [];
+    // MEM-3: relevant memories, labelled as untrusted. A message that is only files has no text to search with.
+    const hits = useMemory && a.userText.trim() !== '' ? await this.d.memory.query(a.userText, scope) : [];
     const memory = memoryBlock(hits.map((h) => ({ path: h.path, text: h.text, trust: h.trust })), a.lang);
 
     const history = convId ? await this.loadHistory(convId, job) : [];
@@ -452,6 +562,7 @@ export class JobProcessor {
     const sessionId = convId ? this.d.sessions.sessionFor(convId, a.engine, a.ws.cwd) : null;
     const agentName = await this.agentName(a.lang);
     const now = this.now();
+    const capabilities = await this.prepareCapabilities();
     const systemPrompt = buildSystemPrompt({
       agentName,
       now,
@@ -459,14 +570,27 @@ export class JobProcessor {
       workspaceName: a.ws.name,
       memoryEnabled: useMemory,
       lang: a.lang,
+      ...(a.engine === 'ollama' ? { skills: capabilities.skills } : {}),
+      egoHint: !capabilities.egoInstalled && a.v.deviceId === this.d.deviceId,
     });
     // the name and the clock also ride with the message: a resumed session never sees a new system prompt
     const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });
-    const prompt = composePrompt({ handoff, memory, context, user: a.userText });
+    // the engine acts on the rewritten text; memory and history keep what the user typed
+    // files travel with the prompt only: history and memory keep what the user typed
+    const attachmentIds = a.p.attachment_transfer_ids ?? [];
+    const { found, missing } = attachmentIds.length
+      ? await resolveAttachments(resolveAttachmentsDir(this.d.getConfig()), attachmentIds, { waitMs: this.d.attachmentWaitMs, signal: a.signal })
+      : { found: [], missing: [] };
+    if (missing.length) this.d.log.warn('attachments not received', { missing: missing.length });
+    const attachments = attachmentsBlock(found, missing, a.lang);
+    // like files, the quoted bubble rides with the prompt only: history and memory keep what the user typed
+    const target = await this.loadReplyTarget(a.p.reply_to_message_id, job);
+    const reply = target ? replyBlock(target.text, a.lang, target.by) : '';
+    const prompt = composePrompt({ handoff, memory, context, attachments, reply, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
 
     const res = await this.d.engines.run(
       a.engine,
-      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang },
+      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang, capabilities, ...(found.length ? { attachments: found } : {}) },
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
@@ -474,7 +598,7 @@ export class JobProcessor {
 
     // MEM-5: Tarry's engines run without ai-memory hooks (and Claude's own auto-memory is off), so Tarry
     // records the exchange itself, whichever engine answered.
-    if (useMemory && a.emitter.fullText.trim()) {
+    if (useMemory && a.userText.trim() !== '' && a.emitter.fullText.trim()) {
       const day = this.now().toISOString().slice(0, 10);
       const path = `conversations/${day}/${a.emitter.ids.runId}.md`;
       const rest = `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`;

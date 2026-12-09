@@ -6,6 +6,17 @@ import { notesTitle } from '@tarry/shared';
 import { tr } from './messages.js';
 
 export const MESSAGE_PAGE_SIZE = 30;
+/** Most rows `listMessages` returns when it is asked for everything since a moment (`since`). */
+export const MESSAGE_SINCE_MAX = 500;
+/** Longest keyword `searchMessages` looks for; anything longer is cut. */
+export const SEARCH_KEYWORD_MAX = 100;
+/** Hits one `searchMessages` call returns unless told otherwise. */
+export const SEARCH_LIMIT = 50;
+
+/** A keyword as an `ilike` pattern that matches it anywhere: `%`, `_` and `\` are wildcards there, so they are escaped. */
+export function likePattern(keyword: string): string {
+  return `%${keyword.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
 /** Title of the 메모장 conversation. */
 /** Korean title of the notes conversation; use `notesTitle(lang)` from @tarry/shared for display. */
 export const NOTES_TITLE = '메모장';
@@ -23,6 +34,8 @@ export interface SendMessageInput {
   engine?: Engine;
   /** `file_transfers` ids from `files.send` (CHAT-6). */
   attachmentTransferIds?: string[];
+  /** The agent message this one comments on. Sent only when set, so a database without `reply_to_id` still takes normal messages. */
+  replyToMessageId?: string;
 }
 
 export interface SendMessageResult {
@@ -61,11 +74,21 @@ export interface ChatApi {
   deleteConversation(id: string): Promise<void>;
   /** CHAT-8: delete messages in a time range (optionally within one conversation). Returns the deleted count. */
   deleteMessagesBetween(range: { from: Date | string; to: Date | string; conversationId?: string | null }): Promise<number>;
-  /** Newest page first; page back with `before = previous.nextCursor`. `conversationId: null` = messages without one. */
+  /**
+   * Newest page first; page back with `before = previous.nextCursor`. `conversationId: null` = messages without one.
+   * With `since` (ISO, inclusive) the page is everything from that moment to now instead (at most `limit`, default
+   * `MESSAGE_SINCE_MAX`, newest kept): how a screen brings an older message found by search into view.
+   */
   listMessages(
     conversationId: string | null,
-    opts?: { before?: string | null; limit?: number },
+    opts?: { before?: string | null; limit?: number; since?: string | null },
   ): Promise<MessagePage>;
+  /**
+   * Keyword search over the user's own messages in every conversation and 메모장 (both the user's and the agent's
+   * words), newest first. Case-insensitive, matches anywhere in the text. A blank keyword returns nothing without
+   * asking the server.
+   */
+  searchMessages(keyword: string, opts?: { limit?: number }): Promise<Message[]>;
   /**
    * Edit the text of one of the user's own messages (chat or 메모장). The server stamps `edited_at`.
    * In chat this does not ask the agent again: its earlier answer stays as it was.
@@ -190,15 +213,28 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
     },
 
     async listMessages(conversationId, opts = {}) {
-      const limit = opts.limit ?? MESSAGE_PAGE_SIZE;
+      const limit = opts.limit ?? (opts.since ? MESSAGE_SINCE_MAX : MESSAGE_PAGE_SIZE);
       let q = supabase.from('messages').select('*');
       q = conversationId === null ? q.is('conversation_id', null) : q.eq('conversation_id', conversationId);
       if (opts.before) q = q.lt('created_at', opts.before);
+      if (opts.since) q = q.gte('created_at', opts.since);
       // newest first so the page boundary is stable; fetch one extra row to know whether older rows exist
       const rows = unwrap(await q.order('created_at', { ascending: false }).limit(limit + 1)) as unknown as Message[];
       const hasMore = rows.length > limit;
       const page = (hasMore ? rows.slice(0, limit) : rows).reverse();
       return { messages: page, nextCursor: hasMore ? (page[0]?.created_at ?? null) : null };
+    },
+
+    async searchMessages(keyword, opts = {}) {
+      const word = keyword.trim().slice(0, SEARCH_KEYWORD_MAX);
+      if (!word) return [];
+      const res = await supabase
+        .from('messages')
+        .select('*')
+        .ilike('content', likePattern(word))
+        .order('created_at', { ascending: false })
+        .limit(opts.limit ?? SEARCH_LIMIT);
+      return unwrap(res) as unknown as Message[];
     },
 
     async listSurfaces(messageIds) {
@@ -259,6 +295,9 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
           engine: input.engine ?? null,
           device_id: key.deviceId,
           status: 'complete',
+          // also kept on the row (not only in the job payload) so every device can show the files after the job ages out
+          ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
+          ...(input.replyToMessageId ? { reply_to_id: input.replyToMessageId } : {}),
         })
         .select('*')
         .single();
@@ -270,6 +309,7 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
             prompt: text,
             ...(input.engine ? { engine: input.engine } : {}),
             ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
+            ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
           },
           conversationId: input.conversationId,
           messageId,

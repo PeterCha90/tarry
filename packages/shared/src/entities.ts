@@ -95,6 +95,8 @@ export const DeviceSchema = z.object({
   public_key: z.string().nullable(),
   revoked_at: TimestampSchema.nullable(),
   platform: DevicePlatformSchema.nullable(),
+  /** Runtime-published slash commands, skills and MCP names; parse with AgentCatalogSchema before use. */
+  agent_catalog: z.unknown().nullable().optional(),
   ...timestamps,
 });
 export type Device = z.infer<typeof DeviceSchema>;
@@ -136,6 +138,8 @@ export const MessageSchema = z.object({
   attachment_transfer_ids: z.array(UuidSchema),
   /** Set by the server when the user edits the text of their own message (chat or 메모장); null = never edited. */
   edited_at: TimestampSchema.nullable().optional(),
+  /** The earlier message this one comments on. Optional like `edited_at`, so rows (and fixtures) from a database without the column still parse and type-check; readers treat undefined as null. */
+  reply_to_id: UuidSchema.nullable().optional(),
   ...timestamps,
 });
 export type Message = z.infer<typeof MessageSchema>;
@@ -189,6 +193,8 @@ export const TodoSchema = z.object({
   user_id: UuidSchema,
   category_id: UuidSchema.nullable(),
   title: z.string(),
+  /** Free-text memo. Optional so a row read before the column existed still parses. */
+  memo: z.string().nullable().optional(),
   due_at: TimestampSchema.nullable(),
   done: z.boolean(),
   done_at: TimestampSchema.nullable(),
@@ -216,6 +222,29 @@ export const BookmarkSchema = z.object({
   ...timestamps,
 });
 export type Bookmark = z.infer<typeof BookmarkSchema>;
+
+export const StorageFolderSchema = z.object({
+  id: UuidSchema,
+  user_id: UuidSchema,
+  /** null = top level; folders nest up to 3 levels */
+  parent_id: UuidSchema.nullable(),
+  name: z.string(),
+  ...timestamps,
+});
+export type StorageFolder = z.infer<typeof StorageFolderSchema>;
+
+/** A 저장소 entry: names a relay transfer plus display metadata. The bytes live on devices, not here. */
+export const StorageFileSchema = z.object({
+  id: UuidSchema,
+  user_id: UuidSchema,
+  folder_id: UuidSchema.nullable(),
+  transfer_id: UuidSchema,
+  file_name: z.string(),
+  mime_type: z.string().nullable(),
+  size: z.number(),
+  ...timestamps,
+});
+export type StorageFile = z.infer<typeof StorageFileSchema>;
 
 export const CalendarEventSchema = z.object({
   id: UuidSchema,

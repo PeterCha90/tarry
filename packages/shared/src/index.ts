@@ -15,3 +15,4 @@ export * as tokens from './tokens/index.js';
 export type { Database, Tables, TablesInsert, TablesUpdate, Enums, CompositeTypes } from './database.types.js';
 export { Constants as DatabaseConstants } from './database.types.js';
 export * from './dog-presets.js';
+export * from './catalog.js';

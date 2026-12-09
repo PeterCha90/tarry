@@ -31,6 +31,9 @@ describe('markdown', () => {
   it('parses inline marks and nesting', () => {
     expect(parseInline('a **b `c`** d')).toMatchObject([{ t: 'text', text: 'a ' }, { t: 'bold', children: [{ t: 'text', text: 'b ' }, { t: 'code', text: 'c' }] }, { t: 'text', text: ' d' }]);
     expect(parseInline('`x*y*`')).toEqual([{ t: 'code', text: 'x*y*' }]);
+    // bold right before a Korean particle: CommonMark would leave the asterisks, both Tarry renderers bold it
+    expect(parseInline('100%에서 **80%**로 낮췄어요')).toMatchObject([{ t: 'text', text: '100%에서 ' }, { t: 'bold', children: [{ t: 'text', text: '80%' }] }, { t: 'text', text: '로 낮췄어요' }]);
+    expect(parseInline('가격은**(약 3만 원)**입니다')).toMatchObject([{ t: 'text', text: '가격은' }, { t: 'bold', children: [{ t: 'text', text: '(약 3만 원)' }] }, { t: 'text', text: '입니다' }]);
     expect(parseInline('~~gone~~')).toMatchObject([{ t: 'strike' }]);
     expect(parseInline('snake_case_name')).toEqual([{ t: 'text', text: 'snake_case_name' }]);
     expect(parseInline('_em_')).toMatchObject([{ t: 'italic' }]);

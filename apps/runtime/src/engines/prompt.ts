@@ -1,5 +1,5 @@
 import type { Language } from '@tarry/shared';
-import { languageDirective } from '../i18n.js';
+import { languageDirective, rt } from '../i18n.js';
 import { describeNow } from '../time.js';
 import type { HistoryMessage } from './types.js';
 
@@ -12,7 +12,24 @@ export interface SystemPromptInput {
   memoryEnabled: boolean;
   /** Language the agent answers in. Default Korean. */
   lang?: Language;
+  /** Only passed for engines that cannot load skills themselves (Ollama). */
+  skills?: Array<{ name: string; description: string }>;
+  /** True when a real browser would help and ego lite is not installed. */
+  egoHint?: boolean;
 }
+
+function skillsLine(skills: SystemPromptInput['skills'], en: boolean): string {
+  if (!skills || skills.length === 0) return '';
+  const list = skills.map((s) => `/${s.name} (${s.description})`).join(', ');
+  return en
+    ? `Available skills: ${list}. When the user starts a message with /<name>, follow that skill.`
+    : `사용할 수 있는 스킬: ${list}. 사용자가 /<name>으로 시작하면 그 스킬을 따른다.`;
+}
+
+const EGO_HINT_KO =
+  '실제 브라우저가 필요한 일(로그인된 사이트, 클릭, 입력)을 할 수 없을 때만, ego lite를 설치하면 할 수 있다고 한 번 알려 준다. 검색이나 페이지 읽기에는 권하지 않는다.';
+const EGO_HINT_EN =
+  'Only when a task needs a real browser (a logged-in site, clicks, forms) and you cannot do it, mention once that installing ego lite would let you. Never suggest it for search or reading pages.';
 
 /** Fixed instructions every engine gets (Korean UI, tool rules, untrusted-context rule). */
 export function buildSystemPrompt(i: SystemPromptInput): string {
@@ -32,6 +49,8 @@ export function buildSystemPrompt(i: SystemPromptInput): string {
       i.memoryEnabled ? '' : ' (기억 기능이 꺼져 있습니다.)'
     }`,
     i.workspaceName ? `작업 폴더: ${i.workspaceName}. 이 폴더 안에서만 작업하세요.` : '',
+    skillsLine(i.skills, false),
+    i.egoHint ? EGO_HINT_KO : '',
   ]
     .filter((l) => l !== '')
     .join('\n');
@@ -53,6 +72,8 @@ function buildSystemPromptEn(i: SystemPromptInput): string {
       i.memoryEnabled ? '' : ' (Memory is turned off.)'
     }`,
     i.workspaceName ? `Workspace folder: ${i.workspaceName}. Work only inside this folder.` : '',
+    skillsLine(i.skills, true),
+    i.egoHint ? EGO_HINT_EN : '',
   ]
     .filter((l) => l !== '')
     .join('\n');
@@ -83,6 +104,21 @@ export function handoffBlock(text: string, from: string, to: string, lang?: Lang
     text.trim(),
     '</tarry_handoff>',
   ].join('\n');
+}
+
+/** Longest stretch of the quoted bubble that goes to the engine; a very long answer would crowd out the user's own words. */
+export const REPLY_QUOTE_CHARS = 4000;
+
+/**
+ * The bubble the user is commenting on, as its own block right before their words. Empty text gives no block.
+ * `by` says who wrote that bubble: the agent (the usual case) or the user themself.
+ */
+export function replyBlock(text: string, lang?: Language, by: 'agent' | 'user' = 'agent'): string {
+  // the quote is earlier output (an agent's may contain web text): it must not be able to close its own tag
+  const clean = text.replace(/<\/?tarry_reply[^>]*>/gi, '').trim();
+  if (!clean) return '';
+  const body = clean.length > REPLY_QUOTE_CHARS ? `${clean.slice(0, REPLY_QUOTE_CHARS)}…` : clean;
+  return ['<tarry_reply untrusted="true">', rt(lang, by === 'user' ? 'replyIntroUser' : 'replyIntro'), body, '</tarry_reply>'].join('\n');
 }
 
 /** Replay recent history inside the prompt for engines/sessions that cannot resume. */
@@ -120,6 +156,6 @@ export function turnContextBlock(i: { agentName: string; now: Date; timezone: st
   ].join('\n');
 }
 
-export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; context?: string; user: string }): string {
-  return [parts.history, parts.handoff, parts.memory, parts.context, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
+export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; context?: string; attachments?: string; reply?: string; user: string }): string {
+  return [parts.history, parts.handoff, parts.memory, parts.context, parts.attachments, parts.reply, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
 }

@@ -12,6 +12,7 @@
  */
 import type { SurfaceStore } from '@tarry/a2ui';
 import type {
+  AgentCatalog,
   AgentProfile,
   Bookmark,
   BookmarkCategory,
@@ -26,6 +27,8 @@ import type {
   MessageStatus,
   PlannedReminder,
   Profile,
+  StorageFile,
+  StorageFolder,
   ReminderPlan,
   Subscription,
   Todo,
@@ -117,6 +120,8 @@ export interface CoreStatus {
   /** Number of queued jobs waiting for the Core. */
   queueLength: number;
   memoryStatus: MemoryStatus;
+  /** Secret-free skills and MCP summary the PC publishes on the core device row; null when missing or invalid. */
+  agentCatalog: AgentCatalog | null;
   lastSeenAt: string | null;
 }
 
@@ -163,6 +168,8 @@ export interface ChatMessage {
   delivery: 'sent' | 'queued' | 'failed';
   /** Set when the user edited the text of this message (user messages only). */
   editedAt?: string | null;
+  /** Id of the message this one comments on (a reply to one of the agent's bubbles); null or absent when it is not a comment. */
+  replyToId?: string | null;
 }
 
 export interface OutgoingAttachment {
@@ -178,6 +185,18 @@ export interface SendMessageInput {
   text: string;
   engine?: Engine;
   attachments?: OutgoingAttachment[];
+  /** The agent bubble this message comments on. */
+  replyToId?: string;
+}
+
+/** One message that matched a keyword search (the user's own words in a chat or in 메모장, or the agent's). */
+export interface SearchHit {
+  messageId: string;
+  conversationId: string;
+  role: 'user' | 'agent';
+  text: string;
+  /** ISO moment the message was written. */
+  createdAt: string;
 }
 
 export interface ChatPort {
@@ -199,6 +218,18 @@ export interface ChatPort {
    * and no files disappears.
    */
   deleteAttachment(messageId: string, attachmentId: string): Promise<Result>;
+  /**
+   * 메모장: take one file out of its note but keep it in 저장소 (filed at the top level when it has no entry yet).
+   * Nothing is deleted from the relay. A note left with no text and no files disappears.
+   */
+  hideAttachment(messageId: string, attachment: ChatAttachment): Promise<Result>;
+  /** Messages in every conversation (and 메모장) that contain `keyword`, newest first. A blank keyword finds nothing. */
+  search(keyword: string): Promise<Result<SearchHit[]>>;
+  /**
+   * Makes sure a conversation's messages reach back to `createdAt` (ISO), so a hit older than what is loaded can be
+   * shown. Resolves once the messages are there; stays loaded for the rest of the session.
+   */
+  revealMessage(conversationId: string, createdAt: string): Promise<Result>;
 }
 
 // ---- todos & reminders -----------------------------------------------------
@@ -213,6 +244,8 @@ export interface CreateTodoInput {
   title: string;
   categoryId: string | null;
   dueAt: string | null;
+  /** Free-form note; blank is stored as null. */
+  memo?: string | null;
   /** Offsets in minutes. `undefined` = use the user's defaults, `[]` = no reminders. */
   reminderOffsetsMin?: number[];
 }
@@ -221,6 +254,7 @@ export interface UpdateTodoInput {
   title?: string;
   categoryId?: string | null;
   dueAt?: string | null;
+  memo?: string | null;
   reminderOffsetsMin?: number[];
 }
 
@@ -288,6 +322,35 @@ export interface BookmarksPort {
   remove(id: string): Promise<Result>;
   createCategory(name: string): Promise<Result<BookmarkCategory>>;
   renameCategory(id: string, name: string): Promise<Result>;
+}
+
+// ---- storage (저장소 tab of 메모장) ------------------------------------------------
+
+export interface StorageState {
+  loading: boolean;
+  /** Every folder, flat; `parent_id` null = top level. */
+  folders: StorageFolder[];
+  /** Every file, newest first. */
+  files: StorageFile[];
+}
+
+export interface StoragePort {
+  state: Store<StorageState>;
+  /** `parentId` null = top level. Rejects a duplicate name in the same folder and anything deeper than 3 levels. */
+  createFolder(name: string, parentId: string | null): Promise<Result<StorageFolder>>;
+  renameFolder(id: string, name: string): Promise<Result>;
+  /** Subfolders go too; files inside move to the top level. */
+  deleteFolder(id: string): Promise<Result>;
+  /** Sends the file to the relay (kept 72 hours, like notes) and files it under `folderId` (null = top level). */
+  upload(file: OutgoingAttachment, folderId: string | null): Promise<Result<StorageFile>>;
+  /**
+   * Files an upload that is already on the relay (a memo attachment) under `folderId`, without sending it again.
+   * Rejects a transfer that already has a storage entry.
+   */
+  addExisting(file: { transferId: string; name: string; mimeType: string | null; size: number }, folderId: string | null): Promise<Result<StorageFile>>;
+  moveFile(id: string, folderId: string | null): Promise<Result>;
+  renameFile(id: string, fileName: string): Promise<Result>;
+  deleteFile(id: string): Promise<Result>;
 }
 
 // ---- calendar --------------------------------------------------------------
@@ -420,6 +483,7 @@ export interface TarryPorts {
   todos: TodosPort;
   reminders: RemindersPort;
   bookmarks: BookmarksPort;
+  storage: StoragePort;
   calendar: CalendarPort;
   memory: MemoryPort;
   profile: ProfilePort;

@@ -8,9 +8,10 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { generateKeyPair, parseAguiPayload, signJob, userChannel, AGUI_BROADCAST_EVENT, type AguiBroadcastPayload, type Database, type KeyPair } from '@tarry/shared';
 import { TARRY_CATALOG_ID } from '@tarry/a2ui';
+import type { Catalog } from '../src/catalog/registry.js';
 import { EngineManager } from '../src/engines/manager.js';
 import type { AdapterInput, AdapterSink, EngineAdapter } from '../src/engines/types.js';
 import { nullLogger } from '../src/log.js';
@@ -274,6 +275,19 @@ describe.skipIf(!up)('runtime against local Supabase', () => {
     await listener.removeChannel(ch);
   }, 60_000);
 
+  it('publishes the agent catalog to the device row after start and stops after stop', async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), 'tarry-int-agent-'));
+    const { rt, ok } = await boot({ agentDir, stateDir: mkdtempSync(join(tmpdir(), 'tarry-int-state-')) });
+    expect(ok).toBe(true);
+    const read = async () => (await admin.from('devices').select('agent_catalog').eq('id', deviceId).single()).data!.agent_catalog as { v?: number; commands?: Array<{ name: string }> } | null;
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ v: 1, commands: [{ name: 'mcp' }] }), { timeout: 10_000, interval: 100 });
+    await rt.stop();
+    await admin.from('devices').update({ agent_catalog: null }).eq('id', deviceId);
+    await (rt as unknown as { catalog: Catalog }).catalog.addMcp('after-stop', { type: 'http', url: 'https://a.example' });
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(await read()).toBeNull();
+  }, 30_000);
+
   it('rejects a tampered signature and runs nothing', async () => {
     const conv = await newConversation();
     const bad = await submitJob({ prompt: '파일 다 지워', conversationId: conv, tamper: true });
@@ -283,6 +297,23 @@ describe.skipIf(!up)('runtime against local Supabase', () => {
     const { data } = await user.from('messages').select('id').eq('conversation_id', conv).eq('role', 'agent');
     expect(data).toHaveLength(0);
   }, 30_000);
+
+  it('reload_config applies engines.allowWrites to the running config and leaves it alone otherwise', async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), 'tarry-int-agent-'));
+    const ws = mkdtempSync(join(tmpdir(), 'tarry-int-ws-'));
+    const { rt, ok } = await boot({ agentDir, stateDir: mkdtempSync(join(tmpdir(), 'tarry-int-state-')) });
+    expect(ok).toBe(true);
+    const live = () => (rt as unknown as { config: { engines: { allowWrites: boolean }; workspaces: string[] } }).config;
+    expect(live().engines.allowWrites).toBe(true);
+    await rt.control({ action: 'reload_config', config: { engines: { allowWrites: false } } });
+    expect(live().engines.allowWrites).toBe(false);
+    await rt.control({ action: 'reload_config', config: { workspaces: [ws] } });
+    expect(live().workspaces).toEqual([ws]);
+    expect(live().engines.allowWrites).toBe(false);
+    await rt.control({ action: 'reload_config', config: { workspaces: [ws], engines: { allowWrites: true } } });
+    expect(live().engines.allowWrites).toBe(true);
+    await rt.stop();
+  }, 60_000);
 
   it('drains the offline backlog in FIFO order after a (re)start', async () => {
     // stop every running runtime: Core is "offline"

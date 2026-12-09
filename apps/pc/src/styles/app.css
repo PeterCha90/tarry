@@ -122,12 +122,45 @@
 .conv:hover .conv-del, .conv-del:focus-visible { opacity: 1; }
 .conv-del:hover { color: var(--tone-danger-solid); background: var(--tone-danger-bg); }
 .conv-empty { padding: 12px; }
+.conv-search { position: relative; display: flex; align-items: center; margin: 0 12px 8px 14px; }
+.conv-search-icon { position: absolute; left: 10px; color: var(--c-text-muted); pointer-events: none; }
+.conv-search-input { width: 100%; height: 34px; padding: 0 30px 0 32px; border-radius: var(--r-md, 10px); border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text); font-size: var(--fs-label, 13px); transition: border-color var(--motion-fast, 120ms), box-shadow var(--motion-fast, 120ms); }
+.conv-search-input::placeholder { color: var(--c-text-muted); opacity: 0.8; }
+.conv-search-input:focus { outline: none; border-color: var(--c-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 22%, transparent); }
+.conv-search-clear { position: absolute; right: 4px; width: 26px; height: 26px; }
+.conv-results { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.conv-hit { gap: 1px; }
+.conv-hit-meta { max-width: 100%; }
+.conv-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-width: 100%; margin-top: 2px; font-size: var(--fs-label, 13px); line-height: 18px; color: var(--c-text-muted); overflow-wrap: anywhere; }
+.conv-snippet mark { background: color-mix(in srgb, var(--c-primary) 24%, transparent); color: var(--c-text); border-radius: 3px; padding: 0 1px; }
+.msg-hit .bubble { animation: msg-hit 1.6s ease-out; }
+@keyframes msg-hit { 0%, 55% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 45%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .msg-hit .bubble { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 45%, transparent); } }
 /* 메모장: the pin sits at the right end of the row (where other rows show delete), not on its own line */
 .conv-pin { width: 28px; height: 28px; margin-right: 4px; display: grid; place-items: center; color: var(--c-primary); flex: none; }
 .chat-pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+/* 메모장 tabs (메모 / 저장소). The pane has no floating avatar, so the tab bar takes the top and the message list
+   starts right under it instead of leaving the avatar's 88px, with a short fade instead of the tall one. */
+.notes-tabs { padding: 12px 28px 4px; display: flex; justify-content: flex-start; }
+.notes-panel { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.notes-panel[hidden] { display: none; }
+.chat-pane[data-notes] .messages { padding-top: 16px; }
+.chat-pane[data-notes] .chat-fade { height: 28px; }
 .chat-banner { padding: 0 28px 8px; }
 .chat-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: 88px 28px 8px; } /* room for the floating avatar at the very top; scrolled messages pass underneath it */
+/* Jump to latest: bottom right of the message area, above the composer. The avatar and .chat-fade sit at the top, so they never meet. */
+.jump-latest {
+  position: absolute; right: 28px; bottom: 12px; z-index: 3; width: 36px; height: 36px; border-radius: 50%;
+  border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text-muted); box-shadow: var(--shadow-md);
+  display: grid; place-items: center; padding: 0; cursor: pointer;
+  opacity: 0; visibility: hidden; transform: translateY(6px) scale(0.96); pointer-events: none;
+  transition: opacity 150ms ease-out, transform 150ms ease-out, visibility 0s linear 150ms, background var(--motion-fast, 120ms), color var(--motion-fast, 120ms);
+}
+.jump-latest[data-visible] { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition-delay: 0s; }
+.jump-latest:hover { background: var(--c-surface-sunken); color: var(--c-text); }
+.jump-latest:active { transform: scale(0.94); }
+@media (prefers-reduced-motion: reduce) { .jump-latest, .jump-latest[data-visible] { transition: none; transform: none; } }
 /* Top of the chat: messages scrolling up blur and fade out under the floating avatar (no header bar). */
 .chat-fade {
   position: absolute; top: 0; left: 0; right: 0; height: 104px; z-index: 1; pointer-events: none;
@@ -149,6 +182,12 @@
 .bubble-edit-btn { opacity: 0; transition: opacity 0.12s; flex: none; }
 .bubble-row:hover .bubble-edit-btn, .bubble-edit-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .bubble-edit-btn { opacity: 1; } }
+/* copy an answer: beside the top-right corner of the agent bubble, outside it, so it never covers the text */
+.bubble-wrap { position: relative; }
+.bubble-copy-btn.icon-btn { position: absolute; top: 0; left: calc(100% + 2px); width: 28px; height: 28px; opacity: 0.5; transition: opacity 0.12s, background var(--motion-fast, 120ms), color var(--motion-fast, 120ms); }
+.msg-agent:hover .bubble-copy-btn, .bubble-copy-btn:focus-visible, .bubble-copy-btn.is-copied { opacity: 1; }
+.bubble-copy-btn.is-copied { color: var(--tone-success-fg); }
+@media (hover: none) { .bubble-copy-btn.icon-btn { opacity: 1; } }
 .bubble.bubble-edit { background: var(--c-surface); color: var(--c-text); border: 1.5px solid var(--c-primary); border-bottom-right-radius: 6px; padding: 8px 10px 8px 14px; max-width: 100%; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-sm); white-space: normal; }
 .bubble-edit-input { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 23px; padding: 0; max-height: 40vh; overflow-y: auto; }
 .bubble-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
@@ -177,12 +216,24 @@
 .work-step svg, .work-step .spinner { flex: none; }
 .work-step-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .work-error { color: var(--tone-danger-fg); }
+/* the bubble a comment points at: a small quote above my words, clamped to two lines */
+.reply-quote { display: flex; flex-direction: column; gap: 1px; max-width: 100%; min-width: 0; padding: 4px 10px; border-left: 3px solid var(--c-primary); border-radius: 6px; background: var(--c-surface-sunken); color: var(--c-text-muted); font: inherit; font-size: 12px; line-height: 17px; text-align: left; }
+.reply-quote-btn { border-top: 0; border-right: 0; border-bottom: 0; cursor: pointer; }
+.reply-quote-btn:hover { color: var(--c-text); }
+.reply-quote-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+.reply-quote-label { font-weight: 600; color: var(--c-text); }
+.reply-quote-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .attach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--c-surface-sunken); border: 1px solid var(--c-border); font-size: 12px; }
 .attach-chip-btn { font: inherit; font-size: 12px; color: inherit; cursor: pointer; }
 .attach-chip-btn:hover:not(:disabled) { border-color: var(--c-primary); }
 .attach-chip-btn:disabled { cursor: default; }
 .attach-chip-btn.is-expired { opacity: 0.6; }
+/* image attachments: a clickable thumbnail instead of a chip; the placeholder keeps the list from jumping while it loads */
+.attach-thumb { display: inline-flex; padding: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--c-border); background: var(--c-surface-sunken); cursor: pointer; font: inherit; color: inherit; }
+.attach-thumb:hover:not(:disabled) { border-color: var(--c-primary); }
+.attach-thumb img { display: block; max-width: 240px; max-height: 240px; width: auto; height: auto; object-fit: contain; }
+.attach-thumb-loading { width: 160px; height: 160px; cursor: default; }
 /* my own files sit on the right, under my bubble */
 .msg-user .attach-list { justify-content: flex-end; }
 /* 메모장: × on the chip's corner, shown on hover or keyboard focus */
@@ -191,6 +242,9 @@
 .attach-item:hover .attach-del, .attach-del:focus-visible { opacity: 1; }
 .attach-del.icon-btn:hover { color: var(--c-danger); border-color: var(--c-danger); }
 @media (hover: none) { .attach-del.icon-btn { opacity: 1; } }
+/* 'hide from the notes' sits left of the ×, and is not a destructive action */
+.attach-hide.icon-btn { right: 15px; }
+.attach-hide.icon-btn:hover { color: var(--c-primary); border-color: var(--c-primary); }
 .chip-x { border: 0; background: none; padding: 2px; color: var(--c-text-muted); display: grid; place-items: center; border-radius: 50%; }
 .chip-x:hover { color: var(--tone-danger-solid); }
 /* .msg-col shrink-wraps to the bubble text: give A2UI surfaces their own width instead of the bubble's */
@@ -206,6 +260,16 @@
 .suggestion:hover { border-color: var(--c-primary); transform: translateY(-1px); }
 .composer { padding: 8px 28px 16px; max-width: 876px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .attach-chip[data-uploading] { padding-right: 10px; }
+.attach-chip[data-failed] .muted, .attach-tile-failed { color: var(--tone-danger-solid); }
+/* a picture waiting in the message box: shown at once, with its upload bar along the bottom */
+.composer-files { align-items: center; }
+.attach-tile { position: relative; width: 72px; height: 72px; flex: none; display: grid; place-items: center; border-radius: 12px; overflow: hidden; border: 1px solid var(--c-border); background: var(--c-surface-sunken); color: var(--c-text-muted); }
+.attach-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.attach-tile[data-uploading] img { opacity: 0.55; }
+.attach-tile .upload-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; width: auto; height: 4px; background: rgba(255, 255, 255, 0.7); }
+.attach-tile-failed { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0; font-size: 10px; text-align: center; background: var(--c-surface); }
+.attach-tile .chip-x { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 0; background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; }
+.attach-tile .chip-x:hover { background: rgba(0, 0, 0, 0.75); color: #fff; }
 .upload-bar { position: relative; width: 84px; height: 6px; border-radius: 3px; background: var(--c-border); overflow: hidden; flex: none; }
 .upload-bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--c-primary); transition: width var(--motion-fast, 120ms) linear; }
 .upload-pct { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
@@ -215,6 +279,12 @@
 .composer-box { display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 8px 6px; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: 18px; box-shadow: var(--shadow-sm); transition: border-color var(--motion-fast, 120ms), box-shadow var(--motion-fast, 120ms); }
 .composer-box:focus-within { border-color: var(--c-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 20%, transparent); }
 .composer-input { flex: 1; border: 0; outline: none; resize: none; background: transparent; padding: 6px 4px; max-height: 180px; line-height: 22px; }
+/* Opens on every "/" keystroke, so it deliberately has no entrance animation. */
+.slash-menu { list-style: none; margin: 0; padding: 4px; max-height: 280px; overflow-y: auto; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: 14px; box-shadow: var(--shadow-md); }
+.slash-option { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 10px; cursor: pointer; min-width: 0; }
+.slash-option[aria-selected='true'] { background: var(--c-primary-subtle); }
+.slash-name { flex: none; font-weight: 600; color: var(--c-text); }
+.slash-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-hint { text-align: right; margin: 0; padding-right: 6px; }
 .send-btn { width: 36px; height: 36px; border-radius: 12px; border: 0; background: var(--c-primary); color: var(--c-primary-text); display: grid; place-items: center; flex: none; transition: background var(--motion-fast, 120ms), transform var(--motion-fast, 120ms); }
 .send-btn:hover:not(:disabled) { background: var(--c-primary-hover); }
@@ -242,6 +312,8 @@
 .todo { display: flex; align-items: center; height: var(--row); padding: 0 8px 0 0; transition: background var(--motion-fast, 120ms); }
 .todo:hover, .todo:focus-within { background: rgba(120, 100, 60, 0.05); }
 .todo-main { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; border: 0; background: none; text-align: left; padding: 0 8px 0 14px; color: inherit; }
+.todo-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.todo-memo { font-size: 12px; line-height: 16px; color: var(--c-text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-done .todo-title { text-decoration: line-through; color: var(--c-text-muted); font-weight: 500; }
 .todo-meta { display: flex; gap: 6px; flex: none; }
@@ -265,6 +337,13 @@
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .cat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cat-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: var(--c-surface-sunken); min-height: 44px; }
+/* a row that opens a page one level down */
+.cat-link { color: inherit; text-decoration: none; }
+.cat-link:hover { background: var(--c-primary-subtle); }
+/* "found on this computer": same column as the settings sections */
+.found-page .toolbar > .grow,
+.found-page .page-scroll > * { width: 100%; max-width: 760px; }
+.found-group { font-size: var(--fs-h4, 17px); line-height: var(--lh-h4, 24px); font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
 .reminders { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--c-border); border-radius: 12px; background: var(--c-surface-sunken); }
 .reminders-head { display: flex; justify-content: space-between; align-items: center; }
 .reminders-head .field-label { display: inline-flex; gap: 6px; align-items: center; }
@@ -411,16 +490,25 @@
 .shell[data-sidebar='collapsed'] .user-row .grow { display: none; }
 .shell[data-sidebar='collapsed'] .nav-item { justify-content: center; padding-left: 0; padding-right: 0; }
 .shell[data-sidebar='collapsed'] .user-row { flex-direction: column; padding: 0; }
-.chat { position: relative; grid-template-columns: minmax(0, 1fr) var(--convs-w); }
-.chat[data-convs='closed'] { grid-template-columns: minmax(0, 1fr); }
+/* The list slides: its column grows from the right edge and the chat pane resizes with it. A docked column that
+   pushes its neighbour has no transform equivalent, so this is the one place a track size is animated. */
+.chat { --convs-slide: 280ms; position: relative; grid-template-columns: minmax(0, 1fr) var(--convs-w); transition: grid-template-columns var(--convs-slide) cubic-bezier(0.32, 0.72, 0, 1); }
+.chat[data-convs='closed'] { grid-template-columns: minmax(0, 1fr) 0px; }
+/* dragging the edge sets the width directly: a transition would trail behind the pointer */
+body.is-col-resizing .chat { transition: none; }
 .chat > .chat-pane, .chat > .center-fill { grid-column: 1; grid-row: 1; }
-.convs-wrap { grid-column: 2; grid-row: 1; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--c-border); background: var(--c-bg); }
-.convs-wrap[hidden] { display: none; }
+.convs-wrap { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; border-left: 1px solid var(--c-border); background: var(--c-bg); }
+/* closed: stays laid out while it slides away, then leaves the tab order and the accessibility tree */
+.convs-wrap[hidden] { display: flex; visibility: hidden; transition: visibility 0s linear var(--convs-slide); }
 /* list header: collapse toggle on the left, new conversation on the right (no title, no bulk delete) */
-.convs-wrap .convs { flex: 1; border-right: 0; }
+/* fixed width: the rows keep their line breaks while the column around them grows or shrinks */
+.convs-wrap .convs { flex: 1; align-self: flex-start; width: calc(var(--convs-w) - 1px); border-right: 0; }
 .convs-wrap .convs-head { padding: 4px 12px 2px 10px; }
 .convs-head > :last-child { margin-left: auto; }
-.convs-toggle { position: absolute; top: 4px; right: 12px; z-index: 2; }
+.convs-toggle { position: absolute; top: 4px; right: 12px; z-index: 2; animation: convs-toggle-in 140ms ease-out 200ms backwards; }
+/* the expand button shows up once the list has mostly slid away, not on top of it */
+@keyframes convs-toggle-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .convs-wrap[hidden] { transition: none; } .convs-toggle { animation: none; } }
 
 /* drag the column edges to resize the open side columns (double-click resets) */
 .shell { position: relative; }
@@ -782,3 +870,75 @@ body.is-col-resizing, body.is-col-resizing * { cursor: col-resize !important; us
 .cal-filter-row input { width: 16px; height: 16px; margin: 0; flex-shrink: 0; accent-color: var(--cal-color, var(--c-primary)); cursor: pointer; }
 .cal-filter-row:has(input:disabled) { cursor: default; }
 .cal-filter-row:has(input:disabled):hover { background: none; }
+
+/* ---- 저장소 (storage) ---- */
+.storage { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.storage-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 28px 10px; }
+.storage-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.storage-crumbs li { display: flex; align-items: center; min-width: 0; }
+.crumb-sep { color: var(--c-text-muted); }
+.crumb { border: 0; background: transparent; padding: 4px 8px; border-radius: 8px; font: inherit; font-weight: 600; color: var(--c-text-muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background var(--motion-fast, 120ms), color var(--motion-fast, 120ms); }
+button.crumb { cursor: pointer; }
+button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); }
+.crumb-current { color: var(--c-text); }
+/* drag and drop: the hovered target gets a primary ring; the dragged tile dims, nothing else moves */
+.storage-tile.is-drop-over .storage-main { border-color: var(--c-primary); background: var(--c-primary-subtle); box-shadow: 0 0 0 2px var(--c-primary); }
+.crumb-drop-over { border-radius: 8px; background: var(--c-primary-subtle); box-shadow: 0 0 0 2px var(--c-primary); }
+.crumb-drop-over .crumb { color: var(--c-text); }
+.storage-tile.is-dragging { opacity: 0.5; }
+/* WebKit: make the whole tile the drag source and keep a press from starting a text selection instead */
+.storage-tile[draggable='true'] { -webkit-user-drag: element; -webkit-user-select: none; user-select: none; }
+.storage-actions { display: flex; align-items: center; gap: 8px; }
+.storage-actions > span { display: inline-flex; }
+.storage-uploads { padding: 0 28px 8px; }
+.storage-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.storage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 28px 24px; scrollbar-width: none; }
+.storage-scroll::-webkit-scrollbar { display: none; }
+.storage-note { margin: 0 0 10px 2px; }
+.storage-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
+.storage-tile { position: relative; min-width: 0; }
+.storage-main { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; transition: border-color var(--motion-fast, 120ms), background var(--motion-fast, 120ms); }
+.storage-main:hover { border-color: var(--c-primary); background: var(--c-surface-sunken); }
+.storage-main:focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: 2px; }
+.storage-main.is-expired .storage-thumb { opacity: 0.6; }
+.storage-thumb { display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: 6px; border-radius: 10px; overflow: hidden; background: var(--c-surface-sunken); color: var(--c-text-muted); }
+.storage-main:hover .storage-thumb { background: var(--c-surface); }
+.storage-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.storage-thumb-folder, .storage-main:hover .storage-thumb-folder { background: var(--c-primary-subtle); color: var(--c-primary); }
+.storage-name { font-weight: 600; font-size: var(--fs-label, 13px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.storage-meta { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+/* the "⋯" sits on the tile's top-right corner, shown on hover and keyboard focus (always on touch) */
+.storage-tile > .storage-more { position: absolute; top: 12px; right: 12px; opacity: 0; transition: opacity 120ms ease; }
+.storage-tile > .storage-more .icon-btn { width: 28px; height: 28px; background: var(--c-surface); border: 1px solid var(--c-border); box-shadow: var(--shadow-sm); }
+.storage-tile:hover > .storage-more, .storage-tile:focus-within > .storage-more, .storage-tile > .storage-more[data-open] { opacity: 1; }
+@media (hover: none) { .storage-tile > .storage-more { opacity: 1; } }
+/* file preview (FilePreview.tsx): one scrolling stage inside the dialog, so its title and Download stay put */
+.preview-stage, .preview-pdf { flex: 1 1 auto; min-height: 0; overflow: auto; border-radius: 12px; background: var(--c-surface-sunken); }
+/* text sits on the plain surface so code blocks and quotes inside it still stand out */
+.preview-stage { padding: 16px 18px; background: var(--c-surface); border: 1px solid var(--c-border); }
+.preview-stage:focus-visible, .preview-pdf:focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: 2px; }
+.preview-text { margin: 0; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview-md { max-width: 72ch; }
+/* Markdown joins lines that have no blank line between them into one paragraph. A note file is usually written
+   one fact per line, so the preview keeps those line breaks. Only on text blocks: on lists it would add gaps. */
+.preview-md .a2-markdown :is(p, h1, h2, h3, h4, h5, h6, td, th) { white-space: pre-line; }
+.preview-image { display: grid; place-items: center; padding: 12px; background: var(--c-surface-sunken); border: 0; }
+.preview-image img { display: block; max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; border-radius: 6px; }
+.preview-pdf { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; min-height: 240px; }
+.preview-pdf-page { flex: none; background: #fff; box-shadow: var(--shadow-sm); }
+.preview-pdf-page canvas { display: block; width: 100%; height: 100%; }
+.preview-wait { display: grid; place-items: center; min-height: 220px; color: var(--c-text-muted); }
+.preview-error { margin: 0; padding: 40px 12px; text-align: center; color: var(--c-text-muted); }
+.preview-note { margin: 12px 0 0; font-size: 12px; text-align: center; }
+.menu { position: relative; display: inline-flex; }
+/* drawn on the body at a place worked out from its button (Menu.tsx), so no list or panel can cut it off */
+.menu-list { position: fixed; z-index: 30; min-width: 168px; list-style: none; margin: 0; padding: 4px; background: var(--c-surface-raised, var(--c-surface)); border: 1px solid var(--c-border-strong); border-radius: 12px; box-shadow: var(--shadow-md); }
+.menu-item { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--c-text); font: inherit; font-size: var(--fs-label, 13px); text-align: left; cursor: pointer; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--c-surface-sunken); outline: none; }
+.menu-item-danger { color: var(--tone-danger-solid); }
+.menu-item-danger:hover, .menu-item-danger:focus-visible { background: var(--tone-danger-bg); }
+.move-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+.move-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--c-text); font: inherit; text-align: left; cursor: pointer; }
+.move-row:hover:not(:disabled) { background: var(--c-surface-sunken); }
+.move-row:disabled { color: var(--c-text-muted); cursor: default; }
+.move-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

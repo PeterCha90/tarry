@@ -1,7 +1,8 @@
 import { memo, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import Animated, { FadeIn, LinearTransition, useAnimatedStyle, useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
+import { rowReflow } from '@/ui/motion';
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -50,9 +51,10 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
   // with the chip the category lives on the right, so the meta line only carries the due date
   const metaCategory = onPickCategory ? null : categoryName;
   const paper = t.paper;
+  const memoLine = todo.memo?.split('\n').find((l) => l.trim())?.trim();
 
   return (
-    <Animated.View layout={reduced ? undefined : LinearTransition.springify().damping(22)} entering={reduced ? undefined : FadeIn.duration(200)} style={{ overflow: 'hidden' }}>
+    <Animated.View layout={reduced ? undefined : rowReflow()} entering={reduced ? undefined : FadeIn.duration(200)} style={{ overflow: 'hidden' }}>
       <ReanimatedSwipeable
         ref={ref}
         testID={`todo-swipe-${todo.id}`}
@@ -101,6 +103,11 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
             <AppText weight="semibold" numberOfLines={1} style={todo.done ? { textDecorationLine: 'line-through', color: t.colors.textMuted, fontFamily: sans.medium } : { color: paper.text }}>
               {todo.title}
             </AppText>
+            {memoLine ? (
+              <AppText variant="caption" tone="muted" numberOfLines={1} testID={`todo-memo-${todo.id}`}>
+                {memoLine}
+              </AppText>
+            ) : null}
             {todo.due_at || metaCategory ? (
               <View style={styles.meta}>
                 {todo.due_at ? (

@@ -5,7 +5,7 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
-import { allDayRange, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark } from '@tarry/shared';
+import { allDayRange, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark, type StorageFile, type StorageFolder } from '@tarry/shared';
 import type {
   AuthState,
   BookmarksState,
@@ -18,14 +18,18 @@ import type {
   ProfileState,
   RemindersState,
   Result,
+  SearchHit,
+  StorageState,
   SupportState,
   TarryPorts,
   TodosState,
   PlanSummary,
 } from './ports';
+import { cleanMemo, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
+import { MOCK_PICTURE_URI } from './mockImage';
 import { currentLanguage, t } from '@/i18n';
 
 export interface MockOptions {
@@ -42,6 +46,10 @@ export interface MockOptions {
   canListCalendars?: boolean;
   /** Seed demo content. */
   seed?: boolean;
+  /** Seed two picture messages in the chat (the simulator in mock mode); off in tests, which count the seeded messages. */
+  pictures?: boolean;
+  /** What the PC would publish; null = nothing published. Default: a small sample. */
+  agentCatalog?: AgentCatalog | null;
 }
 
 export interface MockControls {
@@ -66,6 +74,17 @@ const DEMO_TOOLS: { match: RegExp; name: string; label: string }[] = [
   { match: /(읽어|읽고|살펴|read)/i, name: 'Read', label: '파일 읽기' },
   { match: /(코드|코딩|code|script)/i, name: 'Bash', label: '명령 실행' },
 ];
+
+const SAMPLE_CATALOG: AgentCatalog = {
+  v: 1,
+  commands: [{ name: 'mcp', description: 'Check connected MCP servers' }],
+  skills: [
+    { name: 'docx', description: 'Write and edit Word documents', enabled: true },
+    { name: 'pdf', description: 'Read and make PDF files', enabled: true },
+    { name: 'xlsx', description: 'Work with spreadsheets', enabled: false },
+  ],
+  mcp: [{ name: 'home-assistant', type: 'http', enabled: true }],
+};
 
 export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; controls: MockControls } {
   const now = opts.now ?? Date.now;
@@ -132,6 +151,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     availableEngines: ['claude-code', 'codex', 'ollama'],
     queueLength: 0,
     memoryStatus: 'ready',
+    agentCatalog: opts.agentCatalog === undefined ? SAMPLE_CATALOG : opts.agentCatalog,
     lastSeenAt: iso(now()),
   });
 
@@ -171,12 +191,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const catWork = { id: uid(), user_id: userId, name: '업무', sort_order: 0, created_at: iso(t0), updated_at: iso(t0) };
   const catLife = { id: uid(), user_id: userId, name: '개인', sort_order: 1, created_at: iso(t0), updated_at: iso(t0) };
   const catShop = { id: uid(), user_id: userId, name: '장보기', sort_order: 2, created_at: iso(t0), updated_at: iso(t0) };
-  const mkTodo = (title: string, categoryId: string | null, dueAt: string | null, done = false, ageMin = 0): Todo => ({
+  const mkTodo = (title: string, categoryId: string | null, dueAt: string | null, done = false, ageMin = 0, memo: string | null = null): Todo => ({
     id: uid(),
     user_id: userId,
     category_id: categoryId,
     title,
     due_at: dueAt,
+    memo,
     done,
     done_at: done ? iso(t0 - HOUR) : null,
     created_at: iso(t0 - ageMin * MIN),
@@ -223,6 +244,60 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         ]
       : [],
   });
+
+  // ---- storage (저장소) --------------------------------------------------------
+  const mkFolder = (name: string, parentId: string | null, ageMin = 0): StorageFolder => ({ id: uid(), user_id: userId, parent_id: parentId, name, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
+  const mkFile = (name: string, mimeType: string, size: number, folderId: string | null, ageMin = 0): StorageFile => ({ id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: name, mime_type: mimeType, size, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
+  const stTravel = mkFolder('여행', null, 3000);
+  const stDocs = mkFolder('문서', null, 2900);
+  const stReceipts = mkFolder('영수증', stDocs.id, 2800);
+  const stYear = mkFolder('2026', stReceipts.id, 2700);
+  /** Takes one file out of its message; a message left with no text and no files goes too. */
+  const dropAttachment = (messageId: string, attachmentId: string): Result => {
+    let found = false;
+    for (const store of messageStores.values()) {
+      if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
+      found = true;
+      store.update((l) =>
+        l.flatMap((m) => {
+          if (m.id !== messageId) return [m];
+          const attachments = m.attachments.filter((a) => a.id !== attachmentId);
+          return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
+        }),
+      );
+    }
+    return found ? okVoid() : fail(t('errors.messageNotFound'));
+  };
+
+  const storageStore = createStore<StorageState>({
+    loading: false,
+    folders: seed ? [stTravel, stDocs, stReceipts, stYear] : [],
+    files: seed
+      ? [
+          mkFile('IMG_0412.jpg', 'image/jpeg', 2_310_000, null, 30),
+          mkFile('여행 일정.pdf', 'application/pdf', 480_000, null, 120),
+          mkFile('제주 바다.jpg', 'image/jpeg', 3_100_000, stTravel.id, 500),
+          mkFile('이력서.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 64_000, stDocs.id, 800),
+          mkFile('12월 영수증.pdf', 'application/pdf', 120_000, stReceipts.id, 60),
+          mkFile('카페 영수증.png', 'image/png', 410_000, stYear.id, 45),
+        ]
+      : [],
+  });
+  const folderNameError = (name: string, parentId: string | null, selfId: string | null): string | null => {
+    if (name.length < 1 || name.length > STORAGE_FOLDER_NAME_MAX) return t('errors.folderNameLength');
+    const taken = storageStore.getSnapshot().folders.some((f) => f.id !== selfId && f.parent_id === parentId && f.name === name);
+    return taken ? t('errors.folderExists') : null;
+  };
+  /** The folder itself and every folder below it. */
+  const folderSubtree = (rootId: string): Set<string> => {
+    const all = storageStore.getSnapshot().folders;
+    const ids = new Set([rootId]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const f of all) if (f.parent_id && ids.has(f.parent_id) && !ids.has(f.id)) (ids.add(f.id), (grew = true));
+    }
+    return ids;
+  };
 
   // ---- calendar --------------------------------------------------------------
   const startOfToday = new Date(t0);
@@ -277,7 +352,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   let calendars: GoogleCalendar[] = [];
   const publishCalendar = () => {
     const shown = new Set(calendars.filter((c) => c.selected).map((c) => c.calendar_id));
-    calendarStore.update((s) => ({ ...s, calendars, events: allEvents.filter((e) => shown.has(e.calendar_id)) }));
+    // like the server: a deselected primary calendar keeps only its Tarry-only events (no google id)
+    const tarryOnly = new Set(calendars.filter((c) => !c.selected && c.is_primary).map((c) => c.calendar_id));
+    calendarStore.update((s) => ({
+      ...s,
+      calendars,
+      events: allEvents.filter((e) => shown.has(e.calendar_id) || (tarryOnly.has(e.calendar_id) && e.google_event_id === null)),
+    }));
   };
   const demoEvents = (): CalendarEvent[] =>
     seed
@@ -344,8 +425,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     ...p,
   });
   if (seed) {
+    const picture = (name: string): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType: 'image/png', size: 5_800, kind: 'image', uri: MOCK_PICTURE_URI, transfer: 'ready' });
     messagesOf(conv.id).set([
       mkMsg({ role: 'agent', content: '안녕하세요! 저는 태리예요. 할 일, 북마크, 일정을 편하게 맡겨 주세요.', engine: 'claude-code', createdAt: iso(t0 - HOUR) }),
+      ...(opts.pictures ? [
+        mkMsg({ role: 'user', content: '', createdAt: iso(t0 - 20 * 60_000), attachments: [picture('거실 사진.png')] }),
+        mkMsg({ role: 'user', content: '이 느낌으로 가고 싶어', createdAt: iso(t0 - 10 * 60_000), attachments: [picture('참고 사진.png')] }),
+      ] : []),
     ]);
     // 메모장 samples (design work): a text note, a file-only note with a long name, and text + file
     const file = (name: string, mimeType: string, size: number): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType, size, kind: 'file', uri: null, transfer: 'ready' });
@@ -519,7 +605,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
         }));
         coreOnline = false;
-        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable' });
+        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable', agentCatalog: null });
         return okVoid();
       },
     },
@@ -546,7 +632,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         insertChat(c);
         return c;
       },
-      async send({ conversationId, text, engine, attachments }) {
+      async send({ conversationId, text, engine, attachments, replyToId }) {
         const trimmed = text.trim();
         if (!trimmed && !(attachments?.length)) return fail(t('errors.nothingToSend'));
         const toNotes = conversationsStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes';
@@ -555,6 +641,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           role: 'user',
           content: trimmed,
           delivery: queued ? 'queued' : 'sent',
+          ...(replyToId ? { replyToId } : {}),
           attachments: (attachments ?? []).map((a) => ({
             id: uid(),
             name: a.name,
@@ -585,6 +672,22 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         messageStores.delete(id);
         return okVoid();
       },
+      async search(keyword) {
+        const word = keyword.trim().toLowerCase();
+        if (!word) return ok([]);
+        const hits: SearchHit[] = [];
+        for (const [conversationId, store] of messageStores) {
+          for (const m of store.getSnapshot()) {
+            if (m.content.toLowerCase().includes(word)) hits.push({ messageId: m.id, conversationId, role: m.role, text: m.content, createdAt: m.createdAt });
+          }
+        }
+        hits.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        return ok(hits.slice(0, 50));
+      },
+      // every message is already in memory
+      async revealMessage() {
+        return okVoid();
+      },
       async editMessage(id, text) {
         const trimmed = text.trim();
         if (!trimmed) return fail(t('errors.enterContent'));
@@ -602,19 +705,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         return okVoid();
       },
       async deleteAttachment(messageId, attachmentId) {
-        let found = false;
-        for (const store of messageStores.values()) {
-          if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
-          found = true;
-          store.update((l) =>
-            l.flatMap((m) => {
-              if (m.id !== messageId) return [m];
-              const attachments = m.attachments.filter((a) => a.id !== attachmentId);
-              return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
-            }),
-          );
+        return dropAttachment(messageId, attachmentId);
+      },
+      async hideAttachment(messageId, a) {
+        if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
+          const row: StorageFile = { id: uid(), user_id: userId, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+          storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
-        return found ? okVoid() : fail(t('errors.messageNotFound'));
+        return dropAttachment(messageId, a.id);
       },
     },
 
@@ -623,7 +721,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async createTodo(input) {
         const title = input.title.trim();
         if (!title) return fail(t('errors.enterTodo'));
-        const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0);
+        const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0, cleanMemo(input.memo));
         todosStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
         const offsets = input.dueAt ? offsetsFor(input.reminderOffsetsMin) : [];
         if (input.reminderOffsetsMin) {
@@ -639,6 +737,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           title: patch.title !== undefined ? patch.title.trim() || prev.title : prev.title,
           category_id: patch.categoryId !== undefined ? patch.categoryId : prev.category_id,
           due_at: patch.dueAt !== undefined ? patch.dueAt : prev.due_at,
+          memo: patch.memo !== undefined ? cleanMemo(patch.memo) : (prev.memo ?? null),
           updated_at: iso(now()),
         };
         todosStore.update((s) => ({ ...s, todos: s.todos.map((t) => (t.id === id ? next : t)) }));
@@ -734,6 +833,67 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         const n = name.trim();
         if (!n) return fail(t('errors.enterCategory'));
         bookmarksStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
+        return okVoid();
+      },
+    },
+
+    storage: {
+      state: storageStore,
+      async createFolder(name, parentId) {
+        const n = name.trim();
+        const bad = folderNameError(n, parentId, null);
+        if (bad) return fail(bad);
+        if (storageFolderDepth(storageStore.getSnapshot().folders, parentId) >= STORAGE_MAX_DEPTH) return fail(t('errors.folderTooDeep'));
+        const row = mkFolder(n, parentId, 0);
+        storageStore.update((s) => ({ ...s, folders: [...s.folders, row] }));
+        return ok(row);
+      },
+      async renameFolder(id, name) {
+        const folder = storageStore.getSnapshot().folders.find((f) => f.id === id);
+        if (!folder) return okVoid();
+        const n = name.trim();
+        const bad = folderNameError(n, folder.parent_id, id);
+        if (bad) return fail(bad);
+        storageStore.update((s) => ({ ...s, folders: s.folders.map((f) => (f.id === id ? { ...f, name: n, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async deleteFolder(id) {
+        const gone = folderSubtree(id);
+        storageStore.update((s) => ({
+          ...s,
+          folders: s.folders.filter((f) => !gone.has(f.id)),
+          // files of the deleted subtree are kept, at the top level
+          files: s.files.map((f) => (f.folder_id && gone.has(f.folder_id) ? { ...f, folder_id: null } : f)),
+        }));
+        return okVoid();
+      },
+      async upload(file, folderId) {
+        await wait();
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: file.name, mime_type: file.mimeType, size: file.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        return ok(row);
+      },
+      async addExisting(file, folderId) {
+        // the real table has a unique constraint on the transfer id
+        if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) return fail(t('errors.fileAlreadyStored'));
+        const n = file.name.trim();
+        if (n.length < 1 || n.length > STORAGE_FILE_NAME_MAX) return fail(t('errors.fileNameLength'));
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: file.transferId, file_name: n, mime_type: file.mimeType, size: file.size, created_at: iso(now()), updated_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        return ok(row);
+      },
+      async moveFile(id, folderId) {
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, folder_id: folderId, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async renameFile(id, fileName) {
+        const n = fileName.trim();
+        if (n.length < 1 || n.length > STORAGE_FILE_NAME_MAX) return fail(t('errors.fileNameLength'));
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, file_name: n, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async deleteFile(id) {
+        storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
         return okVoid();
       },
     },

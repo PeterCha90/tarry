@@ -90,6 +90,8 @@ export function persistDeviceId(storage: KeyValueStorage, store: DeviceIdStore, 
 export interface LocalSettings {
   workspaceFolders: string[];
   autoStartOnLogin: boolean;
+  /** Engines may create and edit files inside the working folders. */
+  allowWrites: boolean;
   /** Engines found on this PC (onboarding / Settings > Core). */
   detectedEngines: Engine[];
   /** Engine used when a chat does not name one. */
@@ -104,6 +106,7 @@ const SETTINGS_KEY = 'tarry.pc.settings';
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   workspaceFolders: [],
   autoStartOnLogin: false,
+  allowWrites: true,
   detectedEngines: [],
   defaultEngine: null,
   shownNotificationIds: [],

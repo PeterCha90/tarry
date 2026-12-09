@@ -246,7 +246,7 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
   // ---------------------------------------------------------------------------------------------------------------
   it('chat: signed job insert verifies with the registered public key after the jsonb round trip', async () => {
     const conv = await a.chat.createConversation('통합 테스트');
-    const sent = await a2.chat.sendMessage({ conversationId: conv.id, text: '내일 3시 치과', engine: 'claude-code', attachmentTransferIds: ['t-1'] });
+    const sent = await a2.chat.sendMessage({ conversationId: conv.id, text: '내일 3시 치과', engine: 'claude-code', attachmentTransferIds: ['00000000-0000-4000-8000-0000000000a1'] });
     expect(sent.job).toMatchObject({ status: 'queued', kind: 'chat', message_id: sent.message.id });
 
     // read the job back as the runtime would (jsonb may reorder keys) and verify against devices.public_key

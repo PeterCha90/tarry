@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import type { StorageFolder } from '@tarry/shared';
+import { STORAGE_MAX_DEPTH, createStorageApi, storageFolderDepth } from '../../src/storage.js';
+import { fakeSupabase, makeCtx, op } from '../helpers/fake-supabase.js';
+
+const T = '11111111-1111-4111-8111-111111111111';
+
+describe('storage api (저장소)', () => {
+  it('lists folders by name and files newest first', async () => {
+    const fake = fakeSupabase(() => ({ data: [] }));
+    const api = createStorageApi(makeCtx(fake));
+    await api.listFolders();
+    await api.listFiles();
+    expect(fake.calls.map((c) => c.name)).toEqual(['storage_folders', 'storage_files']);
+    expect(op(fake.calls[0]!, 'order')).toEqual(['name', { ascending: true }]);
+    expect(op(fake.calls[1]!, 'order')).toEqual(['created_at', { ascending: false }]);
+  });
+
+  it('createFolder trims, validates 1..60 and inserts for the user', async () => {
+    const fake = fakeSupabase((c) => (op(c, 'insert') ? { data: op(c, 'insert')![0] } : undefined));
+    const api = createStorageApi(makeCtx(fake));
+    const row = await api.createFolder('  문서  ');
+    expect(row).toMatchObject({ user_id: 'user-1', parent_id: null, name: '문서' });
+    expect(fake.calls[0]!.name).toBe('storage_folders');
+    await expect(api.createFolder('   ')).rejects.toMatchObject({ code: 'validation', message: '폴더 이름은 1~60자예요' });
+    await expect(api.createFolder('x'.repeat(61))).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.createFolder('x'.repeat(60))).resolves.toBeDefined();
+  });
+
+  it('a duplicate folder name becomes a localized validation error (create and rename)', async () => {
+    const fake = fakeSupabase(() => ({ error: { message: 'duplicate key value violates unique constraint', code: '23505' } }));
+    const api = createStorageApi(makeCtx(fake));
+    await expect(api.createFolder('문서')).rejects.toMatchObject({
+      code: 'validation',
+      message: '같은 이름의 폴더가 이미 있어요.',
+    });
+    await expect(api.renameFolder('f1', '문서')).rejects.toMatchObject({
+      code: 'validation',
+      message: '같은 이름의 폴더가 이미 있어요.',
+    });
+  });
+
+  it('renameFolder / deleteFolder query shape', async () => {
+    const fake = fakeSupabase(() => ({ data: { id: 'f1' } }));
+    const api = createStorageApi(makeCtx(fake));
+    await api.renameFolder('f1', ' 새 이름 ');
+    expect(op(fake.calls[0]!, 'update')).toEqual([{ name: '새 이름' }]);
+    expect(op(fake.calls[0]!, 'eq')).toEqual(['id', 'f1']);
+    await api.deleteFolder('f1');
+    expect(fake.calls[1]!.ops.map((o) => o.m)).toEqual(['delete', 'eq']);
+    await expect(api.renameFolder('f1', '')).rejects.toMatchObject({ code: 'validation' });
+  });
+
+  it('addFile validates and inserts the metadata', async () => {
+    const fake = fakeSupabase((c) => (op(c, 'insert') ? { data: op(c, 'insert')![0] } : undefined));
+    const api = createStorageApi(makeCtx(fake));
+    await expect(api.addFile({ transferId: 'nope', fileName: 'a', size: 1 })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.addFile({ transferId: T, fileName: '  ', size: 1 })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.addFile({ transferId: T, fileName: 'x'.repeat(256), size: 1 })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.addFile({ transferId: T, fileName: 'a', size: -1 })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.addFile({ transferId: T, fileName: 'a', size: 1.5 })).rejects.toMatchObject({ code: 'validation' });
+    expect(fake.calls).toHaveLength(0);
+    const row = await api.addFile({ transferId: T, fileName: ' a.pdf ', mimeType: 'application/pdf', size: 10, folderId: 'f1' });
+    expect(row).toMatchObject({
+      user_id: 'user-1',
+      folder_id: 'f1',
+      transfer_id: T,
+      file_name: 'a.pdf',
+      mime_type: 'application/pdf',
+      size: 10,
+    });
+    const top = await api.addFile({ transferId: T, fileName: 'b', size: 0 });
+    expect(top).toMatchObject({ folder_id: null, mime_type: null });
+  });
+
+  it('moveFile / renameFile / deleteFile query shape', async () => {
+    const fake = fakeSupabase(() => ({ data: { id: 'x' } }));
+    const api = createStorageApi(makeCtx(fake));
+    await api.moveFile('x', null);
+    expect(fake.calls[0]!.name).toBe('storage_files');
+    expect(op(fake.calls[0]!, 'update')).toEqual([{ folder_id: null }]);
+    await api.moveFile('x', 'f2');
+    expect(op(fake.calls[1]!, 'update')).toEqual([{ folder_id: 'f2' }]);
+    await api.renameFile('x', ' n.txt ');
+    expect(op(fake.calls[2]!, 'update')).toEqual([{ file_name: 'n.txt' }]);
+    await expect(api.renameFile('x', ' ')).rejects.toMatchObject({ code: 'validation' });
+    await api.deleteFile('x');
+    expect(fake.calls.at(-1)!.ops.map((o) => o.m)).toEqual(['delete', 'eq']);
+  });
+
+  it('createFolder passes the parent; too-deep and duplicate errors are localized', async () => {
+    const ok = fakeSupabase((c) => (op(c, 'insert') ? { data: op(c, 'insert')![0] } : undefined));
+    expect(await createStorageApi(makeCtx(ok)).createFolder('하위', 'p1')).toMatchObject({ parent_id: 'p1', name: '하위' });
+    const deep = fakeSupabase(() => ({ error: { message: 'storage_folder_too_deep', code: '23514' } }));
+    await expect(createStorageApi(makeCtx(deep)).createFolder('넷째', 'p3')).rejects.toMatchObject({
+      code: 'validation',
+      message: '폴더는 3단계까지만 만들 수 있어요.',
+    });
+    const dup = fakeSupabase(() => ({ error: { message: 'duplicate key', code: '23505' } }));
+    await expect(createStorageApi(makeCtx(dup)).createFolder('문서', 'p1')).rejects.toMatchObject({
+      message: '같은 이름의 폴더가 이미 있어요.',
+    });
+  });
+
+  it('storageFolderDepth counts levels from the top', () => {
+    const f = (id: string, parent_id: string | null): StorageFolder => ({
+      id,
+      parent_id,
+      user_id: 'user-1',
+      name: id,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
+    const all = [f('a', null), f('b', 'a'), f('c', 'b')];
+    expect(STORAGE_MAX_DEPTH).toBe(3);
+    expect(storageFolderDepth(all, null)).toBe(0);
+    expect(storageFolderDepth(all, 'zzz')).toBe(0);
+    expect(storageFolderDepth(all, 'a')).toBe(1);
+    expect(storageFolderDepth(all, 'c')).toBe(3);
+  });
+});

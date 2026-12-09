@@ -381,6 +381,10 @@ describe('realtime hub', () => {
       ['UPDATE', 'user_id=eq.user-1'],
       ['DELETE', undefined],
     ]);
+    // the 저장소 tables are watched too, and their events carry the table name
+    const storageHandlers = db!.handlers.filter((h) => h.filter.table === 'storage_files' || h.filter.table === 'storage_folders');
+    expect(storageHandlers).toHaveLength(6);
+    storageHandlers.find((h) => h.filter.table === 'storage_files')!.cb({ eventType: 'INSERT', new: { id: 2 }, old: {} });
     expect(hub.status).toBe('connecting');
     fake.subscribeAll();
     expect(hub.status).toBe('connected');
@@ -389,7 +393,10 @@ describe('realtime hub', () => {
     bc!.handlers[0]!.cb({ payload: { runId: 'r', seq: 0 } });
     expect(agui).toEqual([{ runId: 'r', seq: 0 }]);
     todoHandlers[0]!.cb({ eventType: 'INSERT', new: { id: 1 }, old: {} });
-    expect(changes).toEqual([{ table: 'todos', eventType: 'INSERT', new: { id: 1 }, old: null }]);
+    expect(changes).toEqual([
+      { table: 'storage_files', eventType: 'INSERT', new: { id: 2 }, old: null },
+      { table: 'todos', eventType: 'INSERT', new: { id: 1 }, old: null },
+    ]);
 
     await hub.stop();
     expect(fake.removed).toHaveLength(2);

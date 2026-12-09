@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { LocalAttachment } from '../attachments.js';
 import type { RuntimeConfig } from '../config.js';
 import { callTool, TOOL_DEFS, toolJsonSchema } from '../tools/handlers.js';
 import {
@@ -11,6 +13,8 @@ import {
   type EngineInfo,
 } from './types.js';
 import { rt } from '../i18n.js';
+import { nullLogger, type Logger } from '../log.js';
+import { connectOllamaMcp, type OllamaMcpBridge } from './ollamaMcp.js';
 import type { Language } from '@tarry/shared';
 
 const MAX_TOOL_ROUNDS = 8;
@@ -68,7 +72,10 @@ export class OllamaAdapter implements EngineAdapter {
   readonly name = 'ollama' as const;
   readonly supportsResume = false;
 
-  constructor(private readonly getConfig: () => RuntimeConfig) {}
+  constructor(
+    private readonly getConfig: () => RuntimeConfig,
+    private readonly log: Logger = nullLogger,
+  ) {}
 
   private url(path: string): string {
     return new URL(path, this.getConfig().engines.ollamaUrl).toString();
@@ -104,10 +111,21 @@ export class OllamaAdapter implements EngineAdapter {
 
   async run(input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
     const model = await this.pickModel(input.lang);
+    const servers = input.capabilities?.mcpServers ?? {};
+    // the bridge owns child processes: it is closed on every way out of the run
+    const bridge = input.tools && !input.signal.aborted && Object.keys(servers).length > 0 ? await connectOllamaMcp(servers, { log: this.log, signal: input.signal }) : null;
+    try {
+      return await this.runLoop(model, input, sink, bridge);
+    } finally {
+      await bridge?.close();
+    }
+  }
+
+  private async runLoop(model: string, input: AdapterInput, sink: AdapterSink, bridge: OllamaMcpBridge | null): Promise<AdapterResult> {
     const messages: OllamaMessage[] = [
       { role: 'system', content: input.systemPrompt },
       ...(input.history ?? []).map((h) => ({ role: h.role, content: h.content }) as OllamaMessage),
-      { role: 'user', content: input.prompt },
+      { role: 'user', content: input.prompt + (await ollamaAttachmentText(input.attachments ?? [], input.lang)) },
     ];
     let useTools = Boolean(input.tools);
     let usage: unknown;
@@ -116,7 +134,7 @@ export class OllamaAdapter implements EngineAdapter {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       let turn: { text: string; calls: OllamaToolCall[]; usage?: unknown };
       try {
-        turn = await this.chat(model, messages, useTools, input, sink);
+        turn = await this.chat(model, messages, useTools ? [...ollamaToolDefs(), ...(bridge?.defs ?? [])] : null, input, sink);
       } catch (e) {
         if (useTools && e instanceof EngineError && /does not support tools/i.test(e.message)) {
           useTools = false; // text-only model: still answers, just without tools
@@ -136,6 +154,12 @@ export class OllamaAdapter implements EngineAdapter {
         sink.toolStart(id, name);
         sink.toolArgs(id, JSON.stringify(args ?? {}));
         sink.toolEnd(id);
+        if (bridge?.has(name)) {
+          const text = await bridge.call(name, args, input.signal);
+          sink.toolResult(id, clip(text, undefined, input.lang));
+          messages.push({ role: 'tool', tool_name: name, content: text });
+          continue;
+        }
         const r = await callTool(input.tools, name, args);
         sink.toolResult(id, clip(r.text, undefined, input.lang));
         messages.push({ role: 'tool', tool_name: name, content: r.isError ? `오류: ${r.text}` : r.text });
@@ -148,7 +172,7 @@ export class OllamaAdapter implements EngineAdapter {
   private async chat(
     model: string,
     messages: OllamaMessage[],
-    useTools: boolean,
+    tools: ReturnType<typeof ollamaToolDefs> | OllamaMcpBridge['defs'] | null,
     input: AdapterInput,
     sink: AdapterSink,
   ): Promise<{ text: string; calls: OllamaToolCall[]; usage?: unknown }> {
@@ -158,7 +182,7 @@ export class OllamaAdapter implements EngineAdapter {
       res = await fetch(this.url('/api/chat'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: true, ...(useTools ? { tools: ollamaToolDefs() } : {}) }),
+        body: JSON.stringify({ model, messages, stream: true, ...(tools ? { tools } : {}) }),
         signal: AbortSignal.any([input.signal, AbortSignal.timeout(c.engines.runTimeoutMs)]),
       });
     } catch (e) {
@@ -198,4 +222,44 @@ function safeParse(s: string): unknown {
   } catch {
     return {};
   }
+}
+
+const OLLAMA_TEXT_MAX_BYTES = 200 * 1024;
+const OLLAMA_TEXT_MAX_CHARS = 60_000;
+
+/**
+ * Ollama has no file tools here, so small text attachments travel inside the prompt. Everything else is named in
+ * the attachments block; this adds the line that stops the model from guessing at what it cannot open.
+ */
+export async function ollamaAttachmentText(attachments: LocalAttachment[], lang?: Language): Promise<string> {
+  if (attachments.length === 0) return '';
+  const en = lang === 'en';
+  const parts: string[] = [];
+  const unread: string[] = [];
+  for (const a of attachments) {
+    let text: string | null = null;
+    if (a.kind === 'text' && a.size <= OLLAMA_TEXT_MAX_BYTES) {
+      try {
+        text = await readFile(a.path, 'utf8');
+      } catch {
+        text = null;
+      }
+    }
+    if (text === null) {
+      unread.push(a.name.replace(/[\r\n<>]+/g, ' ').trim());
+      continue;
+    }
+    const clipped = text.length > OLLAMA_TEXT_MAX_CHARS;
+    const note = clipped ? (en ? `\n[clipped: showing the first ${OLLAMA_TEXT_MAX_CHARS} of ${text.length} characters]` : `\n[잘림: ${text.length}자 중 앞의 ${OLLAMA_TEXT_MAX_CHARS}자만 보여 줍니다]`) : '';
+    const name = a.name.replace(/[\r\n"<>]+/g, ' ').trim();
+    parts.push(`<tarry_attachment_content name="${name}">\n${clipped ? text.slice(0, OLLAMA_TEXT_MAX_CHARS) : text}${note}\n</tarry_attachment_content>`);
+  }
+  if (unread.length > 0) {
+    parts.push(
+      en
+        ? `You cannot open these attached files: ${unread.join(', ')}. Say so to the user instead of guessing what they contain.`
+        : `다음 첨부 파일은 열 수 없습니다: ${unread.join(', ')}. 내용을 추측하지 말고 열 수 없다고 사용자에게 알려 주세요.`,
+    );
+  }
+  return `\n\n${parts.join('\n\n')}`;
 }

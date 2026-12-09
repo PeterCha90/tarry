@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TARRY_CATALOG_ID } from '@tarry/a2ui';
 import type { AguiEnvelope, Engine } from '@tarry/shared';
+import type { Catalog } from '../src/catalog/registry.js';
+import type { RunCapabilities } from '../src/catalog/active.js';
 import { EventHub } from '../src/agui/hub.js';
 import { EngineManager } from '../src/engines/manager.js';
 import { EngineError, type AdapterInput, type AdapterResult, type AdapterSink, type EngineAdapter } from '../src/engines/types.js';
@@ -16,12 +18,13 @@ import { McpGateway } from '../src/mcp/server.js';
 import type { MemoryTransport } from '../src/memory/client.js';
 import { MemoryService } from '../src/memory/service.js';
 import { SessionStore } from '../src/sessions.js';
-import { callTool } from '../src/tools/handlers.js';
+import { callTool, TOOL_DEFS } from '../src/tools/handlers.js';
+import { fileURLToPath } from 'node:url';
 import { ConfirmBroker } from '../src/tools/render.js';
 import { testConfig } from './helpers/config.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
 import { expectValidAgui } from './helpers/recording.js';
-import { DEVICE, NOW, USER } from './helpers/tool-context.js';
+import { DEVICE, NOW, USER, makeCatalog } from './helpers/tool-context.js';
 
 type Script = (input: AdapterInput, sink: AdapterSink, call: number) => Promise<AdapterResult | void> | AdapterResult | void;
 
@@ -57,7 +60,7 @@ class MemTransport implements MemoryTransport {
   async close() {}
 }
 
-async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine } = {}) {
+async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog } = {}) {
   const db = new FakeSupabase();
   const stateDir = mkdtempSync(join(tmpdir(), 'tarry-proc-'));
   const config = testConfig({ stateDir, ...(opts.memory ? { memory: { baseUrl: 'http://127.0.0.1:9' } } : {}), ...opts.config });
@@ -93,7 +96,9 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     memory,
     sessions,
     confirm,
+    catalog: opts.catalog ?? makeCatalog(),
     now: () => NOW,
+    attachmentWaitMs: 100,
     fetchOg: async (url) => ({ url, title: 'React 공식 문서', description: '배우기', thumbnail: null, siteName: null, ok: true }),
   });
   return { db, proc, manager, envelopes, hub, transport, memory, sessions, confirm, stateDir, engines, mcp };
@@ -249,6 +254,72 @@ describe('chat job: AG-UI run + persistence (PRD 4.5, GUI-1)', () => {
   });
 });
 
+describe('skills and MCP servers per run', () => {
+  const caps = (over: Partial<RunCapabilities> = {}): RunCapabilities => ({
+    pluginRoot: '/p',
+    skills: [{ name: 'a', description: 'Does a', dir: '/s/a' }],
+    mcpServers: {},
+    egoBrowser: true, egoInstalled: true,
+    ...over,
+  });
+  const fakeCatalog = (c: RunCapabilities | Error) =>
+    ({ prepareRun: async () => { if (c instanceof Error) throw c; return c; } }) as unknown as Catalog;
+
+  it('hands the run its capabilities', async () => {
+    const c = caps();
+    const t = await setup({ catalog: fakeCatalog(c) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(t.engines[0]!.calls[0]!.capabilities).toEqual(c);
+  });
+
+  it('still runs without capabilities when the registry fails', async () => {
+    const t = await setup({ catalog: fakeCatalog(new Error('boom')) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(t.engines[0]!.calls[0]!.capabilities).toEqual({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false });
+  });
+
+  it('lists skills in the Ollama system prompt only', async () => {
+    const ollama = new FakeEngine('ollama', (_i, sink) => sink.appendText('ok'));
+    const claude = new FakeEngine('claude-code', (_i, sink) => sink.appendText('ok'));
+    const t = await setup({ engines: [claude, ollama], catalog: fakeCatalog(caps()) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'ollama' }), sig);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'claude-code' }), sig);
+    expect(ollama.calls[0]!.systemPrompt).toContain('/a (Does a)');
+    expect(claude.calls[0]!.systemPrompt).not.toContain('/a (Does a)');
+  });
+
+  it('words the skill line in Korean and in English', async () => {
+    const ollama = new FakeEngine('ollama', (_i, sink) => sink.appendText('ok'));
+    const t = await setup({ engines: [ollama], catalog: fakeCatalog(caps()) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(ollama.calls[0]!.systemPrompt).toContain('사용할 수 있는 스킬: /a (Does a). 사용자가 /<name>으로 시작하면 그 스킬을 따른다.');
+    const en = await setup({ engines: [new FakeEngine('ollama', (_i, sink) => sink.appendText('ok'))], catalog: fakeCatalog(caps()) });
+    en.db.seed('profiles', [{ id: USER, locale: 'en' }]);
+    await en.proc.handle(job(en.db, 'chat', { prompt: 'x' }), sig);
+    expect((en.engines[0] as FakeEngine).calls[0]!.systemPrompt).toContain('Available skills: /a (Does a). When the user starts a message with /<name>, follow that skill.');
+  });
+
+  it('hints at ego lite only on this PC and only when it is missing', async () => {
+    const t = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false, egoInstalled: false })) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(t.engines[0]!.calls[0]!.systemPrompt).toContain('ego lite');
+
+    const other = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false, egoInstalled: false })) });
+    const foreign = job(other.db, 'chat', { prompt: 'x' });
+    await other.proc.handle({ ...foreign, deviceId: '33333333-3333-4333-8333-333333333333' }, sig);
+    expect(other.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
+
+    const has = await setup({ catalog: fakeCatalog(caps({ egoBrowser: true, egoInstalled: true })) });
+    await has.proc.handle(job(has.db, 'chat', { prompt: 'x' }), sig);
+    expect(has.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
+
+    // installed but switched off: the user does not need to be told to install it
+    const off = await setup({ catalog: fakeCatalog(caps({ egoBrowser: false, egoInstalled: true })) });
+    await off.proc.handle(job(off.db, 'chat', { prompt: 'x' }), sig);
+    expect(off.engines[0]!.calls[0]!.systemPrompt).not.toContain('ego lite');
+  });
+});
+
 describe('workspace allowlist (PRD 7.1)', () => {
   it('uses the private sandbox directory by default and an allowed folder on request', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'tarry-ws-')));
@@ -358,12 +429,14 @@ describe('memory card summaries', () => {
     });
   const writesOf = (t: Awaited<ReturnType<typeof setup>>) => t.transport.calls.filter((x) => x.name === 'memory_write_page');
   const settle = () => new Promise((r) => setTimeout(r, 50));
+  /** Waits for the summary rewrite instead of sleeping a fixed time, which was too short on a loaded machine. */
+  const summarized = (t: Awaited<ReturnType<typeof setup>>) => vi.waitFor(() => expect(writesOf(t)).toHaveLength(2), { timeout: 5000 });
 
   it('stores the question right away, then rewrites the page with a model title and description from the same engine', async () => {
     const e = summarizing('내일 회의는 오후 3시로 옮겼어요.', '{"title":"회의 시간 옮기기","description":"내일 아침 회의를 오후 3시로 옮겼어요."}');
     const t = await setup({ engines: [e], memory: true });
     await t.proc.handle(job(t.db, 'chat', { prompt: '내일 아침에 있는 회의를 오후로 옮겨줄 수 있을까? 너무 일찍이라 힘들어' }), sig);
-    await settle();
+    await summarized(t);
     const w = writesOf(t);
     expect(w).toHaveLength(2);
     expect(String(w[0]!.args.body)).toMatch(/^# 내일 아침에 있는 회의를/); // fallback: the question
@@ -399,7 +472,7 @@ describe('memory card summaries', () => {
     await t.proc.handle(job(t.db, 'chat', { prompt: '질문' }), sig); // resolves while the summary is still pending
     expect(writesOf(t)).toHaveLength(1);
     release();
-    await settle();
+    await summarized(t);
     expect(writesOf(t)).toHaveLength(2);
   });
 
@@ -408,7 +481,7 @@ describe('memory card summaries', () => {
     const t = await setup({ engines: [e], memory: true });
     t.db.seed('profiles', [{ id: USER, locale: 'en' }]);
     await t.proc.handle(job(t.db, 'chat', { prompt: 'move my meeting' }), sig);
-    await settle();
+    await summarized(t);
     expect(e.calls[1]!.prompt).toContain('Summarize the conversation');
     expect(String(writesOf(t)[1]!.args.body)).toMatch(/^# Move the meeting\n\n> Moved/);
   });
@@ -666,4 +739,262 @@ describe('메모장 (notes conversation) is never answered or retitled', () => {
   });
 });
 
+describe('slash commands in chat', () => {
+  const enabledPdf = (): Catalog =>
+    ({
+      prepareRun: async () => ({ pluginRoot: '/p', skills: [{ name: 'pdf', description: 'PDFs', dir: '/s/pdf' }], mcpServers: {}, egoBrowser: false, egoInstalled: false }),
+      list: async () => ({ skills: [], mcp: [], found: { skills: [], mcp: [] }, builtin: [] }),
+    }) as unknown as Catalog;
+
+  it('answers /mcp without an engine', async () => {
+    const t = await setup({ engines: [] });
+    const out = await t.proc.handle(job(t.db, 'chat', { prompt: ' /MCP ' }, { conversation: 'c1' }), sig);
+    const msg = agentMsg(t.db)[0]!;
+    expect(msg.status).toBe('complete');
+    expect(msg.content).toContain('MCP 서버');
+    expect(msg.content).toContain('- tarry · 기본 제공 · 도구 ');
+    expect(msg.engine).toBeNull();
+    expect((out as any).result.intent).toBe('command');
+    expect(types(t.envelopes)).toContain('RUN_FINISHED');
+  });
+
+  it('never calls an engine for /mcp', async () => {
+    const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('x'));
+    const t = await setup({ engines: [claude] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '/mcp' }, { conversation: 'c1' }), sig);
+    expect(claude.calls).toHaveLength(0);
+  });
+
+  it('keeps /mcp out of engine history', async () => {
+    const ollama = new FakeEngine('ollama', (_i, s) => s.appendText('ok'));
+    const t = await setup({ engines: [ollama] });
+    const at = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
+    t.db.seed('messages', [
+      { id: randomUUID(), user_id: USER, conversation_id: 'c1', role: 'user', content: '/mcp', status: 'complete', created_at: at(-9000) },
+      { id: randomUUID(), user_id: USER, conversation_id: 'c1', role: 'agent', content: 'MCP 서버\n- tarry · 기본 제공 · 도구 9개', status: 'complete', created_at: at(-8000) },
+      { id: randomUUID(), user_id: USER, conversation_id: 'c1', role: 'user', content: 'hi', status: 'complete', created_at: at(-7000) },
+    ]);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'next' }, { conversation: 'c1' }), sig);
+    expect(ollama.calls[0]!.history).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it('rewrites /<skill> for the engine and keeps the typed text in memory', async () => {
+    const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('done'));
+    const t = await setup({ engines: [claude], memory: true, catalog: enabledPdf() });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '/pdf summarize a.pdf' }), sig);
+    expect(claude.calls[0]!.prompt).toContain('tarry-skills:pdf');
+    expect(claude.calls[0]!.prompt).toContain('summarize a.pdf');
+    await new Promise((r) => setTimeout(r, 10));
+    const write = t.transport.calls.find((x) => x.name === 'memory_write_page')!;
+    expect(String(write.args.body)).toContain('## 사용자\n/pdf summarize a.pdf');
+  });
+
+  it('leaves unknown commands alone', async () => {
+    const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('ok'));
+    const t = await setup({ engines: [claude], catalog: enabledPdf() });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '/nope hi' }), sig);
+    expect(claude.calls[0]!.prompt.endsWith('/nope hi')).toBe(true);
+    expect(claude.calls[0]!.prompt).not.toContain('tarry-skills');
+  });
+
+  describe('/mcp report and skill commands', () => {
+    const FIXTURE = fileURLToPath(new URL('./fixtures/mcp-echo-server.mjs', import.meta.url));
+    const view = (name: string, enabled: boolean) => ({ name, type: 'stdio' as const, enabled, source: 'manual' as const, target: '', codex: false });
+    const stdio = (...args: string[]) => ({ type: 'stdio' as const, command: process.execPath, args: [FIXTURE, ...args] });
+    const catalogOf = (mcp: Array<{ name: string; enabled: boolean; spec?: any }>, skills: Array<{ name: string; dir: string }> = []) =>
+      ({
+        list: async () => ({ skills: [], mcp: mcp.map((m) => view(m.name, m.enabled)), found: { skills: [], mcp: [] }, builtin: [] }),
+        prepareRun: async () => ({
+          pluginRoot: '/p',
+          skills: skills.map((k) => ({ ...k, description: 'd' })),
+          mcpServers: Object.fromEntries(mcp.filter((m) => m.enabled && m.spec).map((m) => [m.name, m.spec])),
+          egoBrowser: false, egoInstalled: false,
+        }),
+      }) as unknown as Catalog;
+
+    it('lists working, disabled and failing servers and still completes', async () => {
+      const t = await setup({
+        engines: [],
+        catalog: catalogOf([
+          { name: 'good', enabled: true, spec: stdio() },
+          { name: 'old', enabled: false },
+          { name: 'bad', enabled: true, spec: { type: 'stdio', command: '/nonexistent/bin' } },
+        ]),
+      });
+      await t.proc.handle(job(t.db, 'chat', { prompt: '/mcp' }, { conversation: 'c1' }), sig);
+      const msg = agentMsg(t.db)[0]!;
+      expect(msg.status).toBe('complete');
+      expect(String(msg.content).split('\n')).toEqual([
+        'MCP 서버',
+        `- tarry · 기본 제공 · 도구 ${TOOL_DEFS.length}개`,
+        '- good · stdio · 연결됨, 도구 1개',
+        '- old · stdio · 꺼짐',
+        '- bad · stdio · 실패: 실행 파일을 찾을 수 없어요',
+      ]);
+    });
+
+    it('checks servers in parallel', async () => {
+      const t = await setup({
+        engines: [],
+        catalog: catalogOf([
+          { name: 'a', enabled: true, spec: stdio('--hang') },
+          { name: 'b', enabled: true, spec: stdio('--hang') },
+        ]),
+      });
+      const t0 = Date.now();
+      await t.proc.handle(job(t.db, 'chat', { prompt: '/mcp' }), sig);
+      const took = Date.now() - t0;
+      expect(took).toBeGreaterThan(4500);
+      expect(took).toBeLessThan(8500); // sequential checks would take 10 s
+      expect(String(agentMsg(t.db)[0]!.content)).toContain('- a · stdio · 실패: 응답이 없어요');
+    }, 20_000);
+
+    it('stops the checks when the job is cancelled', async () => {
+      const t = await setup({ engines: [], catalog: catalogOf([{ name: 'a', enabled: true, spec: stdio('--hang') }]) });
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 200);
+      const t0 = Date.now();
+      await expect(t.proc.handle(job(t.db, 'chat', { prompt: '/mcp' }), ac.signal)).rejects.toBeInstanceOf(JobFailure);
+      expect(Date.now() - t0).toBeLessThan(2000);
+      expect(agentMsg(t.db)[0]!.status).toBe('error');
+    });
+
+    it('sends a disabled skill to the engine as typed', async () => {
+      const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('ok'));
+      const t = await setup({ engines: [claude], catalog: catalogOf([], []) });
+      await t.proc.handle(job(t.db, 'chat', { prompt: '/pdf x' }), sig);
+      expect(claude.calls[0]!.prompt.endsWith('/pdf x')).toBe(true);
+      expect(claude.calls[0]!.prompt).not.toContain('tarry-skills');
+    });
+
+    it('answers /mcp itself even when a skill is named mcp, but sends /mcp foo to the skill', async () => {
+      const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('ok'));
+      const t = await setup({ engines: [claude], catalog: catalogOf([], [{ name: 'mcp', dir: '/s/mcp' }]) });
+      await t.proc.handle(job(t.db, 'chat', { prompt: '/mcp' }), sig);
+      expect(claude.calls).toHaveLength(0);
+      expect(String(agentMsg(t.db)[0]!.content)).toContain('MCP 서버');
+      await t.proc.handle(job(t.db, 'chat', { prompt: '/mcp foo' }), sig);
+      expect(claude.calls).toHaveLength(1);
+      expect(claude.calls[0]!.prompt).toContain('tarry-skills:mcp');
+      expect(claude.calls[0]!.prompt).toContain('foo');
+    });
+
+    it('resumes the previous engine session after a /mcp exchange', async () => {
+      let n = 0;
+      const claude = new FakeEngine('claude-code', (_i, s) => (s.appendText('ok'), { sessionId: `sess-${++n}` }));
+      const t = await setup({ engines: [claude] });
+      await t.proc.handle(job(t.db, 'chat', { prompt: 'one' }, { conversation: 'c1' }), sig);
+      await t.proc.handle(job(t.db, 'chat', { prompt: '/mcp' }, { conversation: 'c1' }), sig);
+      await t.proc.handle(job(t.db, 'chat', { prompt: 'two' }, { conversation: 'c1' }), sig);
+      expect(claude.calls.map((c) => c.sessionId)).toEqual([null, 'sess-1']);
+      expect(claude.calls[1]!.prompt).not.toContain('tarry_handoff');
+    });
+  });
+});
+
 void JobFailure;
+
+describe('chat job that comments on an earlier bubble', () => {
+  const ORIGINAL = '3b1f0c9e-0000-4000-8000-000000000001';
+  const seedOriginal = (t: Awaited<ReturnType<typeof setup>>, over: Record<string, unknown> = {}) =>
+    t.db.seed('messages', [{ id: ORIGINAL, user_id: USER, conversation_id: 'c1', role: 'agent', content: '내일 오후 3시에 치과 예약이 있어요.', status: 'complete', created_at: new Date(NOW.getTime() - 4000).toISOString(), ...over }]);
+
+  it('puts the quoted bubble right before the user words and keeps memory and history free of it', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    seedOriginal(t);
+    const j = job(t.db, 'chat', { prompt: '이 시간 바꿔줘', reply_to_message_id: ORIGINAL }, { conversation: 'c1' });
+    await t.proc.handle(j, sig);
+    const p = engine.calls[0]!.prompt;
+    expect(p).toContain('<tarry_reply untrusted="true">');
+    expect(p).toContain('내일 오후 3시에 치과 예약이 있어요.');
+    expect(p.indexOf('</tarry_reply>')).toBeLessThan(p.indexOf('이 시간 바꿔줘'));
+    expect(p.endsWith('이 시간 바꿔줘')).toBe(true);
+    // the stored user message still holds only what was typed
+    expect(t.db.tables.messages!.find((m) => m.id === j.job.message_id)!.content).toBe('이 시간 바꿔줘');
+    // a later turn replays history from the stored messages, which never hold the block
+    expect(t.db.tables.messages!.every((m) => !String(m.content).includes('tarry_reply'))).toBe(true);
+  });
+
+  it('tells the engine when the quoted bubble is the user\'s own', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    seedOriginal(t, { role: 'user', content: '토요일에 엄마 생신 선물 사기' });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이거 일요일로 바꿔줘', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    const p = engine.calls[0]!.prompt;
+    expect(p).toContain('<tarry_reply untrusted="true">');
+    expect(p).toContain('사용자가 전에 쓴 글');
+    expect(p).not.toContain('당신이 쓴 글');
+    expect(p).toContain('토요일에 엄마 생신 선물 사기');
+    expect(p.endsWith('이거 일요일로 바꿔줘')).toBe(true);
+  });
+
+  it('proceeds without a block when the message is missing, empty, or from another conversation or user', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '없는 말풍선', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    seedOriginal(t, { content: '   ' });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '빈 말풍선', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    const row = t.db.tables.messages!.find((m) => m.id === ORIGINAL)!;
+    row.content = '다른 대화의 글';
+    row.conversation_id = 'c2';
+    await t.proc.handle(job(t.db, 'chat', { prompt: '다른 대화', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    row.conversation_id = 'c1';
+    row.user_id = 'someone-else';
+    await t.proc.handle(job(t.db, 'chat', { prompt: '남의 글', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    expect(engine.calls).toHaveLength(4);
+    for (const c of engine.calls) expect(c.prompt).not.toContain('tarry_reply');
+  });
+
+  it('adds no block for a normal message', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }), sig);
+    expect(engine.calls[0]!.prompt).not.toContain('tarry_reply');
+  });
+});
+
+describe('chat job with attachments', () => {
+  const ID = '0b6f6a52-4e0e-4a1c-9d3f-2a1f5b7c9e10';
+  const GONE = '11111111-2222-4333-8444-555555555555';
+  const place = (dir: string, id: string, name: string, body = 'x') => {
+    mkdirSync(join(dir, id), { recursive: true });
+    writeFileSync(join(dir, id, name), body);
+  };
+
+  it('hands the engine the file path and keeps history and memory text free of the block', async () => {
+    const engine = new FakeEngine('claude-code', (_i, sink) => sink.appendText('봤어요'));
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-att-'));
+    const t = await setup({ engines: [engine], config: { attachmentsDir: dir } });
+    place(dir, ID, 'receipt.png');
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이 영수증 봐줘', attachment_transfer_ids: [ID, GONE] }, { conversation: 'conv-a' }), sig);
+
+    const input = engine.calls[0]!;
+    expect(input.attachments).toEqual([expect.objectContaining({ id: ID, name: 'receipt.png', kind: 'image', path: join(dir, ID, 'receipt.png') })]);
+    expect(input.prompt).toContain('<tarry_attachments>');
+    expect(input.prompt).toContain(join(dir, ID, 'receipt.png'));
+    expect(input.prompt).toContain('받지 못한 파일 1개');
+    expect(input.prompt.indexOf('<tarry_attachments>')).toBeLessThan(input.prompt.indexOf('이 영수증 봐줘'));
+    expect(agentMsg(t.db)[0]).toMatchObject({ status: 'complete', content: '봤어요' });
+  });
+
+  it('runs the engine for files without any text, even when the text is a bare link', async () => {
+    const engine = new FakeEngine('claude-code', (_i, sink) => sink.appendText('읽었어요'));
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-att-'));
+    const t = await setup({ engines: [engine], config: { attachmentsDir: dir } });
+    place(dir, ID, 'a.txt');
+    await t.proc.handle(job(t.db, 'chat', { prompt: '', attachment_transfer_ids: [ID] }), sig);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'https://example.com/a', attachment_transfer_ids: [ID] }), sig);
+    expect(engine.calls).toHaveLength(2);
+    expect(engine.calls[0]!.prompt).toContain('a.txt');
+    expect(agentMsg(t.db).map((m) => m.status)).toEqual(['complete', 'complete']);
+  });
+
+  it('sends no attachments field when the message has none', async () => {
+    const engine = new FakeEngine('claude-code', (_i, sink) => sink.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }), sig);
+    expect(engine.calls[0]!.attachments).toBeUndefined();
+    expect(engine.calls[0]!.prompt).not.toContain('tarry_attachments');
+  });
+});

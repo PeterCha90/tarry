@@ -25,6 +25,7 @@ import {
   type Subscription,
 } from '@tarry/shared';
 import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type MemoryPage, type OAuthProvider } from '@tarry/client';
+import { parseAgentCatalog } from './agentCatalog';
 import { OAuthTimeoutError, createProviderSignIn } from './oauthCallback';
 import { currentLanguage, defaultAgentName, t as tr } from '../../i18n';
 import type { NativeApi } from '../../native/bridge';
@@ -37,11 +38,13 @@ import type {
   ChatMessage,
   ChatState,
   CoreStatus,
+  SearchHit,
   DevicesState,
   MemoryItem,
   ProfileState,
   RemindersState,
   SettingsState,
+  StorageState,
   Store,
   TarryClient,
   TodosState,
@@ -58,6 +61,7 @@ import {
   type KeyValueStorage,
   type SettingsStore,
 } from './platform';
+import { createAllowWritesSetter, createCatalogPort } from './localControls';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
@@ -173,6 +177,8 @@ export function toChatMessages(items: readonly ChatItem[], messages: readonly Me
       surfaces: it.surfaces,
       error: it.error,
       delivery: it.delivery,
+      // an old database has no column: undefined reads as null
+      replyToId: base?.reply_to_id ?? null,
     };
   });
 }
@@ -185,6 +191,26 @@ function memoryStatusOf(core: Device | null, shared: SharedState, coreRunning: b
 }
 
 // ---- the client -------------------------------------------------------------------------
+
+/**
+ * Uploads each file and returns the transfer ids. With `keepLocalOn`, the file is also kept on this PC under its
+ * transfer id: the agent reads chat files from that copy, not from the relay, so a failure here fails the send.
+ */
+export async function uploadAttachments(
+  files: readonly File[] | undefined,
+  send: (f: File, index: number) => Promise<{ transferId: string }>,
+  keepLocalOn: Pick<NativeApi, 'saveAttachment'> | null,
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const [index, f] of (files ?? []).entries()) {
+    const { transferId } = await send(f, index);
+    if (keepLocalOn && typeof keepLocalOn.saveAttachment === 'function') {
+      await keepLocalOn.saveAttachment(transferId, f.name, new Uint8Array(await f.arrayBuffer()));
+    }
+    ids.push(transferId);
+  }
+  return ids;
+}
 
 export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const { env } = opts;
@@ -329,6 +355,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       loading: d.loading,
       coreDeviceName: core?.name ?? null,
       lastSeenAt: core?.last_seen_at ?? null,
+      agentCatalog: parseAgentCatalog(core?.agent_catalog),
     };
   });
 
@@ -355,22 +382,28 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const conversations: Store<Conversation[]> = derived([conversationsQ], (q) => q.data ?? NO_CONVERSATIONS);
 
   const chatStores = new Map<string, Store<ChatState>>();
+  const chatPageKey = (conversationId: string) => [...qk.chat, 'pc', conversationId] as const;
+  /** Per conversation: the moment its message list was widened back to (search jumps to an older message). Kept for the session. */
+  const sinceByConversation = new Map<string, string>();
+  const loadPage = async (conversationId: string) => {
+    const since = sinceByConversation.get(conversationId);
+    const page = await (since ? sdk.chat.listMessages(conversationId, { since }) : sdk.chat.listMessages(conversationId, { limit: 100 }));
+    const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
+    const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
+    // 메모장 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
+    const transfers = new Map<string, AttachmentRef>();
+    if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
+      for (const t of await sdk.files.listTransfers().catch(() => [])) {
+        transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type, expiresAt: t.expires_at });
+      }
+    }
+    return { messages: page.messages, surfaces, transfers };
+  };
+
   function messagesStore(conversationId: string): Store<ChatState> {
     const hit = chatStores.get(conversationId);
     if (hit) return hit;
-    const pageQ = queryStore([...qk.chat, 'pc', conversationId], async () => {
-      const page = await sdk.chat.listMessages(conversationId, { limit: 100 });
-      const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
-      const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
-      // 메모장 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
-      const transfers = new Map<string, AttachmentRef>();
-      if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
-        for (const t of await sdk.files.listTransfers().catch(() => [])) {
-          transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type, expiresAt: t.expires_at });
-        }
-      }
-      return { messages: page.messages, surfaces, transfers };
-    });
+    const pageQ = queryStore(chatPageKey(conversationId), () => loadPage(conversationId));
     const jobsQ = queryStore(qk.jobsFor(conversationId), () => sdk.jobs.listRecent(conversationId));
     const store = derived([pageQ, jobsQ, liveStore, coreStore, authStore], (page, jobs, live, core, auth): ChatState => {
       const runs: Record<string, (typeof live.runs)[string]> = {};
@@ -404,20 +437,19 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return store;
   }
 
-  const attachmentIds = async (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress'], retain = false): Promise<string[]> => {
-    const ids: string[] = [];
-    for (const [index, f] of (files ?? []).entries()) {
-      const { transferId } = await sdk.files.send({
-        data: f,
-        fileName: f.name,
-        ...(f.type ? { mimeType: f.type } : {}),
-        ...(retain ? { retain: true } : {}),
-        ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
-      });
-      ids.push(transferId);
-    }
-    return ids;
-  };
+  const attachmentIds = (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress'], retain = false, keepLocal = false): Promise<string[]> =>
+    uploadAttachments(
+      files,
+      (f, index) =>
+        sdk.files.send({
+          data: f,
+          fileName: f.name,
+          ...(f.type ? { mimeType: f.type } : {}),
+          ...(retain ? { retain: true } : {}),
+          ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
+        }),
+      keepLocal ? nativeRaw : null,
+    );
 
   let ensuringConversation: Promise<Conversation> | null = null;
   const chat: TarryClient['chat'] = {
@@ -459,7 +491,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
       // 메모장 files stay on the relay for the full 72 h (the sender opens them again later)
-      const transferIds = await attachmentIds(input.attachments, input.onUploadProgress, isNotes);
+      const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...(await attachmentIds(input.attachments, input.onUploadProgress, isNotes, !isNotes))];
       if (isNotes) {
         // 메모장: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
@@ -471,10 +503,23 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         text: input.text,
         ...(input.engine ? { engine: input.engine } : {}),
         ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+        ...(input.replyToId ? { replyToMessageId: input.replyToId } : {}),
       });
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
     },
+    async uploadAttachment(conversationId, file, onProgress) {
+      const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
+      // same rules as a send: 메모장 files stay on the relay, chat files are also kept on this PC for the agent
+      const [id] = await attachmentIds([file], onProgress ? (p) => onProgress(p.sent, p.total) : undefined, isNotes, !isNotes);
+      return { id: id!, name: file.name, size: file.size, mime: file.type || null };
+    },
+    async discardAttachment(a) {
+      await relay?.deleteFile(a.id).catch(() => undefined);
+    },
     async fetchAttachment(a) {
+      // the copy kept on this PC first: the relay deletes chat files once every device has them
+      const local = typeof nativeRaw.readAttachment === 'function' ? await nativeRaw.readAttachment(a.id).catch(() => null) : null;
+      if (local) return local;
       if (!relay) throw new Error(tr('chat.downloadFailed'));
       try {
         const f = await relay.fetchFile(a.id); // no ack: the uploader is already acked, other devices ack in their own sweep
@@ -497,6 +542,31 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       }
       await sdk.chat.removeAttachment(messageId, a.id);
       await invalidate([...qk.chat, 'pc']);
+    },
+    async hideAttachment(messageId, a) {
+      // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
+      const stored = (await sdk.storage.listFiles()).some((f) => f.transfer_id === a.id);
+      if (!stored) await sdk.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mime, size: a.size, folderId: null });
+      await sdk.chat.removeAttachment(messageId, a.id);
+      await invalidate(qk.storage);
+      await invalidate([...qk.chat, 'pc']);
+    },
+    async search(keyword) {
+      const rows = await sdk.chat.searchMessages(keyword);
+      const hits: SearchHit[] = [];
+      for (const m of rows) {
+        if (m.conversation_id) hits.push({ messageId: m.id, conversationId: m.conversation_id, role: m.role === 'user' ? 'user' : 'agent', text: m.content ?? '', createdAt: m.created_at });
+      }
+      return hits;
+    },
+    async revealMessage(conversationId, createdAt) {
+      const key = chatPageKey(conversationId);
+      const loaded = qc.getQueryData<{ messages: Message[] }>(key)?.messages[0];
+      // already inside the loaded range
+      if (loaded && Date.parse(loaded.created_at) <= Date.parse(createdAt)) return;
+      const have = sinceByConversation.get(conversationId);
+      if (!have || Date.parse(createdAt) < Date.parse(have)) sinceByConversation.set(conversationId, createdAt);
+      await qc.fetchQuery({ queryKey: key, queryFn: () => loadPage(conversationId), staleTime: 0 });
     },
     async editMessage(id, text) {
       const key = [...qk.chat, 'pc'];
@@ -529,6 +599,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         title: draft.title,
         categoryId: draft.categoryId,
         dueAt: draft.dueAt,
+        memo: draft.memo,
         reminders: draft.reminderOffsets ?? 'default',
       });
       await invalidate(qk.todos, qk.reminders);
@@ -623,6 +694,57 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async removeCategory(id) {
       await sdk.bookmarks.deleteCategory(id);
       await invalidate(qk.bookmarks);
+    },
+  };
+
+  // ---- 저장소 (storage) ---------------------------------------------------------------
+  const storageFoldersQ = queryStore(qk.storageFolders, () => sdk.storage.listFolders());
+  const storageFilesQ = queryStore(qk.storageFiles, () => sdk.storage.listFiles());
+  const storageApi: TarryClient['storage'] = {
+    ...derived([storageFoldersQ, storageFilesQ], (f, l): StorageState => ({ folders: f.data ?? [], files: l.data ?? [], loading: f.loading || l.loading })),
+    async createFolder(name, parentId) {
+      const f = await sdk.storage.createFolder(name, parentId);
+      await invalidate(qk.storage);
+      return f;
+    },
+    async renameFolder(id, name) {
+      await sdk.storage.renameFolder(id, name);
+      await invalidate(qk.storage);
+    },
+    async deleteFolder(id) {
+      await sdk.storage.deleteFolder(id);
+      await invalidate(qk.storage);
+    },
+    async upload(file, folderId, onProgress) {
+      // kept on the relay for the full 72 h and on this PC for good, like a 메모장 file
+      const [transferId] = await attachmentIds([file], onProgress ? ({ sent, total }) => onProgress({ sent, total }) : undefined, true, true);
+      if (!transferId) throw new Error(tr('common.genericError'));
+      try {
+        const row = await sdk.storage.addFile({ transferId, fileName: file.name, mimeType: file.type || null, size: file.size, folderId });
+        await invalidate(qk.storage);
+        return row;
+      } catch (e) {
+        // no entry was made: do not leave the encrypted blob on the relay either
+        await relay?.deleteFile(transferId).catch(() => undefined);
+        throw e;
+      }
+    },
+    async addExisting(file, folderId) {
+      const row = await sdk.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mime, size: file.size, folderId });
+      await invalidate(qk.storage);
+      return row;
+    },
+    async moveFile(id, folderId) {
+      await sdk.storage.moveFile(id, folderId);
+      await invalidate(qk.storage);
+    },
+    async renameFile(id, name) {
+      await sdk.storage.renameFile(id, name);
+      await invalidate(qk.storage);
+    },
+    async deleteFile(id) {
+      await sdk.storage.deleteFile(id);
+      await invalidate(qk.storage);
     },
   };
 
@@ -770,7 +892,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
 
   // ---- settings -----------------------------------------------------------------------
   const settingsPort: TarryClient['settings'] = {
-    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin })),
+    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin, allowWrites: s.allowWrites })),
     async addWorkspaceFolder(path) {
       const p = path.trim().replace(/[\\/]+$/, '') || path.trim();
       if (!p) return;
@@ -786,7 +908,11 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async setAutoStart(enabled) {
       settings.patch({ autoStartOnLogin: enabled });
     },
+    setAllowWrites: createAllowWritesSetter(settings, runtime),
   };
+
+  // ---- skills and MCP: the runtime owns the registry, every call is a control command ----
+  const catalogPort = createCatalogPort(runtime);
 
   // ---- auth / core / devices ports ----------------------------------------------------
   // only the newest provider sign-in may complete (its PKCE proof lives in memory); an older wait ends as cancelled
@@ -964,10 +1090,12 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     todos,
     reminders,
     bookmarks,
+    storage: storageApi,
     calendar,
     memory,
     subscription,
     settings: settingsPort,
+    catalog: catalogPort,
     language: {
       async get() {
         const { data: s } = await sdk.supabase.auth.getSession();

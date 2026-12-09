@@ -15,7 +15,7 @@ type Setter = (calendarId: string, value: boolean) => Promise<Result>;
  * Show or hide whole calendars from the Calendar tab. Hiding is view-only (`hidden`): the calendar keeps syncing,
  * so both directions are instant. Checking a calendar that is not synced at all (`selected` off) also turns its
  * sync on; its events then arrive from Google a moment later. The person's own (primary) calendar can be hidden
- * like any other; only its sync cannot be turned off (Settings).
+ * and, via Settings, synced off like any other; while it is off, events made in it stay in Tarry only.
  */
 export function CalendarFilterSheet({ visible, onClose, calendars, setHidden, setSelected }: { visible: boolean; onClose: () => void; calendars: GoogleCalendar[]; setHidden: Setter; setSelected: Setter }) {
   const t = useTheme();

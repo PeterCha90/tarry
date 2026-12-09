@@ -304,6 +304,93 @@ pub fn existing_copy(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Option<
     None
 }
 
+// Chat attachments are also kept in `~/.tarry/attachments/<transfer id>/<name>`: the runtime hands that path
+// to the engine so the agent can read the file, and the chat shows the file from there once the relay has
+// deleted its copy. The runtime prunes directories older than 30 days.
+
+/// A transfer id is a UUID. It becomes a directory name, so nothing else is accepted.
+pub fn is_transfer_id(id: &str) -> bool {
+    id.len() == 36
+        && id.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// Writes `bytes` as the only file of `root/<id>/`. The file appears under its final name in one step
+/// (written as a dotfile first, which the runtime ignores), so a reader never sees half of it.
+pub fn store_attachment(root: &std::path::Path, id: &str, name: &str, bytes: &[u8]) -> Result<std::path::PathBuf> {
+    if !is_transfer_id(id) {
+        return Err(TarryError::Invalid("not a transfer id".into()));
+    }
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir).map_err(|e| TarryError::Other(e.to_string()))?;
+    let name = safe_file_name(name);
+    let part = dir.join(format!(".{name}.part"));
+    std::fs::write(&part, bytes).map_err(|e| TarryError::Other(e.to_string()))?;
+    // one file per transfer: a copy saved earlier under another name goes away
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if p != part && p.is_file() {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+    let path = dir.join(&name);
+    std::fs::rename(&part, &path).map_err(|e| TarryError::Other(e.to_string()))?;
+    Ok(path)
+}
+
+/// The file `store_attachment` kept for `id`, if any.
+pub fn stored_attachment(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+    if !is_transfer_id(id) {
+        return None;
+    }
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(root.join(id))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && !p.file_name().map(|n| n.to_string_lossy().starts_with('.')).unwrap_or(true))
+        .collect();
+    files.sort();
+    files.into_iter().next()
+}
+
+fn attachments_root(app: &AppHandle) -> Result<std::path::PathBuf> {
+    use tauri::Manager;
+    Ok(app.path().home_dir().map_err(|e| TarryError::Other(e.to_string()))?.join(".tarry").join("attachments"))
+}
+
+/// Keep a chat attachment on this PC. Raw request body = file bytes, headers `x-transfer-id` and
+/// `x-file-name` (URI-encoded). Returns the saved path.
+#[tauri::command]
+pub fn attachment_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(TarryError::Invalid("expected a raw body".into()));
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let name = percent_decode(header("x-file-name"));
+    let path = store_attachment(&attachments_root(&app)?, header("x-transfer-id"), &name, bytes)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// File name of the kept copy, or null when this PC has none.
+#[tauri::command]
+pub fn attachment_name(app: AppHandle, transfer_id: String) -> Result<Option<String>> {
+    Ok(stored_attachment(&attachments_root(&app)?, &transfer_id)
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())))
+}
+
+/// Bytes of the kept copy (raw response body).
+#[tauri::command]
+pub fn attachment_read(app: AppHandle, transfer_id: String) -> Result<tauri::ipc::Response> {
+    let path = stored_attachment(&attachments_root(&app)?, &transfer_id)
+        .ok_or_else(|| TarryError::Invalid("no local copy of this file".into()))?;
+    let bytes = std::fs::read(&path).map_err(|e| TarryError::Other(e.to_string()))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Show a downloaded file selected in Finder / Explorer. Only paths inside `~/Downloads/Tarry` are accepted.
 #[tauri::command]
 pub fn reveal_download(app: AppHandle, path: String) -> Result<()> {
@@ -391,6 +478,41 @@ pub fn platform_info() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TID: &str = "0b7e3c1a-9f2d-4c55-8a10-3e5d7f9b2c44";
+
+    #[test]
+    fn transfer_ids_are_uuids_only() {
+        assert!(is_transfer_id(TID));
+        assert!(!is_transfer_id("../../etc"));
+        assert!(!is_transfer_id("0b7e3c1a-9f2d-4c55-8a10-3e5d7f9b2c4"));
+        assert!(!is_transfer_id("0b7e3c1a/9f2d-4c55-8a10-3e5d7f9b2c44"));
+        assert!(!is_transfer_id(""));
+    }
+
+    #[test]
+    fn an_attachment_is_stored_once_per_transfer_and_read_back() {
+        let root = tempfile::tempdir().unwrap();
+        let path = store_attachment(root.path(), TID, "../receipt.png", b"one").unwrap();
+        assert_eq!(path, root.path().join(TID).join("receipt.png"));
+        assert_eq!(stored_attachment(root.path(), TID), Some(path.clone()));
+        assert_eq!(std::fs::read(&path).unwrap(), b"one");
+
+        // saving again under another name replaces the copy instead of adding a second file
+        let again = store_attachment(root.path(), TID, "photo.jpg", b"two").unwrap();
+        assert_eq!(stored_attachment(root.path(), TID), Some(again.clone()));
+        assert_eq!(std::fs::read_dir(root.path().join(TID)).unwrap().count(), 1);
+        assert_eq!(std::fs::read(&again).unwrap(), b"two");
+    }
+
+    #[test]
+    fn a_bad_id_never_touches_the_disk() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(store_attachment(root.path(), "../escape", "a.txt", b"x").is_err());
+        assert_eq!(stored_attachment(root.path(), "../escape"), None);
+        assert_eq!(stored_attachment(root.path(), TID), None);
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
     use crate::ai_memory::MemoryStatus;
     use crate::keychain::MemoryStore;
 

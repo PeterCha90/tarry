@@ -87,6 +87,14 @@ describe('auth', () => {
 });
 
 describe('chat', () => {
+  it('keeps the keyboard view as the direct child of the screen, outside the swipe wrapper', async () => {
+    // inside the gesture wrapper it measures its top as 0, lifts too little, and the composer hides behind the keyboard
+    await renderScreen(<ChatTab />);
+    const keyboardView = await screen.findByTestId('chat-keyboard');
+    expect(keyboardView.parent?.props.testID).toBe('chat-screen');
+    expect(screen.getByTestId('composer-input')).toBeTruthy();
+  });
+
   it('sends a message and renders the streamed agent reply with a collapsed work-steps accordion', async () => {
     await renderScreen(<ChatTab />);
     await fireEvent.changeText(screen.getByTestId('composer-input'), '금요일까지 보고서 쓰기');
@@ -199,9 +207,41 @@ describe('todo', () => {
     await fireEvent.press(screen.getByTestId(`todo-row-${first.id}`));
     expect(getMockRouter().push).toHaveBeenCalledWith({ pathname: '/todo-edit', params: { id: first.id } });
   });
+  it('shows the first memo line under the title, and nothing extra without a memo', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
+    const [withMemo, without] = ports.todos.state.getSnapshot().todos;
+    await act(async () => {
+      await ports.todos.updateTodo(withMemo!.id, { memo: '첫 줄 메모\n둘째 줄' });
+    });
+    expect(await screen.findByText('첫 줄 메모')).toBeTruthy();
+    expect(screen.queryByText(/둘째 줄/)).toBeNull();
+    expect(screen.queryByTestId(`todo-memo-${without!.id}`)).toBeNull();
+  });
 });
 
 describe('todo editor + reminder editor', () => {
+  it('saves a memo on create', async () => {
+    const { ports } = await renderScreen(<TodoEdit />);
+    await fireEvent.changeText(screen.getByTestId('todo-title-input'), '메모 있는 할 일');
+    await fireEvent.changeText(screen.getByTestId('todo-memo-input'), '  자세한 내용  ');
+    await fireEvent.press(screen.getByTestId('save-todo'));
+    await waitFor(() => expect(getMockRouter().back).toHaveBeenCalled());
+    expect(ports.todos.state.getSnapshot().todos.find((t) => t.title === '메모 있는 할 일')?.memo).toBe('자세한 내용');
+  });
+
+  it('pre-fills the stored memo on edit and saves a cleared field as null', async () => {
+    let targetId = '';
+    const { ports } = await renderScreen(<TodoEdit />, {}, (p) => {
+      targetId = p.todos.state.getSnapshot().todos[0]!.id;
+      void p.todos.updateTodo(targetId, { memo: '기존 메모' });
+      setMockParams({ id: targetId });
+    });
+    expect(screen.getByTestId('todo-memo-input').props.value).toBe('기존 메모');
+    await fireEvent.changeText(screen.getByTestId('todo-memo-input'), '   ');
+    await fireEvent.press(screen.getByTestId('save-todo'));
+    await waitFor(() => expect(getMockRouter().back).toHaveBeenCalled());
+    expect(ports.todos.state.getSnapshot().todos.find((t) => t.id === targetId)?.memo).toBeNull();
+  });
   it('creates a todo with a due date and previews skipped reminders (NOTI-9)', async () => {
     const { ports } = await renderScreen(<TodoEdit />);
     await fireEvent.changeText(screen.getByTestId('todo-title-input'), '곧 마감');
@@ -356,6 +396,30 @@ describe('calendar', () => {
     const ev = ports.calendar.state.getSnapshot().events.find((e) => e.title === '종일 테스트 일정')!;
     expect(ev).toMatchObject({ all_day: true, start_at: '2026-12-07T00:00:00.000Z', end_at: '2026-12-08T00:00:00.000Z' });
   });
+  it('saves an event memo as its description, on create and on edit', async () => {
+    setMockParams({ date: new Date(2026, 11, 7).toISOString() });
+    const { ports } = await renderScreen(<EventEdit />, { googleConnected: true });
+    await fireEvent.changeText(screen.getByTestId('event-title-input'), '메모 일정');
+    await fireEvent.changeText(screen.getByTestId('event-memo-input'), '준비물: 서류');
+    await fireEvent.press(screen.getByTestId('save-event'));
+    await waitFor(() => expect(ports.calendar.state.getSnapshot().events.some((e) => e.title === '메모 일정')).toBe(true));
+    const created = ports.calendar.state.getSnapshot().events.find((e) => e.title === '메모 일정')!;
+    expect(created.description).toBe('준비물: 서류');
+  });
+
+  it('pre-fills an event memo on edit and saves a cleared field as null', async () => {
+    let eventId = '';
+    const { ports } = await renderScreen(<EventEdit />, { googleConnected: true }, (p) => {
+      eventId = p.calendar.state.getSnapshot().events.find((e) => e.calendar_id === 'primary')!.id;
+      void p.calendar.updateEvent(eventId, { description: '기존 설명' });
+      setMockParams({ id: eventId });
+    });
+    expect(screen.getByTestId('event-memo-input').props.value).toBe('기존 설명');
+    await fireEvent.changeText(screen.getByTestId('event-memo-input'), '  ');
+    await fireEvent.press(screen.getByTestId('save-event'));
+    await waitFor(() => expect(getMockRouter().back).toHaveBeenCalled());
+    expect(ports.calendar.state.getSnapshot().events.find((e) => e.id === eventId)?.description).toBeNull();
+  });
 });
 
 describe('google calendars (multi-calendar)', () => {
@@ -397,6 +461,50 @@ describe('google calendars (multi-calendar)', () => {
     expect(ports.calendar.state.getSnapshot().events.some((e) => e.calendar_id === 'primary')).toBe(true);
     await fireEvent.press(screen.getByTestId('calendar-filter-primary'));
     await waitFor(() => expect(mine().hidden).toBe(false));
+  });
+
+  it('lets the own calendar be switched off in Settings, with a hint, and back on', async () => {
+    const { ports } = await renderScreen(<SettingsTab />, { googleConnected: true });
+    const mine = () => ports.calendar.state.getSnapshot().calendars.find((c) => c.is_primary)!;
+    expect(screen.getByTestId('calendar-toggle-primary').props.disabled).toBeFalsy();
+    expect(screen.queryByTestId('primary-off-hint')).toBeNull();
+    await fireEvent(screen.getByTestId('calendar-toggle-primary'), 'valueChange', false);
+    await waitFor(() => expect(mine().selected).toBe(false));
+    expect(await screen.findByTestId('primary-off-hint')).toBeTruthy();
+    await fireEvent(screen.getByTestId('calendar-toggle-primary'), 'valueChange', true);
+    await waitFor(() => expect(mine().selected).toBe(true));
+    await waitFor(() => expect(screen.queryByTestId('primary-off-hint')).toBeNull());
+  });
+
+  it('keeps Tarry-only events while the own calendar is off, and brings the Google ones back when it is on', async () => {
+    const { ports } = await renderScreen(<SettingsTab />, { googleConnected: true });
+    const events = () => ports.calendar.state.getSnapshot().events.filter((e) => e.calendar_id === 'primary');
+    expect(events().some((e) => e.google_event_id !== null)).toBe(true);
+    await act(async () => {
+      await ports.calendar.setCalendarSelected('primary', false);
+    });
+    expect(events()).toEqual([]);
+    await act(async () => {
+      await ports.calendar.createEvent({ title: '나만 보는 일정', startAt: '2026-12-07T01:00:00.000Z', endAt: '2026-12-07T02:00:00.000Z', allDay: false });
+    });
+    expect(events().map((e) => e.title)).toEqual(['나만 보는 일정']);
+    expect(events()[0]!.google_event_id).toBeNull();
+    await act(async () => {
+      await ports.calendar.setCalendarSelected('primary', true);
+    });
+    expect(events().some((e) => e.google_event_id !== null)).toBe(true);
+    expect(events().some((e) => e.title === '나만 보는 일정')).toBe(true);
+  });
+
+  it('labels the own calendar "태리에만 저장" in the new-event picker while it is off', async () => {
+    setMockParams({});
+    const { ports } = await renderScreen(<EventEdit />, { googleConnected: true });
+    expect(screen.getByText('내 캘린더')).toBeTruthy();
+    await act(async () => {
+      await ports.calendar.setCalendarSelected('primary', false);
+    });
+    expect(await screen.findByText('태리에만 저장')).toBeTruthy();
+    expect(screen.getByTestId('calendar-chip-primary')).toBeTruthy();
   });
 
   it('syncs now with a toast', async () => {

@@ -41,6 +41,9 @@ const useStyles = themedStyles((t) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.colors.border,
   },
+  // A scroll view grows and shrinks by default. Inside a chat bubble that hugs its content that stretched the bubble
+  // to the height of the whole message list, a blank box over the newer messages. The code sets its own height.
+  codeScroll: { flexGrow: 0, flexShrink: 0 },
   codeText: { fontFamily: monoFont, fontSize: 13, lineHeight: 20, color: t.colors.text, padding: spacing.md },
   link: { color: t.colors.primary, textDecorationLine: 'underline' },
   quote: { borderLeftWidth: 3, borderLeftColor: t.colors.borderStrong, paddingLeft: spacing.md, gap: spacing.xs },
@@ -181,7 +184,7 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
     case 'code':
       return (
         <View style={s.codeBlock}>
-          <ScrollView horizontal nestedScrollEnabled>
+          <ScrollView horizontal nestedScrollEnabled style={s.codeScroll}>
             <Text style={s.codeText} selectable>
               {block.text}
             </Text>
@@ -192,9 +195,11 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
       return (
         <View style={{ gap: spacing.xs }}>
           {block.items.map((item, i) => (
-            <View key={i} style={{ flexDirection: 'row', gap: spacing.sm, paddingLeft: item.indent * spacing.lg }}>
-              <Text style={[s.body, { minWidth: 18 }]}>{item.ordered ? `${item.index}.` : '•'}</Text>
-              <Text style={[s.body, { flex: 1 }]}>
+            // numbers keep a column so 1. to 9. line up; a dot needs none, or it sits far from its text
+            <View key={i} style={{ flexDirection: 'row', gap: item.ordered ? spacing.xs : spacing.sm, paddingLeft: item.indent * spacing.lg }}>
+              <Text style={item.ordered ? [s.body, { minWidth: 18 }] : s.body}>{item.ordered ? `${item.index}.` : '•'}</Text>
+              {/* flexShrink, not flex: 1 (zero basis): a bubble that hugs its content takes its width from this text */}
+              <Text style={[s.body, { flexShrink: 1 }]}>
                 <InlineText nodes={item.inlines} onLink={onLink} />
               </Text>
             </View>
@@ -251,7 +256,7 @@ export const CodeBlock = memo(function CodeBlock({ c }: NodeProps<'CodeBlock'>) 
           {c.language ? <Text style={s.caption}>{c.language}</Text> : null}
         </View>
       ) : null}
-      <ScrollView horizontal nestedScrollEnabled>
+      <ScrollView horizontal nestedScrollEnabled style={s.codeScroll}>
         <Text style={s.codeText} selectable>
           {code == null ? '' : displayValue(code, lang)}
         </Text>
