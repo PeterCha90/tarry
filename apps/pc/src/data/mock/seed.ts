@@ -4,6 +4,8 @@ import type {
   BookmarkCategory,
   CalendarEvent,
   GoogleCalendar,
+  StorageFile,
+  StorageFolder,
   Device,
   TodoCategory,
   Todo,
@@ -179,5 +181,43 @@ export function seedMemories(now: Date): MemoryItem[] {
     mk(4, L('북마크 분류 습관', 'Bookmark sorting habit'), L('"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'Links about "React" are grouped under Development > Frontend.'), 'tarry/assistant', 'model_generated', 120),
     mk(5, L('선호하는 엔진', 'Preferred engines'), L('코드 리뷰는 Claude Code, 빠른 질문은 Ollama를 즐겨 쓴다.', 'Uses Claude Code for code review and Ollama for quick questions.'), 'tarry/assistant', 'model_generated', 200),
     mk(6, L('내일 오전 일정 알려줘', 'What is on tomorrow morning?'), L('내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'You have a team meeting at 10 tomorrow morning. Finish sorting the materials before it.'), 'assistant', 'operator_authored', 2, 'conversation'),
+  ];
+}
+
+const F = (n: number) => `f5000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const SF = (n: number) => `f6000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** Demo 저장소: one branch nested three levels (여행 > 도쿄 > 영수증), two flat folders. */
+export function seedStorageFolders(now: Date): StorageFolder[] {
+  const mk = (n: number, parent: number | null, name: string, hAgo: number): StorageFolder => ({
+    id: F(n), user_id: MOCK_USER_ID, parent_id: parent === null ? null : F(parent), name,
+    created_at: iso(addH(now, -hAgo)), updated_at: iso(addH(now, -hAgo)),
+  });
+  return [
+    mk(1, null, L('여행', 'Trips'), 240),
+    mk(2, 1, L('도쿄 2026', 'Tokyo 2026'), 200),
+    mk(3, 2, L('영수증', 'Receipts'), 150),
+    mk(4, null, L('문서', 'Documents'), 300),
+    mk(5, null, L('사진', 'Photos'), 280),
+  ];
+}
+
+export function seedStorageFiles(now: Date): StorageFile[] {
+  const mk = (n: number, folder: number | null, name: string, mime: string, size: number, hAgo: number): StorageFile => ({
+    id: SF(n), user_id: MOCK_USER_ID, folder_id: folder === null ? null : F(folder),
+    transfer_id: `f7000000-0000-4000-8000-${String(n).padStart(12, '0')}`, file_name: name, mime_type: mime, size,
+    created_at: iso(addH(now, -hAgo)), updated_at: iso(addH(now, -hAgo)),
+  });
+  // newest first, as the server returns them
+  return [
+    mk(1, null, L('계약서 초안.pdf', 'Contract draft.pdf'), 'application/pdf', 482_000, 5),
+    mk(2, 5, 'IMG_2041.jpg', 'image/jpeg', 2_480_000, 30),
+    mk(3, 5, L('화면 캡처.png', 'Screenshot.png'), 'image/png', 912_000, 48),
+    mk(4, 5, 'poster.webp', 'image/webp', 310_000, 60),
+    mk(5, 2, L('항공권.pdf', 'Flight ticket.pdf'), 'application/pdf', 220_000, 100),
+    mk(6, 2, L('숙소 사진.png', 'Hotel room.png'), 'image/png', 1_540_000, 110),
+    mk(7, 3, L('영수증 1.jpg', 'Receipt 1.jpg'), 'image/jpeg', 640_000, 120),
+    mk(8, 4, L('회의록.txt', 'Minutes.txt'), 'text/plain', 3_200, 150),
+    mk(9, null, L('가계부.xlsx', 'Budget.xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 58_000, 200),
   ];
 }

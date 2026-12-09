@@ -1,0 +1,265 @@
+import { Fragment, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
+import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import type { StorageFolder } from '@tarry/shared';
+import { Icon } from '../../components/Icon';
+import type { MenuItem } from '../../components/Menu';
+import { OverlayScrollbar } from '../../components/OverlayScrollbar';
+import { Button, ConfirmDialog, EmptyState, errMessage, useToast } from '../../components/ui';
+import { useStorage } from '../../data/hooks';
+import type { ChatMessage } from '../../data/ports';
+import { formatBytes } from '../../lib/format';
+import { useFileDrop } from '../../lib/useFileDrop';
+import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
+import { MoveDialog, NameDialog } from './StorageDialogs';
+import { FileTile, FolderTile } from './StorageTiles';
+import { MEMOS, childFolders, filesIn, folderPath, itemCount, memoFileItems, storageFileItem, type FileItem, type StorageLocation } from './storageLogic';
+
+type Dialog =
+  | { kind: 'newFolder' }
+  | { kind: 'renameFolder'; folder: StorageFolder }
+  | { kind: 'deleteFolder'; folder: StorageFolder }
+  | { kind: 'renameFile'; item: FileItem }
+  | { kind: 'moveFile'; item: FileItem }
+  | { kind: 'deleteFile'; item: FileItem };
+
+interface Upload {
+  id: number;
+  name: string;
+  size: number;
+  sent: number;
+  total: number;
+}
+
+const percentOf = (u: Upload): number => (u.total > 0 ? Math.min(100, Math.floor((u.sent / u.total) * 100)) : 0);
+
+/**
+ * 저장소: the file drawer of the 메모장 pane. Folders and files of one level as tiles, a breadcrumb to go back up,
+ * upload by button or by dropping files on `dropTarget`. Bytes follow the chat attachment rules (see storageLogic).
+ */
+export function StorageView({ messages, dropTarget }: { messages: ChatMessage[]; dropTarget: RefObject<HTMLElement | null> }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const store = useStorage();
+  const { folders, files } = store;
+  const [loc, setLoc] = useState<StorageLocation>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const uploadId = useRef(0);
+  const closeDialog = useCallback(() => setDialog(null), []);
+
+  const memoItems = useMemo(() => memoFileItems(messages), [messages]);
+  const inMemos = loc === MEMOS;
+  // another device may delete the folder we are in: fall back to the top level
+  const folderId = loc !== null && !inMemos && folders.some((f) => f.id === loc) ? loc : null;
+  const here = inMemos ? MEMOS : folderId;
+  const path = useMemo(() => folderPath(folders, folderId), [folders, folderId]);
+  const tooDeep = !inMemos && storageFolderDepth(folders, folderId) >= STORAGE_MAX_DEPTH;
+
+  const subfolders = useMemo(() => (inMemos ? [] : childFolders(folders, folderId)), [inMemos, folders, folderId]);
+  const items = useMemo(() => (inMemos ? memoItems : filesIn(files, folderId).map(storageFileItem)), [inMemos, memoItems, files, folderId]);
+  const showMemoFolder = here === null && memoItems.length > 0;
+  const empty = subfolders.length === 0 && items.length === 0 && !showMemoFolder;
+
+  async function uploadFiles(list: File[]) {
+    if (inMemos) return;
+    const target = folderId;
+    for (const f of list) {
+      if (f.size > MAX_ATTACHMENT_BYTES) {
+        toast.show(t('composer.tooLarge', { name: f.name }), 'danger');
+        continue;
+      }
+      const id = ++uploadId.current;
+      setUploads((cur) => [...cur, { id, name: f.name, size: f.size, sent: 0, total: f.size }]);
+      try {
+        await store.upload(f, target, (p) => setUploads((cur) => cur.map((u) => (u.id === id ? { ...u, sent: p.sent, total: p.total } : u))));
+      } catch (e) {
+        toast.show(t('storage.uploadFailed', { name: f.name, error: errMessage(e) }), 'danger');
+      } finally {
+        setUploads((cur) => cur.filter((u) => u.id !== id));
+      }
+    }
+    if (fileInput.current) fileInput.current.value = '';
+  }
+
+  const dragging = useFileDrop(dropTarget, (fs) => void uploadFiles(fs), !inMemos);
+
+  const fileMenu = (item: FileItem) => (open: () => void): MenuItem[] => [
+    { id: 'open', label: t('storage.menuOpen'), icon: 'external', onSelect: open },
+    { id: 'move', label: t('storage.menuMove'), icon: 'folder', onSelect: () => setDialog({ kind: 'moveFile', item }) },
+    { id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFile', item }) },
+    { id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteFile', item }) },
+  ];
+  const folderMenu = (folder: StorageFolder): MenuItem[] => [
+    { id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFolder', folder }) },
+    { id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteFolder', folder }) },
+  ];
+
+  const crumbs: { key: string; label: string; to: StorageLocation }[] = [
+    { key: 'root', label: t('storage.root'), to: null },
+    ...(inMemos ? [{ key: MEMOS, label: t('storage.fromMemos'), to: MEMOS }] : path.map((f) => ({ key: f.id, label: f.name, to: f.id }))),
+  ];
+
+  const d = dialog;
+  return (
+    <div className="storage">
+      <div className="storage-bar">
+        <nav className="storage-crumbs" aria-label={t('storage.breadcrumb')}>
+          <ol>
+            {crumbs.map((c, i) => {
+              const last = i === crumbs.length - 1;
+              return (
+                <Fragment key={c.key}>
+                  {i > 0 && <li className="crumb-sep" aria-hidden="true"><Icon name="chevron-right" size={13} /></li>}
+                  <li>
+                    {last ? (
+                      <span className="crumb crumb-current" aria-current="page">{c.label}</span>
+                    ) : (
+                      <button type="button" className="crumb" onClick={() => setLoc(c.to)}>{c.label}</button>
+                    )}
+                  </li>
+                </Fragment>
+              );
+            })}
+          </ol>
+        </nav>
+        {!inMemos && (
+          <div className="storage-actions">
+            <span title={tooDeep ? t('storage.folderTooDeep') : undefined}>
+              <Button size="sm" icon="folder-plus" disabled={tooDeep} onClick={() => setDialog({ kind: 'newFolder' })}>{t('storage.newFolder')}</Button>
+            </span>
+            <Button size="sm" variant="primary" icon="upload" onClick={() => fileInput.current?.click()}>{t('storage.upload')}</Button>
+            <input ref={fileInput} type="file" multiple hidden data-testid="storage-input" onChange={(e) => void uploadFiles(e.target.files ? Array.from(e.target.files) : [])} />
+          </div>
+        )}
+      </div>
+
+      {uploads.length > 0 && (
+        <ul className="attach-list storage-uploads" aria-label={t('storage.uploads')}>
+          {uploads.map((u) => (
+            <li key={u.id} className="attach-chip" data-uploading>
+              <Icon name="paperclip" size={13} /> {u.name} <span className="muted">{formatBytes(u.size)}</span>
+              <span className="upload-bar" role="progressbar" aria-label={t('composer.uploadProgress', { name: u.name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentOf(u)}>
+                <span className="upload-bar-fill" style={{ width: `${percentOf(u)}%` }} />
+              </span>
+              <span className="upload-pct small muted">{percentOf(u)}%</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="storage-body">
+        <div ref={scrollRef} className="storage-scroll">
+          {inMemos && <p className="storage-note muted small">{t('storage.fromMemosHint')}</p>}
+          {empty ? (
+            <EmptyState
+              icon="folder"
+              title={here === null ? t('storage.emptyTitle') : t('storage.emptyFolderTitle')}
+              hint={here === null ? t('storage.emptyHint') : t('storage.emptyFolderHint')}
+            />
+          ) : (
+            <ul className="storage-grid" aria-label={t('storage.list')}>
+              {showMemoFolder && <FolderTile folder={{ id: MEMOS, name: t('storage.fromMemos') }} count={memoItems.length} onOpen={() => setLoc(MEMOS)} />}
+              {subfolders.map((f) => (
+                <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => setLoc(f.id)} menu={folderMenu(f)} />
+              ))}
+              {items.map((it) => (
+                <FileTile key={it.key} item={it} {...(it.entry ? { menu: fileMenu(it) } : {})} />
+              ))}
+            </ul>
+          )}
+        </div>
+        <OverlayScrollbar scrollRef={scrollRef} />
+      </div>
+
+      {dragging && (
+        <div className="drop-overlay" data-testid="drop-overlay" aria-hidden="true">
+          <div className="drop-card">
+            <Icon name="upload" size={22} />
+            <span>{t('storage.dropHere')}</span>
+          </div>
+        </div>
+      )}
+
+      {d?.kind === 'newFolder' && (
+        <NameDialog
+          title={t('storage.newFolderTitle')}
+          label={t('storage.folderNameLabel')}
+          confirmLabel={t('storage.createFolder')}
+          onSubmit={async (name) => void (await store.createFolder(name, folderId))}
+          onClose={closeDialog}
+        />
+      )}
+      {d?.kind === 'renameFolder' && (
+        <NameDialog
+          title={t('storage.renameFolderTitle')}
+          label={t('storage.folderNameLabel')}
+          initial={d.folder.name}
+          confirmLabel={t('storage.rename')}
+          onSubmit={(name) => store.renameFolder(d.folder.id, name)}
+          onClose={closeDialog}
+        />
+      )}
+      {d?.kind === 'renameFile' && d.item.entry && (
+        <NameDialog
+          title={t('storage.renameFileTitle')}
+          label={t('storage.fileNameLabel')}
+          initial={d.item.name}
+          confirmLabel={t('storage.rename')}
+          onSubmit={(name) => store.renameFile(d.item.entry!.id, name)}
+          onClose={closeDialog}
+        />
+      )}
+      {d?.kind === 'moveFile' && d.item.entry && (
+        <MoveDialog
+          fileName={d.item.name}
+          currentFolderId={d.item.entry.folder_id}
+          folders={folders}
+          onPick={async (to) => {
+            await store.moveFile(d.item.entry!.id, to);
+            toast.show(t('storage.moved', { name: d.item.name }));
+          }}
+          onClose={closeDialog}
+        />
+      )}
+      <ConfirmDialog
+        open={d?.kind === 'deleteFile'}
+        title={t('storage.deleteFileTitle')}
+        message={
+          <>
+            <strong>{d?.kind === 'deleteFile' ? d.item.name : ''}</strong>
+            <br />
+            {t('storage.deleteFileBody')}
+          </>
+        }
+        confirmLabel={t('common.delete')}
+        onClose={closeDialog}
+        onConfirm={async () => {
+          if (d?.kind !== 'deleteFile' || !d.item.entry) return;
+          await store.deleteFile(d.item.entry.id);
+          toast.show(t('storage.deleted', { name: d.item.name }));
+        }}
+      />
+      <ConfirmDialog
+        open={d?.kind === 'deleteFolder'}
+        title={t('storage.deleteFolderTitle')}
+        message={
+          <>
+            <strong>{d?.kind === 'deleteFolder' ? d.folder.name : ''}</strong>
+            <br />
+            {t('storage.deleteFolderBody')}
+          </>
+        }
+        confirmLabel={t('common.delete')}
+        onClose={closeDialog}
+        onConfirm={async () => {
+          if (d?.kind !== 'deleteFolder') return;
+          await store.deleteFolder(d.folder.id);
+          toast.show(t('storage.deleted', { name: d.folder.name }));
+        }}
+      />
+    </div>
+  );
+}

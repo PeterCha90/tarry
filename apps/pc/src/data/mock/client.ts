@@ -19,11 +19,15 @@ import {
   type Engine,
   type McpView,
   type Reminder,
+  type StorageFile,
+  type StorageFolder,
   type ReminderDefaults,
   type Subscription,
   type Todo,
   type TodoCategory,
 } from '@tarry/shared';
+import { STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { solidPng } from './png';
 import { cleanMemo } from '../../screens/todo/todoLogic';
 import type {
   AuthState,
@@ -38,6 +42,7 @@ import type {
   ProfileState,
   RemindersState,
   SettingsState,
+  StorageState,
   TarryClient,
   TodosState,
 } from '../ports';
@@ -51,6 +56,8 @@ import {
   seedCalendars,
   seedEvents,
   seedMemories,
+  seedStorageFiles,
+  seedStorageFolders,
   seedTodoCategories,
   seedTodos,
   uid,
@@ -190,6 +197,91 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     categories: bmCats,
     loading: false,
   });
+
+  // ---- 저장소 (storage) ---------------------------------------------------------------
+  const storageStore = createStore<StorageState>({
+    folders: demo ? seedStorageFolders(now()) : [],
+    files: demo ? seedStorageFiles(now()) : [],
+    loading: false,
+  });
+  const byName = (a: StorageFolder, b: StorageFolder) => a.name.localeCompare(b.name);
+  const cleanName = (raw: string, max: number, message: string): string => {
+    const n = raw.trim();
+    if (n.length < 1 || n.length > max) throw new Error(message);
+    return n;
+  };
+  const patchFile = (id: string, patch: Partial<StorageFile>): void => {
+    if (!storageStore.getSnapshot().files.some((f) => f.id === id)) throw new Error(tr('mock.storage.notFound'));
+    storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, ...patch, updated_at: ts() } : f)) }));
+  };
+  const checkFolderName = (name: string, parentId: string | null, selfId: string | null) => {
+    if (storageStore.getSnapshot().folders.some((f) => f.parent_id === parentId && f.id !== selfId && f.name === name)) throw new Error(tr('mock.storage.nameTaken'));
+  };
+  const storageApi: TarryClient['storage'] = {
+    ...storageStore,
+    async createFolder(name, parentId) {
+      await wait();
+      const clean = cleanName(name, STORAGE_FOLDER_NAME_MAX, tr('mock.storage.nameLength'));
+      const { folders } = storageStore.getSnapshot();
+      if (storageFolderDepth(folders, parentId) >= STORAGE_MAX_DEPTH) throw new Error(tr('mock.storage.tooDeep'));
+      checkFolderName(clean, parentId, null);
+      const t = ts();
+      const row: StorageFolder = { id: uid(), user_id: MOCK_USER_ID, parent_id: parentId, name: clean, created_at: t, updated_at: t };
+      storageStore.update((s) => ({ ...s, folders: [...s.folders, row].sort(byName) }));
+      return row;
+    },
+    async renameFolder(id, name) {
+      await wait();
+      const clean = cleanName(name, STORAGE_FOLDER_NAME_MAX, tr('mock.storage.nameLength'));
+      const cur = storageStore.getSnapshot().folders.find((f) => f.id === id);
+      if (!cur) throw new Error(tr('mock.storage.notFound'));
+      checkFolderName(clean, cur.parent_id, id);
+      storageStore.update((s) => ({ ...s, folders: s.folders.map((f) => (f.id === id ? { ...f, name: clean, updated_at: ts() } : f)).sort(byName) }));
+    },
+    async deleteFolder(id) {
+      await wait();
+      const { folders } = storageStore.getSnapshot();
+      // the folder and everything below it; files inside move to the top level, as on the server
+      const gone = new Set<string>([id]);
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const f of folders) if (f.parent_id && gone.has(f.parent_id) && !gone.has(f.id)) {
+            gone.add(f.id);
+            grew = true;
+          }
+      }
+      storageStore.update((s) => ({
+        ...s,
+        folders: s.folders.filter((f) => !gone.has(f.id)),
+        files: s.files.map((f) => (f.folder_id && gone.has(f.folder_id) ? { ...f, folder_id: null, updated_at: ts() } : f)),
+      }));
+    },
+    async upload(file, folderId, onProgress) {
+      await wait();
+      onProgress?.({ sent: 0, total: file.size });
+      onProgress?.({ sent: file.size, total: file.size });
+      const t = ts();
+      const row: StorageFile = {
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: uid(),
+        file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
+        mime_type: file.type || null, size: file.size, created_at: t, updated_at: t,
+      };
+      storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+      return row;
+    },
+    async moveFile(id, folderId) {
+      await wait();
+      patchFile(id, { folder_id: folderId });
+    },
+    async renameFile(id, name) {
+      await wait();
+      patchFile(id, { file_name: cleanName(name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')) });
+    },
+    async deleteFile(id) {
+      await wait();
+      storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
+    },
+  };
 
   // ---- calendar -----------------------------------------------------------------------
   const canList = opts.canListCalendars ?? true;
@@ -702,6 +794,12 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         void runReply(conversationId, text, input.engine);
       },
       async fetchAttachment(a) {
+        // a real (tiny) picture for image names, so the browser preview shows thumbnails
+        if (/\.(png|jpe?g|gif|webp)$/i.test(a.name)) {
+          let h = 0;
+          for (const ch of a.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+          return { bytes: solidPng(48, 36, [90 + (h % 120), 90 + ((h >> 8) % 120), 90 + ((h >> 16) % 120)]), name: a.name };
+        }
         return { bytes: new TextEncoder().encode(`mock file ${a.name}`), name: a.name };
       },
       async deleteAttachment(messageId, a) {
@@ -742,6 +840,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
     },
     bookmarks: bookmarkApi,
+    storage: storageApi,
     calendar: calendarApi,
     memory: {
       async list() {

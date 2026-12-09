@@ -43,6 +43,7 @@ import type {
   ProfileState,
   RemindersState,
   SettingsState,
+  StorageState,
   Store,
   TarryClient,
   TodosState,
@@ -652,6 +653,52 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
   };
 
+  // ---- 저장소 (storage) ---------------------------------------------------------------
+  const storageFoldersQ = queryStore(qk.storageFolders, () => sdk.storage.listFolders());
+  const storageFilesQ = queryStore(qk.storageFiles, () => sdk.storage.listFiles());
+  const storageApi: TarryClient['storage'] = {
+    ...derived([storageFoldersQ, storageFilesQ], (f, l): StorageState => ({ folders: f.data ?? [], files: l.data ?? [], loading: f.loading || l.loading })),
+    async createFolder(name, parentId) {
+      const f = await sdk.storage.createFolder(name, parentId);
+      await invalidate(qk.storage);
+      return f;
+    },
+    async renameFolder(id, name) {
+      await sdk.storage.renameFolder(id, name);
+      await invalidate(qk.storage);
+    },
+    async deleteFolder(id) {
+      await sdk.storage.deleteFolder(id);
+      await invalidate(qk.storage);
+    },
+    async upload(file, folderId, onProgress) {
+      // kept on the relay for the full 72 h and on this PC for good, like a 메모장 file
+      const [transferId] = await attachmentIds([file], onProgress ? ({ sent, total }) => onProgress({ sent, total }) : undefined, true, true);
+      if (!transferId) throw new Error(tr('common.genericError'));
+      try {
+        const row = await sdk.storage.addFile({ transferId, fileName: file.name, mimeType: file.type || null, size: file.size, folderId });
+        await invalidate(qk.storage);
+        return row;
+      } catch (e) {
+        // no entry was made: do not leave the encrypted blob on the relay either
+        await relay?.deleteFile(transferId).catch(() => undefined);
+        throw e;
+      }
+    },
+    async moveFile(id, folderId) {
+      await sdk.storage.moveFile(id, folderId);
+      await invalidate(qk.storage);
+    },
+    async renameFile(id, name) {
+      await sdk.storage.renameFile(id, name);
+      await invalidate(qk.storage);
+    },
+    async deleteFile(id) {
+      await sdk.storage.deleteFile(id);
+      await invalidate(qk.storage);
+    },
+  };
+
   // ---- calendar -----------------------------------------------------------------------
   const calendarRange = () => {
     const from = new Date();
@@ -994,6 +1041,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     todos,
     reminders,
     bookmarks,
+    storage: storageApi,
     calendar,
     memory,
     subscription,

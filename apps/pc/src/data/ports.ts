@@ -4,7 +4,7 @@
  * Realtime + signed agent jobs); names are kept 1:1 with that package's brief:
  *
  *   createTarryClient, TarryDataProvider,
- *   useTodos, useChat(conversationId), useCoreStatus, useDevices, useBookmarks,
+ *   useTodos, useChat(conversationId), useCoreStatus, useDevices, useBookmarks, useStorage,
  *   useCalendar, useMemory, useProfile, useReminders, useSubscription
  *
  * Every port exposes an external store (`subscribe` + `getSnapshot`) read through
@@ -18,6 +18,8 @@ import type {
   McpServerSpec,
   Bookmark,
   BookmarkCategory,
+  StorageFile,
+  StorageFolder,
   CalendarEvent,
   GoogleCalendar,
   Conversation,
@@ -280,6 +282,33 @@ export interface BookmarksPort extends Store<BookmarksState> {
   removeCategory(id: string): Promise<void>;
 }
 
+// ---- 저장소 (storage) -------------------------------------------------------------------
+
+export interface StorageState {
+  /** Every folder, flat (`parent_id` null = top level). */
+  folders: StorageFolder[];
+  /** Every file of every folder, newest first. */
+  files: StorageFile[];
+  loading: boolean;
+}
+
+export interface StoragePort extends Store<StorageState> {
+  /** Rejects with the server's localized message for a taken name, a name length or a 4th level. */
+  createFolder(name: string, parentId: string | null): Promise<StorageFolder>;
+  renameFolder(id: string, name: string): Promise<void>;
+  /** Subfolders go with it; files inside move to the top level. */
+  deleteFolder(id: string): Promise<void>;
+  /**
+   * Uploads one file to the relay (kept 72 h), keeps a copy on this device and files it under `folderId`
+   * (null = top level). Rejects, leaving no entry behind, when the upload or the filing fails.
+   */
+  upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void): Promise<StorageFile>;
+  moveFile(id: string, folderId: string | null): Promise<void>;
+  renameFile(id: string, name: string): Promise<void>;
+  /** Removes the entry only: copies already on devices stay. */
+  deleteFile(id: string): Promise<void>;
+}
+
 // ---- calendar ---------------------------------------------------------------------------
 
 export interface CalendarState {
@@ -403,6 +432,7 @@ export interface TarryClient {
   todos: TodosPort;
   reminders: RemindersPort;
   bookmarks: BookmarksPort;
+  storage: StoragePort;
   calendar: CalendarPort;
   memory: MemoryPort;
   subscription: SubscriptionPort;

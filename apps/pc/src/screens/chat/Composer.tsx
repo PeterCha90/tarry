@@ -8,91 +8,11 @@ import type { UploadProgress } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
 import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
 import { SlashMenu, slashOptionId } from './SlashMenu';
+import { useFileDrop } from '../../lib/useFileDrop';
 import { clearDraft, getDraft, setDraft } from './drafts';
 
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
-
-const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
-
-/** Files of a drop. Folders are skipped (the webview hands them over as empty "files"). */
-function droppedFiles(dt: DataTransfer | null): File[] {
-  if (!dt) return [];
-  const items = dt.items ? Array.from(dt.items) : [];
-  if (items.length > 0 && items.every((it) => it.kind === 'file')) {
-    return items.flatMap((it) => {
-      if (it.webkitGetAsEntry?.()?.isDirectory) return [];
-      const f = it.getAsFile();
-      return f ? [f] : [];
-    });
-  }
-  return Array.from(dt.files ?? []);
-}
-
-/**
- * Drag files onto `target` (the whole chat pane): `dragging` is true while files hover over it and
- * `onFiles` gets the dropped ones. Needs `dragDropEnabled: false` in tauri.conf.json, otherwise the native
- * handler swallows the drop and the webview never sees the File objects. The window-level guards stop a
- * drop outside the pane from navigating the webview to the dropped file.
- */
-function useFileDrop(target: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void, enabled: boolean): boolean {
-  const [dragging, setDragging] = useState(false);
-  const cb = useRef(onFiles);
-  cb.current = onFiles;
-  useEffect(() => {
-    const el = target.current;
-    if (!el) return;
-    let depth = 0;
-    const stop = () => {
-      depth = 0;
-      setDragging(false);
-    };
-    const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth++;
-      if (enabled) setDragging(true);
-    };
-    const over = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
-    };
-    const leave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
-    const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      const files = enabled ? droppedFiles(e.dataTransfer) : [];
-      stop();
-      if (files.length > 0) cb.current(files);
-    };
-    const guard = (e: DragEvent) => {
-      if (hasFiles(e) && !el.contains(e.target as Node)) e.preventDefault();
-    };
-    el.addEventListener('dragenter', enter);
-    el.addEventListener('dragover', over);
-    el.addEventListener('dragleave', leave);
-    el.addEventListener('drop', drop);
-    window.addEventListener('dragover', guard);
-    window.addEventListener('drop', guard);
-    window.addEventListener('dragend', stop);
-    return () => {
-      el.removeEventListener('dragenter', enter);
-      el.removeEventListener('dragover', over);
-      el.removeEventListener('dragleave', leave);
-      el.removeEventListener('drop', drop);
-      window.removeEventListener('dragover', guard);
-      window.removeEventListener('drop', guard);
-      window.removeEventListener('dragend', stop);
-      stop();
-    };
-  }, [target, enabled]);
-  return dragging;
-}
 
 const percentOf = (p: { sent: number; total: number } | undefined): number => (p && p.total > 0 ? Math.min(100, Math.floor((p.sent / p.total) * 100)) : 0);
 
@@ -107,6 +27,7 @@ export function Composer({
   dropTarget,
   slashCatalog,
   draftKey,
+  dropActive = true,
 }: {
   placeholder?: string;
   hint?: string;
@@ -125,6 +46,8 @@ export function Composer({
    * state below (slash menu, upload progress, dismissed flag) never leaks from one conversation to the next.
    */
   draftKey?: string;
+  /** false: leave drag and drop to someone else (the 저장소 tab shares this pane). */
+  dropActive?: boolean;
 }) {
   const { t } = useTranslation();
   const { profile } = useProfile();
@@ -245,7 +168,7 @@ export function Composer({
     if (fileRef.current) fileRef.current.value = '';
   }
 
-  const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading);
+  const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading, dropActive);
 
   return (
     <div className="composer" ref={rootRef}>

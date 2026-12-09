@@ -9,11 +9,14 @@ import { defaultAgentName } from '../../i18n';
 import { describeActivity } from '../../lib/agentActivity';
 import { useSteadyActivity } from '../../lib/useSteadyActivity';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
+import { usePersistentString } from '../../lib/usePersistentString';
 import { useColumnWidth } from '../../lib/useColumnWidth';
 import { ResizeHandle } from '../../components/ResizeHandle';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
+import { NOTES_TABS, NOTES_TAB_KEY, NotesTabs, notesPanelId, notesTabId } from './NotesTabs';
+import { StorageView } from '../storage/StorageView';
 
 export const CONVS_COLLAPSED_KEY = 'tarry.pc.convsCollapsed';
 export const CONVS_WIDTH_KEY = 'tarry.pc.convsWidth';
@@ -106,19 +109,12 @@ function ChatPane({ conversationId }: { conversationId: string }) {
       },
     );
   const paneRef = useRef<HTMLElement>(null);
+  // remembered per device; only the notes conversation has tabs
+  const [notesTab, setNotesTab] = usePersistentString(NOTES_TAB_KEY, 'memo', NOTES_TABS);
+  const showStorage = isNotes && notesTab === 'storage';
 
-  return (
-    <section ref={paneRef} className="chat-pane" data-resize-room aria-label={isNotes ? t('chat.notes') : t('chat.paneLabel', { name: agentName })}>
-      {offline && (
-        <div className="chat-banner">
-          <Banner tone="warning" icon="wifi-off" title={t('chat.offlineTitle')}>
-            {chat.queued > 0 || core.queueLength > 0
-              ? t('chat.offlineQueued', { count: Math.max(chat.queued, core.queueLength) })
-              : t('chat.offlineBody')}
-          </Banner>
-        </div>
-      )}
-
+  const chatBody = (
+    <>
       <div className="chat-stage">
         {chat.messages.length === 0 && isNotes ? (
           <div className="chat-empty">
@@ -152,9 +148,39 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         placeholder={isNotes ? t('chat.notesPlaceholder') : undefined}
         hint={isNotes ? t('chat.notesHint', { name: agentName }) : undefined}
         dropTarget={paneRef}
+        dropActive={!showStorage}
         slashCatalog={isNotes ? undefined : core.agentCatalog}
         onSend={(text, files, onUploadProgress) => send({ text, engine: isNotes ? null : core.engine, attachments: files, onUploadProgress })}
       />
+    </>
+  );
+
+  return (
+    <section ref={paneRef} className="chat-pane" data-notes={isNotes || undefined} data-resize-room aria-label={isNotes ? t('chat.notes') : t('chat.paneLabel', { name: agentName })}>
+      {offline && (
+        <div className="chat-banner">
+          <Banner tone="warning" icon="wifi-off" title={t('chat.offlineTitle')}>
+            {chat.queued > 0 || core.queueLength > 0
+              ? t('chat.offlineQueued', { count: Math.max(chat.queued, core.queueLength) })
+              : t('chat.offlineBody')}
+          </Banner>
+        </div>
+      )}
+
+      {isNotes && <NotesTabs value={notesTab} onChange={setNotesTab} />}
+      {showStorage && (
+        <div className="notes-panel" role="tabpanel" id={notesPanelId('storage')} aria-labelledby={notesTabId('storage')}>
+          <StorageView messages={chat.messages} dropTarget={paneRef} />
+        </div>
+      )}
+      {isNotes ? (
+        // The memo view stays mounted behind the storage tab: its scroll position and an upload in progress survive a switch.
+        <div className="notes-panel" role="tabpanel" id={notesPanelId('memo')} aria-labelledby={notesTabId('memo')} hidden={showStorage}>
+          {chatBody}
+        </div>
+      ) : (
+        chatBody
+      )}
     </section>
   );
 }
