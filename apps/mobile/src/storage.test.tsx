@@ -81,6 +81,16 @@ describe('tabs of the notes screen', () => {
 });
 
 describe('storage view: browsing', () => {
+  it('a row gives the name its room: the pressable sits in a wrapper that takes the rest of the line', async () => {
+    const { ports } = await openStorage();
+    const row = screen.getByTestId(`storage-file-${fileNamed(ports, 'IMG_0412.jpg').id}`);
+    expect(within(row).getByText('IMG_0412.jpg')).toBeTruthy();
+    // the pressable styles only its inner view, so without a growing wrapper it shrank to the thumbnail and the
+    // name and the size line were squeezed to nothing on a real screen
+    const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(Infinity as 1).filter(Boolean));
+    expect(flat((row.parent as { props: { style?: unknown } }).props.style).flex).toBe(1);
+  });
+
   it('lists the top level: folders by name, then files, plus the built-in memo folder', async () => {
     const { ports } = await openStorage();
     expect(screen.getByTestId(`storage-folder-${folderNamed(ports, '문서').id}`)).toBeTruthy();
