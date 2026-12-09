@@ -47,7 +47,7 @@ export default function EventEdit() {
   const existingCalendar = existing ? cal.calendars.find((c) => c.calendar_id === existing.calendar_id) : undefined;
   // events of reader / freeBusyReader calendars are never pushed to Google, so they can't be changed here
   const readOnly = !!existing && !!existingCalendar && !isWritableCalendar(existingCalendar);
-  const writableCalendars = useMemo(() => cal.calendars.filter((c) => c.selected && isWritableCalendar(c)), [cal.calendars]);
+  const writableCalendars = useMemo(() => cal.calendars.filter((c) => (c.selected || c.is_primary) && isWritableCalendar(c)), [cal.calendars]);
   const [calendarId, setCalendarId] = useState('primary');
 
   const initialStart = useMemo(
@@ -136,7 +136,7 @@ export default function EventEdit() {
               </AppText>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
                 {writableCalendars.map((c) => (
-                  <Chip key={c.calendar_id} label={c.is_primary ? tr('calendar.myCalendar') : c.summary} selected={calendarId === c.calendar_id} onPress={() => setCalendarId(c.calendar_id)} testID={`calendar-chip-${c.calendar_id}`} />
+                  <Chip key={c.calendar_id} label={c.is_primary ? tr(c.selected ? 'calendar.myCalendar' : 'calendar.tarryOnly') : c.summary} selected={calendarId === c.calendar_id} onPress={() => setCalendarId(c.calendar_id)} testID={`calendar-chip-${c.calendar_id}`} />
                 ))}
               </View>
             </View>

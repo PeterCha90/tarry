@@ -363,7 +363,7 @@ function EventEditor({ event, start, onClose }: { event: CalendarEvent | null; s
         {!event && writableCals.length > 1 && (
           <Field label={t('calendar.calendar')} htmlFor="ev-cal">
             <Select id="ev-cal" value={calendarId} onChange={(ev) => setCalendarId(ev.target.value)}>
-              {writableCals.map((c) => <option key={c.calendar_id} value={c.calendar_id}>{c.is_primary ? t('calendar.myCalendar') : c.summary}</option>)}
+              {writableCals.map((c) => <option key={c.calendar_id} value={c.calendar_id}>{c.is_primary ? t(c.selected ? 'calendar.myCalendar' : 'calendar.tarryOnly') : c.summary}</option>)}
             </Select>
           </Field>
         )}

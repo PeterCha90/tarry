@@ -1,12 +1,23 @@
 import { isWritableCalendar, type CalendarEvent, type GoogleCalendar } from '@tarry/shared';
 
-/** Events of calendars the user has switched off are hidden (the server also drops them; this keeps the UI instant). */
-/** A calendar shows when it is synced and not hidden from view. */
+/** A calendar counts as shown in the filter row when it is synced and not hidden from view. */
 export const isCalendarShown = (c: Pick<GoogleCalendar, 'selected' | 'hidden'>) => c.selected && !c.hidden;
 
+/**
+ * Events that belong on screen. Everything of a `hidden` calendar is out. Of a calendar that is not `selected`
+ * (sync off), the events Google already has (`google_event_id` set) are out, because the server is about to delete
+ * them (this keeps the UI instant); Tarry-only events (no google id) stay, e.g. those made while the person's own
+ * calendar is off. Events of unknown calendars stay.
+ */
 export function visibleEvents(events: CalendarEvent[], calendars: GoogleCalendar[]): CalendarEvent[] {
-  const hidden = new Set(calendars.filter((c) => !isCalendarShown(c)).map((c) => c.calendar_id));
-  return hidden.size === 0 ? events : events.filter((e) => !hidden.has(e.calendar_id));
+  const byId = new Map(calendars.map((c) => [c.calendar_id, c] as const));
+  if (calendars.every((c) => c.selected && !c.hidden)) return events;
+  return events.filter((e) => {
+    const c = byId.get(e.calendar_id);
+    if (!c) return true;
+    if (c.hidden) return false;
+    return c.selected || e.google_event_id === null;
+  });
 }
 
 /** calendar_id -> '#rrggbb' (null/unknown = the app's primary look). */

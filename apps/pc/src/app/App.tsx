@@ -10,6 +10,7 @@ import { CalendarScreen } from '../screens/calendar/CalendarScreen';
 import { ChatScreen } from '../screens/chat/ChatScreen';
 import { MemoryScreen } from '../screens/memory/MemoryScreen';
 import { Onboarding } from '../screens/onboarding/Onboarding';
+import { FoundScreen } from '../screens/settings/FoundScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { TodoScreen } from '../screens/todo/TodoScreen';
 import { AppShell } from './AppShell';
@@ -84,6 +85,7 @@ export function App() {
             <Route path="/calendar" element={<CalendarScreen />} />
             <Route path="/memory" element={<MemoryScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
+            <Route path="/settings/found" element={<FoundScreen />} />
           </Route>
         </Route>
       </Route>

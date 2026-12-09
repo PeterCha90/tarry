@@ -194,11 +194,14 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const canList = opts.canListCalendars ?? true;
   // `allEvents` also holds the events of hidden calendars; the store only shows selected ones
   let allEvents: CalendarEvent[] = demo ? seedEvents(now()) : [];
+  // the own calendar's Google events while its sync is off (the real server pulls them again on turn-on)
+  let primaryFromGoogle: CalendarEvent[] = [];
   let calendarList = demo ? seedCalendars(now()) : [];
   // without the calendar-list permission only the primary calendar syncs
   const visibleEvents = () => {
     const off = new Set(calendarList.filter((c) => !c.selected).map((c) => c.calendar_id));
-    return allEvents.filter((e) => !off.has(e.calendar_id) && (canList || e.calendar_id === 'primary'));
+    // the own calendar keeps its Tarry-only events while its sync is off
+    return allEvents.filter((e) => (!off.has(e.calendar_id) || (e.calendar_id === 'primary' && e.google_event_id === null)) && (canList || e.calendar_id === 'primary'));
   };
   const visibleCalendars = () => (canList ? calendarList : calendarList.filter((c) => c.is_primary));
   const calendarStore = createStore<CalendarState>({
@@ -485,6 +488,16 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async setCalendarSelected(calendarId, selected) {
       await wait();
       calendarList = calendarList.map((c) => (c.calendar_id === calendarId ? { ...c, selected } : c));
+      if (calendarId === 'primary') {
+        // off: Google's events leave Tarry, Tarry-only ones stay; on: those get pushed to Google and Google's come back
+        if (selected) {
+          allEvents = [...primaryFromGoogle, ...allEvents.map((e) => (e.calendar_id === 'primary' && e.google_event_id === null ? { ...e, google_event_id: `g-${e.id}` } : e))];
+          primaryFromGoogle = [];
+        } else {
+          primaryFromGoogle = [...primaryFromGoogle, ...allEvents.filter((e) => e.calendar_id === 'primary' && e.google_event_id !== null)];
+          allEvents = allEvents.filter((e) => e.calendar_id !== 'primary' || e.google_event_id === null);
+        }
+      }
       publishCalendar();
     },
     async setCalendarHidden(calendarId, hidden) {

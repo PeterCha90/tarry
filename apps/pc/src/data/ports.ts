@@ -305,7 +305,7 @@ export interface EventDraft {
 export interface CalendarPort extends Store<CalendarState> {
   /** Starts Google OAuth (CAL-1). Resolves when connected. */
   connectGoogle(): Promise<void>;
-  /** Sync a calendar into Tarry or stop syncing it (its events leave Tarry; Google itself is untouched). */
+  /** Sync a calendar into Tarry or stop syncing it (its events leave Tarry; Google itself is untouched). The own calendar ('primary') may be turned off too: only events Tarry has synced from Google leave, Tarry-only ones stay and are pushed to Google when it is turned on again. */
   setCalendarSelected(calendarId: string, selected: boolean): Promise<void>;
   /** View-only: keep a synced calendar out of the calendar views (instant both ways). */
   setCalendarHidden(calendarId: string, hidden: boolean): Promise<void>;

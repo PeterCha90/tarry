@@ -467,6 +467,25 @@ describe('google calendars', () => {
     await waitFor(() => expect(client.calendar.getSnapshot().events.find((e) => e.title === '회사 일정')?.calendar_id).toBe(WORK));
   });
 
+  it('keeps Tarry-only events while the own calendar is off, and brings Google ones back when it is on', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    await client.calendar.setCalendarSelected('primary', false);
+    await waitFor(() => expect(screen.queryByText('팀 스탠드업')).not.toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: '새 일정' }));
+    const dialog = await screen.findByRole('dialog');
+    const select = within(dialog).getByLabelText('캘린더');
+    expect(select).toHaveValue('primary');
+    expect(within(select).getByRole('option', { name: 'Tarry에만 저장' })).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('제목'), '나만 보는 일정');
+    await user.click(within(dialog).getByRole('button', { name: '저장' }));
+    expect(await screen.findByText('나만 보는 일정')).toBeInTheDocument();
+    expect(client.calendar.getSnapshot().events.find((e) => e.title === '나만 보는 일정')?.google_event_id).toBeNull();
+    await client.calendar.setCalendarSelected('primary', true);
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    expect(screen.getByText('나만 보는 일정')).toBeInTheDocument();
+  });
+
   it('asks to reconnect Google when the calendar-list permission is missing', async () => {
     const { client } = renderApp({ route: '/calendar', mock: { canListCalendars: false } });
     expect(await screen.findByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).toBeInTheDocument();

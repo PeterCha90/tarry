@@ -250,7 +250,10 @@ export async function discoverCalendars(ctx: SyncContext, account: GoogleAccount
   return out;
 }
 
-/** A deselected calendar: stop its channel, forget its sync position and drop its events locally (Google keeps them). */
+/**
+ * A deselected calendar: stop its channel, forget its sync position and drop its events locally (Google keeps
+ * them). The primary calendar keeps the events Google never received: they exist nowhere else.
+ */
 export async function applyDeselected(ctx: SyncContext, account: GoogleAccountRow, cal: CalendarRow): Promise<void> {
   await stopCalendarChannel(ctx, account, cal).catch((e) => console.warn('stop channel failed', e));
   if (cal.sync_token) await ctx.store.updateCalendar(cal.user_id, cal.calendar_id, { sync_token: null });
@@ -286,6 +289,8 @@ export async function pull(
   let nextSyncToken: string | undefined;
   const seen = new Set<string>();
   const pendingDeletes = new Set(await ctx.store.listTombstoneIds(userId, calendarId));
+  // first pull since the calendar was switched on: Tarry-made events whose rows were dropped with it come back
+  const restoreOwn = !calendar.last_synced_at;
   let restarted = false;
 
   for (;;) {
@@ -311,7 +316,7 @@ export async function pull(
     for (const item of page.items) {
       result.fetched++;
       seen.add(item.id);
-      await applyGoogleItem(ctx, userId, calendarId, item, result, pendingDeletes);
+      await applyGoogleItem(ctx, userId, calendarId, item, result, pendingDeletes, restoreOwn);
     }
     if (page.nextPageToken) {
       pageToken = page.nextPageToken;
@@ -346,6 +351,7 @@ async function applyGoogleItem(
   item: GoogleEvent,
   r: PullResult,
   pendingDeletes: Set<string>,
+  restoreOwn = false,
 ): Promise<void> {
   const ownId = tarryIdOf(item);
   const byGoogle = await ctx.store.getEventByGoogleId(userId, calendarId, item.id);
@@ -367,7 +373,9 @@ async function applyGoogleItem(
   if (!fields) return;
 
   if (!existing) {
-    if (ownId) return;   // created by Tarry but the row is gone: its delete is on the way to Google
+    // created by Tarry but the row is gone: normally its delete is on the way to Google. Right after the calendar
+    // was switched on the row went with the calendar instead (a local delete), so Google's copy is taken back.
+    if (ownId && !restoreOwn) return;
     if (pendingDeletes.has(item.id)) return;   // deleted in Tarry, the delete has not reached Google yet: do not resurrect
     await ctx.store.insertPulled(userId, calendarId, item.id, fields);
     r.inserted++;

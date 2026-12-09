@@ -1,7 +1,8 @@
-import type { CalendarEvent, Todo } from '@tarry/shared';
+import type { CalendarEvent, GoogleCalendar, Todo } from '@tarry/shared';
+import { filterFound } from './settings/FoundScreen';
 import { describe, expect, it } from 'vitest';
 import { filterBookmarks, hostOf } from './bookmark/BookmarkScreen';
-import { eventsOnDay, layoutDay, monthMatrix, rangeLabel, weekDays } from './calendar/calendarLogic';
+import { eventsOnDay, layoutDay, monthMatrix, rangeLabel, visibleEvents, weekDays, writableCalendars } from './calendar/calendarLogic';
 import { ALL_TAB, PAGE_SIZE, countByCategory, dueTone, paginate, selectTodos } from './todo/todoLogic';
 import { formatWhen } from '../lib/format';
 import { i18n } from '../i18n';
@@ -159,5 +160,71 @@ describe('memory dates', () => {
     } finally {
       await i18n.changeLanguage('ko');
     }
+  });
+});
+
+describe('calendar sync switches', () => {
+  const cal = (id: string, o: Partial<GoogleCalendar> = {}): GoogleCalendar => ({
+    user_id: 'u', calendar_id: id, summary: id, color: null, access_role: 'owner', is_primary: false,
+    selected: true, hidden: false, last_synced_at: null, sync_error: null, ...o,
+  } as GoogleCalendar);
+  const ev = (id: string, calendar_id: string, google_event_id: string | null): CalendarEvent => ({
+    id, user_id: 'u', google_event_id, calendar_id, title: id, description: null, location: null, all_day: false,
+    start_at: '2026-12-10T01:00:00.000Z', end_at: '2026-12-10T02:00:00.000Z', synced_at: null, created_at: '', updated_at: '',
+  });
+
+  it('a hidden calendar hides every event', () => {
+    const events = [ev('a', 'primary', 'g1'), ev('b', 'primary', null)];
+    expect(visibleEvents(events, [cal('primary', { is_primary: true, hidden: true })])).toEqual([]);
+  });
+
+  it('a deselected calendar drops events Google has and keeps Tarry-only ones', () => {
+    const events = [ev('a', 'primary', 'g1'), ev('b', 'primary', null), ev('c', 'other', 'g2'), ev('d', 'unknown', 'g3')];
+    const cals = [cal('primary', { is_primary: true, selected: false }), cal('other')];
+    expect(visibleEvents(events, cals).map((e) => e.id)).toEqual(['b', 'c', 'd']);
+  });
+
+  it('new events can go to a deselected primary, not to other deselected calendars', () => {
+    const cals = [cal('primary', { is_primary: true, selected: false }), cal('off', { selected: false }), cal('on'), cal('ro', { access_role: 'reader' })];
+    expect(writableCalendars(cals).map((c) => c.calendar_id)).toEqual(['primary', 'on']);
+  });
+});
+
+describe('filterFound', () => {
+  const found = {
+    skills: [
+      { name: 'pdf-tools', description: 'PDF 합치기와 나누기', path: '/Users/x/.claude/skills/pdf-tools', from: 'claude-code' as const },
+      { name: 'Slides', description: 'Make a deck', path: '/Users/x/.codex/skills/slides', from: 'codex' as const },
+    ],
+    mcp: [
+      { name: 'github', type: 'http' as const, from: 'claude-code' as const, target: 'https://api.example.com/mcp' },
+      { name: 'files', type: 'stdio' as const, from: 'claude-code' as const },
+    ],
+  };
+  const names = (q: string) => {
+    const r = filterFound(found, q);
+    return [r.skills.map((x) => x.name), r.mcp.map((x) => x.name)];
+  };
+
+  it('returns everything for an empty or blank query', () => {
+    expect(names('')).toEqual([['pdf-tools', 'Slides'], ['github', 'files']]);
+    expect(names('   ')).toEqual([['pdf-tools', 'Slides'], ['github', 'files']]);
+  });
+
+  it('matches name, description, kind, source and target without caring about case', () => {
+    expect(names('SLIDES')).toEqual([['Slides'], []]);
+    expect(names('합치기')).toEqual([['pdf-tools'], []]);
+    expect(names('stdio')).toEqual([[], ['files']]);
+    expect(names('codex')).toEqual([['Slides'], []]);
+    expect(names('example.com')).toEqual([[], ['github']]);
+  });
+
+  it('needs every word to match', () => {
+    expect(names('claude pdf')).toEqual([['pdf-tools'], []]);
+    expect(names('claude nothing')).toEqual([[], []]);
+  });
+
+  it('does not match on the folder path of a skill', () => {
+    expect(names('Users')).toEqual([[], []]);
   });
 });

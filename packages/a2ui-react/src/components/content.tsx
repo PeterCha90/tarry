@@ -6,6 +6,7 @@ import { useDyn } from '../env.js';
 import { formatDate, formatDateTime, formatRelative, parseDate, useNow } from '../format.js';
 import { Icon as SvgIcon } from '../icons.js';
 import { ExternalLink } from '../external.js';
+import { remarkLooseStrong } from '../markdownStrong.js';
 import { Node } from '../node.js';
 import { themeVars, useResolvedTheme, type ThemeSetting } from '../theme.js';
 import {
@@ -35,7 +36,7 @@ const MD_DISALLOWED = ['img', 'iframe', 'script', 'style', 'object', 'embed'];
 
 /**
  * Safe Markdown for any text (A2UI surfaces and chat bubbles): GFM, no raw HTML, no images,
- * http(s) links only. `onOpenUrl` opens links outside a surface (e.g. the desktop shell's browser);
+ * http(s) links only. Bold directly followed by a Korean particle ("**80%**로") is bold too (remarkLooseStrong). `onOpenUrl` opens links outside a surface (e.g. the desktop shell's browser);
  * inside a surface links go through the surface's `open.url` action instead.
  */
 export function MarkdownText({ content, onOpenUrl, theme, language }: { content: string; onOpenUrl?: (url: string) => void; theme?: ThemeSetting; language?: Language }) {
@@ -46,7 +47,7 @@ export function MarkdownText({ content, onOpenUrl, theme, language }: { content:
   return (
     <div className="a2-markdown" style={theme ? themeVars(resolved) : undefined}>
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkLooseStrong]}
         disallowedElements={MD_DISALLOWED}
         unwrapDisallowed
         components={{

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import type { McpServerSpec, McpType } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { Badge, Button, Field, IconButton, Input, Select, Switch, errMessage, useToast } from '../../components/ui';
@@ -15,13 +16,10 @@ function toRecord(rows: Pair[]): Record<string, string> | undefined {
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
-export function SkillsSection() {
-  const { t } = useTranslation();
-  const cat = useCatalog();
+/** One guard for every action so a double click cannot send the same command twice and errors always reach the person. */
+export function useGuardedRun() {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-
-  // One guard for every action so a double click cannot send the same command twice and errors always reach the person.
   async function run(key: string, fn: () => Promise<void>): Promise<boolean> {
     setBusy(key);
     try {
@@ -34,6 +32,13 @@ export function SkillsSection() {
       setBusy(null);
     }
   }
+  return { busy, run };
+}
+
+export function SkillsSection() {
+  const { t } = useTranslation();
+  const cat = useCatalog();
+  const { busy, run } = useGuardedRun();
 
   const view = cat.view;
   if (!view) {
@@ -111,29 +116,14 @@ export function SkillsSection() {
         <McpAdd busy={busy !== null} onAdd={(name, server) => run('mcp-add', () => cat.addMcp(name, server))} />
       </div>
 
+      {/* the list itself can be long: it has its own page with a search box */}
       {(view.found.skills.length > 0 || view.found.mcp.length > 0) && (
-        <div className="stack">
-          <h3>{t('settings.skills.found')}</h3>
-          <ul className="cat-list">
-            {view.found.skills.map((f) => (
-              <li key={`skill:${f.name}`} className="cat-row">
-                <Icon name="sparkle" size={16} />
-                <strong>{f.name}</strong>
-                <span className="muted small grow truncate" title={f.path}>{f.description}</span>
-                <Button size="sm" disabled={busy !== null} aria-label={t('settings.skills.importLabel', { name: f.name })} onClick={() => void run(`found:${f.name}`, () => cat.importFound('skill', f.name))}>{t('settings.skills.import')}</Button>
-              </li>
-            ))}
-            {view.found.mcp.map((f) => (
-              <li key={`mcp:${f.name}`} className="cat-row">
-                <Icon name="link" size={16} />
-                <strong>{f.name}</strong>
-                <Badge>{f.type}</Badge>
-                <span className="grow" />
-                <Button size="sm" disabled={busy !== null} aria-label={t('settings.skills.importLabel', { name: f.name })} onClick={() => void run(`found:${f.name}`, () => cat.importFound('mcp', f.name))}>{t('settings.skills.import')}</Button>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Link to="/settings/found" className="cat-row cat-link">
+          <Icon name="search" size={16} />
+          <strong>{t('settings.skills.found')}</strong>
+          <span className="muted small grow truncate">{t('settings.skills.foundSummary', { skills: view.found.skills.length, mcp: view.found.mcp.length })}</span>
+          <Icon name="chevron-right" size={16} />
+        </Link>
       )}
     </div>
   );

@@ -399,6 +399,50 @@ describe('google calendars (multi-calendar)', () => {
     await waitFor(() => expect(mine().hidden).toBe(false));
   });
 
+  it('lets the own calendar be switched off in Settings, with a hint, and back on', async () => {
+    const { ports } = await renderScreen(<SettingsTab />, { googleConnected: true });
+    const mine = () => ports.calendar.state.getSnapshot().calendars.find((c) => c.is_primary)!;
+    expect(screen.getByTestId('calendar-toggle-primary').props.disabled).toBeFalsy();
+    expect(screen.queryByTestId('primary-off-hint')).toBeNull();
+    await fireEvent(screen.getByTestId('calendar-toggle-primary'), 'valueChange', false);
+    await waitFor(() => expect(mine().selected).toBe(false));
+    expect(await screen.findByTestId('primary-off-hint')).toBeTruthy();
+    await fireEvent(screen.getByTestId('calendar-toggle-primary'), 'valueChange', true);
+    await waitFor(() => expect(mine().selected).toBe(true));
+    await waitFor(() => expect(screen.queryByTestId('primary-off-hint')).toBeNull());
+  });
+
+  it('keeps Tarry-only events while the own calendar is off, and brings the Google ones back when it is on', async () => {
+    const { ports } = await renderScreen(<SettingsTab />, { googleConnected: true });
+    const events = () => ports.calendar.state.getSnapshot().events.filter((e) => e.calendar_id === 'primary');
+    expect(events().some((e) => e.google_event_id !== null)).toBe(true);
+    await act(async () => {
+      await ports.calendar.setCalendarSelected('primary', false);
+    });
+    expect(events()).toEqual([]);
+    await act(async () => {
+      await ports.calendar.createEvent({ title: '나만 보는 일정', startAt: '2026-12-07T01:00:00.000Z', endAt: '2026-12-07T02:00:00.000Z', allDay: false });
+    });
+    expect(events().map((e) => e.title)).toEqual(['나만 보는 일정']);
+    expect(events()[0]!.google_event_id).toBeNull();
+    await act(async () => {
+      await ports.calendar.setCalendarSelected('primary', true);
+    });
+    expect(events().some((e) => e.google_event_id !== null)).toBe(true);
+    expect(events().some((e) => e.title === '나만 보는 일정')).toBe(true);
+  });
+
+  it('labels the own calendar "태리에만 저장" in the new-event picker while it is off', async () => {
+    setMockParams({});
+    const { ports } = await renderScreen(<EventEdit />, { googleConnected: true });
+    expect(screen.getByText('내 캘린더')).toBeTruthy();
+    await act(async () => {
+      await ports.calendar.setCalendarSelected('primary', false);
+    });
+    expect(await screen.findByText('태리에만 저장')).toBeTruthy();
+    expect(screen.getByTestId('calendar-chip-primary')).toBeTruthy();
+  });
+
   it('syncs now with a toast', async () => {
     await renderScreen(<SettingsTab />, { googleConnected: true });
     await fireEvent.press(screen.getByTestId('sync-now'));
