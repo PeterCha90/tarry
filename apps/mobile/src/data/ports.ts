@@ -168,6 +168,8 @@ export interface ChatMessage {
   delivery: 'sent' | 'queued' | 'failed';
   /** Set when the user edited the text of this message (user messages only). */
   editedAt?: string | null;
+  /** Id of the message this one comments on (a reply to one of the agent's bubbles); null or absent when it is not a comment. */
+  replyToId?: string | null;
 }
 
 export interface OutgoingAttachment {
@@ -183,6 +185,8 @@ export interface SendMessageInput {
   text: string;
   engine?: Engine;
   attachments?: OutgoingAttachment[];
+  /** The agent bubble this message comments on. */
+  replyToId?: string;
 }
 
 export interface ChatPort {

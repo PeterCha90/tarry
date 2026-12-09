@@ -606,7 +606,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         insertChat(c);
         return c;
       },
-      async send({ conversationId, text, engine, attachments }) {
+      async send({ conversationId, text, engine, attachments, replyToId }) {
         const trimmed = text.trim();
         if (!trimmed && !(attachments?.length)) return fail(t('errors.nothingToSend'));
         const toNotes = conversationsStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes';
@@ -615,6 +615,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           role: 'user',
           content: trimmed,
           delivery: queued ? 'queued' : 'sent',
+          ...(replyToId ? { replyToId } : {}),
           attachments: (attachments ?? []).map((a) => ({
             id: uid(),
             name: a.name,
