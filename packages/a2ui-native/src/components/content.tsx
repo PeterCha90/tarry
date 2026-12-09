@@ -192,9 +192,11 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
       return (
         <View style={{ gap: spacing.xs }}>
           {block.items.map((item, i) => (
-            <View key={i} style={{ flexDirection: 'row', gap: spacing.sm, paddingLeft: item.indent * spacing.lg }}>
-              <Text style={[s.body, { minWidth: 18 }]}>{item.ordered ? `${item.index}.` : '•'}</Text>
-              <Text style={[s.body, { flex: 1 }]}>
+            // numbers keep a column so 1. to 9. line up; a dot needs none, or it sits far from its text
+            <View key={i} style={{ flexDirection: 'row', gap: item.ordered ? spacing.xs : spacing.sm, paddingLeft: item.indent * spacing.lg }}>
+              <Text style={item.ordered ? [s.body, { minWidth: 18 }] : s.body}>{item.ordered ? `${item.index}.` : '•'}</Text>
+              {/* flexShrink, not flex: 1 (zero basis): a bubble that hugs its content takes its width from this text */}
+              <Text style={[s.body, { flexShrink: 1 }]}>
                 <InlineText nodes={item.inlines} onLink={onLink} />
               </Text>
             </View>
