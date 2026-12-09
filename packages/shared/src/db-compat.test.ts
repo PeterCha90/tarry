@@ -19,8 +19,10 @@ describe('database.types compatibility (compile-time)', () => {
     ok<Same<Tables<'agent_profiles'>, E.AgentProfile>>();
     ok<Same<Tables<'conversations'>, E.Conversation>>();
     // edited_at is optional in the entity so older rows / fixtures without it still type-check
-    ok<Same<Omit<Tables<'messages'>, 'edited_at'>, Omit<E.Message, 'edited_at'>>>();
+    // reply_to_id likewise: a database that has not had migration 20261209000005 yet returns rows without it
+    ok<Same<Omit<Tables<'messages'>, 'edited_at' | 'reply_to_id'>, Omit<E.Message, 'edited_at' | 'reply_to_id'>>>();
     ok<Same<{ edited_at: Tables<'messages'>['edited_at'] }, { edited_at: NonNullable<E.Message['edited_at']> | null }>>();
+    ok<Same<{ reply_to_id: Tables<'messages'>['reply_to_id'] }, { reply_to_id: NonNullable<E.Message['reply_to_id']> | null }>>();
     ok<Same<Tables<'ui_surfaces'>, E.UiSurface>>();
     ok<Same<Tables<'agent_jobs'>, E.AgentJob>>();
     ok<Same<Tables<'todo_categories'>, E.TodoCategory>>();

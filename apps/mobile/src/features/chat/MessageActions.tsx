@@ -12,6 +12,11 @@ export function canEditMessage(m: ChatMessage): boolean {
   return m.role === 'user' && m.content.trim().length > 0 && m.status !== 'error' && m.delivery !== 'failed' && !m.id.startsWith('local:');
 }
 
+/** An agent bubble that can be commented on (댓글): finished, with text, not an error. */
+export function canReplyTo(m: ChatMessage): boolean {
+  return m.role === 'agent' && m.status === 'complete' && m.content.trim().length > 0 && !m.id.startsWith('local:') && !m.id.startsWith('run:');
+}
+
 /** A file of the user's own message that can be deleted (sent, not still uploading). */
 export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean {
   return m.role === 'user' && !m.id.startsWith('local:') && a.transfer !== 'uploading';
@@ -19,11 +24,14 @@ export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean 
 
 /**
  * Long-press menus for the user's own messages (chat and 메모장): edit the text, or delete one file.
+ * With `hideAttachment` (메모장) the file menu also offers to hide a file from the notes: it stays in 저장소 only.
  */
 export function useMessageEditing(
   editMessage: (id: string, text: string) => Promise<Result>,
   deleteAttachment?: (messageId: string, attachmentId: string) => Promise<Result>,
-): { onEdit: (m: ChatMessage) => void; onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void; element: ReactNode } {
+  onReply?: (m: ChatMessage) => void,
+  hideAttachment?: (messageId: string, attachment: ChatAttachment) => Promise<Result>,
+): { onEdit: (m: ChatMessage) => void; onAgentMenu?: (m: ChatMessage) => void; onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void; element: ReactNode } {
   const toast = useToast();
   const tr = useTr();
   const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
@@ -32,9 +40,25 @@ export function useMessageEditing(
   const [saving, setSaving] = useState(false);
   const [fileMenu, setFileMenu] = useState<{ message: ChatMessage; attachment: ChatAttachment } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [hiding, setHiding] = useState(false);
+
+  const hideFile = async () => {
+    if (!fileMenu || !hideAttachment || hiding || deleting) return;
+    setHiding(true);
+    const res = await hideAttachment(fileMenu.message.id, fileMenu.attachment);
+    setHiding(false);
+    setFileMenu(null);
+    if (res.ok) {
+      haptic.success();
+      toast.show({ message: tr('chat.fileHidden') });
+    } else {
+      haptic.error();
+      toast.show({ message: res.error, tone: 'danger' });
+    }
+  };
 
   const removeFile = async () => {
-    if (!fileMenu || !deleteAttachment || deleting) return;
+    if (!fileMenu || !deleteAttachment || deleting || hiding) return;
     setDeleting(true);
     const res = await deleteAttachment(fileMenu.message.id, fileMenu.attachment.id);
     setDeleting(false);
@@ -76,13 +100,39 @@ export function useMessageEditing(
   const element = (
     <>
       <Sheet visible={menuFor !== null} onClose={() => setMenuFor(null)} testID="message-menu">
-        {menuFor ? <ListRow icon="create-outline" title={tr('chat.edit')} onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
+        {menuFor && menuFor.role === 'user' ? <ListRow icon="create-outline" title={tr('chat.edit')} onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
+        {menuFor && menuFor.role !== 'user' && onReply ? (
+          <ListRow
+            icon="chatbubble-outline"
+            title={tr('chat.replyAction')}
+            onPress={() => {
+              setMenuFor(null);
+              onReply(menuFor);
+            }}
+            testID="message-menu-reply"
+          />
+        ) : null}
       </Sheet>
       <Sheet visible={fileMenu !== null} onClose={() => setFileMenu(null)} title={fileMenu?.attachment.name} testID="file-menu">
-        <AppText variant="caption" tone="muted" style={{ marginBottom: 8 }}>
-          {tr('chat.deleteFileHint')}
-        </AppText>
-        <ListRow icon="trash-outline" title={tr('chat.deleteFile')} tone="danger" onPress={() => void removeFile()} right={deleting ? <ActivityIndicator size="small" /> : undefined} testID="file-menu-delete" />
+        {hideAttachment ? (
+          <ListRow
+            icon="eye-off-outline"
+            title={tr('chat.hideFile')}
+            subtitle={tr('chat.hideFileHint')}
+            onPress={() => void hideFile()}
+            right={hiding ? <ActivityIndicator size="small" /> : undefined}
+            testID="file-menu-hide"
+          />
+        ) : null}
+        <ListRow
+          icon="trash-outline"
+          title={tr('chat.deleteFile')}
+          subtitle={tr('chat.deleteFileHint')}
+          tone="danger"
+          onPress={() => void removeFile()}
+          right={deleting ? <ActivityIndicator size="small" /> : undefined}
+          testID="file-menu-delete"
+        />
       </Sheet>
       <Sheet
         visible={editing !== null}
@@ -113,6 +163,14 @@ export function useMessageEditing(
       haptic.medium();
       setMenuFor(m);
     },
+    ...(onReply
+      ? {
+          onAgentMenu: (m: ChatMessage) => {
+            haptic.medium();
+            setMenuFor(m);
+          },
+        }
+      : {}),
     ...(deleteAttachment
       ? {
           onFileMenu: (m: ChatMessage, a: ChatAttachment) => {

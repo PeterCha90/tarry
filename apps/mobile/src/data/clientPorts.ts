@@ -305,7 +305,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   let ensuring: Promise<Conversation> | null = null;
 
   const mapItem = (item: ChatItem, jobs: readonly AgentJob[], rows: readonly Message[] = [], transfers: ReadonlyMap<string, FileTransfer> | null = null): ChatMessage => {
-    const editedAt = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId)?.edited_at ?? null : null;
+    const row = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId) : undefined;
+    const editedAt = row?.edited_at ?? null;
+    // 댓글: the agent bubble this message comments on (absent on rows read before the column existed)
+    const replyToId = row?.reply_to_id ?? null;
     const now = Date.now();
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
     if (attachments.length === 0 && item.attachmentTransferIds?.length) {
@@ -332,6 +335,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       surfaces: item.surfaces,
       delivery: item.delivery === 'queued' ? 'queued' : item.delivery === 'failed' ? 'failed' : 'sent',
       ...(editedAt ? { editedAt } : {}),
+      ...(replyToId ? { replyToId } : {}),
     };
   };
 
@@ -626,7 +630,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         });
         return ensuring;
       },
-      async send({ conversationId, text, engine, attachments }) {
+      async send({ conversationId, text, engine, attachments, replyToId }) {
         const files = attachments ?? [];
         const trimmed = text.trim();
         if (!trimmed && files.length === 0) return fail(t('errors.nothingToSend'));
@@ -652,6 +656,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             attachments: localAtts,
             surfaceIds: [],
             delivery: 'sent',
+            ...(replyToId ? { replyToId } : {}),
           };
           localMessages.update((m) => ({ ...m, [conversationId]: [...(m[conversationId] ?? []), pending] }));
         }
@@ -676,6 +681,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
                 text: trimmed || (files.length > 0 ? t('chat.sentFile') : ''),
                 ...(engine ? { engine } : {}),
                 ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+                ...(replyToId ? { replyToMessageId: replyToId } : {}),
               });
           if (files.length > 0) sentAttachments.set(res.message.id, localAtts.map((a) => ({ ...a, transfer: 'ready' as const })));
           await invalidateChat();
@@ -733,6 +739,15 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await client.chat.removeAttachment(messageId, attachmentId);
           await qc.invalidateQueries({ queryKey: qk.chat });
           await qc.invalidateQueries({ queryKey: qk.files });
+        }),
+      hideAttachment: (messageId, a) =>
+        attempt(async () => {
+          // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
+          const stored = (await client.storage.listFiles()).some((f) => f.transfer_id === a.id);
+          if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId: null });
+          await client.chat.removeAttachment(messageId, a.id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          await qc.invalidateQueries({ queryKey: qk.chat });
         }),
     },
 

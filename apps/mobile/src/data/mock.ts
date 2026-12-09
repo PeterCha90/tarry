@@ -28,6 +28,7 @@ import { cleanMemo, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
+import { MOCK_PICTURE_URI } from './mockImage';
 import { currentLanguage, t } from '@/i18n';
 
 export interface MockOptions {
@@ -44,6 +45,8 @@ export interface MockOptions {
   canListCalendars?: boolean;
   /** Seed demo content. */
   seed?: boolean;
+  /** Seed two picture messages in the chat (the simulator in mock mode); off in tests, which count the seeded messages. */
+  pictures?: boolean;
   /** What the PC would publish; null = nothing published. Default: a small sample. */
   agentCatalog?: AgentCatalog | null;
 }
@@ -248,6 +251,23 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const stDocs = mkFolder('문서', null, 2900);
   const stReceipts = mkFolder('영수증', stDocs.id, 2800);
   const stYear = mkFolder('2026', stReceipts.id, 2700);
+  /** Takes one file out of its message; a message left with no text and no files goes too. */
+  const dropAttachment = (messageId: string, attachmentId: string): Result => {
+    let found = false;
+    for (const store of messageStores.values()) {
+      if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
+      found = true;
+      store.update((l) =>
+        l.flatMap((m) => {
+          if (m.id !== messageId) return [m];
+          const attachments = m.attachments.filter((a) => a.id !== attachmentId);
+          return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
+        }),
+      );
+    }
+    return found ? okVoid() : fail(t('errors.messageNotFound'));
+  };
+
   const storageStore = createStore<StorageState>({
     loading: false,
     folders: seed ? [stTravel, stDocs, stReceipts, stYear] : [],
@@ -404,8 +424,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     ...p,
   });
   if (seed) {
+    const picture = (name: string): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType: 'image/png', size: 5_800, kind: 'image', uri: MOCK_PICTURE_URI, transfer: 'ready' });
     messagesOf(conv.id).set([
       mkMsg({ role: 'agent', content: '안녕하세요! 저는 태리예요. 할 일, 북마크, 일정을 편하게 맡겨 주세요.', engine: 'claude-code', createdAt: iso(t0 - HOUR) }),
+      ...(opts.pictures ? [
+        mkMsg({ role: 'user', content: '', createdAt: iso(t0 - 20 * 60_000), attachments: [picture('거실 사진.png')] }),
+        mkMsg({ role: 'user', content: '이 느낌으로 가고 싶어', createdAt: iso(t0 - 10 * 60_000), attachments: [picture('참고 사진.png')] }),
+      ] : []),
     ]);
     // 메모장 samples (design work): a text note, a file-only note with a long name, and text + file
     const file = (name: string, mimeType: string, size: number): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType, size, kind: 'file', uri: null, transfer: 'ready' });
@@ -606,7 +631,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         insertChat(c);
         return c;
       },
-      async send({ conversationId, text, engine, attachments }) {
+      async send({ conversationId, text, engine, attachments, replyToId }) {
         const trimmed = text.trim();
         if (!trimmed && !(attachments?.length)) return fail(t('errors.nothingToSend'));
         const toNotes = conversationsStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes';
@@ -615,6 +640,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           role: 'user',
           content: trimmed,
           delivery: queued ? 'queued' : 'sent',
+          ...(replyToId ? { replyToId } : {}),
           attachments: (attachments ?? []).map((a) => ({
             id: uid(),
             name: a.name,
@@ -662,19 +688,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         return okVoid();
       },
       async deleteAttachment(messageId, attachmentId) {
-        let found = false;
-        for (const store of messageStores.values()) {
-          if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
-          found = true;
-          store.update((l) =>
-            l.flatMap((m) => {
-              if (m.id !== messageId) return [m];
-              const attachments = m.attachments.filter((a) => a.id !== attachmentId);
-              return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
-            }),
-          );
+        return dropAttachment(messageId, attachmentId);
+      },
+      async hideAttachment(messageId, a) {
+        if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
+          const row: StorageFile = { id: uid(), user_id: userId, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+          storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
-        return found ? okVoid() : fail(t('errors.messageNotFound'));
+        return dropAttachment(messageId, a.id);
       },
     },
 

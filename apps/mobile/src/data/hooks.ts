@@ -45,12 +45,13 @@ export function useChat(conversationId: string) {
     streaming,
     online: status.online,
     queueLength: status.queueLength,
-    send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[] }) =>
+    send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[]; replyToId?: string }) =>
       chat.send({ conversationId, text, ...extra }),
     deleteConversation: () => chat.deleteConversation(conversationId),
     editMessage: (id: string, text: string) => chat.editMessage(id, text),
     deleteMessagesBefore: (before: string) => chat.deleteMessagesBefore(conversationId, before),
     deleteAttachment: (messageId: string, attachmentId: string) => chat.deleteAttachment(messageId, attachmentId),
+    hideAttachment: (messageId: string, attachment: import('./ports').ChatAttachment) => chat.hideAttachment(messageId, attachment),
   };
 }
 

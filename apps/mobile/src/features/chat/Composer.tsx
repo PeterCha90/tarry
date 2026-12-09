@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ElementRef } from 'react';
 import { filterSlashItems, slashQuery, type AgentCatalog } from '@tarry/shared';
 import { StyleSheet, TextInput, View } from 'react-native';
+import Animated, { FadeInDown, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTr } from '@/i18n';
 import type { OutgoingAttachment } from '@/data/ports';
@@ -12,9 +13,16 @@ import { useToast } from '@/ui/Toast';
 import { formatBytes, pickDocument, pickImage, takePhoto } from '@/native/filePicker';
 import { haptic } from '@/native/haptics';
 import { SlashMenu } from './SlashMenu';
-import { getDraft, setDraft } from './drafts';
+import { getDraft, setDraft, setReplyTarget } from './drafts';
 
-export function Composer({ onSend, placeholder, bottomInset = false, slashCatalog, draftKey }: { onSend: (text: string, attachments: OutgoingAttachment[]) => void; placeholder?: string; bottomInset?: boolean; slashCatalog?: AgentCatalog | null; /** Conversation id: the typed text and picked files are kept under it. The caller also passes it as `key`, so a new conversation starts a fresh Composer. */ draftKey?: string }) {
+/** What the 댓글 banner shows: the agent's name and the quoted bubble's text (null when that bubble is not loaded). */
+export interface ReplyBanner {
+  id: string;
+  name: string;
+  text: string | null;
+}
+
+export function Composer({ onSend, placeholder, bottomInset = false, slashCatalog, draftKey, replyTo }: { onSend: (text: string, attachments: OutgoingAttachment[], replyToId?: string) => void; /** The agent bubble being commented on; the target itself lives in the draft (see drafts.ts), this is only how to draw it. */ replyTo?: ReplyBanner | null; placeholder?: string; bottomInset?: boolean; slashCatalog?: AgentCatalog | null; /** Conversation id: the typed text and picked files are kept under it. The caller also passes it as `key`, so a new conversation starts a fresh Composer. */ draftKey?: string }) {
   const t = useTheme();
   const tr = useTr();
   const insets = useSafeAreaInsets();
@@ -25,6 +33,14 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
   useEffect(() => setDraft(draftKey, { text, attachments }), [draftKey, text, attachments]);
   const [selection, setSelection] = useState<{ start: number; end: number } | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
+  const inputRef = useRef<ElementRef<typeof TextInput>>(null);
+  // picking a bubble to comment on puts the cursor in the input; a target restored with the draft must not pop the keyboard
+  const lastReplyId = useRef(replyTo?.id ?? null);
+  useEffect(() => {
+    const id = replyTo?.id ?? null;
+    if (id !== null && id !== lastReplyId.current) inputRef.current?.focus();
+    lastReplyId.current = id;
+  }, [replyTo?.id]);
 
   const query = slashCatalog ? slashQuery(text) : null;
   const slashItems = query === null ? [] : filterSlashItems(slashCatalog ?? null, query);
@@ -34,7 +50,8 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
   const send = () => {
     if (!canSend) return;
     haptic.light();
-    onSend(text, attachments);
+    onSend(text, attachments, replyTo?.id);
+    setReplyTarget(draftKey, null);
     setText('');
     setAttachments([]);
   };
@@ -71,10 +88,31 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
           ))}
         </View>
       ) : null}
+      {replyTo ? (
+        <Animated.View
+          testID="reply-banner"
+          entering={FadeInDown.duration(160)}
+          exiting={FadeOut.duration(120)}
+          style={[styles.replyBanner, { backgroundColor: t.colors.surfaceSunken, borderLeftColor: t.colors.primary, borderRadius: t.radius.md }]}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <AppText variant="caption" weight="semibold" numberOfLines={1} style={{ color: t.colors.primary }}>
+              {tr('chat.replyingTo', { name: replyTo.name })}
+            </AppText>
+            <AppText variant="caption" tone="muted" numberOfLines={1} testID="reply-banner-text">
+              {replyTo.text ?? tr('chat.replyOriginal')}
+            </AppText>
+          </View>
+          <PressableScale testID="reply-cancel" accessibilityRole="button" accessibilityLabel={tr('chat.replyCancel')} hitSlop={12} onPress={() => setReplyTarget(draftKey, null)} style={styles.replyCancel}>
+            <Icon name="close" size={16} color={t.colors.textMuted} />
+          </PressableScale>
+        </Animated.View>
+      ) : null}
       <View style={styles.row}>
         <IconButton name="add" label={tr('chat.attachFile')} tone="filled" onPress={() => setSheet(true)} testID="attach-button" />
         <View style={[styles.inputWrap, { backgroundColor: t.colors.surface, borderColor: t.colors.border, borderRadius: 22 }]}>
           <TextInput
+            ref={inputRef}
             testID="composer-input"
             accessibilityLabel={tr('chat.messageInput')}
             value={text}
@@ -111,6 +149,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   inputWrap: { flex: 1, borderWidth: 1, paddingHorizontal: 14, minHeight: 40, maxHeight: 130, justifyContent: 'center' },
   input: { paddingTop: 9, paddingBottom: 9, maxHeight: 120 },
+  replyBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingLeft: 10, paddingRight: 6, paddingVertical: 6, borderLeftWidth: 3 },
+  replyCancel: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   attachRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   attachChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6 },
 });

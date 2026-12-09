@@ -196,6 +196,13 @@
 .work-step svg, .work-step .spinner { flex: none; }
 .work-step-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .work-error { color: var(--tone-danger-fg); }
+/* the bubble a comment points at: a small quote above my words, clamped to two lines */
+.reply-quote { display: flex; flex-direction: column; gap: 1px; max-width: 100%; min-width: 0; padding: 4px 10px; border-left: 3px solid var(--c-primary); border-radius: 6px; background: var(--c-surface-sunken); color: var(--c-text-muted); font: inherit; font-size: 12px; line-height: 17px; text-align: left; }
+.reply-quote-btn { border-top: 0; border-right: 0; border-bottom: 0; cursor: pointer; }
+.reply-quote-btn:hover { color: var(--c-text); }
+.reply-quote-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+.reply-quote-label { font-weight: 600; color: var(--c-text); }
+.reply-quote-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .attach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--c-surface-sunken); border: 1px solid var(--c-border); font-size: 12px; }
 .attach-chip-btn { font: inherit; font-size: 12px; color: inherit; cursor: pointer; }

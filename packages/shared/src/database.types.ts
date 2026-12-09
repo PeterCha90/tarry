@@ -589,6 +589,7 @@ export type Database = {
           edited_at: string | null
           engine: string | null
           id: string
+          reply_to_id: string | null
           role: string
           run_id: string | null
           status: string
@@ -605,6 +606,7 @@ export type Database = {
           edited_at?: string | null
           engine?: string | null
           id?: string
+          reply_to_id?: string | null
           role: string
           run_id?: string | null
           status?: string
@@ -621,6 +623,7 @@ export type Database = {
           edited_at?: string | null
           engine?: string | null
           id?: string
+          reply_to_id?: string | null
           role?: string
           run_id?: string | null
           status?: string

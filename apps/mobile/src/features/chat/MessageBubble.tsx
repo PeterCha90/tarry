@@ -1,6 +1,5 @@
 import { memo, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Image } from 'expo-image';
 import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -8,11 +7,13 @@ import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports'
 import { AppText, Icon } from '@/ui/primitives';
 import { formatBytes } from '@/native/filePicker';
 import { attachmentIcon, useOpenAttachment } from '@/native/openAttachment';
+import { useImagePreview } from '@/native/imagePreview';
 import { formatTime } from '@/lib/format';
 import { describeWorkSteps } from '@/lib/workSteps';
 import { MarkdownText } from '@tarry/a2ui-native';
 import { SurfaceSlot } from './SurfaceSlot';
-import { canDeleteAttachment, canEditMessage } from './MessageActions';
+import { PictureThumb } from './PictureThumb';
+import { canDeleteAttachment, canEditMessage, canReplyTo } from './MessageActions';
 
 export interface AgentIdentity {
   name: string;
@@ -95,12 +96,10 @@ function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachm
   const [busy, setBusy] = useState(false);
   // a definite width lets a long name fill the row before it ellipsizes (percent widths collapse it to minWidth)
   const maxWidth = Math.round(win.width * BUBBLE_MAX) - 32 - (bare ? 0 : 28);
-  if (a.kind === 'image' && a.uri) {
-    return (
-      <Pressable onLongPress={onLongPress} disabled={!onLongPress} testID={`attachment-${a.id}`}>
-        <Image source={{ uri: a.uri }} style={{ width: 200, height: 150, borderRadius: t.radius.md, marginBottom: bare ? 0 : 6 }} contentFit="cover" accessibilityLabel={a.name} />
-      </Pressable>
-    );
+  const preview = useImagePreview(a);
+  const [broken, setBroken] = useState(false);
+  if (preview.status !== 'none' && !broken) {
+    return <PictureThumb a={a} uri={preview.status === 'ready' ? preview.uri : null} maxWidth={maxWidth} bare={bare} onLongPress={onLongPress} onBroken={() => setBroken(true)} />;
   }
   const onOrange = mine && !bare;
   const fg = onOrange ? t.colors.primaryText : t.colors.text;
@@ -149,16 +148,54 @@ function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachm
   );
 }
 
+/** The 댓글 quote above a user's text: who it quotes and one or two lines of it; tap goes to the original when it is loaded. */
+function ReplyQuote({ original, agentName, onPress }: { original: ChatMessage | undefined; agentName: string; onPress?: () => void }) {
+  const t = useTheme();
+  const tr = useTr();
+  const text = original?.content.trim().replace(/\s+/g, ' ');
+  return (
+    <Pressable
+      testID="reply-quote"
+      accessibilityRole={original && onPress ? 'button' : undefined}
+      accessibilityLabel={original ? `${agentName}: ${text}` : tr('chat.replyOriginal')}
+      accessibilityHint={original && onPress ? tr('chat.replyJump') : undefined}
+      disabled={!original || !onPress}
+      onPress={onPress}
+      style={[styles.quote, { borderRadius: t.radius.md }]}
+    >
+      <AppText variant="caption" weight="semibold" numberOfLines={1} style={{ color: t.colors.primaryText }}>
+        {original ? agentName : tr('chat.replyOriginal')}
+      </AppText>
+      {text ? (
+        <AppText variant="caption" numberOfLines={2} style={{ color: t.colors.primaryText, opacity: 0.85 }}>
+          {text}
+        </AppText>
+      ) : null}
+    </Pressable>
+  );
+}
+
 export const MessageBubble = memo(function MessageBubble({
   message,
   agent,
   onEdit,
   onFileMenu,
+  onReply,
+  onAgentMenu,
+  replyOriginal,
+  onQuotePress,
 }: {
   message: ChatMessage;
   agent: AgentIdentity;
   onEdit?: (m: ChatMessage) => void;
   onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void;
+  /** Start a comment (댓글) on this agent bubble. */
+  onReply?: (m: ChatMessage) => void;
+  /** Long press on an agent bubble: the menu that holds the comment action. */
+  onAgentMenu?: (m: ChatMessage) => void;
+  /** For a user message that comments on another: that message, when it is loaded. */
+  replyOriginal?: ChatMessage | undefined;
+  onQuotePress?: (id: string) => void;
 }) {
   const t = useTheme();
   const tr = useTr();
@@ -168,8 +205,10 @@ export const MessageBubble = memo(function MessageBubble({
   const failed = message.status === 'error' || message.delivery === 'failed';
   const editable = onEdit !== undefined && canEditMessage(message);
   // files with no text: no orange bubble, the file cards stand on their own
-  const filesOnly = mine && message.content.trim().length === 0 && message.attachments.length > 0;
+  // (a comment keeps its bubble even without text: the quote needs somewhere to sit)
+  const filesOnly = mine && message.content.trim().length === 0 && message.attachments.length > 0 && !message.replyToId;
   const fileLongPress = (a: ChatAttachment) => (onFileMenu && canDeleteAttachment(message, a) ? () => onFileMenu(message, a) : undefined);
+  const replyable = onReply !== undefined && canReplyTo(message);
   const editProps = editable
     ? {
         onLongPress: () => onEdit(message),
@@ -179,7 +218,16 @@ export const MessageBubble = memo(function MessageBubble({
           if (e.nativeEvent.actionName === 'edit') onEdit(message);
         },
       }
-    : null;
+    : replyable && onAgentMenu
+      ? {
+          onLongPress: () => onAgentMenu(message),
+          accessibilityActions: [{ name: 'reply', label: tr('chat.replyAction') }],
+          onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
+            if (e.nativeEvent.actionName === 'reply') onReply(message);
+          },
+        }
+      : null;
+  const quoted = mine && message.replyToId ? message.replyToId : null;
 
   return (
     <Animated.View entering={FadeInDown.duration(220)} style={[styles.row, mine ? styles.rowMine : styles.rowAgent]}>
@@ -211,6 +259,7 @@ export const MessageBubble = memo(function MessageBubble({
               },
             ]}
           >
+            {quoted ? <ReplyQuote original={replyOriginal} agentName={agent.name} {...(onQuotePress && replyOriginal ? { onPress: () => onQuotePress(quoted) } : {})} /> : null}
             {message.attachments.map((a) => (
               <AttachmentView key={a.id} a={a} mine={mine} onLongPress={fileLongPress(a)} />
             ))}
@@ -253,6 +302,14 @@ export const MessageBubble = memo(function MessageBubble({
               {formatTime(message.createdAt)}
             </AppText>
           ) : null}
+          {replyable ? (
+            <Pressable testID="reply-button" accessibilityRole="button" accessibilityLabel={tr('chat.replyAction')} onPress={() => onReply(message)} hitSlop={{ top: 14, bottom: 14, left: 10, right: 10 }} style={styles.metaItem}>
+              <Icon name="chatbubble-outline" size={12} color={t.colors.textMuted} />
+              <AppText variant="caption" tone="muted">
+                {tr('chat.reply')}
+              </AppText>
+            </Pressable>
+          ) : null}
           {mine && message.editedAt ? (
             <AppText variant="caption" tone="muted">
               {tr('chat.edited')}
@@ -276,6 +333,7 @@ const styles = StyleSheet.create({
   workList: { marginLeft: 4, marginTop: 2, gap: 3 },
   workStep: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   file: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingRight: 12, marginBottom: 6, minWidth: 180 },
+  quote: { backgroundColor: 'rgba(255,255,255,0.22)', paddingHorizontal: 10, paddingVertical: 6, marginBottom: 6, alignSelf: 'stretch' },
   fileIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 8, marginTop: 3, marginHorizontal: 4, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },

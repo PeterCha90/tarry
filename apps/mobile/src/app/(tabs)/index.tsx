@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FlatList, Platform, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -17,10 +17,12 @@ import { createGazeSource } from '@/lib/agentEyes';
 import { JumpToLatestButton } from '@/features/chat/JumpToLatestButton';
 import { Composer } from '@/features/chat/Composer';
 import { useMessageEditing } from '@/features/chat/MessageActions';
+import { getDraft, setReplyTarget, subscribeDrafts } from '@/features/chat/drafts';
 import { ChatTopFade, CHAT_FADE_HEIGHT } from '@/features/chat/ChatTopFade';
 import { useSteadyActivity } from '@/features/chat/useSteadyActivity';
 import { swipeTarget } from '@/features/chat/swipe';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
+import type { ChatMessage } from '@/data/ports';
 import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
 import { Segmented } from '@/ui/Segmented';
@@ -51,7 +53,6 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const toast = useToast();
   const chat = useChat(conversationId);
   const core = useCoreStatus();
-  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment);
   const { agent } = useProfile();
   const { conversations, ensureConversation } = useConversations();
   const { lastChatId } = useAppState();
@@ -63,6 +64,16 @@ function ChatView({ conversationId }: { conversationId: string }) {
 
   const agentLabel = agentName(agent.name);
   const chatTitle = isNotes ? tr('chat.notes') : agentLabel;
+  // 댓글: the bubble the next message comments on lives in the conversation's draft, so it survives a switch and a remount
+  const replyToId = useSyncExternalStore(subscribeDrafts, () => getDraft(conversationId).replyToId);
+  const startReply = useCallback(
+    (m: ChatMessage) => {
+      haptic.light();
+      setReplyTarget(conversationId, m.id);
+    },
+    [conversationId],
+  );
+  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, isNotes ? undefined : startReply, isNotes ? chat.hideAttachment : undefined);
   const identity: AgentIdentity = useMemo(() => ({ name: agentLabel, presetId: agent.preset_id }), [agent.preset_id, agentLabel]);
   // what the agent is doing right now: drives the prop inside the avatar and the short line under it
   const activity = useSteadyActivity(useMemo(() => (isNotes ? null : describeActivity(chat.messages)), [chat.messages, isNotes]));
@@ -70,6 +81,16 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const [headerHeight, setHeaderHeight] = useState(56);
   // Inverted list: newest first.
   const data = useMemo(() => [...chat.messages].reverse(), [chat.messages]);
+  const byId = useMemo(() => new Map(chat.messages.map((m) => [m.id, m])), [chat.messages]);
+  const replyOriginal = replyToId ? byId.get(replyToId) : undefined;
+  // tapping a quote: bring the original bubble to the middle of the list (inverted, so index follows `data`)
+  const jumpToMessage = useCallback(
+    (id: string) => {
+      const index = data.findIndex((m) => m.id === id);
+      if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+    },
+    [data],
+  );
   const offline = !core.online && !isNotes;
   // 메모장 only: the memo view (this screen as it always was) or the file drawer. Memo each time the screen opens.
   const [notesTab, setNotesTab] = useState<'memo' | 'storage'>('memo');
@@ -201,7 +222,21 @@ function ChatView({ conversationId }: { conversationId: string }) {
         data={data}
         inverted
         keyExtractor={(m) => m.id}
-        renderItem={({ item }) => <MessageBubble message={item} agent={identity} onEdit={editing.onEdit} onFileMenu={editing.onFileMenu} />}
+        renderItem={({ item }) => (
+          <MessageBubble
+            message={item}
+            agent={identity}
+            onEdit={editing.onEdit}
+            onFileMenu={editing.onFileMenu}
+            {...(isNotes ? {} : { onReply: startReply, onAgentMenu: editing.onAgentMenu, onQuotePress: jumpToMessage })}
+            replyOriginal={item.replyToId ? byId.get(item.replyToId) : undefined}
+          />
+        )}
+        // a bubble far off screen has no measured height yet: scroll to roughly where it is, then try again once it is rendered
+        onScrollToIndexFailed={(info) => {
+          listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+          setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 120);
+        }}
         contentContainerStyle={{ paddingVertical: t.spacing.md, flexGrow: 1 }}
         // inverted: the footer is the visual top, so the oldest message can scroll clear of the fade band
         ListFooterComponent={data.length > 0 ? <View style={{ height: CHAT_FADE_HEIGHT - t.spacing.md }} /> : undefined}
@@ -239,10 +274,11 @@ function ChatView({ conversationId }: { conversationId: string }) {
       <Composer
         key={conversationId}
         draftKey={conversationId}
+        replyTo={!isNotes && replyToId ? { id: replyToId, name: agentLabel, text: replyOriginal?.content.trim().replace(/\s+/g, ' ') ?? null } : null}
         slashCatalog={isNotes ? undefined : core.agentCatalog}
         {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
-        onSend={async (text, attachments) => {
-          const res = await chat.send(text, { attachments, ...(isNotes ? {} : { engine: core.engine ?? undefined }) });
+        onSend={async (text, attachments, replyTo) => {
+          const res = await chat.send(text, { attachments, ...(replyTo ? { replyToId: replyTo } : {}), ...(isNotes ? {} : { engine: core.engine ?? undefined }) });
           if (!res.ok) toast.show({ message: res.error, tone: 'danger' });
         }}
       />

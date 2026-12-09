@@ -23,6 +23,8 @@ export interface SendMessageInput {
   engine?: Engine;
   /** `file_transfers` ids from `files.send` (CHAT-6). */
   attachmentTransferIds?: string[];
+  /** The agent message this one comments on. Sent only when set, so a database without `reply_to_id` still takes normal messages. */
+  replyToMessageId?: string;
 }
 
 export interface SendMessageResult {
@@ -261,6 +263,7 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
           status: 'complete',
           // also kept on the row (not only in the job payload) so every device can show the files after the job ages out
           ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
+          ...(input.replyToMessageId ? { reply_to_id: input.replyToMessageId } : {}),
         })
         .select('*')
         .single();
@@ -272,6 +275,7 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
             prompt: text,
             ...(input.engine ? { engine: input.engine } : {}),
             ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
+            ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
           },
           conversationId: input.conversationId,
           messageId,
