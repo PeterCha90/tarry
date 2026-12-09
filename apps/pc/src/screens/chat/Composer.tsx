@@ -16,6 +16,15 @@ export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
 const percentOf = (p: { sent: number; total: number } | undefined): number => (p && p.total > 0 ? Math.min(100, Math.floor((p.sent / p.total) * 100)) : 0);
 
+/**
+ * As tall as its text, up to 180px. A hidden box has nothing to measure (its scroll height reads 0): it keeps the
+ * one-row default instead of being squashed to 0px, which is how it used to look once it was shown again.
+ */
+function fitHeight(el: HTMLTextAreaElement): void {
+  el.style.height = 'auto';
+  if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+}
+
 export function Composer({
   onSend,
   disabled,
@@ -77,10 +86,23 @@ export function Composer({
 
   // a restored multi-line draft must fit on mount; onChange only handles typing
   useLayoutEffect(() => {
+    if (taRef.current) fitHeight(taRef.current);
+  }, []);
+
+  // The box may mount, or be re-wrapped, while it cannot be measured: 메모장 keeps the memo view mounted but hidden
+  // behind the storage tab. It is fitted again whenever its width changes, which covers being shown, a resized
+  // window and the side panels opening.
+  useEffect(() => {
     const el = taRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   const canSend = !disabled && !uploading && (text.trim().length > 0 || files.length > 0);
@@ -231,8 +253,7 @@ export function Composer({
             setText(e.target.value);
             setActive(0);
             setDismissed(false);
-            e.target.style.height = 'auto';
-            e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
+            fitHeight(e.target);
           }}
           onKeyDown={onKeyDown}
         />
