@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
-const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+/** Drag type of the 저장소 tiles. Never an OS file drag, so it must not light up the upload drop zone. */
+export const INTERNAL_DRAG_TYPE = 'application/x-tarry-storage-file';
+
+const hasFiles = (e: DragEvent): boolean => {
+  const types = Array.from(e.dataTransfer?.types ?? []);
+  return types.includes('Files') && !types.includes(INTERNAL_DRAG_TYPE);
+};
 
 /** Files of a drop. Folders are skipped (the webview hands them over as empty "files"). */
 function droppedFiles(dt: DataTransfer | null): File[] {

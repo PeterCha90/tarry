@@ -9,10 +9,10 @@ import { Button, ConfirmDialog, EmptyState, errMessage, useToast } from '../../c
 import { useStorage } from '../../data/hooks';
 import type { ChatMessage } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
-import { useFileDrop } from '../../lib/useFileDrop';
+import { INTERNAL_DRAG_TYPE, useFileDrop } from '../../lib/useFileDrop';
 import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
 import { MoveDialog, NameDialog } from './StorageDialogs';
-import { FileTile, FolderTile } from './StorageTiles';
+import { FileTile, FolderTile, type DropHandlers } from './StorageTiles';
 import { MEMOS, childFolders, filesIn, folderPath, itemCount, memoFileItems, storageFileItem, type FileItem, type StorageLocation } from './storageLogic';
 
 type Dialog =
@@ -50,8 +50,10 @@ export function StorageView({ messages, dropTarget }: { messages: ChatMessage[];
   const uploadId = useRef(0);
   const closeDialog = useCallback(() => setDialog(null), []);
 
-  const memoItems = useMemo(() => memoFileItems(messages), [messages]);
-  const inMemos = loc === MEMOS;
+  // an attachment with a storage entry lives in a folder now, so it leaves the built-in folder
+  const memoItems = useMemo(() => memoFileItems(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
+  // the built-in folder disappears once it is empty (everything moved out): fall back to the top level
+  const inMemos = loc === MEMOS && memoItems.length > 0;
   // another device may delete the folder we are in: fall back to the top level
   const folderId = loc !== null && !inMemos && folders.some((f) => f.id === loc) ? loc : null;
   const here = inMemos ? MEMOS : folderId;
@@ -86,11 +88,62 @@ export function StorageView({ messages, dropTarget }: { messages: ChatMessage[];
 
   const dragging = useFileDrop(dropTarget, (fs) => void uploadFiles(fs), !inMemos);
 
+  // Internal drag and drop. The dragged item is kept in a ref because dragover cannot read dataTransfer data.
+  const [drag, setDrag] = useState<FileItem | null>(null);
+  const [overKey, setOverKey] = useState<string | null>(null);
+  const dragRef = useRef<FileItem | null>(null);
+  const isInternal = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes(INTERNAL_DRAG_TYPE);
+  const endDrag = () => {
+    dragRef.current = null;
+    setDrag(null);
+    setOverKey(null);
+  };
+  const canDropOn = (item: FileItem, target: string | null) => !(item.entry && item.entry.folder_id === target);
+
+  async function moveItem(item: FileItem, to: string | null) {
+    if (item.entry) await store.moveFile(item.entry.id, to);
+    else await store.addExisting({ transferId: item.ref.id, name: item.name, mime: item.mime, size: item.size }, to);
+    toast.show(t('storage.moved', { name: item.name }));
+  }
+
+  const dropHandlers = (key: string, target: string | null): DropHandlers => ({
+    onDragOver: (e) => {
+      const item = dragRef.current;
+      if (!isInternal(e) || !item || !canDropOn(item, target)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      setOverKey(key);
+    },
+    onDragLeave: (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverKey((k) => (k === key ? null : k));
+    },
+    onDrop: (e) => {
+      if (!isInternal(e)) return;
+      e.preventDefault();
+      const item = dragRef.current;
+      endDrag();
+      if (!item || !canDropOn(item, target)) return;
+      moveItem(item, target).catch((err) => toast.show(errMessage(err), 'danger'));
+    },
+  });
+  const dragHandlers = (item: FileItem) => ({
+    onDragStart: (e: React.DragEvent) => {
+      dragRef.current = item;
+      setDrag(item);
+      if (e.dataTransfer) {
+        e.dataTransfer.setData(INTERNAL_DRAG_TYPE, item.key);
+        e.dataTransfer.effectAllowed = 'move';
+      }
+    },
+    onDragEnd: endDrag,
+  });
+
   const fileMenu = (item: FileItem) => (open: () => void): MenuItem[] => [
     { id: 'open', label: t('storage.menuOpen'), icon: 'external', onSelect: open },
     { id: 'move', label: t('storage.menuMove'), icon: 'folder', onSelect: () => setDialog({ kind: 'moveFile', item }) },
-    { id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFile', item }) },
-    { id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteFile', item }) },
+    // a memo attachment can only be opened or filed into a folder
+    ...(!item.entry ? [] : [{ id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFile', item }) } as MenuItem,
+    { id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteFile', item }) } as MenuItem]),
   ];
   const folderMenu = (folder: StorageFolder): MenuItem[] => [
     { id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFolder', folder }) },
@@ -113,7 +166,7 @@ export function StorageView({ messages, dropTarget }: { messages: ChatMessage[];
               return (
                 <Fragment key={c.key}>
                   {i > 0 && <li className="crumb-sep" aria-hidden="true"><Icon name="chevron-right" size={13} /></li>}
-                  <li>
+                  <li className={overKey === `crumb:${c.key}` ? 'crumb-drop-over' : undefined} {...(c.to === MEMOS ? {} : dropHandlers(`crumb:${c.key}`, c.to))}>
                     {last ? (
                       <span className="crumb crumb-current" aria-current="page">{c.label}</span>
                     ) : (
@@ -163,10 +216,10 @@ export function StorageView({ messages, dropTarget }: { messages: ChatMessage[];
             <ul className="storage-grid" aria-label={t('storage.list')}>
               {showMemoFolder && <FolderTile folder={{ id: MEMOS, name: t('storage.fromMemos') }} count={memoItems.length} onOpen={() => setLoc(MEMOS)} />}
               {subfolders.map((f) => (
-                <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => setLoc(f.id)} menu={folderMenu(f)} />
+                <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => setLoc(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} />
               ))}
               {items.map((it) => (
-                <FileTile key={it.key} item={it} {...(it.entry ? { menu: fileMenu(it) } : {})} />
+                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} />
               ))}
             </ul>
           )}
@@ -212,15 +265,12 @@ export function StorageView({ messages, dropTarget }: { messages: ChatMessage[];
           onClose={closeDialog}
         />
       )}
-      {d?.kind === 'moveFile' && d.item.entry && (
+      {d?.kind === 'moveFile' && (
         <MoveDialog
           fileName={d.item.name}
-          currentFolderId={d.item.entry.folder_id}
+          currentFolderId={d.item.entry ? d.item.entry.folder_id : undefined}
           folders={folders}
-          onPick={async (to) => {
-            await store.moveFile(d.item.entry!.id, to);
-            toast.show(t('storage.moved', { name: d.item.name }));
-          }}
+          onPick={(to) => moveItem(d.item, to)}
           onClose={closeDialog}
         />
       )}

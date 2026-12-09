@@ -165,6 +165,7 @@ export function useStorage() {
     renameFolder: c.storage.renameFolder,
     deleteFolder: c.storage.deleteFolder,
     upload: c.storage.upload,
+    addExisting: c.storage.addExisting,
     moveFile: c.storage.moveFile,
     renameFile: c.storage.renameFile,
     deleteFile: c.storage.deleteFile,

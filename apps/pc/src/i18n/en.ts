@@ -336,6 +336,7 @@ export const en: Messages = {
     bmFetched: 'Fetched the link content',
     bmOffline: 'Offline, so sorting is waiting',
     storage: {
+      alreadyStored: 'That file is already in storage',
       fileNameLength: 'A file name must be 1 to 255 characters',
       nameLength: 'A folder name must be 1 to 60 characters',
       nameTaken: 'A folder with that name already exists',
@@ -749,7 +750,7 @@ export const en: Messages = {
     folderNameLabel: 'Folder name',
     folderTooDeep: 'Folders go up to 3 levels deep',
     fromMemos: 'Files from memos',
-    fromMemosHint: 'These are files you added to memos. You can only open them here.',
+    fromMemosHint: 'These files came from the memo tab. Move them into a folder to organize them.',
     list: 'Files and folders',
     menuDelete: 'Delete',
     menuMove: 'Move to folder',

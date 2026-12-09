@@ -65,6 +65,20 @@ describe('mock storage port', () => {
     expect(c.storage.getSnapshot().files).toEqual([]);
   });
 
+  it('files an existing upload without uploading, and refuses a transfer id that is already in storage', async () => {
+    const c = empty();
+    const f = await c.storage.createFolder('A', null);
+    const row = await c.storage.addExisting({ transferId: 'tr-1', name: 'memo.pdf', mime: 'application/pdf', size: 12 }, f.id);
+    expect(row).toMatchObject({ transfer_id: 'tr-1', file_name: 'memo.pdf', folder_id: f.id, mime_type: 'application/pdf', size: 12 });
+    expect(c.storage.getSnapshot().files.map((x) => x.id)).toEqual([row.id]);
+    await expect(c.storage.addExisting({ transferId: 'tr-1', name: 'again.pdf', mime: null, size: 12 }, null)).rejects.toThrow('이미 저장소에');
+    expect(c.storage.getSnapshot().files).toHaveLength(1);
+    // after the entry is deleted the transfer can be filed again
+    await c.storage.deleteFile(row.id);
+    await c.storage.addExisting({ transferId: 'tr-1', name: 'memo.pdf', mime: null, size: 12 }, null);
+    expect(c.storage.getSnapshot().files).toHaveLength(1);
+  });
+
   it('deleting a folder deletes its subfolders and moves every file below it to the top level', async () => {
     const c = empty();
     const a = await c.storage.createFolder('A', null);

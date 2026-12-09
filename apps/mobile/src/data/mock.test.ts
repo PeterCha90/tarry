@@ -281,6 +281,21 @@ describe('mock adapter: storage (저장소)', () => {
     expect(snap(ports).files.some((f) => f.id === up.value.id)).toBe(false);
   });
 
+  it('files an existing transfer without uploading and rejects a transfer that is already stored', async () => {
+    const { ports } = make();
+    const travel = snap(ports).folders.find((f) => f.name === '여행')!;
+    const file = { transferId: 'transfer-1', name: 'memo.pdf', mimeType: null, size: 0 };
+    const first = await ports.storage.addExisting(file, travel.id);
+    if (!first.ok) throw new Error('expected ok');
+    expect(first.value).toMatchObject({ transfer_id: 'transfer-1', file_name: 'memo.pdf', folder_id: travel.id, mime_type: null, size: 0 });
+    expect(snap(ports).files[0]?.id).toBe(first.value.id);
+    expect((await ports.storage.addExisting(file, null)).ok).toBe(false);
+    expect(snap(ports).files.filter((f) => f.transfer_id === 'transfer-1')).toHaveLength(1);
+    // after the entry is deleted the transfer can be filed again
+    await ports.storage.deleteFile(first.value.id);
+    expect((await ports.storage.addExisting(file, null)).ok).toBe(true);
+  });
+
   it('deleting a folder removes its subfolders and moves their files to the top', async () => {
     const { ports } = make();
     const docs = snap(ports).folders.find((f) => f.name === '문서')!;

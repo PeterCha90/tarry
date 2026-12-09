@@ -25,7 +25,9 @@ type Overlay =
   | { kind: 'folderMenu'; folder: StorageFolder }
   | { kind: 'renameFile'; file: StorageFile }
   | { kind: 'renameFolder'; folder: StorageFolder }
-  | { kind: 'move'; file: StorageFile };
+  | { kind: 'move'; file: StorageFile }
+  | { kind: 'memoMenu'; item: MemoFile }
+  | { kind: 'memoMove'; item: MemoFile };
 
 type Row =
   | { key: string; type: 'pending'; name: string; size: number | null }
@@ -61,8 +63,8 @@ function useLocalCopies(dep: unknown): ReadonlyMap<string, string> {
 }
 
 /**
- * 저장소: the file drawer of the 메모장. Folders (3 levels) and files in one scrolling list, plus the read-only
- * built-in folder with everything attached to memos. Bytes are never stored in the cloud; a row only names a
+ * 저장소: the file drawer of the 메모장. Folders (3 levels) and files in one scrolling list, plus the built-in
+ * folder with memo attachments that are not filed yet (open or move only). Bytes are never stored in the cloud; a row only names a
  * relay transfer, and the phone keeps its own copy.
  */
 export function StorageView({ conversationId, active = true }: { conversationId: string; active?: boolean }) {
@@ -78,7 +80,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
 
-  const memoFiles = useMemo(() => memoAttachments(messages), [messages]);
+  const memoFiles = useMemo(() => memoAttachments(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
   const inMemo = place === MEMO_FILES_ID;
   const copies = useLocalCopies(files);
 
@@ -86,6 +88,11 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   useEffect(() => {
     if (place !== null && !inMemo && !storage.loading && !folders.some((f) => f.id === place)) setPlace(null);
   }, [place, inMemo, folders, storage.loading]);
+
+  // moving the last file out of the built-in folder hides it, so leave it rather than sit in a vanished place
+  useEffect(() => {
+    if (inMemo && memoFiles.length === 0) setPlace(null);
+  }, [inMemo, memoFiles.length]);
 
   const path = useMemo(() => (inMemo ? [] : folderPath(folders, place)), [folders, place, inMemo]);
   const goUp = useCallback(() => setPlace(inMemo ? null : (path[path.length - 1]?.parent_id ?? null)), [inMemo, path]);
@@ -174,7 +181,15 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const moveTo = async (file: StorageFile, folderId: string | null) => {
     setOverlay(null);
     if (file.folder_id === folderId) return;
-    settle(await storage.moveFile(file.id, folderId));
+    if (settle(await storage.moveFile(file.id, folderId))) toast.show({ message: tr('storage.movedToast', { name: file.file_name }), tone: 'success' });
+  };
+
+  const moveMemoTo = async (item: MemoFile, folderId: string | null) => {
+    setOverlay(null);
+    const a = item.attachment;
+    // size or type may be unknown for an attachment; the storage row then simply shows less
+    const res = await storage.addExisting({ transferId: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }, folderId);
+    if (settle(res)) toast.show({ message: tr('storage.movedToast', { name: a.name }), tone: 'success' });
   };
 
   const confirmDeleteFile = (file: StorageFile) => {
@@ -246,13 +261,16 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             title={a.name}
             subtitle={fileMeta(a.size, item.item.createdAt)}
             onPress={() => openAttachment(a)}
+            onLongPress={() => setOverlay({ kind: 'memoMenu', item: item.item })}
+            menuLabel={tr('storage.more', { name: a.name })}
+            onMenu={() => setOverlay({ kind: 'memoMenu', item: item.item })}
           />
         );
       }
     }
   };
 
-  const tree = overlay?.kind === 'move' ? folderTree(folders) : [];
+  const tree = overlay?.kind === 'move' || overlay?.kind === 'memoMove' ? folderTree(folders) : [];
 
   return (
     <View style={{ flex: 1 }} testID="storage-view">
@@ -276,7 +294,18 @@ export function StorageView({ conversationId, active = true }: { conversationId:
         renderItem={renderRow}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1, paddingBottom: t.spacing.xl }}
-        ListHeaderComponent={rows.length > 0 ? <Separator /> : undefined}
+        ListHeaderComponent={
+          rows.length > 0 ? (
+            <>
+              {inMemo ? (
+                <AppText variant="caption" tone="muted" testID="storage-memo-hint" style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm }}>
+                  {tr('storage.memoFilesHint')}
+                </AppText>
+              ) : null}
+              <Separator />
+            </>
+          ) : undefined
+        }
         ListFooterComponent={
           hasContent ? undefined : (
             <EmptyState
@@ -326,6 +355,24 @@ export function StorageView({ conversationId, active = true }: { conversationId:
         ) : null}
       </Sheet>
 
+      <Sheet visible={overlay?.kind === 'memoMenu'} onClose={() => setOverlay(null)} title={overlay?.kind === 'memoMenu' ? overlay.item.attachment.name : undefined} testID="storage-memo-menu">
+        {overlay?.kind === 'memoMenu' ? (
+          <>
+            <ListRow
+              icon="open-outline"
+              title={tr('common.open')}
+              onPress={() => {
+                setOverlay(null);
+                openAttachment(overlay.item.attachment);
+              }}
+              testID="storage-memo-open"
+            />
+            <Separator />
+            <ListRow icon="folder-open-outline" title={tr('storage.moveTo')} onPress={() => setOverlay({ kind: 'memoMove', item: overlay.item })} testID="storage-memo-move" />
+          </>
+        ) : null}
+      </Sheet>
+
       <Sheet visible={overlay?.kind === 'folderMenu'} onClose={() => setOverlay(null)} title={overlay?.kind === 'folderMenu' ? overlay.folder.name : undefined} testID="storage-folder-menu">
         {overlay?.kind === 'folderMenu' ? (
           <>
@@ -342,6 +389,17 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             <MoveTarget label={tr('storage.moveRoot')} depth={0} icon="home-outline" current={overlay.file.folder_id === null} testID="storage-move-root" onPress={() => void moveTo(overlay.file, null)} />
             {tree.map(({ folder, depth: d }) => (
               <MoveTarget key={folder.id} label={folder.name} depth={d} icon="folder-outline" current={overlay.file.folder_id === folder.id} testID={`storage-move-${folder.id}`} onPress={() => void moveTo(overlay.file, folder.id)} />
+            ))}
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet visible={overlay?.kind === 'memoMove'} onClose={() => setOverlay(null)} title={tr('storage.moveTitle')} testID="storage-memo-move-sheet">
+        {overlay?.kind === 'memoMove' ? (
+          <>
+            <MoveTarget label={tr('storage.moveRoot')} depth={0} icon="home-outline" current={false} testID="storage-move-root" onPress={() => void moveMemoTo(overlay.item, null)} />
+            {tree.map(({ folder, depth: d }) => (
+              <MoveTarget key={folder.id} label={folder.name} depth={d} icon="folder-outline" current={false} testID={`storage-move-${folder.id}`} onPress={() => void moveMemoTo(overlay.item, folder.id)} />
             ))}
           </>
         ) : null}

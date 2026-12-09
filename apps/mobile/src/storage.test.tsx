@@ -304,6 +304,66 @@ describe('storage view: folder actions', () => {
 });
 
 describe('built-in folder 메모에 올린 파일', () => {
+  const memoAtts = (ports: TarryPorts) => ports.chat.messages(notesIdOf(ports)).getSnapshot().flatMap((m) => m.attachments);
+
+  it('offers open and move only, and moving files it into the chosen folder', async () => {
+    const { ports } = await openStorage();
+    ports.storage.addExisting = jest.fn(ports.storage.addExisting);
+    const att = memoAtts(ports)[0]!;
+    const travel = folderNamed(ports, '여행');
+    await fireEvent.press(screen.getByTestId('storage-memo-folder'));
+    await fireEvent(screen.getByTestId(`storage-memo-file-${att.id}`), 'longPress');
+    expect(await screen.findByTestId('storage-memo-open')).toBeTruthy();
+    expect(screen.getByTestId('storage-memo-move')).toBeTruthy();
+    expect(screen.queryByTestId('storage-file-rename')).toBeNull();
+    expect(screen.queryByTestId('storage-file-delete')).toBeNull();
+    await fireEvent.press(screen.getByTestId('storage-memo-open'));
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ id: att.id }));
+
+    await fireEvent.press(screen.getByTestId(`storage-memo-file-${att.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-memo-move'));
+    expect(screen.getByTestId('storage-move-root')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId(`storage-move-${travel.id}`));
+
+    await waitFor(() => expect(ports.storage.addExisting).toHaveBeenCalledWith({ transferId: att.id, name: att.name, mimeType: att.mimeType, size: att.size ?? 0 }, travel.id));
+    await waitFor(() => expect(snap(ports).files.some((f) => f.transfer_id === att.id && f.folder_id === travel.id)).toBe(true));
+    expect(await screen.findByText(`"${att.name}" 파일을 옮겼어요`)).toBeTruthy();
+    expect(screen.queryByTestId(`storage-memo-file-${att.id}`)).toBeNull();
+    expect(screen.getByTestId('storage-list').props.data).toHaveLength(1);
+
+    // it is now in the target folder
+    await fireEvent.press(screen.getByTestId('storage-up'));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${travel.id}`));
+    expect(screen.getByTestId(`storage-file-${snap(ports).files.find((f) => f.transfer_id === att.id)!.id}`)).toBeTruthy();
+  });
+
+  it('counts only what is not filed yet, hides itself when empty, and comes back when the entry is deleted', async () => {
+    const { ports } = await openStorage();
+    const [a, b] = memoAtts(ports);
+    for (const att of [a!, b!]) await act(async () => void (await ports.storage.addExisting({ transferId: att.id, name: att.name, mimeType: att.mimeType, size: 0 }, null)));
+    await waitFor(() => expect(screen.queryByTestId('storage-memo-folder')).toBeNull());
+
+    const entry = snap(ports).files.find((f) => f.transfer_id === a!.id)!;
+    await act(async () => void (await ports.storage.deleteFile(entry.id)));
+    expect(await screen.findByTestId('storage-memo-folder')).toBeTruthy();
+    expect(within(screen.getByTestId('storage-memo-folder')).getByText('1개 항목')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('storage-memo-folder'));
+    expect(screen.getByTestId(`storage-memo-file-${a!.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`storage-memo-file-${b!.id}`)).toBeNull();
+  });
+
+  it('leaves the folder when its last file is moved out', async () => {
+    const { ports } = await openStorage();
+    const [a, b] = memoAtts(ports);
+    await act(async () => void (await ports.storage.addExisting({ transferId: b!.id, name: b!.name, mimeType: b!.mimeType, size: 0 }, null)));
+    await fireEvent.press(screen.getByTestId('storage-memo-folder'));
+    await fireEvent.press(screen.getByTestId(`storage-memo-file-${a!.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-memo-move'));
+    await fireEvent.press(screen.getByTestId('storage-move-root'));
+    await waitFor(() => expect(screen.queryByTestId('storage-memo-folder')).toBeNull());
+    expect(screen.getByTestId('storage-add')).toBeTruthy();
+  });
+
   it('lists the memo attachments newest first, opens them, and offers no editing', async () => {
     const { ports } = await openStorage();
     await fireEvent.press(screen.getByTestId('storage-memo-folder'));
@@ -312,12 +372,10 @@ describe('built-in folder 메모에 올린 파일', () => {
     const list = screen.getByTestId('storage-list');
     expect(list.props.data.map((r: { key: string }) => r.key)).toEqual([`m:${memoFiles[1]!.id}`, `m:${memoFiles[0]!.id}`]);
 
-    // no add button, no menus, no storage rows
+    // no add button; the hint line explains the folder
     expect(screen.queryByTestId('storage-add')).toBeNull();
-    expect(screen.queryByTestId(`storage-memo-file-${memoFiles[0]!.id}-menu`)).toBeNull();
+    expect(screen.getByText('메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeTruthy();
     expect(screen.queryByTestId('storage-folder-menu')).toBeNull();
-    await fireEvent(screen.getByTestId(`storage-memo-file-${memoFiles[0]!.id}`), 'longPress');
-    expect(screen.queryByTestId('storage-file-menu')).toBeNull();
     expect(within(screen.getByTestId('storage-view')).queryByText('폴더는 3단계까지 만들 수 있어요')).toBeNull();
 
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${memoFiles[0]!.id}`));

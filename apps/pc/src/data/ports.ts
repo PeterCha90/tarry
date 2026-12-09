@@ -303,6 +303,11 @@ export interface StoragePort extends Store<StorageState> {
    * (null = top level). Rejects, leaving no entry behind, when the upload or the filing fails.
    */
   upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void): Promise<StorageFile>;
+  /**
+   * Files an upload that already exists (a 메모 attachment) under `folderId` without uploading again. Rejects when
+   * that transfer already has a storage entry.
+   */
+  addExisting(file: { transferId: string; name: string; mime: string | null; size: number }, folderId: string | null): Promise<StorageFile>;
   moveFile(id: string, folderId: string | null): Promise<void>;
   renameFile(id: string, name: string): Promise<void>;
   /** Removes the entry only: copies already on devices stay. */

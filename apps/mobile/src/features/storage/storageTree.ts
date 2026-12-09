@@ -56,11 +56,15 @@ export interface MemoFile {
   createdAt: string;
 }
 
-/** Every attachment of the notes conversation's messages, newest first. Files still uploading are left out. */
-export function memoAttachments(messages: readonly ChatMessage[]): MemoFile[] {
+/**
+ * Every attachment of the notes conversation's messages, newest first. Files still uploading are left out, and so
+ * are those that already have a storage entry (`stored` = the transfer ids of the storage files): moving one into
+ * a folder makes it leave this list, and deleting that entry brings it back.
+ */
+export function memoAttachments(messages: readonly ChatMessage[], stored: ReadonlySet<string> = new Set()): MemoFile[] {
   return [...messages]
     .reverse()
-    .flatMap((m) => m.attachments.filter((a) => a.transfer !== 'uploading').map((attachment) => ({ attachment, createdAt: m.createdAt })));
+    .flatMap((m) => m.attachments.filter((a) => a.transfer !== 'uploading' && !stored.has(a.id)).map((attachment) => ({ attachment, createdAt: m.createdAt })));
 }
 
 /** First 8 characters of a transfer id: the prefix of the copy's name in the received folder. */

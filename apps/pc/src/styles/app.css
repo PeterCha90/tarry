@@ -841,6 +841,13 @@ body.is-col-resizing, body.is-col-resizing * { cursor: col-resize !important; us
 button.crumb { cursor: pointer; }
 button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); }
 .crumb-current { color: var(--c-text); }
+/* drag and drop: the hovered target gets a primary ring; the dragged tile dims, nothing else moves */
+.storage-tile.is-drop-over .storage-main { border-color: var(--c-primary); background: var(--c-primary-subtle); box-shadow: 0 0 0 2px var(--c-primary); }
+.crumb-drop-over { border-radius: 8px; background: var(--c-primary-subtle); box-shadow: 0 0 0 2px var(--c-primary); }
+.crumb-drop-over .crumb { color: var(--c-text); }
+.storage-tile.is-dragging { opacity: 0.5; }
+/* WebKit: make the whole tile the drag source and keep a press from starting a text selection instead */
+.storage-tile[draggable='true'] { -webkit-user-drag: element; -webkit-user-select: none; user-select: none; }
 .storage-actions { display: flex; align-items: center; gap: 8px; }
 .storage-actions > span { display: inline-flex; }
 .storage-uploads { padding: 0 28px 8px; }

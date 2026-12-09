@@ -377,7 +377,8 @@ const en: typeof ko = {
     emptyFolderTitle: 'This folder is empty',
     emptyFolderHint: 'Tap + to add files to this folder.',
     uploading: 'Uploading',
-    memoFilesHint: 'Files from memos can only be opened here.',
+    memoFilesHint: 'These come from the Memos tab. You can move them into a folder.',
+    movedToast: 'Moved "{{name}}"',
   },
   settings: {
     title: 'Settings',
@@ -545,6 +546,7 @@ const en: typeof ko = {
     folderTooDeep: 'Folders can go 3 levels deep',
     folderNameLength: 'Folder names must be 1 to 60 characters',
     fileNameLength: 'File names must be 1 to 255 characters',
+    fileAlreadyStored: 'That file is already in storage',
     todoNotFound: "Couldn't find that todo",
     eventNotFound: "Couldn't find that event",
     deviceNotFound: "Couldn't find that device",

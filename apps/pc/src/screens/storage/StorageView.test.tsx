@@ -369,7 +369,7 @@ describe('메모에 올린 파일', () => {
     expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument();
   });
 
-  it('lists every memo attachment newest first, read-only, and is not a move target', async () => {
+  it('lists every memo attachment newest first, without rename or delete, and is not a move target', async () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const id = notesId(client);
     await client.chat.send(id, { text: '', engine: null, attachments: [new File(['1'], 'old.pdf')] });
@@ -383,8 +383,8 @@ describe('메모에 올린 파일', () => {
     const nav = screen.getByRole('navigation', { name: '폴더 경로' });
     expect(within(nav).getByText('메모에 올린 파일')).toHaveAttribute('aria-current', 'page');
     expect(fileNames()).toEqual(['new.pdf', 'old.pdf']);
-    // read-only: no menus, no toolbar actions, no empty-state upload hint
-    expect(screen.queryByRole('button', { name: /메뉴/ })).not.toBeInTheDocument();
+    // no rename/delete, no toolbar actions, no empty-state upload hint (the only menu entry point is open + move)
+    expect(screen.getAllByRole('button', { name: /메뉴/ })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: '새 폴더' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '파일 올리기' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('storage-input')).not.toBeInTheDocument();
@@ -402,5 +402,149 @@ describe('메모에 올린 파일', () => {
     await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
     expect(within(await screen.findByRole('dialog')).queryByRole('button', { name: /메모에 올린 파일/ })).not.toBeInTheDocument();
+  });
+});
+
+const DRAG = 'application/x-tarry-storage-file';
+const dt = () => ({ types: [DRAG], setData: vi.fn(), getData: vi.fn(), effectAllowed: 'uninitialized', dropEffect: 'none' });
+
+async function clientWithMemoFiles() {
+  const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+  await client.chat.send(notesId(client), { text: '', engine: null, attachments: [new File(['1'], 'old.pdf')] });
+  return client;
+}
+
+describe('메모에 올린 파일 → 폴더로 이동', () => {
+  it('offers only open and move for a memo item, and says it can be moved', async () => {
+    const client = await clientWithMemoFiles();
+    const { user } = await openStorage({ client });
+    await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    expect(screen.getByText('메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeInTheDocument();
+    await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['열기', '폴더로 이동']);
+  });
+
+  it('moving a memo item files the existing upload and it leaves the built-in folder; deleting the entry brings it back', async () => {
+    const client = await clientWithMemoFiles();
+    const addExisting = vi.spyOn(client.storage, 'addExisting');
+    const { user } = await openStorage({ client });
+    await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
+    await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: '문서' }));
+    const docs = client.storage.getSnapshot().folders.find((f) => f.name === '문서')!;
+    await waitFor(() => expect(addExisting).toHaveBeenCalledWith(expect.objectContaining({ name: 'old.pdf', size: 1, transferId: expect.any(String) }), docs.id));
+    expect(await screen.findByText('old.pdf을(를) 옮겼어요')).toBeInTheDocument();
+    // it was the only memo file, so the built-in folder is gone and we are back at the top
+    await waitFor(() => expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument());
+    const entry = client.storage.getSnapshot().files.find((f) => f.file_name === 'old.pdf')!;
+    expect(entry.folder_id).toBe(docs.id);
+    await enter(user, '문서');
+    expect(fileNames()).toContain('old.pdf');
+    // deleting the entry puts the attachment back in the built-in folder
+    await client.storage.deleteFile(entry.id);
+    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }));
+    await user.click(await screen.findByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    expect(fileNames()).toEqual(['old.pdf']);
+  });
+});
+
+describe('저장소 drag and drop', () => {
+  it('dragging a file tile onto a folder tile moves it; the dragged tile dims and the target highlights', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const moveFile = vi.spyOn(client.storage, 'moveFile');
+    await openStorage({ client });
+    const docs = client.storage.getSnapshot().folders.find((f) => f.name === '문서')!;
+    const file = tile('가계부.xlsx');
+    expect(file).toHaveAttribute('draggable', 'true');
+    fireEvent.dragStart(file, { dataTransfer: dt() });
+    expect(file).toHaveClass('is-dragging');
+    fireEvent.dragOver(folderTile('문서'), { dataTransfer: dt() });
+    expect(folderTile('문서')).toHaveClass('is-drop-over');
+    fireEvent.drop(folderTile('문서'), { dataTransfer: dt() });
+    await waitFor(() => expect(moveFile).toHaveBeenCalledWith(client.storage.getSnapshot().files.find((f) => f.file_name === '가계부.xlsx')!.id, docs.id));
+    expect(await screen.findByText('가계부.xlsx을(를) 옮겼어요')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: '가계부.xlsx 열기' })).not.toBeInTheDocument());
+  });
+
+  it('dropping on the folder the file is already in does nothing', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const moveFile = vi.spyOn(client.storage, 'moveFile');
+    const { user } = await openStorage({ client });
+    await enter(user, '문서');
+    const nav = screen.getByRole('navigation', { name: '폴더 경로' });
+    fireEvent.dragStart(tile('회의록.txt'), { dataTransfer: dt() });
+    const current = within(nav).getByText('문서').closest('li') as HTMLElement;
+    fireEvent.dragOver(current, { dataTransfer: dt() });
+    expect(current).not.toHaveClass('crumb-drop-over');
+    fireEvent.drop(current, { dataTransfer: dt() });
+    expect(moveFile).not.toHaveBeenCalled();
+    // top level in the top-level view: a file already at the top
+    await user.click(within(nav).getByRole('button', { name: '저장소' }));
+    fireEvent.dragStart(tile('가계부.xlsx'), { dataTransfer: dt() });
+    const root = within(screen.getByRole('navigation', { name: '폴더 경로' })).getByText('저장소').closest('li') as HTMLElement;
+    fireEvent.drop(root, { dataTransfer: dt() });
+    expect(moveFile).not.toHaveBeenCalled();
+  });
+
+  it('an internal drag does not show the upload overlay or upload anything', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const upload = vi.spyOn(client.storage, 'upload');
+    await openStorage({ client });
+    const pane = screen.getByRole('region', { name: '메모장' });
+    fireEvent.dragStart(tile('가계부.xlsx'), { dataTransfer: dt() });
+    fireEvent.dragEnter(pane, { dataTransfer: dt() });
+    fireEvent.dragOver(pane, { dataTransfer: dt() });
+    expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument();
+    fireEvent.drop(pane, { dataTransfer: dt() });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('dropping on a breadcrumb part moves the file to that folder, and on 저장소 to the top level', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const moveFile = vi.spyOn(client.storage, 'moveFile');
+    const { user } = await openStorage({ client });
+    await enter(user, '여행', '도쿄 2026');
+    const trips = client.storage.getSnapshot().folders.find((f) => f.name === '여행')!;
+    const nav = () => screen.getByRole('navigation', { name: '폴더 경로' });
+    const flight = client.storage.getSnapshot().files.find((f) => f.file_name === '항공권.pdf')!;
+    fireEvent.dragStart(tile('항공권.pdf'), { dataTransfer: dt() });
+    const crumb = within(nav()).getByRole('button', { name: '여행' }).closest('li') as HTMLElement;
+    fireEvent.dragOver(crumb, { dataTransfer: dt() });
+    expect(crumb).toHaveClass('crumb-drop-over');
+    fireEvent.drop(crumb, { dataTransfer: dt() });
+    await waitFor(() => expect(moveFile).toHaveBeenCalledWith(flight.id, trips.id));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '항공권.pdf 열기' })).not.toBeInTheDocument());
+    const hotel = client.storage.getSnapshot().files.find((f) => f.file_name === '숙소 사진.png')!;
+    fireEvent.dragStart(tile('숙소 사진.png'), { dataTransfer: dt() });
+    fireEvent.drop(within(nav()).getByRole('button', { name: '저장소' }).closest('li') as HTMLElement, { dataTransfer: dt() });
+    await waitFor(() => expect(moveFile).toHaveBeenCalledWith(hotel.id, null));
+  });
+
+  it('a memo item dropped on a folder (or the 저장소 crumb) files the existing upload; the built-in folder is no drop target', async () => {
+    const client = await clientWithMemoFiles();
+    const addExisting = vi.spyOn(client.storage, 'addExisting');
+    const { user } = await openStorage({ client });
+    // the built-in tile itself never highlights nor accepts a drop
+    fireEvent.dragStart(tile('계약서 초안.pdf'), { dataTransfer: dt() });
+    fireEvent.dragOver(folderTile('메모에 올린 파일'), { dataTransfer: dt() });
+    expect(folderTile('메모에 올린 파일')).not.toHaveClass('is-drop-over');
+    fireEvent.drop(folderTile('메모에 올린 파일'), { dataTransfer: dt() });
+    expect(addExisting).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    fireEvent.dragStart(tile('old.pdf'), { dataTransfer: dt() });
+    fireEvent.drop(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }).closest('li') as HTMLElement, { dataTransfer: dt() });
+    await waitFor(() => expect(addExisting).toHaveBeenCalledWith(expect.objectContaining({ name: 'old.pdf' }), null));
+    expect(await screen.findByText('old.pdf을(를) 옮겼어요')).toBeInTheDocument();
+  });
+
+  it('a failed drop shows a danger toast', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    vi.spyOn(client.storage, 'moveFile').mockRejectedValueOnce(new Error('nope'));
+    await openStorage({ client });
+    fireEvent.dragStart(tile('가계부.xlsx'), { dataTransfer: dt() });
+    fireEvent.drop(folderTile('문서'), { dataTransfer: dt() });
+    expect(await screen.findByText('nope')).toBeInTheDocument();
   });
 });
