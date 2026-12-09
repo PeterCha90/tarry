@@ -16,6 +16,8 @@ export const WATCHED_TABLES = [
   'todo_categories',
   'bookmarks',
   'bookmark_categories',
+  'storage_folders',
+  'storage_files',
   'calendar_events',
   'file_transfers',
 ] as const;
