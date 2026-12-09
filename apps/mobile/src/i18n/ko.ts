@@ -148,6 +148,8 @@ const ko = {
     fileExpired: '파일 만료됨',
     uploading: '보내는 중...',
     longPressEdit: '길게 눌러 수정',
+    reply: '댓글',
+    copy: '복사',
     replyAction: '이 답변에 댓글 달기',
     replyActionMine: '내 메시지에 댓글 달기',
     replyingTo: '{{name}}에게 댓글 다는 중',

@@ -15,7 +15,8 @@ describe('editing own messages', () => {
   it('edits a chat message, shows 수정됨 and keeps the agent reply', async () => {
     await renderScreen(<ChatTab />);
     const bubble = await sendAndOpenMenu('금요일까지 보고서 쓰기');
-    await screen.findByTestId('work-steps-toggle');
+    // the reply is finished once it has its copy button (the greeting has the other one)
+    await waitFor(() => expect(screen.getAllByTestId('copy-button').length).toBeGreaterThanOrEqual(2));
     const agentBefore = screen.getAllByTestId('bubble-agent').length;
     expect(bubble.props.accessibilityHint).toBe('길게 눌러 수정');
     expect(screen.queryByText('수정됨')).toBeNull();

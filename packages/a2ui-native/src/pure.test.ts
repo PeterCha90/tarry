@@ -15,7 +15,7 @@ import {
   toLocalIso,
 } from './format.js';
 import { dueTone, eventTimeLabel, eventsOnDay, filterBookmarks, filterTodos, overlaps, sortTodos } from './logic.js';
-import { parseInline, parseMarkdown } from './markdown.js';
+import { inlinePlainText, markdownPreview, parseInline, parseMarkdown } from './markdown.js';
 import { bookmark, event, todo } from './test-utils/harness.js';
 
 describe('markdown', () => {
@@ -224,5 +224,21 @@ describe('bookmark and event logic', () => {
     expect(overlaps(a, inside)).toBe(true);
     expect(eventTimeLabel(a)).toBe('오전 10:00 – 오전 11:00');
     expect(eventTimeLabel({ ...a, all_day: true })).toBe('하루 종일');
+  });
+});
+
+describe('markdownPreview', () => {
+  it('joins blocks into one run and keeps emphasis, without the marks', () => {
+    const nodes = markdownPreview('## 이번 주\n\n할 일을 **정리**했어요.\n마감 순서예요.\n\n- 보고서 `초안`\n- [회의 자료](https://example.com)\n\n1. 첫째\n\n---\n\n```ts\nlet a = 1;\n```');
+    expect(inlinePlainText(nodes)).toBe('이번 주 할 일을 정리했어요. 마감 순서예요. • 보고서 초안 • 회의 자료 1. 첫째 let a = 1;');
+    expect(nodes[0]).toEqual({ t: 'bold', children: [{ t: 'text', text: '이번 주' }] });
+    expect(nodes).toContainEqual({ t: 'bold', children: [{ t: 'text', text: '정리' }] });
+    expect(nodes).toContainEqual({ t: 'code', text: '초안' });
+    // nothing in a preview can be pressed: links are only their text
+    expect(JSON.stringify(nodes)).not.toContain('"link"');
+  });
+  it('gives plain text back as one text node and nothing for empty text', () => {
+    expect(markdownPreview('그냥 한 줄')).toEqual([{ t: 'text', text: '그냥 한 줄' }]);
+    expect(markdownPreview('  \n ')).toEqual([]);
   });
 });

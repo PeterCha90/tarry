@@ -150,6 +150,8 @@ const en: typeof ko = {
     fileExpired: 'File expired',
     uploading: 'Sending...',
     longPressEdit: 'Long press to edit',
+    reply: 'Reply',
+    copy: 'Copy',
     replyAction: 'Reply to this answer',
     replyActionMine: 'Reply to my message',
     replyingTo: 'Replying to {{name}}',

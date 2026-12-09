@@ -3,6 +3,7 @@ import { FlatList } from 'react-native';
 import ChatTab from '@/app/(tabs)/index';
 import type { ChatMessage } from '@/data/ports';
 import { setActiveConversation } from '@/state/app';
+import { setReplyTarget } from '@/features/chat/drafts';
 import { renderScreen } from '@/test/utils';
 
 /** The mock's message stores are mutable; the port type only exposes reading. */
@@ -123,5 +124,29 @@ describe('comments (댓글) on the user\'s own bubble', () => {
     expect(within(quote).getByText('나')).toBeTruthy();
     expect(within(quote).getByText('토요일에 선물 사기')).toBeTruthy();
     expect(screen.queryByTestId('reply-banner')).toBeNull();
+  });
+});
+
+describe('Markdown in a comment', () => {
+  it('is drawn in the banner and in the quote, not shown as marks', async () => {
+    const { ports } = await renderScreen(<ChatTab />);
+    const chatId = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!.id;
+    await screen.findByTestId('composer-input');
+    await act(async () => {
+      mutable(ports.chat.messages(chatId)).update((l) => [...l, { ...l[0]!, id: 'md-1', content: '## 이번 주\n\n할 일을 **정리**했어요.\n\n- 보고서 `초안`' } as ChatMessage]);
+      setReplyTarget(chatId, 'md-1');
+    });
+    const banner = await screen.findByTestId('reply-banner');
+    // the emphasised word is its own run of text; no heading, bold or code marks are left
+    expect(within(banner).getByText('정리')).toBeTruthy();
+    expect(within(banner).getByText('초안')).toBeTruthy();
+    expect(within(banner).queryByText(/##|\*\*|`/)).toBeNull();
+
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '첫째 거 미뤄줘');
+    await fireEvent.press(screen.getByTestId('send-button'));
+    const quote = await screen.findByTestId('reply-quote');
+    expect(within(quote).getByText('정리')).toBeTruthy();
+    expect(within(quote).queryByText(/##|\*\*|`/)).toBeNull();
+    expect(quote.props.accessibilityLabel).toBe('태리: 이번 주 할 일을 정리했어요. • 보고서 초안');
   });
 });

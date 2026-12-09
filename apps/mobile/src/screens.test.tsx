@@ -95,18 +95,17 @@ describe('chat', () => {
     expect(screen.getByTestId('composer-input')).toBeTruthy();
   });
 
-  it('sends a message and renders the streamed agent reply with a collapsed work-steps accordion', async () => {
+  it('sends a message and renders the streamed agent reply, without a list of what the agent did', async () => {
     await renderScreen(<ChatTab />);
     await fireEvent.changeText(screen.getByTestId('composer-input'), '금요일까지 보고서 쓰기');
     await fireEvent.press(screen.getByTestId('send-button'));
     expect(await screen.findAllByTestId('bubble-user')).toHaveLength(1);
-    const toggle = await screen.findByTestId('work-steps-toggle');
+    // the copy button comes when the answer is finished: the greeting's and the new reply's
+    await waitFor(() => expect(screen.getAllByTestId('copy-button').length).toBeGreaterThanOrEqual(2));
+    expect(screen.getAllByTestId('bubble-agent').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByTestId('work-steps-toggle')).toBeNull();
     expect(screen.queryByTestId('tool-chip')).toBeNull();
     expect(screen.queryByText(/할 일 만들기/)).toBeNull();
-    expect(toggle.props.accessibilityState).toEqual({ expanded: false });
-    await fireEvent.press(toggle);
-    expect(await screen.findByText(/할 일 만들기/)).toBeTruthy();
-    expect(screen.getAllByTestId('bubble-agent').length).toBeGreaterThanOrEqual(2);
   });
 
   it('shows the offline banner and marks queued messages, then clears when the PC returns', async () => {

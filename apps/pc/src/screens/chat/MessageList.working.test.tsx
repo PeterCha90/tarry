@@ -25,8 +25,10 @@ describe('a reply that is still being worked on', () => {
     expect(container.querySelector('.bubble .typing')).not.toBeNull();
   });
 
-  it('still lists the steps under the finished answer', () => {
-    setup(reply({ status: 'complete', content: '끝났어요.', toolCalls: [step('done')] }));
-    expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
+  it('does not list the steps under the finished answer', () => {
+    const { container } = setup(reply({ status: 'complete', content: '끝났어요.', toolCalls: [step('done')] }));
+    expect(screen.getByText('끝났어요.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { expanded: false })).toBeNull();
+    expect(container.querySelector('.work-steps')).toBeNull();
   });
 });
