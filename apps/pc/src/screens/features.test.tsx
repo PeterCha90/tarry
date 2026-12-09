@@ -10,15 +10,10 @@ describe('chat', () => {
     expect(await screen.findByTestId('a2ui-surface-slot')).toHaveTextContent('demo-todo-summary');
 
     await user.type(screen.getByLabelText('메시지 입력'), '금요일까지 보고서 쓰기 할 일 추가해줘{Enter}');
-    // work steps are tucked into a collapsed accordion under the answer
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).length).toBeGreaterThan(1));
-    const toggle = screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).at(-1)!;
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText(/할 일 '.*' 추가/)).not.toBeInTheDocument();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(await screen.findByText(/할 일 '.*' 추가/)).toBeInTheDocument();
     expect(await screen.findByText(/할 일을 추가했어요/)).toBeInTheDocument();
+    // what the agent did along the way is not listed under the answer
+    expect(screen.queryByRole('button', { name: /작업 내역/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/할 일 '.*' 추가/)).not.toBeInTheDocument();
   });
 
   it('Enter during Korean IME composition does not send; Shift+Enter keeps a newline', async () => {

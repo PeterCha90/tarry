@@ -229,3 +229,40 @@ export function parseMarkdown(src: string): Block[] {
   flushAll();
   return blocks;
 }
+
+/** Links become their text; runs of white space (line breaks too) become one space. */
+function previewInlines(nodes: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const n of nodes) {
+    if (n.t === 'text' || n.t === 'code') out.push({ t: n.t, text: n.text.replace(/\s+/g, ' ') });
+    else if (n.t === 'link') out.push(...previewInlines(n.children));
+    else out.push({ t: n.t, children: previewInlines(n.children) });
+  }
+  return out;
+}
+
+/**
+ * A whole Markdown text as one run of inline nodes, for a one- or two-line preview (the quote of a bubble).
+ * Blocks are joined with a space, a heading is bold, a list item gets its bullet or number, links become their
+ * text and nothing is pressable. Rules are dropped.
+ */
+export function markdownPreview(src: string): Inline[] {
+  const out: Inline[] = [];
+  const add = (nodes: Inline[]) => {
+    if (nodes.length === 0) return;
+    if (out.length) out.push({ t: 'text', text: ' ' });
+    out.push(...nodes);
+  };
+  for (const b of parseMarkdown(src)) {
+    if (b.t === 'heading') add([{ t: 'bold', children: previewInlines(b.inlines) }]);
+    else if (b.t === 'paragraph' || b.t === 'quote') add(previewInlines(b.inlines));
+    else if (b.t === 'code') add(b.text.trim() ? [{ t: 'code', text: b.text.trim().replace(/\s+/g, ' ') }] : []);
+    else if (b.t === 'list') for (const it of b.items) add([{ t: 'text', text: it.ordered ? `${it.index}. ` : '• ' }, ...previewInlines(it.inlines)]);
+  }
+  return mergeText(out);
+}
+
+/** The text of inline nodes with no marks at all (for a screen reader label, or a plain cut). */
+export function inlinePlainText(nodes: Inline[]): string {
+  return nodes.map((n) => (n.t === 'text' || n.t === 'code' ? n.text : inlinePlainText(n.children))).join('');
+}

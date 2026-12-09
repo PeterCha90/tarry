@@ -39,6 +39,20 @@ const MD_DISALLOWED = ['img', 'iframe', 'script', 'style', 'object', 'embed'];
  * http(s) links only. Bold directly followed by a Korean particle ("**80%**로") is bold too (remarkLooseStrong). `onOpenUrl` opens links outside a surface (e.g. the desktop shell's browser);
  * inside a surface links go through the surface's `open.url` action instead.
  */
+const MD_INLINE = ['strong', 'em', 'del', 'code'];
+
+/**
+ * A Markdown text as running text for a one- or two-line preview (the quote of a bubble): emphasis and code are
+ * drawn, every block is unwrapped into the line, links are only their text. It renders no element of its own.
+ */
+export function MarkdownInline({ content }: { content: string }) {
+  return (
+    <Markdown remarkPlugins={[remarkGfm, remarkLooseStrong]} allowedElements={MD_INLINE} unwrapDisallowed>
+      {content}
+    </Markdown>
+  );
+}
+
 export function MarkdownText({ content, onOpenUrl, theme, language }: { content: string; onOpenUrl?: (url: string) => void; theme?: ThemeSetting; language?: Language }) {
   const ctxLang = useLanguage();
   const tx = dictionaries[language ?? ctxLang];

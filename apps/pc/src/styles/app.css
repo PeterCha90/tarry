@@ -182,13 +182,11 @@
 .bubble-edit-btn { opacity: 0; transition: opacity 0.12s; flex: none; }
 .bubble-row:hover .bubble-edit-btn, .bubble-edit-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .bubble-edit-btn { opacity: 1; } }
-/* copy an answer: the agent bubble's own top line, button at the right */
-.bubble-actions { display: flex; justify-content: flex-end; gap: 2px; height: 22px; margin: -4px -8px 2px 0; }
-.bubble-copy-btn.icon-btn { width: 24px; height: 22px; border-radius: 6px; opacity: 0.55; transition: opacity 0.12s, background var(--motion-fast, 120ms), color var(--motion-fast, 120ms); }
-.msg-agent:hover .bubble-copy-btn:not(:disabled), .bubble-copy-btn:focus-visible, .bubble-copy-btn.is-copied { opacity: 1; }
-.bubble-copy-btn.icon-btn:disabled { opacity: 0.3; }
-.bubble-copy-btn.is-copied { color: var(--tone-success-fg); }
-@media (hover: none) { .bubble-copy-btn.icon-btn:not(:disabled) { opacity: 1; } }
+/* under a bubble: the time, then small text actions (copy an answer) */
+.msg-foot { display: flex; align-items: center; gap: 8px; }
+.msg-action { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--c-text-muted); font: inherit; font-size: 11px; line-height: inherit; cursor: pointer; transition: color var(--motion-fast, 120ms); }
+.msg-action:hover, .msg-action:focus-visible { color: var(--c-text); }
+.msg-action.is-copied { color: var(--tone-success-fg); }
 .bubble.bubble-edit { background: var(--c-surface); color: var(--c-text); border: 1.5px solid var(--c-primary); border-bottom-right-radius: 6px; padding: 8px 10px 8px 14px; max-width: 100%; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-sm); white-space: normal; }
 .bubble-edit-input { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 23px; padding: 0; max-height: 40vh; overflow-y: auto; }
 .bubble-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
@@ -206,16 +204,6 @@
 .typing i:nth-child(2) { animation-delay: 0.15s; }
 .typing i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
-.work-steps { align-self: flex-start; max-width: 100%; display: flex; flex-direction: column; gap: 4px; }
-.work-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 2px 6px 2px 2px; border: 0; background: none; border-radius: 8px; font: inherit; font-size: 12px; color: var(--c-text-muted); cursor: pointer; }
-.work-toggle:hover { color: var(--c-text); }
-.work-toggle:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
-.work-chevron { transition: transform 160ms ease; }
-.work-steps[data-open] .work-chevron { transform: rotate(90deg); }
-.work-list { list-style: none; margin: 0 0 0 8px; padding: 2px 0 0 8px; display: flex; flex-direction: column; gap: 2px; border-left: 2px solid var(--c-border); }
-.work-step { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--c-text-muted); }
-.work-step svg, .work-step .spinner { flex: none; }
-.work-step-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .work-error { color: var(--tone-danger-fg); }
 /* the bubble a comment points at: a small quote above my words, clamped to two lines */
 .reply-quote { display: flex; flex-direction: column; gap: 1px; max-width: 100%; min-width: 0; padding: 4px 10px; border-left: 3px solid var(--c-primary); border-radius: 6px; background: var(--c-surface-sunken); color: var(--c-text-muted); font: inherit; font-size: 12px; line-height: 17px; text-align: left; }
@@ -224,6 +212,7 @@
 .reply-quote-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .reply-quote-label { font-weight: 600; color: var(--c-text); }
 .reply-quote-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.reply-quote-text code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.95em; }
 .attach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--c-surface-sunken); border: 1px solid var(--c-border); font-size: 12px; }
 .attach-chip-btn { font: inherit; font-size: 12px; color: inherit; cursor: pointer; }

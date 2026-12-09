@@ -27,21 +27,19 @@ describe('copy an answer', () => {
     vi.restoreAllMocks();
   });
 
-  it('a finished answer has the button on its top line; a streaming answer has it switched off, the user bubble has none', () => {
+  it('a finished answer has the button next to its time; the user bubble and a streaming answer do not', () => {
     const { container } = setup([
       msg('a1', 'agent', ANSWER),
       msg('u1', 'user', '고마워'),
       msg('a2', 'agent', '쓰는 중', { status: 'streaming' }),
     ]);
     const buttons = screen.getAllByRole('button', { name: '답변 복사' });
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0]).toBeEnabled();
-    expect(buttons[1]).toBeDisabled();
-    expect(container.querySelector('.msg-user .bubble-copy-btn')).toBeNull();
-    // inside the bubble, as the first thing in it
-    const first = container.querySelector('.bubble-agent')!.firstElementChild!;
-    expect(first.className).toBe('bubble-actions');
-    expect(first.querySelector('.bubble-copy-btn')).not.toBeNull();
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.textContent).toBe('복사');
+    expect(container.querySelector('.msg-user .msg-action')).toBeNull();
+    // under the bubble, after the time: not inside the bubble
+    expect(container.querySelector('.bubble .msg-action')).toBeNull();
+    expect(container.querySelector('.msg-foot > .msg-time + .msg-action')).not.toBeNull();
   });
 
   it('copies the text as the agent wrote it, shows a check, then goes back', async () => {

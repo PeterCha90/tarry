@@ -5,11 +5,10 @@ import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
 import { Button, ConfirmDialog, IconButton, errMessage, useToast } from '../../components/ui';
 import { OverlayScrollbar } from '../../components/OverlayScrollbar';
-import type { AttachmentRef, ChatMessage, ToolCallSummary } from '../../data/ports';
+import type { AttachmentRef, ChatMessage } from '../../data/ports';
 import { isThumbImage, resetAttachmentCache, useAttachmentDownload, useLocalEntry } from '../../lib/attachmentLocal';
-import { toolStepsView } from '../../lib/toolSteps';
 import { formatBytes, formatTime } from '../../lib/format';
-import { MarkdownText } from '@tarry/a2ui-react';
+import { MarkdownInline, MarkdownText } from '@tarry/a2ui-react';
 import { useNative } from '../../data/provider';
 import { t as tr } from '../../i18n';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -31,39 +30,6 @@ function observeRect(instance: Virtualizer<HTMLDivElement, Element>, cb: (r: { w
   const ro = new ResizeObserver(read);
   ro.observe(el);
   return () => ro.disconnect();
-}
-
-function stepIcon(c: ToolCallSummary) {
-  if (c.status === 'running') return <span className="spinner" style={{ width: 11, height: 11 }} />;
-  return <Icon name={c.status === 'error' ? 'alert' : 'wrench'} size={12} />;
-}
-
-/**
- * Collapsed list of everything the agent did, under the final message.
- * While the agent is still working nothing is drawn here: the floating avatar's status pill says what it is doing.
- */
-function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]; label: string; defaultOpen: boolean; id: string }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(defaultOpen);
-  const panel = `steps-${id}`;
-  return (
-    <div className="work-steps" data-open={open ? '' : undefined}>
-      <button type="button" className="work-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}>
-        <Icon name="chevron-right" size={13} className="work-chevron" />
-        <span>{label}</span>
-      </button>
-      {open && (
-        <ul id={panel} className="work-list" aria-label={t('chat.workLog')}>
-          {calls.map((c) => (
-            <li key={c.id} className={`work-step work-${c.status}`} title={c.summary}>
-              {stepIcon(c)}
-              <span className="work-step-text">{c.summary}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 }
 
 /** The bubble turned into a small editor: Enter saves, Shift+Enter newline, Esc cancels. */
@@ -222,7 +188,7 @@ function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: 
 /** What a comment quotes: the original's label and a short plain-text excerpt (null excerpt = not loaded here). */
 type Quote = { label: string; text: string | null };
 
-const QUOTE_CHARS = 160;
+const QUOTE_CHARS = 400;
 
 /** Compact quote of the bubble a user message comments on; a button that jumps to it when it is in the list. */
 function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | undefined }) {
@@ -230,7 +196,7 @@ function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | un
   const body = (
     <>
       <span className="reply-quote-label">{quote.label}</span>
-      {quote.text !== null && <span className="reply-quote-text">{quote.text}</span>}
+      {quote.text !== null && <span className="reply-quote-text"><MarkdownInline content={quote.text} /></span>}
     </>
   );
   if (!onJump) return <div className="reply-quote">{body}</div>;
@@ -244,8 +210,8 @@ function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | un
 /** How long the check stays after a copy. */
 const COPIED_MS = 1500;
 
-/** Copies an answer's text (the Markdown as the agent wrote it); it sits on the bubble's own top line, at the right. */
-function CopyAnswerButton({ text, disabled }: { text: string; disabled?: boolean }) {
+/** Copies an answer's text (the Markdown as the agent wrote it); a small text button next to the time under the bubble. */
+function CopyAnswerButton({ text }: { text: string }) {
   const { t } = useTranslation();
   const toast = useToast();
   const [copied, setCopied] = useState(false);
@@ -262,15 +228,12 @@ function CopyAnswerButton({ text, disabled }: { text: string; disabled?: boolean
       toast.show(t('chat.copyFailed'), 'danger');
     }
   };
+  const label = copied ? t('chat.copied') : t('chat.copyAnswer');
   return (
-    <IconButton
-      icon={copied ? 'check' : 'copy'}
-      size={14}
-      className={`bubble-copy-btn${copied ? ' is-copied' : ''}`}
-      label={copied ? t('chat.copied') : t('chat.copyAnswer')}
-      disabled={disabled}
-      onClick={() => void copy()}
-    />
+    <button type="button" className={`msg-action${copied ? ' is-copied' : ''}`} aria-label={label} title={label} onClick={() => void copy()}>
+      <Icon name={copied ? 'check' : 'copy'} size={12} />
+      {copied ? t('chat.copied') : t('common.copy')}
+    </button>
   );
 }
 
@@ -280,7 +243,6 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
   const streaming = m.status === 'streaming';
   const native = useNative();
   const { theme } = useTheme();
-  const steps = isUser ? null : toolStepsView(m);
   const [editing, setEditing] = useState(false);
   const [editWidth, setEditWidth] = useState(280);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -335,12 +297,6 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
             />
           )}
           <div ref={bubbleRef} className={`bubble ${isUser ? 'bubble-user' : 'bubble-agent'}${streaming ? ' bubble-streaming' : ''}`}>
-            {/* the line is there while the answer is still being written (button off), so nothing jumps when it ends */}
-            {!isUser && m.content.trim() && (
-              <div className="bubble-actions">
-                <CopyAnswerButton text={m.content} disabled={streaming} />
-              </div>
-            )}
             {m.content
               ? isUser
                 ? m.content
@@ -352,17 +308,19 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
           </div>
           </div>
         )}
-        {steps?.mode === 'accordion' && <WorkSteps calls={m.toolCalls} label={steps.label} defaultOpen={steps.defaultOpen} id={m.id} />}
         {!isUser && files}
         {m.surface_ids.map((sid) => (
           <A2uiSurfaceSlot key={sid} surfaceId={sid} messageId={m.id} store={m.surfaces ?? null} conversationId={m.conversation_id} />
         ))}
         {m.status === 'error' && <p className="field-error">{m.error || t('chat.responseFailed')}</p>}
         {isUser && m.delivery === 'failed' && <p className="field-error">{t('chat.deliveryFailed')}{m.error ? `: ${m.error}` : ''}</p>}
-        <span className="msg-time muted">
-          {formatTime(new Date(m.created_at))}
-          {isUser && m.edited_at && <span className="msg-edited"> · {t('chat.edited')}</span>}
-        </span>
+        <div className="msg-foot">
+          <span className="msg-time muted">
+            {formatTime(new Date(m.created_at))}
+            {isUser && m.edited_at && <span className="msg-edited"> · {t('chat.edited')}</span>}
+          </span>
+          {!isUser && !streaming && m.content.trim() && <CopyAnswerButton text={m.content} />}
+        </div>
       </div>
     </div>
   );
@@ -389,7 +347,8 @@ export function MessageList({ messages, agentName, target = null, onTargetHandle
     if (m.role !== 'user' || !m.replyToId) return null;
     const orig = messages[indexById.get(m.replyToId) ?? -1];
     if (!orig) return { label: t('chat.replyOriginal'), text: null };
-    const plain = orig.content.replace(/\s+/g, ' ').trim();
+    // the Markdown as written: the quote draws it as running text, and its two-line clamp does the visible cut
+    const plain = orig.content.trim();
     return { label: orig.role === 'agent' ? agentName : orig.role === 'user' ? t('chat.replyMe') : t('chat.replyOriginal'), text: plain.length > QUOTE_CHARS ? `${plain.slice(0, QUOTE_CHARS)}…` : plain };
   };
   const stick = useRef(true);

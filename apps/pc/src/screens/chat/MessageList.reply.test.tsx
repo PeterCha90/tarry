@@ -28,11 +28,25 @@ describe('comment on a bubble', () => {
     const quote = container.querySelector('.reply-quote')!;
     expect(quote).not.toBeNull();
     expect(quote.textContent).toContain('태리');
-    expect(quote.textContent).toContain('내일 오후 3시에 치과 예약이 있어요.');
+    expect(quote.textContent!.replace(/\s+/g, ' ')).toContain('내일 오후 3시에 치과 예약이 있어요.');
     const userMsg = container.querySelector('.msg-user')!;
     expect(userMsg.querySelector('.reply-quote')).not.toBeNull();
     // the quote comes before the user's own bubble
     expect(quote.compareDocumentPosition(userMsg.querySelector('.bubble-user')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('draws the Markdown of the quoted bubble instead of showing its marks', () => {
+    const { container } = setup([
+      msg('a1', 'agent', '## 이번 주\n\n할 일을 **정리**했어요.\n\n- 보고서 `초안`\n- [회의 자료](https://example.com)'),
+      msg('u1', 'user', '둘째 거 미뤄줘', { replyToId: 'a1' }),
+    ]);
+    const text = container.querySelector('.reply-quote-text')!;
+    expect(text.textContent).not.toMatch(/[#*`\]]|https:/);
+    expect(text.textContent!.replace(/\s+/g, ' ')).toContain('이번 주 할 일을 정리했어요. 보고서 초안 회의 자료');
+    expect(text.querySelector('strong')!.textContent).toBe('정리');
+    expect(text.querySelector('code')!.textContent).toBe('초안');
+    // one running line: no block elements, nothing to click inside the quote
+    expect(text.querySelector('p, ul, li, h2, a')).toBeNull();
   });
 
   it('shows a neutral label when the original is not loaded, and no quote for a normal message', () => {

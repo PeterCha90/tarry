@@ -1,9 +1,9 @@
 import { memo, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
-import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports';
+import type { ChatAttachment, ChatMessage } from '@/data/ports';
 import { AppText, Icon } from '@/ui/primitives';
 import { formatBytes } from '@/native/filePicker';
 import { attachmentIcon, useOpenAttachment } from '@/native/openAttachment';
@@ -12,8 +12,8 @@ import { copyText } from '@/native/clipboard';
 import { haptic } from '@/native/haptics';
 import { useToast } from '@/ui/Toast';
 import { formatTime } from '@/lib/format';
-import { describeWorkSteps } from '@/lib/workSteps';
-import { MarkdownText } from '@tarry/a2ui-native';
+import { inlinePlainText, markdownPreview, MarkdownText } from '@tarry/a2ui-native';
+import { MarkdownPreview } from '@/ui/MarkdownPreview';
 import { SurfaceSlot } from './SurfaceSlot';
 import { PictureThumb } from './PictureThumb';
 import { canDeleteAttachment, canEditMessage, canReplyTo } from './MessageActions';
@@ -41,49 +41,6 @@ export function TypingDots() {
         <Dot key={i} index={i} />
       ))}
     </View>
-  );
-}
-
-function StepDot({ status }: { status: ToolCallSummary['status'] }) {
-  const t = useTheme();
-  if (status === 'running') return <ActivityIndicator size="small" color={t.tones.info.solid} style={{ transform: [{ scale: 0.6 }], width: 12, height: 12 }} />;
-  const color = status === 'error' ? t.tones.danger.solid : t.colors.textMuted;
-  return <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color, marginHorizontal: 2.5 }} />;
-}
-
-/** Collapsed row under the final answer; expands to one line per step */
-export function WorkStepsAccordion({ calls, label, errors, defaultOpen }: { calls: ToolCallSummary[]; label: string; errors: number; defaultOpen: boolean }) {
-  const t = useTheme();
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <Animated.View layout={LinearTransition.duration(180)} style={{ marginTop: 6, alignSelf: 'stretch' }}>
-      <Pressable
-        testID="work-steps-toggle"
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((v) => !v)}
-        hitSlop={6}
-        style={styles.workToggle}
-      >
-        <AppText variant="caption" tone={errors > 0 ? 'danger' : 'muted'} weight="semibold">
-          {label}
-        </AppText>
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={13} color={t.colors.textMuted} />
-      </Pressable>
-      {open ? (
-        <Animated.View testID="work-steps-list" entering={FadeInDown.duration(160)} exiting={FadeOut.duration(120)} style={styles.workList}>
-          {calls.map((c) => (
-            <View key={c.id} testID="work-step" style={styles.workStep}>
-              <StepDot status={c.status} />
-              <AppText variant="caption" tone={c.status === 'error' ? 'danger' : 'muted'} numberOfLines={1} style={{ flexShrink: 1 }}>
-                {c.label}
-              </AppText>
-            </View>
-          ))}
-        </Animated.View>
-      ) : null}
-    </Animated.View>
   );
 }
 
@@ -155,7 +112,8 @@ function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachm
 function ReplyQuote({ original, agentName, onPress }: { original: ChatMessage | undefined; agentName: string; onPress?: () => void }) {
   const t = useTheme();
   const tr = useTr();
-  const text = original?.content.trim().replace(/\s+/g, ' ');
+  // for the screen reader: the words without the Markdown marks
+  const text = original ? inlinePlainText(markdownPreview(original.content)).trim() : '';
   // the quoted bubble may be the user's own
   const who = original?.role === 'user' ? tr('chat.replyMe') : agentName;
   return (
@@ -171,11 +129,7 @@ function ReplyQuote({ original, agentName, onPress }: { original: ChatMessage | 
       <AppText variant="caption" weight="semibold" numberOfLines={1} style={{ color: t.colors.primaryText }}>
         {original ? who : tr('chat.replyOriginal')}
       </AppText>
-      {text ? (
-        <AppText variant="caption" numberOfLines={2} style={{ color: t.colors.primaryText, opacity: 0.85 }}>
-          {text}
-        </AppText>
-      ) : null}
+      {original && text ? <MarkdownPreview content={original.content} variant="caption" numberOfLines={2} style={{ color: t.colors.primaryText, opacity: 0.85 }} /> : null}
     </Pressable>
   );
 }
@@ -183,10 +137,7 @@ function ReplyQuote({ original, agentName, onPress }: { original: ChatMessage | 
 /** How long the check stays after a copy. */
 const COPIED_MS = 1500;
 
-/**
- * Copies an answer's text (the Markdown as the agent wrote it). It sits with the comment button on the bubble's
- * own top line (see `styles.actions`).
- */
+/** Copies an answer's text (the Markdown as the agent wrote it). It sits next to the comment button under the bubble. */
 function CopyButton({ text }: { text: string }) {
   const t = useTheme();
   const tr = useTr();
@@ -205,16 +156,20 @@ function CopyButton({ text }: { text: string }) {
       toast.show({ message: tr('chat.copyFailed'), tone: 'danger' });
     }
   };
+  const color = copied ? t.tones.success.solid : t.colors.textMuted;
   return (
     <Pressable
       testID="copy-button"
       accessibilityRole="button"
       accessibilityLabel={copied ? tr('chat.copied') : tr('chat.copyAnswer')}
       onPress={() => void onPress()}
-      hitSlop={{ top: 8, bottom: 6, right: 10 }}
-      style={({ pressed }) => [styles.action, { opacity: pressed ? 0.5 : 1 }]}
+      hitSlop={{ top: 14, bottom: 14, left: 4, right: 10 }}
+      style={({ pressed }) => [styles.metaItem, { opacity: pressed ? 0.5 : 1 }]}
     >
-      <Icon name={copied ? 'checkmark' : 'copy-outline'} size={15} color={copied ? t.tones.success.solid : t.colors.textMuted} />
+      <Icon name={copied ? 'checkmark' : 'copy-outline'} size={12} color={color} />
+      <AppText variant="caption" style={{ color }}>
+        {copied ? tr('chat.copied') : tr('chat.copy')}
+      </AppText>
     </Pressable>
   );
 }
@@ -268,7 +223,6 @@ export const MessageBubble = memo(function MessageBubble({
   const tr = useTr();
   const mine = message.role === 'user';
   const streaming = message.status === 'streaming';
-  const steps = mine ? null : describeWorkSteps(message);
   const failed = message.status === 'error' || message.delivery === 'failed';
   const editable = onEdit !== undefined && canEditMessage(message);
   // files with no text: no orange bubble, the file cards stand on their own
@@ -295,13 +249,7 @@ export const MessageBubble = memo(function MessageBubble({
         }
       : null;
   const quoted = mine && message.replyToId ? message.replyToId : null;
-  const hasText = message.content.trim().length > 0;
-  const copyable = !mine && !streaming && hasText;
-  // The top line of the bubble holds the comment and copy buttons. Its place is kept from the first word on (dimmed,
-  // not pressable, while the answer is being written or the message is not stored yet), so nothing jumps afterwards.
-  const replySlot = onReply !== undefined && hasText && message.status !== 'error' && message.delivery !== 'failed';
-  const copySlot = !mine && hasText;
-  const actionColor = mine ? t.colors.primaryText : t.colors.textMuted;
+  const copyable = !mine && !streaming && message.content.trim().length > 0;
 
   return (
     <Animated.View entering={FadeInDown.duration(220)} style={[styles.row, mine ? styles.rowMine : styles.rowAgent]}>
@@ -334,33 +282,6 @@ export const MessageBubble = memo(function MessageBubble({
               },
             ]}
           >
-            {replySlot || copySlot ? (
-              <View style={styles.actions}>
-                {!replySlot ? null : replyable ? (
-                  <Pressable
-                    testID={mine ? 'reply-button-mine' : 'reply-button'}
-                    accessibilityRole="button"
-                    accessibilityLabel={mine ? tr('chat.replyActionMine') : tr('chat.replyAction')}
-                    onPress={() => onReply(message)}
-                    hitSlop={{ top: 8, bottom: 6, left: 8, ...(copySlot ? {} : { right: 10 }) }}
-                    style={({ pressed }) => [styles.action, { opacity: pressed ? 0.5 : mine ? 0.9 : 1 }]}
-                  >
-                    <Icon name="chatbubble-outline" size={15} color={actionColor} />
-                  </Pressable>
-                ) : (
-                  <View style={[styles.action, styles.actionOff]}>
-                    <Icon name="chatbubble-outline" size={15} color={actionColor} />
-                  </View>
-                )}
-                {!copySlot ? null : copyable ? (
-                  <CopyButton text={message.content} />
-                ) : (
-                  <View style={[styles.action, styles.actionOff]}>
-                    <Icon name="copy-outline" size={15} color={actionColor} />
-                  </View>
-                )}
-              </View>
-            ) : null}
             {quoted ? <ReplyQuote original={replyOriginal} agentName={agent.name} {...(onQuotePress && replyOriginal ? { onPress: () => onQuotePress(quoted) } : {})} /> : null}
             {message.attachments.map((a) => (
               <AttachmentView key={a.id} a={a} mine={mine} onLongPress={fileLongPress(a)} />
@@ -380,7 +301,6 @@ export const MessageBubble = memo(function MessageBubble({
             ) : null}
           </Pressable>
         ) : null}
-        {steps?.mode === 'accordion' ? <WorkStepsAccordion calls={message.toolCalls} label={steps.label} errors={steps.errors} defaultOpen={steps.defaultOpen} /> : null}
         {message.surfaceIds.length > 0 ? <SurfaceSlot surfaceIds={message.surfaceIds} store={message.surfaces ?? null} fallbackText={message.content} /> : null}
         <View style={styles.meta}>
           {mine && message.delivery === 'queued' ? (
@@ -404,6 +324,22 @@ export const MessageBubble = memo(function MessageBubble({
               {formatTime(message.createdAt)}
             </AppText>
           ) : null}
+          {replyable ? (
+            <Pressable
+              testID={mine ? 'reply-button-mine' : 'reply-button'}
+              accessibilityRole="button"
+              accessibilityLabel={mine ? tr('chat.replyActionMine') : tr('chat.replyAction')}
+              onPress={() => onReply(message)}
+              hitSlop={{ top: 14, bottom: 14, left: 10, right: copyable ? 4 : 10 }}
+              style={({ pressed }) => [styles.metaItem, { opacity: pressed ? 0.5 : 1 }]}
+            >
+              <Icon name="chatbubble-outline" size={12} color={t.colors.textMuted} />
+              <AppText variant="caption" tone="muted">
+                {tr('chat.reply')}
+              </AppText>
+            </Pressable>
+          ) : null}
+          {copyable ? <CopyButton text={message.content} /> : null}
           {mine && message.editedAt ? (
             <AppText variant="caption" tone="muted">
               {tr('chat.edited')}
@@ -424,17 +360,9 @@ const styles = StyleSheet.create({
   rowMine: { justifyContent: 'flex-end' },
   rowAgent: { justifyContent: 'flex-start' },
   bubble: { paddingHorizontal: 14, paddingVertical: 10, borderWidth: StyleSheet.hairlineWidth },
-  workToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 4, paddingVertical: 2, alignSelf: 'flex-start' },
-  workList: { marginLeft: 4, marginTop: 2, gap: 3 },
-  workStep: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   file: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingRight: 12, marginBottom: 6, minWidth: 180 },
   quote: { backgroundColor: 'rgba(255,255,255,0.22)', paddingHorizontal: 10, paddingVertical: 6, marginBottom: 6, alignSelf: 'stretch' },
   fileIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 8, marginTop: 3, marginHorizontal: 4, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  // comment and copy: the bubble's own top line, at the right. Pulled a little into the bubble's padding so the
-  // icons sit near the corner; they stay inside the bubble, so they take touches.
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', alignSelf: 'stretch', marginTop: -4, marginRight: -6, marginBottom: 2 },
-  action: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center' },
-  actionOff: { opacity: 0.35 },
 });

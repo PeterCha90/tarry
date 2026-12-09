@@ -1,6 +1,6 @@
 export { A2uiSurface, type A2uiSurfaceProps } from './A2uiSurface.js';
 export { ChartSummary } from './charts/ChartFrame.js';
-export { MarkdownText } from './components/content.js';
+export { MarkdownInline, MarkdownText } from './components/content.js';
 export type { ActionEvent, ActionHandler } from './env.js';
 export {
   createMemoryProvider,
