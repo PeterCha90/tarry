@@ -226,6 +226,8 @@ export interface TodoDraft {
   title: string;
   categoryId: string | null;
   dueAt: string | null;
+  /** Optional free-text memo; trimmed, blank is stored as null. */
+  memo?: string | null;
   /** Reminder offsets (minutes before due). Omit to use the user's defaults. */
   reminderOffsets?: number[];
 }
@@ -238,7 +240,7 @@ export interface TodosState {
 
 export interface TodosPort extends Store<TodosState> {
   create(draft: TodoDraft): Promise<{ todo: Todo; skippedReminders: number; remainingText: string | null }>;
-  update(id: string, patch: Partial<Pick<Todo, 'title' | 'category_id' | 'due_at'>>): Promise<void>;
+  update(id: string, patch: Partial<Pick<Todo, 'title' | 'category_id' | 'due_at' | 'memo'>>): Promise<void>;
   setDone(id: string, done: boolean): Promise<void>;
   remove(id: string): Promise<void>;
   createCategory(name: string): Promise<TodoCategory>;

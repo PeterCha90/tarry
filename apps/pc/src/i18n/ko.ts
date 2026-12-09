@@ -736,6 +736,7 @@ export const ko = {
     emptyHint: '위 입력창이나 채팅으로 할 일을 추가해 보세요.',
     emptyNone: '아직 할 일이 없어요',
     hideDone: '완료 숨기기',
+    memo: '메모',
     new: '새 할 일',
     pastSkippedNotice: '{{remaining}}. 이미 지난 알림은 건너뛰었어요',
     pageNext: '다음 페이지',

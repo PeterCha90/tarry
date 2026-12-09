@@ -56,6 +56,7 @@ export default function EventEdit() {
   );
   const [title, setTitle] = useState(existing?.title ?? '');
   const [location, setLocation] = useState(existing?.location ?? '');
+  const [description, setDescription] = useState(existing?.description ?? '');
   const [allDay, setAllDay] = useState(existing?.all_day ?? false);
   const [start, setStart] = useState<Date>(initialStart);
   const [end, setEnd] = useState<Date>(existing && !existing.all_day ? new Date(existing.end_at) : new Date(initialStart.getTime() + 3_600_000));
@@ -88,6 +89,7 @@ export default function EventEdit() {
       : null;
     const input = {
       title,
+      description: description.trim() || null,
       location: location.trim() || null,
       allDay,
       startAt: days ? days.start_at : start.toISOString(),
@@ -174,6 +176,11 @@ export default function EventEdit() {
               <Banner tone="info" icon="information-circle" text={tr('todo.skipPreview', { remaining: remainingText(preview), skipped: preview.skipped.map((s) => reminderOffsetLabel(s.offset_min)).join(', ') })} />
             ) : null}
           </View>
+          )}
+
+          {/* description is read-only text on a read-only calendar; hide it when empty so it doesn't look editable */}
+          {readOnly && !description ? null : (
+            <TextField label={tr('calendar.memoField')} value={description} onChangeText={setDescription} placeholder={tr('calendar.optional')} multiline testID="event-memo-input" editable={!readOnly} />
           )}
 
           {readOnly ? null : <Button label={existing ? tr('common.save') : tr('calendar.create')} onPress={save} loading={busy} testID="save-event" />}

@@ -47,6 +47,8 @@ export interface CreateTodoInput {
   title: string;
   categoryId?: string | null;
   dueAt?: string | null;
+  /** Free-text memo; blank counts as none. */
+  memo?: string | null;
   /** Default `'default'`: the user's default offsets (only applies when a due date is given). */
   reminders?: ReminderSpec;
 }
@@ -67,7 +69,7 @@ export interface TodosApi {
   list(): Promise<Todo[]>;
   get(id: string): Promise<Todo | null>;
   create(input: CreateTodoInput): Promise<CreateTodoResult>;
-  update(id: string, patch: { title?: string; category_id?: string | null; due_at?: string | null }): Promise<Todo>;
+  update(id: string, patch: { title?: string; category_id?: string | null; due_at?: string | null; memo?: string | null }): Promise<Todo>;
   /** TODO-1: complete / un-complete (sets `done_at`). */
   setDone(id: string, done: boolean): Promise<Todo>;
   delete(id: string): Promise<void>;
@@ -78,6 +80,14 @@ export function validateCategoryName(name: string, lang?: Language): string {
   if (n.length < 1 || n.length > 40) throw new TarryError('validation', tr(lang, 'categoryNameLength'));
   if (n === '전체' || n === 'All') throw new TarryError('validation', tr(lang, 'categoryAllReserved'));
   return n;
+}
+
+export const TODO_MEMO_MAX = 4000;
+
+/** Trimmed memo, `null` when blank, cut to what the column accepts. */
+export function cleanMemo(memo: string | null | undefined): string | null {
+  const m = (memo ?? '').trim();
+  return m ? m.slice(0, TODO_MEMO_MAX) : null;
 }
 
 export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): TodosApi {
@@ -135,6 +145,7 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
     async create(input) {
       const title = input.title.trim();
       if (!title) throw new TarryError('validation', tr(ctx.language(), 'todoTitleRequired'));
+      const memo = cleanMemo(input.memo);
       const userId = await ctx.userId();
       const res = await supabase
         .from('todos')
@@ -144,6 +155,8 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
           title,
           category_id: input.categoryId ?? null,
           due_at: input.dueAt ?? null,
+          // only sent when there is one, so a to-do without a memo never names the column
+          ...(memo ? { memo } : {}),
         })
         .select('*')
         .single();
@@ -157,7 +170,11 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
     },
 
     async update(id, patch) {
-      const body = { ...patch, ...(patch.title !== undefined ? { title: patch.title.trim() } : {}) };
+      const body = {
+        ...patch,
+        ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+        ...(patch.memo !== undefined ? { memo: cleanMemo(patch.memo) } : {}),
+      };
       if (body.title !== undefined && !body.title) throw new TarryError('validation', tr(ctx.language(), 'todoTitleRequired'));
       const res = await supabase.from('todos').update(body).eq('id', id).select('*').single();
       return unwrap(res) as unknown as Todo;

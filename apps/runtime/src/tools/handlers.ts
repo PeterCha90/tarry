@@ -109,6 +109,7 @@ const createTodo = defineTool({
     title: z.string().trim().min(1).max(200),
     due_at: dateTimeArg.optional(),
     category: z.string().trim().min(1).max(40).optional().describe('카테고리 이름 (없으면 새로 만든다)'),
+    memo: z.string().trim().max(4000).optional().describe('할 일에 붙이는 메모 (세부 내용, 준비물 등)'),
   }),
   async handler(ctx, a) {
     let dueIso: string | null = null;
@@ -120,12 +121,13 @@ const createTodo = defineTool({
     const categoryId = a.category ? await ensureTodoCategory(ctx, a.category) : null;
     const { data, error } = await ctx.sb
       .from('todos')
-      .insert({ user_id: ctx.userId, title: a.title, due_at: dueIso, category_id: categoryId })
+      // the memo is only sent when there is one, so a to-do without it never names the column
+      .insert({ user_id: ctx.userId, title: a.title, due_at: dueIso, category_id: categoryId, ...(a.memo ? { memo: a.memo } : {}) })
       .select('id,title,due_at')
       .single();
     if (error) return fail(rt(ctx.lang, 'todoSaveFailed', { error: error.message }));
     const reminders = dueIso ? await applyDefaultReminders(ctx, { type: 'todo', id: data.id, at: dueIso, kind: 'due' }) : 0;
-    return ok(json({ id: data.id, title: data.title, due_at: data.due_at, category: a.category ?? null, reminders }));
+    return ok(json({ id: data.id, title: data.title, due_at: data.due_at, category: a.category ?? null, ...(a.memo ? { memo: a.memo } : {}), reminders }));
   },
 });
 
@@ -139,7 +141,7 @@ const listTodos = defineTool({
     limit: limitArg(30),
   }),
   async handler(ctx, a) {
-    let q = ctx.sb.from('todos').select('id,title,due_at,done,category_id').eq('user_id', ctx.userId);
+    let q = ctx.sb.from('todos').select('id,title,due_at,done,category_id,memo').eq('user_id', ctx.userId);
     if (a.status !== 'all') q = q.eq('done', a.status === 'done');
     if (a.due_before) {
       const r = dt(ctx, a.due_before, 'due_before');
@@ -161,6 +163,7 @@ const listTodos = defineTool({
       due_at: t.due_at,
       done: t.done,
       category: t.category_id ? (names.get(t.category_id) ?? null) : null,
+      ...(t.memo ? { memo: t.memo } : {}),
     }));
     return ok(json({ count: todos.length, todos }));
   },
@@ -281,7 +284,7 @@ const listEvents = defineTool({
     if ('error' in toIso) return fail(toIso.error);
     const { data, error } = await ctx.sb
       .from('calendar_events')
-      .select('id,title,start_at,end_at,all_day,location')
+      .select('id,title,start_at,end_at,all_day,location,description')
       .eq('user_id', ctx.userId)
       .gte('end_at', fromIso.iso)
       .lte('start_at', toIso.iso)

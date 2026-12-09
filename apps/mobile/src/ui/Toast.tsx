@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import Animated, { FadeOutDown } from 'react-native-reanimated';
+import { riseIn } from '@/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Tone } from '@tarry/shared/tokens';
 import { useTheme } from '@/theme';
@@ -64,7 +65,7 @@ export function ToastProvider({ children, bottomOffset = 0 }: { children: ReactN
       {toast ? (
         <Animated.View
           key={toast.id}
-          entering={FadeInDown.springify().damping(20)}
+          entering={riseIn()}
           exiting={FadeOutDown.duration(160)}
           pointerEvents="box-none"
           style={[styles.wrap, { bottom: insets.bottom + 72 + bottomOffset }]}
