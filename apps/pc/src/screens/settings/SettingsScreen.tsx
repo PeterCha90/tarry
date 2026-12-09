@@ -1,5 +1,6 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { isWritableCalendar, type Engine } from '@tarry/shared';
 import { EngineKeyField } from '../../components/EngineKeyField';
 import { Icon, type IconName } from '../../components/Icon';
@@ -57,6 +58,11 @@ export function SettingsScreen() {
   const mock = useMockControls();
   const cal = useCalendar();
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // coming back from a page one level down (e.g. "found on this computer"): land on the section it belongs to
+  const returnTo = (useLocation().state as { section?: string } | null)?.section;
+  useEffect(() => {
+    if (returnTo) document.getElementById(returnTo)?.scrollIntoView?.({ block: 'start' });
+  }, [returnTo, core.isThisDeviceCore]);
   return (
     <div className="page">
       <PageHeader title={t('nav.settings')} />
@@ -122,10 +128,11 @@ function GoogleCalendars() {
             <span className="cal-dot" style={c.color ? ({ '--cal-color': c.color } as CSSProperties) : undefined} aria-hidden="true" />
             <span className="cal-name grow truncate" title={c.summary}>{c.is_primary ? t('calendar.myCalendar') : c.summary}</span>
             {!isWritableCalendar(c) && <span className="cal-tag">{t('settings.gcal.readOnly')}</span>}
-            <Switch label={c.summary} checked={c.selected} disabled={c.is_primary || busyId === c.calendar_id} onChange={(v) => void toggle(c.calendar_id, v)} />
+            <Switch label={c.summary} checked={c.selected} disabled={busyId === c.calendar_id} onChange={(v) => void toggle(c.calendar_id, v)} />
           </li>
         ))}
       </ul>
+      {cal.calendars.some((c) => c.is_primary && !c.selected) && <p className="muted small">{t('settings.gcal.primaryOffHint')}</p>}
       <div className="row">
         <Button
           icon="refresh"

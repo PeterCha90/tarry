@@ -126,7 +126,11 @@ describe('settings', () => {
     it('shows the four groups', async () => {
       const { section } = await open();
       expect(within(section).getByText(/스킬은 엔진이 스크립트를 실행하게 할 수 있어요/)).toBeInTheDocument();
-      for (const g of ['기본 제공', '스킬', 'MCP 서버', '이 컴퓨터에서 발견']) expect(within(section).getByRole('heading', { name: g })).toBeInTheDocument();
+      for (const g of ['기본 제공', '스킬', 'MCP 서버']) expect(within(section).getByRole('heading', { name: g })).toBeInTheDocument();
+      // what was found on this computer lives on its own page: here it is one row that opens it
+      expect(within(section).queryByRole('heading', { name: '이 컴퓨터에서 발견' })).not.toBeInTheDocument();
+      expect(within(section).getByRole('link', { name: /이 컴퓨터에서 발견.*스킬 1개.*MCP 서버 1개/ })).toHaveAttribute('href', '/settings/found');
+      expect(within(section).queryByRole('button', { name: 'pdf-tools 가져오기' })).not.toBeInTheDocument();
       expect(within(section).getByText('todos')).toBeInTheDocument();
       expect(within(section).getByRole('switch', { name: 'meeting-notes' })).toBeChecked();
       expect(within(section).getByText('자동 (ego lite)')).toBeInTheDocument();
@@ -134,14 +138,12 @@ describe('settings', () => {
       expect(within(section).getByRole('switch', { name: 'ha' })).toBeInTheDocument();
       expect(within(section).getByText('http://homeassistant.local:8123/mcp')).toBeInTheDocument();
       expect(within(section).getByText('Codex 미지원')).toBeInTheDocument();
-      expect(within(section).getByRole('button', { name: 'pdf-tools 가져오기' })).toBeInTheDocument();
     });
 
-    it('toggles, removes and imports', async () => {
+    it('toggles and removes', async () => {
       const { user, client, section } = await open();
       const setEnabled = vi.spyOn(client.catalog, 'setEnabled');
       const removeSkill = vi.spyOn(client.catalog, 'removeSkill');
-      const importFound = vi.spyOn(client.catalog, 'importFound');
       const get = vi.spyOn(client.catalog, 'get');
       await user.click(within(section).getByRole('switch', { name: 'meeting-notes' }));
       expect(setEnabled).toHaveBeenCalledWith('skill', 'meeting-notes', false);
@@ -150,11 +152,48 @@ describe('settings', () => {
       await user.click(within(section).getByRole('button', { name: 'meeting-notes 제거' }));
       expect(removeSkill).toHaveBeenCalledWith('meeting-notes');
       await waitFor(() => expect(within(section).queryByText('meeting-notes')).not.toBeInTheDocument());
-      await user.click(within(section).getByRole('button', { name: 'pdf-tools 가져오기' }));
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens the found page, searches it, imports from it and goes back', async () => {
+      const { user, client, section } = await open();
+      const importFound = vi.spyOn(client.catalog, 'importFound');
+      await user.click(within(section).getByRole('link', { name: /이 컴퓨터에서 발견/ }));
+      expect(await screen.findByRole('heading', { level: 1, name: '이 컴퓨터에서 발견' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'pdf-tools 가져오기' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'github 가져오기' })).toBeInTheDocument();
+
+      const search = screen.getByRole('searchbox', { name: '이름이나 설명으로 검색' });
+      await user.type(search, 'GIT');
+      expect(screen.queryByRole('button', { name: 'pdf-tools 가져오기' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'github 가져오기' })).toBeInTheDocument();
+      await user.clear(search);
+      await user.type(search, 'no-such-thing');
+      expect(screen.getByText('검색 결과가 없어요')).toBeInTheDocument();
+      await user.clear(search);
+
+      await user.click(screen.getByRole('button', { name: 'pdf-tools 가져오기' }));
       expect(importFound).toHaveBeenCalledWith('skill', 'pdf-tools');
-      await waitFor(() => expect(within(section).queryByRole('button', { name: 'pdf-tools 가져오기' })).not.toBeInTheDocument());
-      expect(within(section).getByRole('switch', { name: 'pdf-tools' })).toBeInTheDocument();
-      expect(get).toHaveBeenCalledTimes(3);
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'pdf-tools 가져오기' })).not.toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'github 가져오기' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: '설정으로 돌아가기' }));
+      const back = await screen.findByLabelText('스킬 & MCP', { selector: 'section, div' });
+      expect(await within(back).findByRole('switch', { name: 'pdf-tools' })).toBeInTheDocument();
+      expect(within(back).getByRole('link', { name: /이 컴퓨터에서 발견.*스킬 0개.*MCP 서버 1개/ })).toBeInTheDocument();
+    });
+
+    it('found page: says so when nothing is left, and failures reach the person', async () => {
+      const { user, client } = renderApp({ route: '/settings/found' });
+      const importFound = vi.spyOn(client.catalog, 'importFound');
+      importFound.mockRejectedValueOnce(new Error('이미 있는 이름이에요'));
+      await user.click(await screen.findByRole('button', { name: 'github 가져오기' }));
+      expect(await screen.findByText('이미 있는 이름이에요')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'github 가져오기' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: 'github 가져오기' }));
+      await user.click(await screen.findByRole('button', { name: 'pdf-tools 가져오기' }));
+      expect(await screen.findByText('가져올 수 있는 항목이 없어요')).toBeInTheDocument();
+      expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
     });
 
     it('adds a skill from a path or GitHub URL', async () => {
@@ -248,5 +287,19 @@ describe('settings', () => {
       expect(await screen.findByText('runtime unreachable')).toBeInTheDocument();
       expect(client.settings.getSnapshot().allowWrites).toBe(true);
     });
+  });
+
+  it('turns the own calendar off and on again, with a hint while it is off', async () => {
+    const { user, client } = renderApp({ route: '/settings' });
+    const mine = () => client.calendar.getSnapshot().calendars.find((c) => c.is_primary)!;
+    const sw = await screen.findByRole('switch', { name: mine().summary });
+    expect(sw).toBeEnabled();
+    expect(screen.queryByText(/내 캘린더를 끄면/)).not.toBeInTheDocument();
+    await user.click(sw);
+    await waitFor(() => expect(mine().selected).toBe(false));
+    expect(await screen.findByText(/내 캘린더를 끄면/)).toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: mine().summary }));
+    await waitFor(() => expect(mine().selected).toBe(true));
+    expect(screen.queryByText(/내 캘린더를 끄면/)).not.toBeInTheDocument();
   });
 });

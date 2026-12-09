@@ -53,6 +53,8 @@ export function GoogleCalendarsSection() {
     else toast.show({ message: res.error, tone: 'danger' });
   };
 
+  const primaryOff = cal.calendars.some((c) => c.is_primary && !c.selected);
+
   return (
     <>
       <SectionTitle>{tr('settings.googleCalendars')}</SectionTitle>
@@ -85,7 +87,7 @@ export function GoogleCalendarsSection() {
                   </View>
                   <Switch
                     value={c.selected}
-                    disabled={c.is_primary || pending === c.calendar_id}
+                    disabled={pending === c.calendar_id}
                     onValueChange={(v) => toggle(c.calendar_id, v)}
                     trackColor={{ true: t.colors.primary }}
                     accessibilityLabel={c.summary}
@@ -96,6 +98,11 @@ export function GoogleCalendarsSection() {
             );
           })}
         </Card>
+        {primaryOff ? (
+          <AppText variant="caption" tone="muted" testID="primary-off-hint" style={{ marginLeft: t.spacing.xs }}>
+            {tr('settings.primaryCalendarOffHint')}
+          </AppText>
+        ) : null}
         <Button label={tr('settings.syncNow')} variant="secondary" icon="sync-outline" onPress={sync} loading={syncing} testID="sync-now" />
       </View>
     </>

@@ -96,10 +96,19 @@ export function isToday(d: Date, now = new Date()): boolean {
 /** A calendar shows when it is synced and not hidden from view. */
 export const isCalendarShown = (c: Pick<GoogleCalendar, 'selected' | 'hidden'>) => c.selected && !c.hidden;
 
-/** Events whose calendar is shown (events of unknown calendars stay visible). */
+/**
+ * Events the views show. Hidden calendars show nothing. For a calendar that is not synced, events Google
+ * already has are about to be removed by the server and are dropped; Tarry-only events (no `google_event_id`)
+ * stay. Events of unknown calendars stay visible.
+ */
 export function visibleEvents(events: CalendarEvent[], calendars: GoogleCalendar[]): CalendarEvent[] {
-  const hidden = new Set(calendars.filter((c) => !isCalendarShown(c)).map((c) => c.calendar_id));
-  return hidden.size === 0 ? events : events.filter((e) => !hidden.has(e.calendar_id));
+  const byId = new Map(calendars.map((c) => [c.calendar_id, c]));
+  return events.filter((e) => {
+    const c = byId.get(e.calendar_id);
+    if (!c) return true;
+    if (c.hidden) return false;
+    return c.selected || e.google_event_id === null;
+  });
 }
 
 /** The calendar's own color; null for the primary calendar and for unknown ones (they keep the default look). */
@@ -113,7 +122,7 @@ export function isEventWritable(event: CalendarEvent, calendars: GoogleCalendar[
   return c ? isWritableCalendar(c) : true;
 }
 
-/** Calendars a new event can go to: writable and shown. */
+/** Calendars a new event can go to: writable and synced, plus the person's own calendar even when its sync is off (the event then stays Tarry-only). */
 export function writableCalendars(calendars: GoogleCalendar[]): GoogleCalendar[] {
-  return calendars.filter((c) => c.selected && isWritableCalendar(c));
+  return calendars.filter((c) => (c.selected || c.is_primary) && isWritableCalendar(c));
 }

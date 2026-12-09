@@ -1,6 +1,6 @@
 -- pgTAP for migration 20261207000003_google_calendars.sql (multi-calendar sync, tombstones, retry support)
 begin;
-select plan(24);
+select plan(28);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'a@example.com'),
@@ -75,6 +75,23 @@ insert into public.calendar_events (id, user_id, calendar_id, google_event_id, t
   values ('00000000-0000-0000-0000-00000000c006', '00000000-0000-0000-0000-0000000000a1', 'primary', 'g9', 'local', now(), now());
 select lives_ok($$select public.delete_event_local('00000000-0000-0000-0000-00000000c006')$$, 'delete_event_local works');
 select is((select count(*)::int from public.calendar_event_tombstones), 1, 'a local delete leaves no tombstone');
+
+-- the primary calendar can be switched off too (20261209000002): what Google also has goes, what only Tarry has stays
+insert into public.calendar_events (user_id, calendar_id, google_event_id, title, start_at, end_at, synced_at)
+  values ('00000000-0000-0000-0000-0000000000a1', 'primary', 'g7', 'from google', now(), now(), now());
+select lives_ok($$update public.google_calendars set selected = false
+                   where user_id = '00000000-0000-0000-0000-0000000000a1' and calendar_id = 'primary'$$,
+  'the primary calendar can be deselected');
+select is((select array_agg(title order by title) from public.calendar_events
+            where user_id = '00000000-0000-0000-0000-0000000000a1' and calendar_id = 'primary'),
+  array['young'], 'primary off: only Tarry-only events stay');
+select is((select count(*)::int from public.calendar_event_tombstones), 1, 'primary off tells Google nothing');
+update public.google_calendars set selected = true
+ where user_id = '00000000-0000-0000-0000-0000000000a1' and calendar_id = 'primary';
+select is((select array[selected::text, coalesce(sync_token, 'none'), coalesce(last_synced_at::text, 'never')]
+             from public.google_calendars
+            where user_id = '00000000-0000-0000-0000-0000000000a1' and calendar_id = 'primary'),
+  array['true', 'none', 'never'], 'primary on again starts from a full pull');
 
 select * from finish();
 rollback;

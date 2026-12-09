@@ -291,7 +291,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   let calendars: GoogleCalendar[] = [];
   const publishCalendar = () => {
     const shown = new Set(calendars.filter((c) => c.selected).map((c) => c.calendar_id));
-    calendarStore.update((s) => ({ ...s, calendars, events: allEvents.filter((e) => shown.has(e.calendar_id)) }));
+    // like the server: a deselected primary calendar keeps only its Tarry-only events (no google id)
+    const tarryOnly = new Set(calendars.filter((c) => !c.selected && c.is_primary).map((c) => c.calendar_id));
+    calendarStore.update((s) => ({
+      ...s,
+      calendars,
+      events: allEvents.filter((e) => shown.has(e.calendar_id) || (tarryOnly.has(e.calendar_id) && e.google_event_id === null)),
+    }));
   };
   const demoEvents = (): CalendarEvent[] =>
     seed

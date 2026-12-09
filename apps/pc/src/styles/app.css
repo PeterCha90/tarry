@@ -271,6 +271,13 @@
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .cat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cat-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: var(--c-surface-sunken); min-height: 44px; }
+/* a row that opens a page one level down */
+.cat-link { color: inherit; text-decoration: none; }
+.cat-link:hover { background: var(--c-primary-subtle); }
+/* "found on this computer": same column as the settings sections */
+.found-page .toolbar > .grow,
+.found-page .page-scroll > * { width: 100%; max-width: 760px; }
+.found-group { font-size: var(--fs-h4, 17px); line-height: var(--lh-h4, 24px); font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
 .reminders { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--c-border); border-radius: 12px; background: var(--c-surface-sunken); }
 .reminders-head { display: flex; justify-content: space-between; align-items: center; }
 .reminders-head .field-label { display: inline-flex; gap: 6px; align-items: center; }
