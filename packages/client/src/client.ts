@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { Database, Language } from '@tarry/shared';
 import { createAuthApi, type AuthApi } from './auth.js';
 import { createBookmarksApi, type BookmarksApi } from './bookmarks.js';
+import { createStorageApi, type StorageApi } from './storage.js';
 import { createCalendarApi, type CalendarApi } from './calendar.js';
 import { createChatApi, type ChatApi } from './chat.js';
 import { createDevicesApi, type DevicesApi } from './devices.js';
@@ -55,6 +56,8 @@ export interface TarryClient {
   readonly chat: ChatApi;
   readonly todos: TodosApi;
   readonly bookmarks: BookmarksApi;
+  /** 저장소: per-user file drawer (folders + file entries naming relay transfers). */
+  readonly storage: StorageApi;
   readonly calendar: CalendarApi;
   readonly reminders: RemindersApi;
   readonly profile: ProfileApi;
@@ -183,6 +186,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
   const chat = createChatApi(ctx, jobs);
   const todos = createTodosApi(ctx, reminders);
   const bookmarks = createBookmarksApi(ctx);
+  const storage = createStorageApi(ctx);
   const calendar = createCalendarApi(ctx, reminders);
   const profile = createProfileApi(ctx);
   const memory = createMemoryApi(ctx, jobs);
@@ -215,6 +219,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     chat,
     todos,
     bookmarks,
+    storage,
     calendar,
     reminders,
     profile,

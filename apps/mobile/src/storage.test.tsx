@@ -1,0 +1,345 @@
+import { Alert } from 'react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import ChatTab from '@/app/(tabs)/index';
+import { setActiveConversation } from '@/state/app';
+import { MEMO_FILES_ID } from '@/features/storage/storageTree';
+import { renderScreen } from '@/test/utils';
+import type { TarryPorts } from '@/data/ports';
+
+const mockOpen = jest.fn();
+jest.mock('@/native/openAttachment', () => ({
+  ...jest.requireActual('@/native/openAttachment'),
+  useOpenAttachment: () => mockOpen,
+}));
+const mockPickImage = jest.fn();
+jest.mock('@/native/filePicker', () => ({
+  ...jest.requireActual('@/native/filePicker'),
+  pickImage: (...a: unknown[]) => mockPickImage(...a),
+}));
+
+beforeEach(() => {
+  mockOpen.mockClear();
+  mockPickImage.mockReset();
+});
+
+const snap = (ports: TarryPorts) => ports.storage.state.getSnapshot();
+const folderNamed = (ports: TarryPorts, name: string) => snap(ports).folders.find((f) => f.name === name)!;
+const fileNamed = (ports: TarryPorts, name: string) => snap(ports).files.find((f) => f.file_name === name)!;
+const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
+
+/** The notes conversation with the 저장소 tab open. */
+async function openStorage() {
+  const view = await renderScreen(<ChatTab />);
+  await act(async () => setActiveConversation(notesIdOf(view.ports)));
+  await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+  await screen.findByTestId('storage-view');
+  return view;
+}
+
+/** Presses the destructive button of the last confirm dialog. */
+function confirmDestructive(spy: jest.SpyInstance) {
+  const buttons = spy.mock.calls[spy.mock.calls.length - 1]![2] as { style?: string; onPress?: () => void }[];
+  return act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+}
+
+describe('tabs of the notes screen', () => {
+  it('shows them only in 메모장, memo first, and switches the views', async () => {
+    const { ports } = await renderScreen(<ChatTab />);
+    // the default conversation is a normal chat: no tabs, no storage
+    expect(await screen.findByTestId('composer-input')).toBeTruthy();
+    expect(screen.queryByTestId('notes-tab-memo')).toBeNull();
+    expect(screen.queryByTestId('notes-tab-storage')).toBeNull();
+
+    await act(async () => setActiveConversation(notesIdOf(ports)));
+    const memo = await screen.findByTestId('notes-tab-memo');
+    const storageTab = screen.getByTestId('notes-tab-storage');
+    expect(memo.props.accessibilityRole).toBe('tab');
+    expect(memo.props.accessibilityState).toEqual({ selected: true });
+    expect(storageTab.props.accessibilityState).toEqual({ selected: false });
+    expect(screen.getByTestId('composer-input')).toBeTruthy();
+    expect(screen.queryByTestId('storage-view')).toBeNull();
+
+    await fireEvent.press(storageTab);
+    expect(await screen.findByTestId('storage-view')).toBeTruthy();
+    expect(screen.queryByTestId('composer-input')).toBeNull();
+    expect(screen.queryByTestId('message-list')).toBeNull();
+    expect(screen.getByTestId('notes-tab-storage').props.accessibilityState).toEqual({ selected: true });
+
+    await fireEvent.press(screen.getByTestId('notes-tab-memo'));
+    expect(await screen.findByTestId('composer-input')).toBeTruthy();
+    expect(screen.queryByTestId('storage-view')).toBeNull();
+  });
+
+  it('starts on the memo tab again when the notes conversation is reopened', async () => {
+    const { ports } = await openStorage();
+    const chatId = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!.id;
+    await act(async () => setActiveConversation(chatId));
+    await act(async () => setActiveConversation(notesIdOf(ports)));
+    expect(await screen.findByTestId('composer-input')).toBeTruthy();
+    expect(screen.queryByTestId('storage-view')).toBeNull();
+  });
+});
+
+describe('storage view: browsing', () => {
+  it('lists the top level: folders by name, then files, plus the built-in memo folder', async () => {
+    const { ports } = await openStorage();
+    expect(screen.getByTestId(`storage-folder-${folderNamed(ports, '문서').id}`)).toBeTruthy();
+    expect(screen.getByTestId(`storage-folder-${folderNamed(ports, '여행').id}`)).toBeTruthy();
+    expect(screen.getByTestId(`storage-file-${fileNamed(ports, 'IMG_0412.jpg').id}`)).toBeTruthy();
+    expect(screen.getByTestId('storage-memo-folder')).toBeTruthy();
+    // files of folders are not at the top level
+    expect(screen.queryByTestId(`storage-file-${fileNamed(ports, '이력서.docx').id}`)).toBeNull();
+    // subfolders come before files, folders sorted by name
+    const order = screen.getByTestId('storage-list').props.data.map((r: { type: string; folder?: { name: string } }) => r.folder?.name ?? r.type);
+    expect(order).toEqual(['memoFolder', '문서', '여행', 'file', 'file']);
+  });
+
+  it('enters a folder, shows its path and goes back up through the chevron and the path', async () => {
+    const { ports } = await openStorage();
+    const docs = folderNamed(ports, '문서');
+    const receipts = folderNamed(ports, '영수증');
+    await fireEvent.press(screen.getByTestId(`storage-folder-${docs.id}`));
+    expect(screen.getByTestId(`storage-file-${fileNamed(ports, '이력서.docx').id}`)).toBeTruthy();
+    expect(screen.queryByTestId('storage-memo-folder')).toBeNull();
+    expect(screen.getByTestId('storage-up')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId(`storage-folder-${receipts.id}`));
+    expect(screen.getByTestId(`storage-file-${fileNamed(ports, '12월 영수증.pdf').id}`)).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('storage-up'));
+    expect(screen.getByTestId(`storage-folder-${receipts.id}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('storage-path-root'));
+    expect(screen.getByTestId('storage-memo-folder')).toBeTruthy();
+    expect(screen.queryByTestId('storage-up')).toBeNull();
+  });
+
+  it('the hardware back button leaves a folder first', async () => {
+    const handlers: (() => boolean)[] = [];
+    const add = jest.spyOn(require('react-native').BackHandler, 'addEventListener').mockImplementation(((_n: string, h: () => boolean) => {
+      handlers.push(h);
+      return { remove: () => handlers.splice(handlers.indexOf(h), 1) };
+    }) as never);
+    const { ports } = await openStorage();
+    expect(handlers).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folderNamed(ports, '여행').id}`));
+    expect(handlers).toHaveLength(1);
+    await act(async () => void handlers[0]!());
+    expect(screen.queryByTestId('storage-up')).toBeNull();
+    expect(handlers).toHaveLength(0);
+    add.mockRestore();
+  });
+
+  it('shows the empty states', async () => {
+    const { ports } = await renderScreen(<ChatTab />, { seed: false });
+    await act(async () => setActiveConversation(notesIdOf(ports)));
+    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+    expect(await screen.findByText('아직 저장한 파일이 없어요')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('storage-add'));
+    await fireEvent.press(screen.getByTestId('storage-add-folder'));
+    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '빈 폴더');
+    await fireEvent.press(screen.getByTestId('storage-name-submit'));
+    await waitFor(() => expect(snap(ports).folders).toHaveLength(1));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${snap(ports).folders[0]!.id}`));
+    expect(await screen.findByText('비어 있는 폴더예요')).toBeTruthy();
+  });
+});
+
+describe('storage view: adding', () => {
+  it('creates a folder inside the current folder and shows a rejected name', async () => {
+    const { ports } = await openStorage();
+    const docs = folderNamed(ports, '문서');
+    await fireEvent.press(screen.getByTestId(`storage-folder-${docs.id}`));
+    await fireEvent.press(screen.getByTestId('storage-add'));
+    await fireEvent.press(screen.getByTestId('storage-add-folder'));
+
+    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '영수증');
+    await fireEvent.press(screen.getByTestId('storage-name-submit'));
+    expect(await screen.findByText('같은 이름의 폴더가 이미 있어요')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '계약서');
+    await fireEvent.press(screen.getByTestId('storage-name-submit'));
+    await waitFor(() => expect(snap(ports).folders.find((f) => f.name === '계약서')?.parent_id).toBe(docs.id));
+    expect(await screen.findByText('계약서')).toBeTruthy();
+  });
+
+  it('disables 새 폴더 at depth 3 and explains why', async () => {
+    const { ports } = await openStorage();
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folderNamed(ports, '문서').id}`));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folderNamed(ports, '영수증').id}`));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folderNamed(ports, '2026').id}`));
+    await fireEvent.press(screen.getByTestId('storage-add'));
+    const row = screen.getByTestId('storage-add-folder');
+    expect(row.props.accessibilityState).toEqual({ disabled: true });
+    expect(screen.getByText('폴더는 3단계까지 만들 수 있어요')).toBeTruthy();
+    await fireEvent.press(row);
+    expect(screen.queryByTestId('storage-name-input')).toBeNull();
+    // the other choices are still there
+    expect(screen.getByTestId('storage-add-photo')).toBeTruthy();
+  });
+
+  it('uploads into the current folder with a pending row, then lists the file', async () => {
+    const { ports } = await renderScreen(<ChatTab />, {}, (p) => {
+      const upload = p.storage.upload;
+      p.storage.upload = jest.fn(upload);
+    });
+    await act(async () => setActiveConversation(notesIdOf(ports)));
+    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+    const travel = folderNamed(ports, '여행');
+    await fireEvent.press(await screen.findByTestId(`storage-folder-${travel.id}`));
+    mockPickImage.mockResolvedValue({ ok: true, value: { name: 'new.jpg', uri: 'file:///new.jpg', mimeType: 'image/jpeg', size: 1234, kind: 'image' } });
+    await fireEvent.press(screen.getByTestId('storage-add'));
+    await fireEvent.press(screen.getByTestId('storage-add-photo'));
+
+    await waitFor(() => expect(ports.storage.upload).toHaveBeenCalledTimes(1));
+    expect(ports.storage.upload).toHaveBeenCalledWith(expect.objectContaining({ name: 'new.jpg' }), travel.id);
+    await waitFor(() => expect(snap(ports).files.some((f) => f.file_name === 'new.jpg' && f.folder_id === travel.id)).toBe(true));
+    expect(await screen.findByTestId(`storage-file-${fileNamed(ports, 'new.jpg').id}`)).toBeTruthy();
+    expect(screen.queryByTestId('storage-pending')).toBeNull();
+  });
+
+  it('shows a pending row while uploading and a danger toast when it fails', async () => {
+    let release: (v: { ok: false; error: string }) => void = () => undefined;
+    const { ports } = await renderScreen(<ChatTab />, {}, (p) => {
+      p.storage.upload = jest.fn(() => new Promise((r) => (release = r as typeof release)));
+    });
+    await act(async () => setActiveConversation(notesIdOf(ports)));
+    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+    mockPickImage.mockResolvedValue({ ok: true, value: { name: 'slow.jpg', uri: 'file:///slow.jpg', mimeType: 'image/jpeg', size: 10, kind: 'image' } });
+    await fireEvent.press(screen.getByTestId('storage-add'));
+    await fireEvent.press(screen.getByTestId('storage-add-photo'));
+    expect(await screen.findByTestId('storage-pending')).toBeTruthy();
+    expect(screen.getByText('slow.jpg')).toBeTruthy();
+
+    await act(async () => release({ ok: false, error: '올리지 못했어요' }));
+    await waitFor(() => expect(screen.queryByTestId('storage-pending')).toBeNull());
+    expect(await screen.findByText('올리지 못했어요')).toBeTruthy();
+  });
+});
+
+describe('storage view: file actions', () => {
+  it('opens a file by tapping it and from the menu', async () => {
+    const { ports } = await openStorage();
+    const file = fileNamed(ports, 'IMG_0412.jpg');
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ id: file.transfer_id, name: 'IMG_0412.jpg', kind: 'image' }));
+
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-file-open'));
+    expect(mockOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens the menu with a long press and moves a file into a folder, then back to the top', async () => {
+    const { ports } = await openStorage();
+    const file = fileNamed(ports, 'IMG_0412.jpg');
+    const receipts = folderNamed(ports, '영수증');
+    await fireEvent(screen.getByTestId(`storage-file-${file.id}`), 'longPress');
+    await fireEvent.press(await screen.findByTestId('storage-file-move'));
+    // the tree is indented by depth and offers the top, never the built-in folder
+    expect(screen.getByTestId('storage-move-root')).toBeTruthy();
+    expect(screen.queryByTestId(`storage-move-${MEMO_FILES_ID}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`storage-move-${receipts.id}`));
+    await waitFor(() => expect(fileNamed(ports, 'IMG_0412.jpg').folder_id).toBe(receipts.id));
+    expect(screen.queryByTestId(`storage-file-${file.id}`)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folderNamed(ports, '문서').id}`));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${receipts.id}`));
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-file-move'));
+    await fireEvent.press(screen.getByTestId('storage-move-root'));
+    await waitFor(() => expect(fileNamed(ports, 'IMG_0412.jpg').folder_id).toBeNull());
+  });
+
+  it('renames a file', async () => {
+    const { ports } = await openStorage();
+    const file = fileNamed(ports, 'IMG_0412.jpg');
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-file-rename'));
+    expect(screen.getByTestId('storage-name-input').props.value).toBe('IMG_0412.jpg');
+    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '고양이.jpg');
+    await fireEvent.press(screen.getByTestId('storage-name-submit'));
+    await waitFor(() => expect(snap(ports).files.find((f) => f.id === file.id)?.file_name).toBe('고양이.jpg'));
+    expect(await screen.findByText('고양이.jpg')).toBeTruthy();
+  });
+
+  it('asks before deleting a file', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await openStorage();
+    const file = fileNamed(ports, 'IMG_0412.jpg');
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-file-delete'));
+    expect(alert).toHaveBeenCalledWith('저장소에서 삭제할까요?', '이미 기기에 내려받은 사본은 그대로 남아요.', expect.any(Array));
+    expect(snap(ports).files.some((f) => f.id === file.id)).toBe(true);
+    await confirmDestructive(alert);
+    await waitFor(() => expect(snap(ports).files.some((f) => f.id === file.id)).toBe(false));
+    expect(screen.queryByTestId(`storage-file-${file.id}`)).toBeNull();
+    alert.mockRestore();
+  });
+});
+
+describe('storage view: folder actions', () => {
+  it('renames a folder from its menu', async () => {
+    const { ports } = await openStorage();
+    const travel = folderNamed(ports, '여행');
+    await fireEvent(screen.getByTestId(`storage-folder-${travel.id}`), 'longPress');
+    await fireEvent.press(await screen.findByTestId('storage-folder-rename'));
+    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '제주 여행');
+    await fireEvent.press(screen.getByTestId('storage-name-submit'));
+    await waitFor(() => expect(snap(ports).folders.find((f) => f.id === travel.id)?.name).toBe('제주 여행'));
+  });
+
+  it('deletes a folder with its subfolders after a confirm; files go to the top', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await openStorage();
+    const docs = folderNamed(ports, '문서');
+    const receiptFile = fileNamed(ports, '12월 영수증.pdf');
+    await fireEvent.press(screen.getByTestId(`storage-folder-${docs.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-folder-delete'));
+    expect(alert).toHaveBeenCalledWith('"문서" 폴더를 삭제할까요?', '폴더와 하위 폴더가 삭제되고, 안의 파일은 저장소 맨 위로 옮겨져요.', expect.any(Array));
+    await confirmDestructive(alert);
+    await waitFor(() => expect(snap(ports).folders.map((f) => f.name)).toEqual(['여행']));
+    expect(snap(ports).files.find((f) => f.id === receiptFile.id)?.folder_id).toBeNull();
+    expect(await screen.findByTestId(`storage-file-${receiptFile.id}`)).toBeTruthy();
+    alert.mockRestore();
+  });
+});
+
+describe('built-in folder 메모에 올린 파일', () => {
+  it('lists the memo attachments newest first, opens them, and offers no editing', async () => {
+    const { ports } = await openStorage();
+    await fireEvent.press(screen.getByTestId('storage-memo-folder'));
+    const memoFiles = ports.chat.messages(notesIdOf(ports)).getSnapshot().flatMap((m) => m.attachments);
+    expect(memoFiles).toHaveLength(2);
+    const list = screen.getByTestId('storage-list');
+    expect(list.props.data.map((r: { key: string }) => r.key)).toEqual([`m:${memoFiles[1]!.id}`, `m:${memoFiles[0]!.id}`]);
+
+    // no add button, no menus, no storage rows
+    expect(screen.queryByTestId('storage-add')).toBeNull();
+    expect(screen.queryByTestId(`storage-memo-file-${memoFiles[0]!.id}-menu`)).toBeNull();
+    expect(screen.queryByTestId('storage-folder-menu')).toBeNull();
+    await fireEvent(screen.getByTestId(`storage-memo-file-${memoFiles[0]!.id}`), 'longPress');
+    expect(screen.queryByTestId('storage-file-menu')).toBeNull();
+    expect(within(screen.getByTestId('storage-view')).queryByText('폴더는 3단계까지 만들 수 있어요')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`storage-memo-file-${memoFiles[0]!.id}`));
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ id: memoFiles[0]!.id }));
+
+    await fireEvent.press(screen.getByTestId('storage-up'));
+    expect(screen.getByTestId('storage-add')).toBeTruthy();
+  });
+
+  it('is hidden when no memo has an attachment', async () => {
+    const { ports } = await renderScreen(<ChatTab />, { seed: false });
+    await act(async () => setActiveConversation(notesIdOf(ports)));
+    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+    expect(await screen.findByTestId('storage-view')).toBeTruthy();
+    expect(screen.queryByTestId('storage-memo-folder')).toBeNull();
+  });
+
+  it('is not offered as a move target', async () => {
+    const { ports } = await openStorage();
+    await fireEvent.press(screen.getByTestId(`storage-file-${fileNamed(ports, 'IMG_0412.jpg').id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-file-move'));
+    const targets = screen.getAllByTestId(/^storage-move-(?!sheet)/);
+    expect(targets).toHaveLength(1 + snap(ports).folders.length);
+  });
+});

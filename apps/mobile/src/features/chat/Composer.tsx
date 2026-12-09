@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { filterSlashItems, slashQuery, type AgentCatalog } from '@tarry/shared';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,14 +12,17 @@ import { useToast } from '@/ui/Toast';
 import { formatBytes, pickDocument, pickImage, takePhoto } from '@/native/filePicker';
 import { haptic } from '@/native/haptics';
 import { SlashMenu } from './SlashMenu';
+import { getDraft, setDraft } from './drafts';
 
-export function Composer({ onSend, placeholder, bottomInset = false, slashCatalog }: { onSend: (text: string, attachments: OutgoingAttachment[]) => void; placeholder?: string; bottomInset?: boolean; slashCatalog?: AgentCatalog | null }) {
+export function Composer({ onSend, placeholder, bottomInset = false, slashCatalog, draftKey }: { onSend: (text: string, attachments: OutgoingAttachment[]) => void; placeholder?: string; bottomInset?: boolean; slashCatalog?: AgentCatalog | null; /** Conversation id: the typed text and picked files are kept under it. The caller also passes it as `key`, so a new conversation starts a fresh Composer. */ draftKey?: string }) {
   const t = useTheme();
   const tr = useTr();
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const [text, setText] = useState('');
-  const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
+  const [text, setText] = useState(() => getDraft(draftKey).text);
+  const [attachments, setAttachments] = useState<OutgoingAttachment[]>(() => getDraft(draftKey).attachments);
+  // keeps the stored draft in step, including the empty one after a send
+  useEffect(() => setDraft(draftKey, { text, attachments }), [draftKey, text, attachments]);
   const [selection, setSelection] = useState<{ start: number; end: number } | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
 

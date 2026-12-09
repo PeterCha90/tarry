@@ -29,6 +29,8 @@ describe('database.types compatibility (compile-time)', () => {
     ok<Same<{ memo: Tables<'todos'>['memo'] }, { memo: NonNullable<E.Todo['memo']> | null }>>();
     ok<Same<Tables<'bookmark_categories'>, E.BookmarkCategory>>();
     ok<Same<Tables<'bookmarks'>, E.Bookmark>>();
+    ok<Same<Tables<'storage_folders'>, E.StorageFolder>>();
+    ok<Same<Tables<'storage_files'>, E.StorageFile>>();
     ok<Same<Tables<'calendar_events'>, E.CalendarEvent>>();
     ok<Same<Tables<'reminders'>, E.Reminder>>();
     ok<Same<Tables<'reminder_defaults'>, E.ReminderDefaults>>();

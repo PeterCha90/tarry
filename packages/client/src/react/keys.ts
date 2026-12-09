@@ -27,6 +27,10 @@ export const qk = {
   bookmarkCategories: ['tarry', 'bookmarks', 'categories'] as const,
   bookmark: (id: string) => ['tarry', 'bookmarks', 'item', id] as const,
 
+  storage: ['tarry', 'storage'] as const,
+  storageFolders: ['tarry', 'storage', 'folders'] as const,
+  storageFiles: ['tarry', 'storage', 'files'] as const,
+
   calendar: ['tarry', 'calendar'] as const,
   events: (from: string, to: string) => ['tarry', 'calendar', 'range', from, to] as const,
   event: (id: string) => ['tarry', 'calendar', 'item', id] as const,
@@ -68,6 +72,9 @@ export function invalidationKeysFor(table: string): Key[] {
     case 'bookmarks':
     case 'bookmark_categories':
       return [qk.bookmarks];
+    case 'storage_folders':
+    case 'storage_files':
+      return [qk.storage];
     case 'calendar_events':
       return [qk.calendar];
     case 'file_transfers':

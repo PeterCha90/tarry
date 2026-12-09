@@ -156,6 +156,21 @@ export function useBookmarks() {
   };
 }
 
+export function useStorage() {
+  const c = useTarryClient();
+  const state = useStore(c.storage);
+  return {
+    ...state,
+    createFolder: c.storage.createFolder,
+    renameFolder: c.storage.renameFolder,
+    deleteFolder: c.storage.deleteFolder,
+    upload: c.storage.upload,
+    moveFile: c.storage.moveFile,
+    renameFile: c.storage.renameFile,
+    deleteFile: c.storage.deleteFile,
+  };
+}
+
 export function useCalendar() {
   const c = useTarryClient();
   const state = useStore(c.calendar);

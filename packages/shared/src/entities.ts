@@ -221,6 +221,29 @@ export const BookmarkSchema = z.object({
 });
 export type Bookmark = z.infer<typeof BookmarkSchema>;
 
+export const StorageFolderSchema = z.object({
+  id: UuidSchema,
+  user_id: UuidSchema,
+  /** null = top level; folders nest up to 3 levels */
+  parent_id: UuidSchema.nullable(),
+  name: z.string(),
+  ...timestamps,
+});
+export type StorageFolder = z.infer<typeof StorageFolderSchema>;
+
+/** A 저장소 entry: names a relay transfer plus display metadata. The bytes live on devices, not here. */
+export const StorageFileSchema = z.object({
+  id: UuidSchema,
+  user_id: UuidSchema,
+  folder_id: UuidSchema.nullable(),
+  transfer_id: UuidSchema,
+  file_name: z.string(),
+  mime_type: z.string().nullable(),
+  size: z.number(),
+  ...timestamps,
+});
+export type StorageFile = z.infer<typeof StorageFileSchema>;
+
 export const CalendarEventSchema = z.object({
   id: UuidSchema,
   user_id: UuidSchema,

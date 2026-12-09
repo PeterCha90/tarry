@@ -5,7 +5,7 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
-import { allDayRange, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark } from '@tarry/shared';
+import { allDayRange, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark, type StorageFile, type StorageFolder } from '@tarry/shared';
 import type {
   AuthState,
   BookmarksState,
@@ -18,12 +18,13 @@ import type {
   ProfileState,
   RemindersState,
   Result,
+  StorageState,
   SupportState,
   TarryPorts,
   TodosState,
   PlanSummary,
 } from './ports';
-import { cleanMemo } from '@tarry/client';
+import { cleanMemo, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
@@ -239,6 +240,43 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         ]
       : [],
   });
+
+  // ---- storage (저장소) --------------------------------------------------------
+  const mkFolder = (name: string, parentId: string | null, ageMin = 0): StorageFolder => ({ id: uid(), user_id: userId, parent_id: parentId, name, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
+  const mkFile = (name: string, mimeType: string, size: number, folderId: string | null, ageMin = 0): StorageFile => ({ id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: name, mime_type: mimeType, size, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
+  const stTravel = mkFolder('여행', null, 3000);
+  const stDocs = mkFolder('문서', null, 2900);
+  const stReceipts = mkFolder('영수증', stDocs.id, 2800);
+  const stYear = mkFolder('2026', stReceipts.id, 2700);
+  const storageStore = createStore<StorageState>({
+    loading: false,
+    folders: seed ? [stTravel, stDocs, stReceipts, stYear] : [],
+    files: seed
+      ? [
+          mkFile('IMG_0412.jpg', 'image/jpeg', 2_310_000, null, 30),
+          mkFile('여행 일정.pdf', 'application/pdf', 480_000, null, 120),
+          mkFile('제주 바다.jpg', 'image/jpeg', 3_100_000, stTravel.id, 500),
+          mkFile('이력서.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 64_000, stDocs.id, 800),
+          mkFile('12월 영수증.pdf', 'application/pdf', 120_000, stReceipts.id, 60),
+          mkFile('카페 영수증.png', 'image/png', 410_000, stYear.id, 45),
+        ]
+      : [],
+  });
+  const folderNameError = (name: string, parentId: string | null, selfId: string | null): string | null => {
+    if (name.length < 1 || name.length > STORAGE_FOLDER_NAME_MAX) return t('errors.folderNameLength');
+    const taken = storageStore.getSnapshot().folders.some((f) => f.id !== selfId && f.parent_id === parentId && f.name === name);
+    return taken ? t('errors.folderExists') : null;
+  };
+  /** The folder itself and every folder below it. */
+  const folderSubtree = (rootId: string): Set<string> => {
+    const all = storageStore.getSnapshot().folders;
+    const ids = new Set([rootId]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const f of all) if (f.parent_id && ids.has(f.parent_id) && !ids.has(f.id)) (ids.add(f.id), (grew = true));
+    }
+    return ids;
+  };
 
   // ---- calendar --------------------------------------------------------------
   const startOfToday = new Date(t0);
@@ -757,6 +795,58 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         const n = name.trim();
         if (!n) return fail(t('errors.enterCategory'));
         bookmarksStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
+        return okVoid();
+      },
+    },
+
+    storage: {
+      state: storageStore,
+      async createFolder(name, parentId) {
+        const n = name.trim();
+        const bad = folderNameError(n, parentId, null);
+        if (bad) return fail(bad);
+        if (storageFolderDepth(storageStore.getSnapshot().folders, parentId) >= STORAGE_MAX_DEPTH) return fail(t('errors.folderTooDeep'));
+        const row = mkFolder(n, parentId, 0);
+        storageStore.update((s) => ({ ...s, folders: [...s.folders, row] }));
+        return ok(row);
+      },
+      async renameFolder(id, name) {
+        const folder = storageStore.getSnapshot().folders.find((f) => f.id === id);
+        if (!folder) return okVoid();
+        const n = name.trim();
+        const bad = folderNameError(n, folder.parent_id, id);
+        if (bad) return fail(bad);
+        storageStore.update((s) => ({ ...s, folders: s.folders.map((f) => (f.id === id ? { ...f, name: n, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async deleteFolder(id) {
+        const gone = folderSubtree(id);
+        storageStore.update((s) => ({
+          ...s,
+          folders: s.folders.filter((f) => !gone.has(f.id)),
+          // files of the deleted subtree are kept, at the top level
+          files: s.files.map((f) => (f.folder_id && gone.has(f.folder_id) ? { ...f, folder_id: null } : f)),
+        }));
+        return okVoid();
+      },
+      async upload(file, folderId) {
+        await wait();
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: file.name, mime_type: file.mimeType, size: file.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        return ok(row);
+      },
+      async moveFile(id, folderId) {
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, folder_id: folderId, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async renameFile(id, fileName) {
+        const n = fileName.trim();
+        if (n.length < 1 || n.length > STORAGE_FILE_NAME_MAX) return fail(t('errors.fileNameLength'));
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, file_name: n, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async deleteFile(id) {
+        storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
         return okVoid();
       },
     },

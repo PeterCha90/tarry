@@ -1,0 +1,82 @@
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import { useTheme } from '@/theme';
+import { AppText, Icon, IconButton, PressableScale, Separator, type IconName } from '@/ui/primitives';
+
+/**
+ * One line of the storage list: a folder, a file, a file from a memo, or an upload in progress.
+ * No fixed height: the row grows with the system font size instead of clipping the name.
+ */
+export function StorageRow({
+  testID,
+  icon,
+  thumbUri,
+  title,
+  subtitle,
+  chevron = false,
+  busy = false,
+  onPress,
+  onLongPress,
+  menuLabel,
+  onMenu,
+}: {
+  testID?: string;
+  icon: IconName;
+  /** Local image to draw instead of the icon. Never downloaded just for the thumbnail. */
+  thumbUri?: string | null;
+  title: string;
+  subtitle: string;
+  chevron?: boolean;
+  /** Spinner instead of the icon (an upload in progress). */
+  busy?: boolean;
+  onPress?: () => void;
+  onLongPress?: () => void;
+  menuLabel?: string;
+  onMenu?: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <>
+      <View style={[styles.row, { paddingLeft: t.spacing.lg, paddingRight: onMenu ? t.spacing.xs : t.spacing.lg }]}>
+        <PressableScale
+          testID={testID}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}, ${subtitle}`}
+          disabled={!onPress}
+          onPress={onPress}
+          onLongPress={onLongPress}
+          scaleTo={0.98}
+          style={styles.main}
+        >
+          <View style={[styles.thumb, { backgroundColor: t.colors.primarySubtle, borderRadius: t.radius.md }]}>
+            {busy ? (
+              <ActivityIndicator size="small" color={t.colors.primary} />
+            ) : thumbUri ? (
+              <Image source={{ uri: thumbUri }} style={styles.thumbImage} contentFit="cover" accessibilityIgnoresInvertColors />
+            ) : (
+              <Icon name={icon} size={20} color={t.colors.primary} />
+            )}
+          </View>
+          <View style={{ flex: 1 }}>
+            <AppText variant="body" weight="medium" numberOfLines={1}>
+              {title}
+            </AppText>
+            <AppText variant="caption" tone="muted" numberOfLines={1}>
+              {subtitle}
+            </AppText>
+          </View>
+          {chevron ? <Icon name="chevron-forward" size={18} color={t.colors.textMuted} /> : null}
+        </PressableScale>
+        {onMenu ? <IconButton name="ellipsis-horizontal" label={menuLabel ?? ''} size={20} onPress={onMenu} testID={testID ? `${testID}-menu` : undefined} /> : null}
+      </View>
+      <Separator />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center' },
+  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10 },
+  thumb: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  thumbImage: { width: 40, height: 40 },
+});

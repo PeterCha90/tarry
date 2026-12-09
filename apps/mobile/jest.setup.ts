@@ -43,6 +43,9 @@ jest.mock('react-native-reanimated', () => {
     Easing: builder,
     FadeIn: builder, FadeInDown: builder, FadeInUp: builder, FadeOut: builder, FadeOutDown: builder,
     SlideInDown: builder, SlideOutDown: builder, LinearTransition: builder,
+    Keyframe: function Keyframe() {
+      return builder;
+    },
   };
 });
 jest.mock('react-native-worklets', () => ({ __esModule: true, scheduleOnRN: (fn: (...a: unknown[]) => void, ...args: unknown[]) => fn(...args) }));

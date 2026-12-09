@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { createStore } from '@/data/store';
+import { clearAllDrafts } from '@/features/chat/drafts';
 import { useConversations, useStore } from '@/data/hooks';
 
 export interface AppState {
@@ -25,6 +26,7 @@ export function setActiveConversation(id: string | null): void {
 
 export function resetAppState(): void {
   appStateStore.set({ pairingSkipped: false, activeConversationId: null });
+  clearAllDrafts();
 }
 
 /** Current chat conversation; creates one when the account has none. */

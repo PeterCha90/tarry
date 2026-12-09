@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { IconButton, useToast } from '../../components/ui';
@@ -8,90 +8,11 @@ import type { UploadProgress } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
 import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
 import { SlashMenu, slashOptionId } from './SlashMenu';
+import { useFileDrop } from '../../lib/useFileDrop';
+import { clearDraft, getDraft, setDraft } from './drafts';
 
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
-
-const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
-
-/** Files of a drop. Folders are skipped (the webview hands them over as empty "files"). */
-function droppedFiles(dt: DataTransfer | null): File[] {
-  if (!dt) return [];
-  const items = dt.items ? Array.from(dt.items) : [];
-  if (items.length > 0 && items.every((it) => it.kind === 'file')) {
-    return items.flatMap((it) => {
-      if (it.webkitGetAsEntry?.()?.isDirectory) return [];
-      const f = it.getAsFile();
-      return f ? [f] : [];
-    });
-  }
-  return Array.from(dt.files ?? []);
-}
-
-/**
- * Drag files onto `target` (the whole chat pane): `dragging` is true while files hover over it and
- * `onFiles` gets the dropped ones. Needs `dragDropEnabled: false` in tauri.conf.json, otherwise the native
- * handler swallows the drop and the webview never sees the File objects. The window-level guards stop a
- * drop outside the pane from navigating the webview to the dropped file.
- */
-function useFileDrop(target: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void, enabled: boolean): boolean {
-  const [dragging, setDragging] = useState(false);
-  const cb = useRef(onFiles);
-  cb.current = onFiles;
-  useEffect(() => {
-    const el = target.current;
-    if (!el) return;
-    let depth = 0;
-    const stop = () => {
-      depth = 0;
-      setDragging(false);
-    };
-    const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth++;
-      if (enabled) setDragging(true);
-    };
-    const over = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
-    };
-    const leave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
-    const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      const files = enabled ? droppedFiles(e.dataTransfer) : [];
-      stop();
-      if (files.length > 0) cb.current(files);
-    };
-    const guard = (e: DragEvent) => {
-      if (hasFiles(e) && !el.contains(e.target as Node)) e.preventDefault();
-    };
-    el.addEventListener('dragenter', enter);
-    el.addEventListener('dragover', over);
-    el.addEventListener('dragleave', leave);
-    el.addEventListener('drop', drop);
-    window.addEventListener('dragover', guard);
-    window.addEventListener('drop', guard);
-    window.addEventListener('dragend', stop);
-    return () => {
-      el.removeEventListener('dragenter', enter);
-      el.removeEventListener('dragover', over);
-      el.removeEventListener('dragleave', leave);
-      el.removeEventListener('drop', drop);
-      window.removeEventListener('dragover', guard);
-      window.removeEventListener('drop', guard);
-      window.removeEventListener('dragend', stop);
-      stop();
-    };
-  }, [target, enabled]);
-  return dragging;
-}
 
 const percentOf = (p: { sent: number; total: number } | undefined): number => (p && p.total > 0 ? Math.min(100, Math.floor((p.sent / p.total) * 100)) : 0);
 
@@ -105,6 +26,8 @@ export function Composer({
   hint,
   dropTarget,
   slashCatalog,
+  draftKey,
+  dropActive = true,
 }: {
   placeholder?: string;
   hint?: string;
@@ -118,11 +41,18 @@ export function Composer({
   dropTarget?: RefObject<HTMLElement | null>;
   /** Commands and skills offered after a leading "/". Leave out (notes) or null to turn the menu off. */
   slashCatalog?: AgentCatalog | null;
+  /**
+   * Conversation whose draft this box shows. The caller must remount the Composer (`key`) when it changes, so the
+   * state below (slash menu, upload progress, dismissed flag) never leaks from one conversation to the next.
+   */
+  draftKey?: string;
+  /** false: leave drag and drop to someone else (the 저장소 tab shares this pane). */
+  dropActive?: boolean;
 }) {
   const { t } = useTranslation();
   const { profile } = useProfile();
-  const [text, setText] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState(() => (draftKey ? getDraft(draftKey).text : ''));
+  const [files, setFiles] = useState<File[]>(() => (draftKey ? getDraft(draftKey).files : []));
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -140,6 +70,19 @@ export function Composer({
   const menuOpen = slashItems.length > 0 && !dismissed;
   const activeIndex = Math.min(active, Math.max(0, slashItems.length - 1));
 
+  // draftKey never changes for a mounted instance, so this cannot write into another conversation's draft
+  useEffect(() => {
+    if (draftKey) setDraft(draftKey, { text, files });
+  }, [draftKey, text, files]);
+
+  // a restored multi-line draft must fit on mount; onChange only handles typing
+  useLayoutEffect(() => {
+    const el = taRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, []);
+
   const canSend = !disabled && !uploading && (text.trim().length > 0 || files.length > 0);
 
   function resetBox() {
@@ -153,8 +96,11 @@ export function Composer({
 
   async function submit() {
     if (!canSend) return;
+    // the conversation the send started in: the user may switch rooms while an upload runs
+    const key = draftKey;
     if (files.length === 0) {
       void onSend(text, [], () => undefined);
+      if (key) clearDraft(key);
       resetBox();
       return;
     }
@@ -162,7 +108,10 @@ export function Composer({
     setProgress({});
     try {
       const ok = await onSend(text, files, (p) => setProgress((cur) => (cur ? { ...cur, [p.index]: { sent: p.sent, total: p.total } } : cur)));
-      if (ok !== false) resetBox();
+      if (ok !== false) {
+        if (key) clearDraft(key);
+        resetBox();
+      }
     } catch {
       // the caller reports the error; keep the draft
     } finally {
@@ -219,7 +168,7 @@ export function Composer({
     if (fileRef.current) fileRef.current.value = '';
   }
 
-  const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading);
+  const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading, dropActive);
 
   return (
     <div className="composer" ref={rootRef}>

@@ -86,6 +86,12 @@ export function useBookmarks() {
   return { ...state, add: bookmarks.add, setRead: bookmarks.setRead, setCategory: bookmarks.setCategory, remove: bookmarks.remove, createCategory: bookmarks.createCategory, renameCategory: bookmarks.renameCategory };
 }
 
+export function useStorage() {
+  const { storage } = usePorts();
+  const state = useStore(storage.state);
+  return { ...state, createFolder: storage.createFolder, renameFolder: storage.renameFolder, deleteFolder: storage.deleteFolder, upload: storage.upload, moveFile: storage.moveFile, renameFile: storage.renameFile, deleteFile: storage.deleteFile };
+}
+
 export function useCalendar() {
   const { calendar } = usePorts();
   const state = useStore(calendar.state);
