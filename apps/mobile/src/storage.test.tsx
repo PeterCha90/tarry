@@ -146,7 +146,7 @@ describe('storage view: browsing', () => {
     expect(await screen.findByText('아직 저장한 파일이 없어요')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('storage-add'));
     await fireEvent.press(screen.getByTestId('storage-add-folder'));
-    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '빈 폴더');
+    await fireEvent.changeText(await screen.findByTestId('storage-name-input'), '빈 폴더');
     await fireEvent.press(screen.getByTestId('storage-name-submit'));
     await waitFor(() => expect(snap(ports).folders).toHaveLength(1));
     await fireEvent.press(screen.getByTestId(`storage-folder-${snap(ports).folders[0]!.id}`));
@@ -162,7 +162,7 @@ describe('storage view: adding', () => {
     await fireEvent.press(screen.getByTestId('storage-add'));
     await fireEvent.press(screen.getByTestId('storage-add-folder'));
 
-    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '영수증');
+    await fireEvent.changeText(await screen.findByTestId('storage-name-input'), '영수증');
     await fireEvent.press(screen.getByTestId('storage-name-submit'));
     expect(await screen.findByText('같은 이름의 폴더가 이미 있어요')).toBeTruthy();
 
@@ -245,7 +245,7 @@ describe('storage view: file actions', () => {
     await fireEvent(screen.getByTestId(`storage-file-${file.id}`), 'longPress');
     await fireEvent.press(await screen.findByTestId('storage-file-move'));
     // the tree is indented by depth and offers the top, never the built-in folder
-    expect(screen.getByTestId('storage-move-root')).toBeTruthy();
+    expect(await screen.findByTestId('storage-move-root')).toBeTruthy();
     expect(screen.queryByTestId(`storage-move-${MEMO_FILES_ID}`)).toBeNull();
     await fireEvent.press(screen.getByTestId(`storage-move-${receipts.id}`));
     await waitFor(() => expect(fileNamed(ports, 'IMG_0412.jpg').folder_id).toBe(receipts.id));
@@ -254,8 +254,8 @@ describe('storage view: file actions', () => {
     await fireEvent.press(screen.getByTestId(`storage-folder-${folderNamed(ports, '문서').id}`));
     await fireEvent.press(screen.getByTestId(`storage-folder-${receipts.id}`));
     await fireEvent.press(screen.getByTestId(`storage-file-${file.id}-menu`));
-    await fireEvent.press(screen.getByTestId('storage-file-move'));
-    await fireEvent.press(screen.getByTestId('storage-move-root'));
+    await fireEvent.press(await screen.findByTestId('storage-file-move'));
+    await fireEvent.press(await screen.findByTestId('storage-move-root'));
     await waitFor(() => expect(fileNamed(ports, 'IMG_0412.jpg').folder_id).toBeNull());
   });
 
@@ -264,7 +264,7 @@ describe('storage view: file actions', () => {
     const file = fileNamed(ports, 'IMG_0412.jpg');
     await fireEvent.press(screen.getByTestId(`storage-file-${file.id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-file-rename'));
-    expect(screen.getByTestId('storage-name-input').props.value).toBe('IMG_0412.jpg');
+    expect((await screen.findByTestId('storage-name-input')).props.value).toBe('IMG_0412.jpg');
     await fireEvent.changeText(screen.getByTestId('storage-name-input'), '고양이.jpg');
     await fireEvent.press(screen.getByTestId('storage-name-submit'));
     await waitFor(() => expect(snap(ports).files.find((f) => f.id === file.id)?.file_name).toBe('고양이.jpg'));
@@ -292,7 +292,7 @@ describe('storage view: folder actions', () => {
     const travel = folderNamed(ports, '여행');
     await fireEvent(screen.getByTestId(`storage-folder-${travel.id}`), 'longPress');
     await fireEvent.press(await screen.findByTestId('storage-folder-rename'));
-    await fireEvent.changeText(screen.getByTestId('storage-name-input'), '제주 여행');
+    await fireEvent.changeText(await screen.findByTestId('storage-name-input'), '제주 여행');
     await fireEvent.press(screen.getByTestId('storage-name-submit'));
     await waitFor(() => expect(snap(ports).folders.find((f) => f.id === travel.id)?.name).toBe('제주 여행'));
   });
@@ -352,7 +352,7 @@ describe('built-in folder 메모에 올린 파일', () => {
 
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${att.id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-memo-move'));
-    expect(screen.getByTestId('storage-move-root')).toBeTruthy();
+    expect(await screen.findByTestId('storage-move-root')).toBeTruthy();
     await fireEvent.press(screen.getByTestId(`storage-move-${travel.id}`));
 
     await waitFor(() => expect(ports.storage.addExisting).toHaveBeenCalledWith({ transferId: att.id, name: att.name, mimeType: att.mimeType, size: att.size ?? 0 }, travel.id));
@@ -389,7 +389,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     await fireEvent.press(screen.getByTestId('storage-memo-folder'));
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${a!.id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-memo-move'));
-    await fireEvent.press(screen.getByTestId('storage-move-root'));
+    await fireEvent.press(await screen.findByTestId('storage-move-root'));
     await waitFor(() => expect(screen.queryByTestId('storage-memo-folder')).toBeNull());
     expect(screen.getByTestId('storage-add')).toBeTruthy();
   });
@@ -427,7 +427,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     const { ports } = await openStorage();
     await fireEvent.press(screen.getByTestId(`storage-file-${fileNamed(ports, 'IMG_0412.jpg').id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-file-move'));
-    const targets = screen.getAllByTestId(/^storage-move-(?!sheet)/);
+    const targets = await screen.findAllByTestId(/^storage-move-(?!sheet)/);
     expect(targets).toHaveLength(1 + snap(ports).folders.length);
   });
 });
