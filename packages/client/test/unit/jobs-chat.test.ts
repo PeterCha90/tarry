@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, verifyJobSignature, type AgentJob } from '@tarry/shared';
-import { createChatApi } from '../../src/chat.js';
+import { createChatApi, likePattern, MESSAGE_SINCE_MAX, SEARCH_LIMIT } from '../../src/chat.js';
 import { TarryError } from '../../src/errors.js';
 import { createJobsApi } from '../../src/jobs.js';
 import { fakeSupabase, makeCtx, memoryKeyStore, op, registeredKeyStore, type Call } from '../helpers/fake-supabase.js';
@@ -190,6 +190,37 @@ describe('chat api', () => {
     expect(op(call, 'limit')).toEqual([4]);
     await chat.listMessages('conv-1', { limit: 3, before: page.nextCursor });
     expect(op(fake.calls[1] as Call, 'lt')).toEqual(['created_at', '2026-12-05T10:02:00Z']);
+  });
+
+  it('listMessages with since asks for everything from that moment, up to the larger cap', async () => {
+    const fake = fakeSupabase(() => ({ data: [{ id: 'b', created_at: '2026-12-05T11:00:00Z' }, { id: 'a', created_at: '2026-12-05T10:00:00Z' }] }));
+    const ctx = makeCtx(fake);
+    const page = await createChatApi(ctx, createJobsApi(ctx)).listMessages('conv-1', { since: '2026-12-05T10:00:00Z' });
+    expect(page.messages.map((m) => m.id)).toEqual(['a', 'b']);
+    const call = fake.calls[0] as Call;
+    expect(op(call, 'gte')).toEqual(['created_at', '2026-12-05T10:00:00Z']);
+    expect(op(call, 'limit')).toEqual([MESSAGE_SINCE_MAX + 1]);
+  });
+
+  it('searchMessages looks for the keyword anywhere, newest first, with wildcards escaped', async () => {
+    const fake = fakeSupabase(() => ({ data: [{ id: 'm1', content: '50% 할인_쿠폰' }] }));
+    const ctx = makeCtx(fake);
+    const chat = createChatApi(ctx, createJobsApi(ctx));
+    const hits = await chat.searchMessages('  50%_\\ ');
+    expect(hits.map((m) => m.id)).toEqual(['m1']);
+    const call = fake.calls[0] as Call;
+    expect(call.name).toBe('messages');
+    expect(op(call, 'ilike')).toEqual(['content', '%50\\%\\_\\\\%']);
+    expect(op(call, 'order')).toEqual(['created_at', { ascending: false }]);
+    expect(op(call, 'limit')).toEqual([SEARCH_LIMIT]);
+    expect(likePattern('회의')).toBe('%회의%');
+  });
+
+  it('searchMessages with a blank keyword does not ask the server', async () => {
+    const fake = fakeSupabase(() => ({ data: [] }));
+    const ctx = makeCtx(fake);
+    expect(await createChatApi(ctx, createJobsApi(ctx)).searchMessages('   ')).toEqual([]);
+    expect(fake.calls).toHaveLength(0);
   });
 
   it('listMessages without more rows has no cursor; null conversation uses is(null)', async () => {
