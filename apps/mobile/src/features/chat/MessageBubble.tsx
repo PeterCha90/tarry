@@ -8,6 +8,9 @@ import { AppText, Icon } from '@/ui/primitives';
 import { formatBytes } from '@/native/filePicker';
 import { attachmentIcon, useOpenAttachment } from '@/native/openAttachment';
 import { useImagePreview } from '@/native/imagePreview';
+import { copyText } from '@/native/clipboard';
+import { haptic } from '@/native/haptics';
+import { useToast } from '@/ui/Toast';
 import { formatTime } from '@/lib/format';
 import { describeWorkSteps } from '@/lib/workSteps';
 import { MarkdownText } from '@tarry/a2ui-native';
@@ -153,24 +156,65 @@ function ReplyQuote({ original, agentName, onPress }: { original: ChatMessage | 
   const t = useTheme();
   const tr = useTr();
   const text = original?.content.trim().replace(/\s+/g, ' ');
+  // the quoted bubble may be the user's own
+  const who = original?.role === 'user' ? tr('chat.replyMe') : agentName;
   return (
     <Pressable
       testID="reply-quote"
       accessibilityRole={original && onPress ? 'button' : undefined}
-      accessibilityLabel={original ? `${agentName}: ${text}` : tr('chat.replyOriginal')}
+      accessibilityLabel={original ? `${who}: ${text}` : tr('chat.replyOriginal')}
       accessibilityHint={original && onPress ? tr('chat.replyJump') : undefined}
       disabled={!original || !onPress}
       onPress={onPress}
       style={[styles.quote, { borderRadius: t.radius.md }]}
     >
       <AppText variant="caption" weight="semibold" numberOfLines={1} style={{ color: t.colors.primaryText }}>
-        {original ? agentName : tr('chat.replyOriginal')}
+        {original ? who : tr('chat.replyOriginal')}
       </AppText>
       {text ? (
         <AppText variant="caption" numberOfLines={2} style={{ color: t.colors.primaryText, opacity: 0.85 }}>
           {text}
         </AppText>
       ) : null}
+    </Pressable>
+  );
+}
+
+/** How long the check stays after a copy. */
+const COPIED_MS = 1500;
+
+/**
+ * Copies an answer's text (the Markdown as the agent wrote it). It sits with the comment button beside the
+ * top-right corner of the bubble (see `styles.actions`).
+ */
+function CopyButton({ text }: { text: string }) {
+  const t = useTheme();
+  const tr = useTr();
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(id);
+  }, [copied]);
+  const onPress = async () => {
+    if (await copyText(text)) {
+      haptic.light();
+      setCopied(true);
+    } else {
+      toast.show({ message: tr('chat.copyFailed'), tone: 'danger' });
+    }
+  };
+  return (
+    <Pressable
+      testID="copy-button"
+      accessibilityRole="button"
+      accessibilityLabel={copied ? tr('chat.copied') : tr('chat.copyAnswer')}
+      onPress={() => void onPress()}
+      hitSlop={{ top: 8, bottom: 8, right: 10 }}
+      style={({ pressed }) => [styles.action, { opacity: pressed ? 0.5 : 1 }]}
+    >
+      <Icon name={copied ? 'checkmark' : 'copy-outline'} size={15} color={copied ? t.tones.success.solid : t.colors.textMuted} />
     </Pressable>
   );
 }
@@ -251,11 +295,27 @@ export const MessageBubble = memo(function MessageBubble({
         }
       : null;
   const quoted = mine && message.replyToId ? message.replyToId : null;
+  const copyable = !mine && !streaming && message.content.trim().length > 0;
 
   return (
     <Animated.View entering={FadeInDown.duration(220)} style={[styles.row, mine ? styles.rowMine : styles.rowAgent]}>
       {highlighted ? <SearchFlash /> : null}
-      <View style={{ maxWidth: `${BUBBLE_MAX * 100}%`, alignItems: mine ? 'flex-end' : 'flex-start' }}>
+      {mine && replyable ? (
+        // the user's own bubble: the comment button mirrors the agent's, beside the top-left corner
+        <View style={[styles.actions, { marginLeft: 0, marginRight: 2 }]}>
+          <Pressable
+            testID="reply-button-mine"
+            accessibilityRole="button"
+            accessibilityLabel={tr('chat.replyActionMine')}
+            onPress={() => onReply(message)}
+            hitSlop={{ top: 8, bottom: 8, left: 10, right: 2 }}
+            style={({ pressed }) => [styles.action, { opacity: pressed ? 0.5 : 1 }]}
+          >
+            <Icon name="chatbubble-outline" size={15} color={t.colors.textMuted} />
+          </Pressable>
+        </View>
+      ) : null}
+      <View style={{ maxWidth: `${BUBBLE_MAX * 100}%`, flexShrink: 1, alignItems: mine ? 'flex-end' : 'flex-start' }}>
         {!mine ? (
           <AppText variant="caption" tone="muted" weight="semibold" style={{ marginBottom: 3, marginLeft: 4 }}>
             {agent.name}
@@ -326,14 +386,6 @@ export const MessageBubble = memo(function MessageBubble({
               {formatTime(message.createdAt)}
             </AppText>
           ) : null}
-          {replyable ? (
-            <Pressable testID="reply-button" accessibilityRole="button" accessibilityLabel={tr('chat.replyAction')} onPress={() => onReply(message)} hitSlop={{ top: 14, bottom: 14, left: 10, right: 10 }} style={styles.metaItem}>
-              <Icon name="chatbubble-outline" size={12} color={t.colors.textMuted} />
-              <AppText variant="caption" tone="muted">
-                {tr('chat.reply')}
-              </AppText>
-            </Pressable>
-          ) : null}
           {mine && message.editedAt ? (
             <AppText variant="caption" tone="muted">
               {tr('chat.edited')}
@@ -341,6 +393,24 @@ export const MessageBubble = memo(function MessageBubble({
           ) : null}
         </View>
       </View>
+      {!mine && (replyable || copyable) ? (
+        // the name line above the bubble is one caption line and its 3 px gap: start level with the bubble's top
+        <View style={[styles.actions, { marginTop: t.type.caption.lineHeight + 3 }]}>
+          {replyable ? (
+            <Pressable
+              testID="reply-button"
+              accessibilityRole="button"
+              accessibilityLabel={tr('chat.replyAction')}
+              onPress={() => onReply(message)}
+              hitSlop={{ top: 8, bottom: 8, left: 6 }}
+              style={({ pressed }) => [styles.action, { opacity: pressed ? 0.5 : 1 }]}
+            >
+              <Icon name="chatbubble-outline" size={15} color={t.colors.textMuted} />
+            </Pressable>
+          ) : null}
+          {copyable ? <CopyButton text={message.content} /> : null}
+        </View>
+      ) : null}
     </Animated.View>
   );
 });
@@ -362,4 +432,8 @@ const styles = StyleSheet.create({
   fileIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 8, marginTop: 3, marginHorizontal: 4, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  // comment and copy, beside the top-right corner of an agent bubble. A sibling of the message column, not a
+  // child drawn outside it: on iOS a view outside its parent's bounds takes no touches.
+  actions: { flexDirection: 'row', alignSelf: 'flex-start', marginLeft: 2 },
+  action: { width: 28, height: 30, alignItems: 'center', justifyContent: 'center' },
 });

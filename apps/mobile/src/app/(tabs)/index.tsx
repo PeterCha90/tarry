@@ -319,7 +319,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
       <Composer
         key={conversationId}
         draftKey={conversationId}
-        replyTo={!isNotes && replyToId ? { id: replyToId, name: agentLabel, text: replyOriginal?.content.trim().replace(/\s+/g, ' ') ?? null } : null}
+        replyTo={!isNotes && replyToId ? { id: replyToId, name: replyOriginal?.role === 'user' ? null : agentLabel, text: replyOriginal?.content.trim().replace(/\s+/g, ' ') ?? null } : null}
         slashCatalog={isNotes ? undefined : core.agentCatalog}
         {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
         onSend={async (text, attachments, replyTo) => {

@@ -15,10 +15,13 @@ import { haptic } from '@/native/haptics';
 import { SlashMenu } from './SlashMenu';
 import { getDraft, setDraft, setReplyTarget } from './drafts';
 
-/** What the 댓글 banner shows: the agent's name and the quoted bubble's text (null when that bubble is not loaded). */
+/**
+ * What the 댓글 banner shows: whose bubble it is (the agent's name, or null for the user's own message) and the
+ * quoted bubble's text (null when that bubble is not loaded).
+ */
 export interface ReplyBanner {
   id: string;
-  name: string;
+  name: string | null;
   text: string | null;
 }
 
@@ -97,7 +100,7 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
         >
           <View style={{ flex: 1, minWidth: 0 }}>
             <AppText variant="caption" weight="semibold" numberOfLines={1} style={{ color: t.colors.primary }}>
-              {tr('chat.replyingTo', { name: replyTo.name })}
+              {replyTo.name === null ? tr('chat.replyingToMine') : tr('chat.replyingTo', { name: replyTo.name })}
             </AppText>
             <AppText variant="caption" tone="muted" numberOfLines={1} testID="reply-banner-text">
               {replyTo.text ?? tr('chat.replyOriginal')}

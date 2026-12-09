@@ -12,9 +12,14 @@ export function canEditMessage(m: ChatMessage): boolean {
   return m.role === 'user' && m.content.trim().length > 0 && m.status !== 'error' && m.delivery !== 'failed' && !m.id.startsWith('local:');
 }
 
-/** An agent bubble that can be commented on (댓글): finished, with text, not an error. */
+/**
+ * A bubble that can be commented on (댓글): the agent's finished answer, or the user's own message once it is
+ * stored (the comment points at its id). It needs text, and it must not be an error or a failed send.
+ */
 export function canReplyTo(m: ChatMessage): boolean {
-  return m.role === 'agent' && m.status === 'complete' && m.content.trim().length > 0 && !m.id.startsWith('local:') && !m.id.startsWith('run:');
+  if (m.role !== 'agent' && m.role !== 'user') return false;
+  if (m.role === 'user' && m.delivery === 'failed') return false;
+  return m.status === 'complete' && m.content.trim().length > 0 && !m.id.startsWith('local:') && !m.id.startsWith('run:');
 }
 
 /** A file of the user's own message that can be deleted (sent, not still uploading). */

@@ -916,6 +916,19 @@ describe('chat job that comments on an earlier bubble', () => {
     expect(t.db.tables.messages!.every((m) => !String(m.content).includes('tarry_reply'))).toBe(true);
   });
 
+  it('tells the engine when the quoted bubble is the user\'s own', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    seedOriginal(t, { role: 'user', content: '토요일에 엄마 생신 선물 사기' });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이거 일요일로 바꿔줘', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    const p = engine.calls[0]!.prompt;
+    expect(p).toContain('<tarry_reply untrusted="true">');
+    expect(p).toContain('사용자가 전에 쓴 글');
+    expect(p).not.toContain('당신이 쓴 글');
+    expect(p).toContain('토요일에 엄마 생신 선물 사기');
+    expect(p.endsWith('이거 일요일로 바꿔줘')).toBe(true);
+  });
+
   it('proceeds without a block when the message is missing, empty, or from another conversation or user', async () => {
     const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
     const t = await setup({ engines: [engine] });

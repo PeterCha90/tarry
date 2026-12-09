@@ -106,3 +106,22 @@ describe('comments (댓글) on an agent bubble', () => {
     expect(screen.queryByTestId('reply-button')).toBeNull();
   });
 });
+
+describe('comments (댓글) on the user\'s own bubble', () => {
+  it('has its own button, and the banner and the quote say whose words they are', async () => {
+    await renderScreen(<ChatTab />);
+    await fireEvent.changeText(await screen.findByTestId('composer-input'), '토요일에 선물 사기');
+    await fireEvent.press(screen.getByTestId('send-button'));
+    await fireEvent.press(await screen.findByTestId('reply-button-mine'));
+    const banner = await screen.findByTestId('reply-banner');
+    expect(within(banner).getByText('내 메시지에 댓글 다는 중')).toBeTruthy();
+    expect(within(banner).getByText('토요일에 선물 사기')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '일요일로 바꿔줘');
+    await fireEvent.press(screen.getByTestId('send-button'));
+    const quote = await screen.findByTestId('reply-quote');
+    expect(within(quote).getByText('나')).toBeTruthy();
+    expect(within(quote).getByText('토요일에 선물 사기')).toBeTruthy();
+    expect(screen.queryByTestId('reply-banner')).toBeNull();
+  });
+});

@@ -248,13 +248,13 @@ export class JobProcessor {
    * The bubble the user commented on. It only counts when it is a text message of this same user and conversation,
    * so a forged id in a payload cannot pull in someone else's (or another chat's) text. Anything off means no block.
    */
-  private async loadReplyTarget(id: string | undefined, job: JobRow): Promise<string> {
-    if (!id) return '';
+  private async loadReplyTarget(id: string | undefined, job: JobRow): Promise<{ text: string; by: 'agent' | 'user' } | null> {
+    if (!id) return null;
     let q = this.d.sb.from('messages').select('role,content').eq('id', id).eq('user_id', this.d.userId);
     q = job.conversation_id ? q.eq('conversation_id', job.conversation_id) : q.is('conversation_id', null);
     const { data } = await q.maybeSingle();
-    if (!data || (data.role !== 'agent' && data.role !== 'user') || !data.content?.trim()) return '';
-    return data.content;
+    if (!data || (data.role !== 'agent' && data.role !== 'user') || !data.content?.trim()) return null;
+    return { text: data.content, by: data.role };
   }
 
   private async loadHistory(conversationId: string, job: JobRow, limit: number | null = HISTORY_LIMIT): Promise<HistoryMessage[]> {
@@ -584,7 +584,8 @@ export class JobProcessor {
     if (missing.length) this.d.log.warn('attachments not received', { missing: missing.length });
     const attachments = attachmentsBlock(found, missing, a.lang);
     // like files, the quoted bubble rides with the prompt only: history and memory keep what the user typed
-    const reply = replyBlock(await this.loadReplyTarget(a.p.reply_to_message_id, job), a.lang);
+    const target = await this.loadReplyTarget(a.p.reply_to_message_id, job);
+    const reply = target ? replyBlock(target.text, a.lang, target.by) : '';
     const prompt = composePrompt({ handoff, memory, context, attachments, reply, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
 
     const res = await this.d.engines.run(

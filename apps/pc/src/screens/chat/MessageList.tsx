@@ -241,6 +241,38 @@ function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | un
   );
 }
 
+/** How long the check stays after a copy. */
+const COPIED_MS = 1500;
+
+/** Copies an answer's text (the Markdown as the agent wrote it); it hangs beside the top-right corner of the bubble. */
+function CopyAnswerButton({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(id);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      toast.show(t('chat.copyFailed'), 'danger');
+    }
+  };
+  return (
+    <IconButton
+      icon={copied ? 'check' : 'copy'}
+      size={14}
+      className={`bubble-copy-btn${copied ? ' is-copied' : ''}`}
+      label={copied ? t('chat.copied') : t('chat.copyAnswer')}
+      onClick={() => void copy()}
+    />
+  );
+}
+
 const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, onDeleteFile, onHideFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; hit?: boolean; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined; onHideFile?: DeleteFile | undefined }) {
   const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
@@ -254,6 +286,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
   const pencilRef = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
   const canEdit = isUser && !!onEdit && !!m.content && !m.delivery?.startsWith('fail') && m.status !== 'error';
+  const canCopy = !isUser && !streaming && m.content.trim().length > 0;
   useEffect(() => {
     if (wasEditing.current && !editing) pencilRef.current?.focus();
     wasEditing.current = editing;
@@ -287,7 +320,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
             }}
           />
         ) : (m.content || streaming || (isUser && m.attachments.length === 0)) && (
-          <div className={isUser ? 'bubble-row' : undefined}>
+          <div className={isUser ? 'bubble-row' : 'bubble-wrap'}>
           {canEdit && (
             <IconButton
               ref={pencilRef}
@@ -311,6 +344,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
                 : null}
             {streaming && m.content && <span className="caret" aria-hidden="true" />}
           </div>
+          {canCopy && <CopyAnswerButton text={m.content} />}
           </div>
         )}
         {steps?.mode === 'accordion' && <WorkSteps calls={m.toolCalls} label={steps.label} defaultOpen={steps.defaultOpen} id={m.id} />}
@@ -351,7 +385,7 @@ export function MessageList({ messages, agentName, target = null, onTargetHandle
     const orig = messages[indexById.get(m.replyToId) ?? -1];
     if (!orig) return { label: t('chat.replyOriginal'), text: null };
     const plain = orig.content.replace(/\s+/g, ' ').trim();
-    return { label: orig.role === 'agent' ? agentName : t('chat.replyOriginal'), text: plain.length > QUOTE_CHARS ? `${plain.slice(0, QUOTE_CHARS)}…` : plain };
+    return { label: orig.role === 'agent' ? agentName : orig.role === 'user' ? t('chat.replyMe') : t('chat.replyOriginal'), text: plain.length > QUOTE_CHARS ? `${plain.slice(0, QUOTE_CHARS)}…` : plain };
   };
   const stick = useRef(true);
   const [showJump, setShowJump] = useState(false);

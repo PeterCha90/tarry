@@ -182,6 +182,12 @@
 .bubble-edit-btn { opacity: 0; transition: opacity 0.12s; flex: none; }
 .bubble-row:hover .bubble-edit-btn, .bubble-edit-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .bubble-edit-btn { opacity: 1; } }
+/* copy an answer: beside the top-right corner of the agent bubble, outside it, so it never covers the text */
+.bubble-wrap { position: relative; }
+.bubble-copy-btn.icon-btn { position: absolute; top: 0; left: calc(100% + 2px); width: 28px; height: 28px; opacity: 0.5; transition: opacity 0.12s, background var(--motion-fast, 120ms), color var(--motion-fast, 120ms); }
+.msg-agent:hover .bubble-copy-btn, .bubble-copy-btn:focus-visible, .bubble-copy-btn.is-copied { opacity: 1; }
+.bubble-copy-btn.is-copied { color: var(--tone-success-fg); }
+@media (hover: none) { .bubble-copy-btn.icon-btn { opacity: 1; } }
 .bubble.bubble-edit { background: var(--c-surface); color: var(--c-text); border: 1.5px solid var(--c-primary); border-bottom-right-radius: 6px; padding: 8px 10px 8px 14px; max-width: 100%; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-sm); white-space: normal; }
 .bubble-edit-input { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 23px; padding: 0; max-height: 40vh; overflow-y: auto; }
 .bubble-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
