@@ -4,8 +4,9 @@ import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { TarryDataProvider, useAuth } from '@/data/hooks';
 import { bootstrapCalendarView } from '@/features/calendar/viewPref';
 import { ThemeProvider, useTheme, bootstrapThemePref } from '@/theme';
@@ -95,15 +96,20 @@ export default function RootLayout() {
   if (!themeReady) return null;
   return (
     <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
-        <ThemeProvider>
-          <TarryDataProvider>
-            <ToastProvider>
-              <RootNavigator />
-            </ToastProvider>
-          </TarryDataProvider>
-        </ThemeProvider>
-      </SafeAreaProvider>
+      {/* Reports the keyboard's position every frame (the chat composer rides on it). iOS only: on Android it would
+          stop the window resizing for the keyboard, which every other screen relies on. No preload, so the
+          keyboard never flashes at launch. */}
+      <KeyboardProvider enabled={Platform.OS === 'ios'} preload={false}>
+        <SafeAreaProvider>
+          <ThemeProvider>
+            <TarryDataProvider>
+              <ToastProvider>
+                <RootNavigator />
+              </ToastProvider>
+            </TarryDataProvider>
+          </ThemeProvider>
+        </SafeAreaProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }

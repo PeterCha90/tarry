@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, View, type GestureResponderEvent } from 'react-native';
+import { FlatList, Platform, View, type GestureResponderEvent } from 'react-native';
 import { router } from 'expo-router';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { agentName, useTr } from '@/i18n';
 import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
 import { useActiveConversationId } from '@/state/app';
@@ -76,7 +77,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
   return (
     <ConversationIdContext.Provider value={conversationId}>
     {/* The keyboard view stays the screen's direct child: it works out how far to lift from its own position in
-        its parent, and inside the gesture wrapper that position reads 0, so the composer ended up behind the keyboard. */}
+        its parent, and inside the gesture wrapper that position reads 0, so the composer ended up behind the keyboard.
+        It is the keyboard-controller one, not React Native's: that one only moves once the keyboard has finished,
+        so dragging the keyboard down left a gap under the composer. This one follows it frame by frame. */}
     <KeyboardAvoidingView testID="chat-keyboard" style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <GestureDetector gesture={openList}>
     <View style={{ flex: 1 }} onTouchStart={onTouch} onTouchMove={onTouch}>
