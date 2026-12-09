@@ -214,6 +214,14 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
     if (wasEditing.current && !editing) pencilRef.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
+  // a user's files sit above their words (a picture with its caption); the agent's come after its answer
+  const files = m.attachments.length > 0 && (
+    <ul className="attach-list">
+      {m.attachments.map((a) => (
+        <li key={a.id}><AttachmentChip a={a} onDelete={onDeleteFile && isUser ? () => onDeleteFile(m.id, a) : undefined} /></li>
+      ))}
+    </ul>
+  );
   return (
     <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}`} data-status={m.status}>
       <div className="msg-col">
@@ -222,6 +230,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
             <strong>{agentName}</strong>
           </div>
         )}
+        {isUser && files}
         {editing && canEdit ? (
           <BubbleEditor
             initial={m.content}
@@ -260,13 +269,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
           </div>
         )}
         {steps?.mode === 'accordion' && <WorkSteps calls={m.toolCalls} label={steps.label} defaultOpen={steps.defaultOpen} id={m.id} />}
-        {m.attachments.length > 0 && (
-          <ul className="attach-list">
-            {m.attachments.map((a) => (
-              <li key={a.id}><AttachmentChip a={a} onDelete={onDeleteFile && isUser ? () => onDeleteFile(m.id, a) : undefined} /></li>
-            ))}
-          </ul>
-        )}
+        {!isUser && files}
         {m.surface_ids.map((sid) => (
           <A2uiSurfaceSlot key={sid} surfaceId={sid} messageId={m.id} store={m.surfaces ?? null} conversationId={m.conversation_id} />
         ))}

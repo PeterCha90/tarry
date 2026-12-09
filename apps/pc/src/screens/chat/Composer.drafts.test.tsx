@@ -4,15 +4,16 @@ import { useState } from 'react';
 import { renderWithProviders } from '../../test/render';
 import { Composer } from './Composer';
 import { getDraft, resetDrafts } from './drafts';
+import type { Uploader } from './uploads';
 
 // Mirrors ChatPane: one Composer per conversation, remounted through `key`.
-function Harness({ onSend }: { onSend: (text: string, files: File[]) => void | boolean | Promise<void | boolean> }) {
+function Harness({ onSend, onUpload }: { onSend: (text: string, files: File[]) => void | boolean | Promise<void | boolean>; onUpload?: Uploader }) {
   const [id, setId] = useState('A');
   return (
     <>
       <button onClick={() => setId('A')}>go A</button>
       <button onClick={() => setId('B')}>go B</button>
-      <Composer key={id} draftKey={id} onSend={onSend} />
+      <Composer key={id} draftKey={id} onSend={onSend} onUpload={onUpload} />
     </>
   );
 }
@@ -91,5 +92,17 @@ describe('composer drafts', () => {
     expect(box().value).toBe('a\nb\nc');
     expect(box().style.height).toBe('90px');
     sh.mockRestore();
+  });
+
+  it('a file in a draft is uploaded once, however often its conversation is opened again', async () => {
+    const onUpload = vi.fn<Uploader>(async (file) => ({ id: 'up-1', name: file.name, size: file.size, mime: null }));
+    const { user } = renderWithProviders(<Harness onSend={vi.fn()} onUpload={onUpload} />);
+    fireEvent.change(screen.getByTestId('attach-input'), { target: { files: [new File(['x'], 'a.txt')] } });
+    expect(await screen.findByText('a.txt')).toBeInTheDocument();
+    await user.click(screen.getByText('go B'));
+    expect(screen.queryByText('a.txt')).not.toBeInTheDocument();
+    await user.click(screen.getByText('go A'));
+    expect(screen.getByText('a.txt')).toBeInTheDocument();
+    expect(onUpload).toHaveBeenCalledTimes(1);
   });
 });

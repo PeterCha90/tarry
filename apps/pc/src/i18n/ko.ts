@@ -218,6 +218,7 @@ export const ko = {
     slashLabel: '명령과 스킬',
     stop: '응답 멈추기',
     tooLarge: '{{name}}은(는) 100MB를 넘어서 보낼 수 없어요',
+    uploadFailed: '올리지 못함',
     uploadProgress: '{{name}} 업로드 진행률',
   },
   core: {

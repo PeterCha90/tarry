@@ -107,7 +107,6 @@ const ko = {
   },
   chat: {
     notes: '메모장',
-    notesSubtitle: '나만 보는 메모장이에요. 태리는 여기서 답하지 않아요.',
     notesPrivate: '나만 보는 메모',
     notesPlaceholder: '나에게 메모 남기기',
     notesEmptyTitle: '나에게 남기는 메모',

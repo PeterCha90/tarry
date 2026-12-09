@@ -219,6 +219,7 @@ export const en: Messages = {
     slashLabel: 'Commands and skills',
     stop: 'Stop response',
     tooLarge: '{{name}} is over 100 MB and cannot be sent',
+    uploadFailed: 'Upload failed',
     uploadProgress: 'Upload progress of {{name}}',
   },
   core: {
