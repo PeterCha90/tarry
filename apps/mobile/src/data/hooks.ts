@@ -51,6 +51,7 @@ export function useChat(conversationId: string) {
     editMessage: (id: string, text: string) => chat.editMessage(id, text),
     deleteMessagesBefore: (before: string) => chat.deleteMessagesBefore(conversationId, before),
     deleteAttachment: (messageId: string, attachmentId: string) => chat.deleteAttachment(messageId, attachmentId),
+    hideAttachment: (messageId: string, attachment: import('./ports').ChatAttachment) => chat.hideAttachment(messageId, attachment),
   };
 }
 

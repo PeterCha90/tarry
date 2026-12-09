@@ -734,6 +734,15 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await qc.invalidateQueries({ queryKey: qk.chat });
           await qc.invalidateQueries({ queryKey: qk.files });
         }),
+      hideAttachment: (messageId, a) =>
+        attempt(async () => {
+          // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
+          const stored = (await client.storage.listFiles()).some((f) => f.transfer_id === a.id);
+          if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId: null });
+          await client.chat.removeAttachment(messageId, a.id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          await qc.invalidateQueries({ queryKey: qk.chat });
+        }),
     },
 
     todos: {

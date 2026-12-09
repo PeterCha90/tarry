@@ -251,6 +251,23 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const stDocs = mkFolder('문서', null, 2900);
   const stReceipts = mkFolder('영수증', stDocs.id, 2800);
   const stYear = mkFolder('2026', stReceipts.id, 2700);
+  /** Takes one file out of its message; a message left with no text and no files goes too. */
+  const dropAttachment = (messageId: string, attachmentId: string): Result => {
+    let found = false;
+    for (const store of messageStores.values()) {
+      if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
+      found = true;
+      store.update((l) =>
+        l.flatMap((m) => {
+          if (m.id !== messageId) return [m];
+          const attachments = m.attachments.filter((a) => a.id !== attachmentId);
+          return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
+        }),
+      );
+    }
+    return found ? okVoid() : fail(t('errors.messageNotFound'));
+  };
+
   const storageStore = createStore<StorageState>({
     loading: false,
     folders: seed ? [stTravel, stDocs, stReceipts, stYear] : [],
@@ -671,19 +688,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         return okVoid();
       },
       async deleteAttachment(messageId, attachmentId) {
-        let found = false;
-        for (const store of messageStores.values()) {
-          if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
-          found = true;
-          store.update((l) =>
-            l.flatMap((m) => {
-              if (m.id !== messageId) return [m];
-              const attachments = m.attachments.filter((a) => a.id !== attachmentId);
-              return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
-            }),
-          );
+        return dropAttachment(messageId, attachmentId);
+      },
+      async hideAttachment(messageId, a) {
+        if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
+          const row: StorageFile = { id: uid(), user_id: userId, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+          storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
-        return found ? okVoid() : fail(t('errors.messageNotFound'));
+        return dropAttachment(messageId, a.id);
       },
     },
 

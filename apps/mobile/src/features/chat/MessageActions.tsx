@@ -24,11 +24,13 @@ export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean 
 
 /**
  * Long-press menus for the user's own messages (chat and 메모장): edit the text, or delete one file.
+ * With `hideAttachment` (메모장) the file menu also offers to hide a file from the notes: it stays in 저장소 only.
  */
 export function useMessageEditing(
   editMessage: (id: string, text: string) => Promise<Result>,
   deleteAttachment?: (messageId: string, attachmentId: string) => Promise<Result>,
   onReply?: (m: ChatMessage) => void,
+  hideAttachment?: (messageId: string, attachment: ChatAttachment) => Promise<Result>,
 ): { onEdit: (m: ChatMessage) => void; onAgentMenu?: (m: ChatMessage) => void; onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void; element: ReactNode } {
   const toast = useToast();
   const tr = useTr();
@@ -38,9 +40,25 @@ export function useMessageEditing(
   const [saving, setSaving] = useState(false);
   const [fileMenu, setFileMenu] = useState<{ message: ChatMessage; attachment: ChatAttachment } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [hiding, setHiding] = useState(false);
+
+  const hideFile = async () => {
+    if (!fileMenu || !hideAttachment || hiding || deleting) return;
+    setHiding(true);
+    const res = await hideAttachment(fileMenu.message.id, fileMenu.attachment);
+    setHiding(false);
+    setFileMenu(null);
+    if (res.ok) {
+      haptic.success();
+      toast.show({ message: tr('chat.fileHidden') });
+    } else {
+      haptic.error();
+      toast.show({ message: res.error, tone: 'danger' });
+    }
+  };
 
   const removeFile = async () => {
-    if (!fileMenu || !deleteAttachment || deleting) return;
+    if (!fileMenu || !deleteAttachment || deleting || hiding) return;
     setDeleting(true);
     const res = await deleteAttachment(fileMenu.message.id, fileMenu.attachment.id);
     setDeleting(false);
@@ -96,10 +114,25 @@ export function useMessageEditing(
         ) : null}
       </Sheet>
       <Sheet visible={fileMenu !== null} onClose={() => setFileMenu(null)} title={fileMenu?.attachment.name} testID="file-menu">
-        <AppText variant="caption" tone="muted" style={{ marginBottom: 8 }}>
-          {tr('chat.deleteFileHint')}
-        </AppText>
-        <ListRow icon="trash-outline" title={tr('chat.deleteFile')} tone="danger" onPress={() => void removeFile()} right={deleting ? <ActivityIndicator size="small" /> : undefined} testID="file-menu-delete" />
+        {hideAttachment ? (
+          <ListRow
+            icon="eye-off-outline"
+            title={tr('chat.hideFile')}
+            subtitle={tr('chat.hideFileHint')}
+            onPress={() => void hideFile()}
+            right={hiding ? <ActivityIndicator size="small" /> : undefined}
+            testID="file-menu-hide"
+          />
+        ) : null}
+        <ListRow
+          icon="trash-outline"
+          title={tr('chat.deleteFile')}
+          subtitle={tr('chat.deleteFileHint')}
+          tone="danger"
+          onPress={() => void removeFile()}
+          right={deleting ? <ActivityIndicator size="small" /> : undefined}
+          testID="file-menu-delete"
+        />
       </Sheet>
       <Sheet
         visible={editing !== null}

@@ -208,6 +208,11 @@ export interface ChatPort {
    * and no files disappears.
    */
   deleteAttachment(messageId: string, attachmentId: string): Promise<Result>;
+  /**
+   * 메모장: take one file out of its note but keep it in 저장소 (filed at the top level when it has no entry yet).
+   * Nothing is deleted from the relay. A note left with no text and no files disappears.
+   */
+  hideAttachment(messageId: string, attachment: ChatAttachment): Promise<Result>;
 }
 
 // ---- todos & reminders -----------------------------------------------------

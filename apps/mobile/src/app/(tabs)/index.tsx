@@ -73,7 +73,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
     },
     [conversationId],
   );
-  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, isNotes ? undefined : startReply);
+  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, isNotes ? undefined : startReply, isNotes ? chat.hideAttachment : undefined);
   const identity: AgentIdentity = useMemo(() => ({ name: agentLabel, presetId: agent.preset_id }), [agent.preset_id, agentLabel]);
   // what the agent is doing right now: drives the prop inside the avatar and the short line under it
   const activity = useSteadyActivity(useMemo(() => (isNotes ? null : describeActivity(chat.messages)), [chat.messages, isNotes]));
