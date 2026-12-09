@@ -170,7 +170,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
       {isNotes && <NotesTabs value={notesTab} onChange={setNotesTab} />}
       {showStorage && (
         <div className="notes-panel" role="tabpanel" id={notesPanelId('storage')} aria-labelledby={notesTabId('storage')}>
-          <StorageView messages={chat.messages} dropTarget={paneRef} />
+          <StorageView messages={chat.messages} dropTarget={paneRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} />
         </div>
       )}
       {isNotes ? (

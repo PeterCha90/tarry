@@ -735,6 +735,7 @@ export const ko = {
     deleteFileTitle: '파일을 삭제할까요?',
     deleteFolderBody: '폴더와 하위 폴더가 삭제되고, 안의 파일은 저장소 맨 위로 옮겨져요.',
     deleteFolderTitle: '폴더를 삭제할까요?',
+    deleteMemoFileBody: '메모에서도 함께 지워지고, 다시 받을 수 없어요.',
     deleted: '{{name}} 삭제됨',
     dropHere: '파일을 여기에 놓으면 저장소에 올라가요',
     emptyFolderHint: '이 폴더로 파일을 끌어다 놓거나 "파일 올리기"를 눌러 보세요.',

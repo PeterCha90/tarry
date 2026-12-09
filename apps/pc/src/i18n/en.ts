@@ -736,6 +736,7 @@ export const en: Messages = {
     deleteFileTitle: 'Delete this file?',
     deleteFolderBody: 'The folder and its subfolders are deleted, and the files inside move to the top of Storage.',
     deleteFolderTitle: 'Delete this folder?',
+    deleteMemoFileBody: 'It is removed from its memo too and cannot be downloaded again.',
     deleted: '{{name}} deleted',
     dropHere: 'Drop files here to add them to Storage',
     emptyFolderHint: 'Drag files into this folder, or press "Upload files".',

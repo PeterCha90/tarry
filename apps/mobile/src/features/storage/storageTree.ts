@@ -53,6 +53,8 @@ export function folderTree(folders: readonly StorageFolder[]): { folder: Storage
 
 export interface MemoFile {
   attachment: ChatAttachment;
+  /** The note the file belongs to: deleting the file takes it out of that note. */
+  message: ChatMessage;
   createdAt: string;
 }
 
@@ -64,7 +66,7 @@ export interface MemoFile {
 export function memoAttachments(messages: readonly ChatMessage[], stored: ReadonlySet<string> = new Set()): MemoFile[] {
   return [...messages]
     .reverse()
-    .flatMap((m) => m.attachments.filter((a) => a.transfer !== 'uploading' && !stored.has(a.id)).map((attachment) => ({ attachment, createdAt: m.createdAt })));
+    .flatMap((m) => m.attachments.filter((a) => a.transfer !== 'uploading' && !stored.has(a.id)).map((attachment) => ({ attachment, message: m, createdAt: m.createdAt })));
 }
 
 /** First 8 characters of a transfer id: the prefix of the copy's name in the received folder. */

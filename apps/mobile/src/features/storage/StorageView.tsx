@@ -17,6 +17,7 @@ import { useToast } from '@/ui/Toast';
 import { NameSheet } from './NameSheet';
 import { StorageRow } from './StorageRow';
 import { MEMO_FILES_ID, childFolders, filesIn, folderPath, folderTree, itemCount, memoAttachments, transferPrefix, type MemoFile, type Place } from './storageTree';
+import { canDeleteAttachment } from '@/features/chat/MessageActions';
 
 type Overlay =
   | { kind: 'add' }
@@ -64,7 +65,7 @@ function useLocalCopies(dep: unknown): ReadonlyMap<string, string> {
 
 /**
  * 저장소: the file drawer of the 메모장. Folders (3 levels) and files in one scrolling list, plus the built-in
- * folder with memo attachments that are not filed yet (open or move only). Bytes are never stored in the cloud; a row only names a
+ * folder with memo attachments that are not filed yet (open, move or delete; deleting takes the file out of its note). Bytes are never stored in the cloud; a row only names a
  * relay transfer, and the phone keeps its own copy.
  */
 export function StorageView({ conversationId, active = true }: { conversationId: string; active?: boolean }) {
@@ -72,7 +73,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const tr = useTr();
   const toast = useToast();
   const storage = useStorage();
-  const { messages } = useChat(conversationId);
+  const { messages, deleteAttachment } = useChat(conversationId);
   const open = useOpenAttachment();
   const { folders, files } = storage;
 
@@ -190,6 +191,22 @@ export function StorageView({ conversationId, active = true }: { conversationId:
     // size or type may be unknown for an attachment; the storage row then simply shows less
     const res = await storage.addExisting({ transferId: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }, folderId);
     if (settle(res)) toast.show({ message: tr('storage.movedToast', { name: a.name }), tone: 'success' });
+  };
+
+  /** A memo file has no storage entry: deleting it takes the file out of its note (and off the relay), like in the memo tab. */
+  const confirmDeleteMemo = (item: MemoFile) => {
+    setOverlay(null);
+    Alert.alert(tr('storage.deleteMemoFileTitle'), tr('storage.deleteMemoFileBody'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      {
+        text: tr('common.delete'),
+        style: 'destructive',
+        onPress: () =>
+          void deleteAttachment(item.message.id, item.attachment.id).then((res) => {
+            if (settle(res)) toast.show({ message: tr('storage.deletedToast', { name: item.attachment.name }), tone: 'success' });
+          }),
+      },
+    ]);
   };
 
   const confirmDeleteFile = (file: StorageFile) => {
@@ -369,6 +386,12 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             />
             <Separator />
             <ListRow icon="folder-open-outline" title={tr('storage.moveTo')} onPress={() => setOverlay({ kind: 'memoMove', item: overlay.item })} testID="storage-memo-move" />
+            {canDeleteAttachment(overlay.item.message, overlay.item.attachment) ? (
+              <>
+                <Separator />
+                <ListRow icon="trash-outline" title={tr('common.delete')} tone="danger" onPress={() => confirmDeleteMemo(overlay.item)} testID="storage-memo-delete" />
+              </>
+            ) : null}
           </>
         ) : null}
       </Sheet>
