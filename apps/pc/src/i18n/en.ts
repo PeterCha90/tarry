@@ -155,6 +155,8 @@ export const en: Messages = {
     editFailed: 'Could not edit the message',
     editMessage: 'Edit message',
     edited: 'edited',
+    replyOriginal: 'Original message',
+    replyJump: 'Go to the original message',
     emptyTitle: 'How can I help?',
     expandList: 'Expand conversation list',
     jumpToLatest: 'Jump to latest',

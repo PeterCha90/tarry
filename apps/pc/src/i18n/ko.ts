@@ -154,6 +154,8 @@ export const ko = {
     editFailed: '메시지를 고치지 못했어요',
     editMessage: '메시지 수정',
     edited: '수정됨',
+    replyOriginal: '원본 메시지',
+    replyJump: '원본 메시지로 이동',
     emptyTitle: '무엇을 도와드릴까요?',
     expandList: '대화 목록 펼치기',
     jumpToLatest: '맨 아래로',

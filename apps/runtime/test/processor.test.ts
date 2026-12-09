@@ -894,6 +894,53 @@ describe('slash commands in chat', () => {
 
 void JobFailure;
 
+describe('chat job that comments on an earlier bubble', () => {
+  const ORIGINAL = '3b1f0c9e-0000-4000-8000-000000000001';
+  const seedOriginal = (t: Awaited<ReturnType<typeof setup>>, over: Record<string, unknown> = {}) =>
+    t.db.seed('messages', [{ id: ORIGINAL, user_id: USER, conversation_id: 'c1', role: 'agent', content: '내일 오후 3시에 치과 예약이 있어요.', status: 'complete', created_at: new Date(NOW.getTime() - 4000).toISOString(), ...over }]);
+
+  it('puts the quoted bubble right before the user words and keeps memory and history free of it', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    seedOriginal(t);
+    const j = job(t.db, 'chat', { prompt: '이 시간 바꿔줘', reply_to_message_id: ORIGINAL }, { conversation: 'c1' });
+    await t.proc.handle(j, sig);
+    const p = engine.calls[0]!.prompt;
+    expect(p).toContain('<tarry_reply untrusted="true">');
+    expect(p).toContain('내일 오후 3시에 치과 예약이 있어요.');
+    expect(p.indexOf('</tarry_reply>')).toBeLessThan(p.indexOf('이 시간 바꿔줘'));
+    expect(p.endsWith('이 시간 바꿔줘')).toBe(true);
+    // the stored user message still holds only what was typed
+    expect(t.db.tables.messages!.find((m) => m.id === j.job.message_id)!.content).toBe('이 시간 바꿔줘');
+    // a later turn replays history from the stored messages, which never hold the block
+    expect(t.db.tables.messages!.every((m) => !String(m.content).includes('tarry_reply'))).toBe(true);
+  });
+
+  it('proceeds without a block when the message is missing, empty, or from another conversation or user', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '없는 말풍선', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    seedOriginal(t, { content: '   ' });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '빈 말풍선', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    const row = t.db.tables.messages!.find((m) => m.id === ORIGINAL)!;
+    row.content = '다른 대화의 글';
+    row.conversation_id = 'c2';
+    await t.proc.handle(job(t.db, 'chat', { prompt: '다른 대화', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    row.conversation_id = 'c1';
+    row.user_id = 'someone-else';
+    await t.proc.handle(job(t.db, 'chat', { prompt: '남의 글', reply_to_message_id: ORIGINAL }, { conversation: 'c1' }), sig);
+    expect(engine.calls).toHaveLength(4);
+    for (const c of engine.calls) expect(c.prompt).not.toContain('tarry_reply');
+  });
+
+  it('adds no block for a normal message', async () => {
+    const engine = new FakeEngine('claude-code', (_i, s) => s.appendText('네'));
+    const t = await setup({ engines: [engine] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }), sig);
+    expect(engine.calls[0]!.prompt).not.toContain('tarry_reply');
+  });
+});
+
 describe('chat job with attachments', () => {
   const ID = '0b6f6a52-4e0e-4a1c-9d3f-2a1f5b7c9e10';
   const GONE = '11111111-2222-4333-8444-555555555555';

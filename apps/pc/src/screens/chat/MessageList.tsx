@@ -1,5 +1,5 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
@@ -197,7 +197,29 @@ function AttachmentChip({ a, onDelete }: { a: AttachmentRef; onDelete?: (() => P
   );
 }
 
-const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m: ChatMessage; agentName: string; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined }) {
+/** What a comment quotes: the original's label and a short plain-text excerpt (null excerpt = not loaded here). */
+type Quote = { label: string; text: string | null };
+
+const QUOTE_CHARS = 160;
+
+/** Compact quote of the bubble a user message comments on; a button that jumps to it when it is in the list. */
+function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | undefined }) {
+  const { t } = useTranslation();
+  const body = (
+    <>
+      <span className="reply-quote-label">{quote.label}</span>
+      {quote.text !== null && <span className="reply-quote-text">{quote.text}</span>}
+    </>
+  );
+  if (!onJump) return <div className="reply-quote">{body}</div>;
+  return (
+    <button type="button" className="reply-quote reply-quote-btn" aria-label={t('chat.replyJump')} onClick={onJump}>
+      {body}
+    </button>
+  );
+}
+
+const Bubble = memo(function Bubble({ m, agentName, quote, onJump, onEdit, onDeleteFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined }) {
   const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
@@ -231,6 +253,7 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
           </div>
         )}
         {isUser && files}
+        {isUser && quote && <ReplyQuote quote={quote} onJump={onJump && m.replyToId ? () => onJump(m.replyToId!) : undefined} />}
         {editing && canEdit ? (
           <BubbleEditor
             initial={m.content}
@@ -299,6 +322,15 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
     [onEdit, toast, t],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  const indexById = useMemo(() => new Map(messages.map((x, i) => [x.id, i])), [messages]);
+  // the original is looked up in the messages already loaded; an older page that is not loaded gives the neutral label
+  const quoteOf = (m: ChatMessage): Quote | null => {
+    if (m.role !== 'user' || !m.replyToId) return null;
+    const orig = messages[indexById.get(m.replyToId) ?? -1];
+    if (!orig) return { label: t('chat.replyOriginal'), text: null };
+    const plain = orig.content.replace(/\s+/g, ' ').trim();
+    return { label: orig.role === 'agent' ? agentName : t('chat.replyOriginal'), text: plain.length > QUOTE_CHARS ? `${plain.slice(0, QUOTE_CHARS)}…` : plain };
+  };
   const stick = useRef(true);
   const [showJump, setShowJump] = useState(false);
 
@@ -310,6 +342,13 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
     getItemKey: (i) => messages[i]?.id ?? i,
     observeElementRect: observeRect,
   });
+
+  const jumpTo = useCallback((id: string) => {
+    const i = indexById.get(id);
+    if (i === undefined) return;
+    stick.current = false;
+    virt.scrollToIndex(i, { align: 'center' });
+  }, [indexById, virt]);
 
   const last = messages[messages.length - 1];
   const tick = `${messages.length}:${last?.content.length ?? 0}:${last?.toolCalls.length ?? 0}`;
@@ -356,7 +395,7 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
             if (!m) return null;
             return (
               <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
-                <Bubble m={m} agentName={agentName} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} />
+                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} />
               </div>
             );
           })}

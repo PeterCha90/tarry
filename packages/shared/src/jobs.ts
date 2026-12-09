@@ -16,6 +16,8 @@ export const ChatJobPayloadSchema = z
     prompt: z.string().optional(),
     engine: EngineSchema.optional(),
     attachment_transfer_ids: z.array(z.string()).optional(),
+    /** The agent bubble the user is commenting on; the runtime quotes it in the prompt. */
+    reply_to_message_id: z.string().optional(),
     action: A2uiActionPayloadSchema.optional(),
     /** Optional workspace name/path the chat job should run in. */
     workspace: z.string().optional(),
