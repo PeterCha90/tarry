@@ -375,7 +375,8 @@ const ko = {
     emptyFolderTitle: '비어 있는 폴더예요',
     emptyFolderHint: '+ 버튼으로 이 폴더에 파일을 올릴 수 있어요.',
     uploading: '올리는 중',
-    memoFilesHint: '메모에 올린 파일은 여기서 열기만 할 수 있어요.',
+    memoFilesHint: '메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.',
+    movedToast: '"{{name}}" 파일을 옮겼어요',
   },
   settings: {
     title: '설정',
@@ -543,6 +544,7 @@ const ko = {
     folderTooDeep: '폴더는 3단계까지 만들 수 있어요',
     folderNameLength: '폴더 이름은 1~60자로 입력해 주세요',
     fileNameLength: '파일 이름은 1~255자로 입력해 주세요',
+    fileAlreadyStored: '이미 저장소에 있는 파일이에요',
     todoNotFound: '할 일을 찾을 수 없어요',
     eventNotFound: '일정을 찾을 수 없어요',
     deviceNotFound: '기기를 찾을 수 없어요',

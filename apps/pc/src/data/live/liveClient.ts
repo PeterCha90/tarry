@@ -685,6 +685,11 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         throw e;
       }
     },
+    async addExisting(file, folderId) {
+      const row = await sdk.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mime, size: file.size, folderId });
+      await invalidate(qk.storage);
+      return row;
+    },
     async moveFile(id, folderId) {
       await sdk.storage.moveFile(id, folderId);
       await invalidate(qk.storage);

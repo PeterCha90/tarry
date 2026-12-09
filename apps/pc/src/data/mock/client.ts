@@ -269,6 +269,19 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
       return row;
     },
+    async addExisting(file, folderId) {
+      await wait();
+      // the real table has a unique constraint on the transfer id
+      if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) throw new Error(tr('mock.storage.alreadyStored'));
+      const t = ts();
+      const row: StorageFile = {
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: file.transferId,
+        file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
+        mime_type: file.mime, size: file.size, created_at: t, updated_at: t,
+      };
+      storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+      return row;
+    },
     async moveFile(id, folderId) {
       await wait();
       patchFile(id, { folder_id: folderId });

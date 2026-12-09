@@ -68,7 +68,7 @@ export function NameDialog({ title, label, initial = '', confirmLabel, onSubmit,
 }
 
 /** Pick the folder a file goes to: the top level or any folder, shown as an indented tree. */
-export function MoveDialog({ fileName, currentFolderId, folders, onPick, onClose }: { fileName: string; currentFolderId: string | null; folders: readonly StorageFolder[]; onPick: (folderId: string | null) => Promise<void>; onClose: () => void }) {
+export function MoveDialog({ fileName, currentFolderId, folders, onPick, onClose }: { fileName: string; currentFolderId: string | null | undefined; folders: readonly StorageFolder[]; onPick: (folderId: string | null) => Promise<void>; onClose: () => void }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

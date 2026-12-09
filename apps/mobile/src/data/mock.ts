@@ -835,6 +835,15 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         return ok(row);
       },
+      async addExisting(file, folderId) {
+        // the real table has a unique constraint on the transfer id
+        if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) return fail(t('errors.fileAlreadyStored'));
+        const n = file.name.trim();
+        if (n.length < 1 || n.length > STORAGE_FILE_NAME_MAX) return fail(t('errors.fileNameLength'));
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: file.transferId, file_name: n, mime_type: file.mimeType, size: file.size, created_at: iso(now()), updated_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        return ok(row);
+      },
       async moveFile(id, folderId) {
         storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, folder_id: folderId, updated_at: iso(now()) } : f)) }));
         return okVoid();

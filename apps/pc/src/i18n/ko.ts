@@ -335,6 +335,7 @@ export const ko = {
     bmFetched: '링크 내용을 가져왔어요',
     bmOffline: '오프라인이라 분류를 기다리고 있어요',
     storage: {
+      alreadyStored: '이미 저장소에 있는 파일이에요',
       fileNameLength: '파일 이름은 1자 이상 255자 이하여야 해요',
       nameLength: '폴더 이름은 1자 이상 60자 이하여야 해요',
       nameTaken: '같은 이름의 폴더가 이미 있어요',
@@ -748,7 +749,7 @@ export const ko = {
     folderNameLabel: '폴더 이름',
     folderTooDeep: '폴더는 3단계까지 만들 수 있어요',
     fromMemos: '메모에 올린 파일',
-    fromMemosHint: '메모에 올린 파일이에요. 여기서는 열어 볼 수만 있어요.',
+    fromMemosHint: '메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.',
     list: '파일과 폴더',
     menuDelete: '삭제',
     menuMove: '폴더로 이동',

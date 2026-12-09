@@ -905,6 +905,12 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await qc.invalidateQueries({ queryKey: qk.storage });
           return row;
         }),
+      addExisting: (file, folderId) =>
+        attempt(async () => {
+          const row = await client.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mimeType, size: file.size, folderId });
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
+        }),
       moveFile: (id, folderId) =>
         attempt(async () => {
           await client.storage.moveFile(id, folderId);

@@ -72,9 +72,12 @@ export function storageFileItem(f: StorageFile): FileItem {
   };
 }
 
-/** Every attachment of the memo conversation, newest message first. */
-export function memoFileItems(messages: readonly ChatMessage[]): FileItem[] {
+/**
+ * Every attachment of the memo conversation, newest message first. Attachments that already have a storage entry
+ * (`stored` = their transfer ids) are left out: they live in a folder now, and show up here again if the entry is deleted.
+ */
+export function memoFileItems(messages: readonly ChatMessage[], stored: ReadonlySet<string> = new Set()): FileItem[] {
   return [...messages]
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    .flatMap((m) => m.attachments.map((a): FileItem => ({ key: `${m.id}:${a.id}`, name: a.name, size: a.size, mime: a.mime, createdAt: m.created_at, ref: a })));
+    .flatMap((m) => m.attachments.filter((a) => !stored.has(a.id)).map((a): FileItem => ({ key: `${m.id}:${a.id}`, name: a.name, size: a.size, mime: a.mime, createdAt: m.created_at, ref: a })));
 }

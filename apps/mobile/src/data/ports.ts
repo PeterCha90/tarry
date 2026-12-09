@@ -317,6 +317,11 @@ export interface StoragePort {
   deleteFolder(id: string): Promise<Result>;
   /** Sends the file to the relay (kept 72 hours, like notes) and files it under `folderId` (null = top level). */
   upload(file: OutgoingAttachment, folderId: string | null): Promise<Result<StorageFile>>;
+  /**
+   * Files an upload that is already on the relay (a memo attachment) under `folderId`, without sending it again.
+   * Rejects a transfer that already has a storage entry.
+   */
+  addExisting(file: { transferId: string; name: string; mimeType: string | null; size: number }, folderId: string | null): Promise<Result<StorageFile>>;
   moveFile(id: string, folderId: string | null): Promise<Result>;
   renameFile(id: string, fileName: string): Promise<Result>;
   deleteFile(id: string): Promise<Result>;

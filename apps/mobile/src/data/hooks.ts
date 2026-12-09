@@ -89,7 +89,7 @@ export function useBookmarks() {
 export function useStorage() {
   const { storage } = usePorts();
   const state = useStore(storage.state);
-  return { ...state, createFolder: storage.createFolder, renameFolder: storage.renameFolder, deleteFolder: storage.deleteFolder, upload: storage.upload, moveFile: storage.moveFile, renameFile: storage.renameFile, deleteFile: storage.deleteFile };
+  return { ...state, createFolder: storage.createFolder, renameFolder: storage.renameFolder, deleteFolder: storage.deleteFolder, upload: storage.upload, addExisting: storage.addExisting, moveFile: storage.moveFile, renameFile: storage.renameFile, deleteFile: storage.deleteFile };
 }
 
 export function useCalendar() {
