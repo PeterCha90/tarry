@@ -33,6 +33,8 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: () => ({}),
     useAnimatedScrollHandler: (h: unknown) => (typeof h === 'function' ? h : (h as { onScroll?: unknown }).onScroll),
     useReducedMotion: () => false,
+    // gesture-handler 3 composes hook gestures (useSimultaneousGestures) through it
+    useComposedEventHandler: () => undefined,
     withSpring: value,
     withTiming: value,
     withDelay: (_d: number, v: unknown) => v,

@@ -28,6 +28,7 @@ import { cleanMemo, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
+import { MOCK_PICTURE_URI } from './mockImage';
 import { currentLanguage, t } from '@/i18n';
 
 export interface MockOptions {
@@ -44,6 +45,8 @@ export interface MockOptions {
   canListCalendars?: boolean;
   /** Seed demo content. */
   seed?: boolean;
+  /** Seed two picture messages in the chat (the simulator in mock mode); off in tests, which count the seeded messages. */
+  pictures?: boolean;
   /** What the PC would publish; null = nothing published. Default: a small sample. */
   agentCatalog?: AgentCatalog | null;
 }
@@ -404,8 +407,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     ...p,
   });
   if (seed) {
+    const picture = (name: string): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType: 'image/png', size: 5_800, kind: 'image', uri: MOCK_PICTURE_URI, transfer: 'ready' });
     messagesOf(conv.id).set([
       mkMsg({ role: 'agent', content: '안녕하세요! 저는 태리예요. 할 일, 북마크, 일정을 편하게 맡겨 주세요.', engine: 'claude-code', createdAt: iso(t0 - HOUR) }),
+      ...(opts.pictures ? [
+        mkMsg({ role: 'user', content: '', createdAt: iso(t0 - 20 * 60_000), attachments: [picture('거실 사진.png')] }),
+        mkMsg({ role: 'user', content: '이 느낌으로 가고 싶어', createdAt: iso(t0 - 10 * 60_000), attachments: [picture('참고 사진.png')] }),
+      ] : []),
     ]);
     // 메모장 samples (design work): a text note, a file-only note with a long name, and text + file
     const file = (name: string, mimeType: string, size: number): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType, size, kind: 'file', uri: null, transfer: 'ready' });
