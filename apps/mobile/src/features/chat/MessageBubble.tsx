@@ -1,6 +1,5 @@
 import { memo, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Image } from 'expo-image';
 import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -8,10 +7,12 @@ import type { ChatAttachment, ChatMessage, ToolCallSummary } from '@/data/ports'
 import { AppText, Icon } from '@/ui/primitives';
 import { formatBytes } from '@/native/filePicker';
 import { attachmentIcon, useOpenAttachment } from '@/native/openAttachment';
+import { useImagePreview } from '@/native/imagePreview';
 import { formatTime } from '@/lib/format';
 import { describeWorkSteps } from '@/lib/workSteps';
 import { MarkdownText } from '@tarry/a2ui-native';
 import { SurfaceSlot } from './SurfaceSlot';
+import { PictureThumb } from './PictureThumb';
 import { canDeleteAttachment, canEditMessage } from './MessageActions';
 
 export interface AgentIdentity {
@@ -95,12 +96,10 @@ function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachm
   const [busy, setBusy] = useState(false);
   // a definite width lets a long name fill the row before it ellipsizes (percent widths collapse it to minWidth)
   const maxWidth = Math.round(win.width * BUBBLE_MAX) - 32 - (bare ? 0 : 28);
-  if (a.kind === 'image' && a.uri) {
-    return (
-      <Pressable onLongPress={onLongPress} disabled={!onLongPress} testID={`attachment-${a.id}`}>
-        <Image source={{ uri: a.uri }} style={{ width: 200, height: 150, borderRadius: t.radius.md, marginBottom: bare ? 0 : 6 }} contentFit="cover" accessibilityLabel={a.name} />
-      </Pressable>
-    );
+  const preview = useImagePreview(a);
+  const [broken, setBroken] = useState(false);
+  if (preview.status !== 'none' && !broken) {
+    return <PictureThumb a={a} uri={preview.status === 'ready' ? preview.uri : null} maxWidth={maxWidth} bare={bare} onLongPress={onLongPress} onBroken={() => setBroken(true)} />;
   }
   const onOrange = mine && !bare;
   const fg = onOrange ? t.colors.primaryText : t.colors.text;
