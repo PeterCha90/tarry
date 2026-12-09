@@ -536,6 +536,14 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await sdk.chat.removeAttachment(messageId, a.id);
       await invalidate([...qk.chat, 'pc']);
     },
+    async hideAttachment(messageId, a) {
+      // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
+      const stored = (await sdk.storage.listFiles()).some((f) => f.transfer_id === a.id);
+      if (!stored) await sdk.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mime, size: a.size, folderId: null });
+      await sdk.chat.removeAttachment(messageId, a.id);
+      await invalidate(qk.storage);
+      await invalidate([...qk.chat, 'pc']);
+    },
     async editMessage(id, text) {
       const key = [...qk.chat, 'pc'];
       type Page = { messages: Message[] };

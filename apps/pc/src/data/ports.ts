@@ -233,6 +233,11 @@ export interface ChatPort {
   fetchAttachment(a: AttachmentRef): Promise<{ bytes: Uint8Array; name: string }>;
   /** 메모장: deletes one file (from the relay and from the note). A note left with no text and no files goes away. */
   deleteAttachment(messageId: string, a: AttachmentRef): Promise<void>;
+  /**
+   * 메모장: takes one file out of its note but keeps it in 저장소 (filed at the top level when it has no entry yet).
+   * Nothing is deleted from the relay. A note left with no text and no files goes away.
+   */
+  hideAttachment(messageId: string, a: AttachmentRef): Promise<void>;
 }
 
 // ---- todos / reminders ------------------------------------------------------------------

@@ -849,6 +849,24 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           }));
         }
       },
+      async hideAttachment(messageId, a) {
+        if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
+          const t = ts();
+          const row: StorageFile = { id: uid(), user_id: MOCK_USER_ID, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mime, size: a.size, created_at: t, updated_at: t };
+          storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        }
+        for (const [, st] of chatStores) {
+          st.update((s) => ({
+            ...s,
+            messages: s.messages.flatMap((m) => {
+              if (m.id !== messageId) return [m];
+              const attachments = m.attachments.filter((x) => x.id !== a.id);
+              if (attachments.length === 0 && !m.content) return [];
+              return [{ ...m, attachments, attachment_transfer_ids: attachments.map((x) => x.id) }];
+            }),
+          }));
+        }
+      },
       async editMessage(id, text) {
         const next = text.trim();
         if (!next) throw new Error(tr('mock.needContent'));

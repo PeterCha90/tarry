@@ -19,13 +19,13 @@ const ref = (id: string, name: string, over: Partial<AttachmentRef> = {}): Attac
   id, name, size: 2048, mime: 'application/pdf', expiresAt: new Date(NOW + 3600_000).toISOString(), ...over,
 });
 
-function setup(messages: ChatMessage[], onDeleteFile?: (id: string, a: AttachmentRef) => Promise<void>) {
+function setup(messages: ChatMessage[], onDeleteFile?: (id: string, a: AttachmentRef) => Promise<void>, onHideFile?: (id: string, a: AttachmentRef) => Promise<void>) {
   const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
   const fetchAttachment = vi.fn(async (a: AttachmentRef) => ({ bytes: new Uint8Array([1, 2, 3]), name: a.name }));
   (client.chat as { fetchAttachment: unknown }).fetchAttachment = fetchAttachment;
   const onDownload = vi.fn();
   const onReveal = vi.fn();
-  const utils = renderWithProviders(<MessageList messages={messages} agentName="Tarry" {...(onDeleteFile ? { onDeleteFile } : {})} />, {
+  const utils = renderWithProviders(<MessageList messages={messages} agentName="Tarry" {...(onDeleteFile ? { onDeleteFile } : {})} {...(onHideFile ? { onHideFile } : {})} />, {
     client,
     native: createBrowserNative({ onDownload, onReveal }),
   });
@@ -80,6 +80,27 @@ describe('message attachments', () => {
     await user.click(await screen.findByRole('button', { name: '삭제' }));
     await waitFor(() => expect(onDeleteFile).toHaveBeenCalledWith('m1', expect.objectContaining({ id: 't1' })));
     expect(await screen.findByText('a.pdf 삭제됨')).toBeInTheDocument();
+  });
+
+  it('메모장: the hide button takes my file out of the note at once, with no confirmation', async () => {
+    const onHideFile = vi.fn(async () => undefined);
+    const { user } = setup([note('', [ref('t1', 'a.pdf')])], vi.fn(async () => undefined), onHideFile);
+    await user.click(screen.getByRole('button', { name: 'a.pdf 채팅방에서 숨기기' }));
+    await waitFor(() => expect(onHideFile).toHaveBeenCalledWith('m1', expect.objectContaining({ id: 't1' })));
+    expect(await screen.findByText(/a\.pdf을\(를\) 채팅방에서 숨겼어요/)).toBeInTheDocument();
+  });
+
+  it('the mock client: hiding files the attachment in storage and removes it from the note', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes');
+    if (!notes) throw new Error('no notes conversation');
+    await client.chat.send(notes.id, { text: '', engine: null, attachments: [new File(['x'], 'memo.txt', { type: 'text/plain' })] });
+    const withFile = client.chat.messages(notes.id).getSnapshot().messages.find((m) => m.attachments.some((x) => x.name === 'memo.txt'));
+    if (!withFile) throw new Error('no note with a file');
+    const a = withFile.attachments[0]!;
+    await client.chat.hideAttachment(withFile.id, a);
+    expect(client.chat.messages(notes.id).getSnapshot().messages.some((m) => m.attachments.some((x) => x.id === a.id))).toBe(false);
+    expect(client.storage.getSnapshot().files.some((f) => f.transfer_id === a.id && f.folder_id === null)).toBe(true);
   });
 
   it('no × outside 메모장, and never on the agent\'s files', () => {
