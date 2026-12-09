@@ -16,6 +16,16 @@ describe('entities', () => {
     expect(TodoSchema.safeParse({ id: 'x', user_id: id, category_id: null, title: 't', due_at: null, done: false }).success).toBe(false);
     expect(TodoSchema.safeParse({ id, user_id: id, category_id: null, title: 't', due_at: 'tomorrow', done: false }).success).toBe(false);
   });
+  it('a message row without reply_to_id (database before the migration) still parses; a reference parses too', () => {
+    const row = { id, user_id: id, conversation_id: id, role: 'user', content: 'hi', engine: null, device_id: null, run_id: null, status: 'complete', surface_ids: [], attachment_transfer_ids: [], ...T };
+    expect(MessageSchema.safeParse(row).success).toBe(true);
+    expect(MessageSchema.parse({ ...row, reply_to_id: id }).reply_to_id).toBe(id);
+    expect(MessageSchema.parse({ ...row, reply_to_id: null }).reply_to_id).toBeNull();
+  });
+  it('chat payload keeps reply_to_message_id through parsing (it is signed as parsed)', () => {
+    const r = parseJobPayload('chat', { prompt: 'x', reply_to_message_id: id });
+    expect((r as { payload: { reply_to_message_id?: string } }).payload.reply_to_message_id).toBe(id);
+  });
   it('device / message / reminder', () => {
     expect(
       DeviceSchema.safeParse({

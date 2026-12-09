@@ -795,6 +795,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         });
         const st = chatStore(conversationId);
         const um = baseMessage(conversationId, 'user', text, input.engine);
+        if (input.replyToId) { um.reply_to_id = input.replyToId; um.replyToId = input.replyToId; }
         const expiresAt = new Date(Date.now() + 72 * 3600_000).toISOString();
         um.attachments = [
           ...(input.uploaded ?? []).map((a) => ({ ...a, expiresAt })),

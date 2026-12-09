@@ -176,6 +176,8 @@ export function toChatMessages(items: readonly ChatItem[], messages: readonly Me
       surfaces: it.surfaces,
       error: it.error,
       delivery: it.delivery,
+      // an old database has no column: undefined reads as null
+      replyToId: base?.reply_to_id ?? null,
     };
   });
 }
@@ -494,6 +496,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         text: input.text,
         ...(input.engine ? { engine: input.engine } : {}),
         ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+        ...(input.replyToId ? { replyToMessageId: input.replyToId } : {}),
       });
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
     },

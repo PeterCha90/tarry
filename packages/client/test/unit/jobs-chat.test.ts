@@ -129,6 +129,29 @@ describe('chat api', () => {
     expect(message.attachment_transfer_ids).toEqual(['t1']);
   });
 
+  it('sendMessage with a reply puts the reference on the row and in the job payload', async () => {
+    const fake = fakeSupabase(echoInsert);
+    const ctx = makeCtx(fake);
+    const { message, job } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'conv-1', text: '이 부분이요', replyToMessageId: 'agent-msg-1' });
+    expect(message).toMatchObject({ reply_to_id: 'agent-msg-1' });
+    expect(job!.payload).toEqual({ prompt: '이 부분이요', reply_to_message_id: 'agent-msg-1' });
+  });
+
+  it('sendMessage without a reply never mentions the reply column or payload key', async () => {
+    const fake = fakeSupabase(echoInsert);
+    const ctx = makeCtx(fake);
+    const { message, job } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'conv-1', text: '안녕' });
+    expect('reply_to_id' in message).toBe(false);
+    expect('reply_to_message_id' in (job!.payload as object)).toBe(false);
+  });
+
+  it('sendNote ignores a reply', async () => {
+    const fake = fakeSupabase((call) => (call.name === 'conversations' ? { data: { kind: 'notes' } } : echoInsert(call)));
+    const ctx = makeCtx(fake);
+    const { message } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'n1', text: '메모', replyToMessageId: 'x' });
+    expect('reply_to_id' in message).toBe(false);
+  });
+
   it('rolls the message back when the job insert fails', async () => {
     const fake = fakeSupabase((call) => {
       if (call.name === 'agent_jobs') return { error: { message: 'new row violates row-level security policy: device_not_active' } };

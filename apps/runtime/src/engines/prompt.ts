@@ -1,5 +1,5 @@
 import type { Language } from '@tarry/shared';
-import { languageDirective } from '../i18n.js';
+import { languageDirective, rt } from '../i18n.js';
 import { describeNow } from '../time.js';
 import type { HistoryMessage } from './types.js';
 
@@ -106,6 +106,18 @@ export function handoffBlock(text: string, from: string, to: string, lang?: Lang
   ].join('\n');
 }
 
+/** Longest stretch of the quoted bubble that goes to the engine; a very long answer would crowd out the user's own words. */
+export const REPLY_QUOTE_CHARS = 4000;
+
+/** The bubble the user is commenting on, as its own block right before their words. Empty text gives no block. */
+export function replyBlock(text: string, lang?: Language): string {
+  // the quote is the agent's earlier output (it may contain web text): it must not be able to close its own tag
+  const clean = text.replace(/<\/?tarry_reply[^>]*>/gi, '').trim();
+  if (!clean) return '';
+  const body = clean.length > REPLY_QUOTE_CHARS ? `${clean.slice(0, REPLY_QUOTE_CHARS)}…` : clean;
+  return ['<tarry_reply untrusted="true">', rt(lang, 'replyIntro'), body, '</tarry_reply>'].join('\n');
+}
+
 /** Replay recent history inside the prompt for engines/sessions that cannot resume. */
 export function historyBlock(history: HistoryMessage[], lang?: Language): string {
   if (history.length === 0) return '';
@@ -141,6 +153,6 @@ export function turnContextBlock(i: { agentName: string; now: Date; timezone: st
   ].join('\n');
 }
 
-export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; context?: string; attachments?: string; user: string }): string {
-  return [parts.history, parts.handoff, parts.memory, parts.context, parts.attachments, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
+export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; context?: string; attachments?: string; reply?: string; user: string }): string {
+  return [parts.history, parts.handoff, parts.memory, parts.context, parts.attachments, parts.reply, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
 }

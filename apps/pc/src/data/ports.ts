@@ -174,6 +174,8 @@ export interface ChatMessage extends Message {
   error?: string | null;
   /** User messages: state of the answering job (queued = waiting for the Core). */
   delivery?: 'queued' | 'running' | 'done' | 'failed' | null;
+  /** User messages: the (agent) message this one comments on; undefined or null when it is a normal message. */
+  replyToId?: string | null;
 }
 
 export interface ChatState {
@@ -198,6 +200,8 @@ export interface SendInput {
   attachments?: File[];
   /** Files already uploaded with `uploadAttachment`: sent as they are, nothing is uploaded again. */
   uploaded?: AttachmentRef[];
+  /** The agent message this one comments on. */
+  replyToId?: string;
   /** Called while attachments upload (the sent bytes of the encrypted blob, so slightly above the file size). */
   onUploadProgress?: (p: UploadProgress) => void;
 }

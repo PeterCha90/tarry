@@ -138,6 +138,8 @@ export const MessageSchema = z.object({
   attachment_transfer_ids: z.array(UuidSchema),
   /** Set by the server when the user edits the text of their own message (chat or 메모장); null = never edited. */
   edited_at: TimestampSchema.nullable().optional(),
+  /** The earlier message this one comments on. Optional like `edited_at`, so rows (and fixtures) from a database without the column still parse and type-check; readers treat undefined as null. */
+  reply_to_id: UuidSchema.nullable().optional(),
   ...timestamps,
 });
 export type Message = z.infer<typeof MessageSchema>;
