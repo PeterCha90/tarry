@@ -14,7 +14,7 @@ export function canEditMessage(m: ChatMessage): boolean {
 
 /** An agent bubble that can be commented on (댓글): finished, with text, not an error. */
 export function canReplyTo(m: ChatMessage): boolean {
-  return m.role === 'agent' && m.status === 'complete' && m.content.trim().length > 0 && !m.id.startsWith('local:');
+  return m.role === 'agent' && m.status === 'complete' && m.content.trim().length > 0 && !m.id.startsWith('local:') && !m.id.startsWith('run:');
 }
 
 /** A file of the user's own message that can be deleted (sent, not still uploading). */
