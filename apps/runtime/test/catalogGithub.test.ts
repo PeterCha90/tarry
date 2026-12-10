@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Catalog, CatalogError } from '../src/catalog/registry.js';
 import { defaultDownload, parseGithubSource, setTarTimeoutMs, tarballUrl } from '../src/catalog/github.js';
 import { safeFetch } from '../src/net/fetch.js';
@@ -95,6 +95,17 @@ beforeEach(async () => {
   work = await mkdtemp(join(tmpdir(), 'gh-work-'));
   vi.mocked(safeFetch).mockReset();
 });
+
+afterEach(async () => {
+  await Promise.all([agentDir, stateDir, work].map((d) => rm(d, { recursive: true, force: true })));
+});
+
+// A zero-filled file of the given size that takes no disk space (a hole), so
+// size-cap tests can declare 200+ MB without writing it. tar still reads zeros.
+async function sparseFile(path: string, bytes: number): Promise<void> {
+  await writeFile(path, '');
+  await truncate(path, bytes);
+}
 
 describe('parseGithubSource', () => {
   it('parses GitHub sources', () => {
@@ -227,7 +238,7 @@ describe('install from GitHub', () => {
     const root = await mkdtemp(join(work, 'big-'));
     await mkdir(join(root, 'r-1'));
     await writeFile(join(root, 'r-1/SKILL.md'), skillMd('pdf'));
-    await writeFile(join(root, 'r-1/blob'), Buffer.alloc(201 * 1024 * 1024));
+    await sparseFile(join(root, 'r-1/blob'), 201 * 1024 * 1024);
     const out = join(work, 'big.tgz');
     await run('tar', ['-czf', out, '-C', root, '.']);
     const before = await ghTemps();
@@ -247,7 +258,7 @@ describe('install from GitHub', () => {
     const root = await mkdtemp(join(work, 'sp-'));
     await mkdir(join(root, 'r-1'));
     await writeFile(join(root, 'r-1/SKILL.md'), skillMd('pdf'));
-    await writeFile(join(root, 'r-1/blob'), Buffer.alloc(201 * 1024 * 1024));
+    await sparseFile(join(root, 'r-1/blob'), 201 * 1024 * 1024);
     const out = join(work, 'sp.tgz');
     await run('tar', ['-czf', out, '--uname', 'u 1', '--gname', 'g', '-C', root, '.']);
     const err = await code(catWith(await readFile(out)).cat.installSkill('github.com/acme/skills'));

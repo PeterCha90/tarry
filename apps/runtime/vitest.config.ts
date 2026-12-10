@@ -5,5 +5,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     testTimeout: 20_000,
     hookTimeout: 30_000,
+    globalSetup: ['test/setup/global-sweep.ts'],
+    setupFiles: ['test/setup/tmp-sandbox.ts'],
   },
 });
