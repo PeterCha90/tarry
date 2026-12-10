@@ -368,6 +368,10 @@ const en: typeof ko = {
     deleteBody: 'Items inside are kept and moved to no category.',
     rename: 'Rename {{name}}',
     deleteLabel: 'Delete {{name}}',
+    moveUp: 'Move {{name}} up',
+    moveDown: 'Move {{name}} down',
+    reorder: 'Reorder {{name}}',
+    reorderHint: 'Drag up or down to move it',
   },
   notepad: {
     new: 'New note',

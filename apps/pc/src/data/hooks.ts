@@ -30,6 +30,7 @@ export function useCoreStatus() {
   return {
     ...status,
     registerThisDevice: c.core.registerThisDevice,
+    linkThisDevice: c.core.linkThisDevice,
     setEngines: c.core.setEngines,
     selectEngine: c.core.selectEngine,
     setMemoryEnabled: c.core.setMemoryEnabled,
@@ -106,6 +107,7 @@ export function useTodos() {
     remove: c.todos.remove,
     createCategory: c.todos.createCategory,
     renameCategory: c.todos.renameCategory,
+    reorderCategories: c.todos.reorderCategories,
     removeCategory: c.todos.removeCategory,
   };
 }

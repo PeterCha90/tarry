@@ -88,7 +88,8 @@ export interface MockOptions {
    * `none`: no Core yet (onboarding), `online`/`offline`: this PC is Core,
    * `elsewhere`: another PC is the Core (this one is an additional PC). Default `none`.
    */
-  core?: 'none' | 'online' | 'offline' | 'elsewhere';
+  /** `elsewhere`: the Core is another PC and this one is linked to it. `unlinked`: the Core is another PC and this one is not registered yet. */
+  core?: 'none' | 'online' | 'offline' | 'elsewhere' | 'unlinked';
   /** Seed demo data (default true). */
   demo?: boolean;
   /** Milliseconds between streamed chunks (default 28; 0 streams instantly). */
@@ -112,6 +113,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const latency = opts.latencyMs ?? 0;
   const streamDelay = opts.streamDelayMs ?? 28;
   const OTP = opts.otpCode ?? '123456';
+  /** The one pairing code the mock accepts when this PC is linked as an extra device. */
+  const MOCK_PAIRING_CODE = '123456';
   const demo = opts.demo ?? true;
   const wait = () => (latency > 0 ? sleep(latency) : Promise.resolve());
   const ts = () => iso(now());
@@ -126,15 +129,18 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const validEmail = (e: string) => /^\S+@\S+\.\S+$/.test(e);
 
   // ---- core / devices -----------------------------------------------------------------
-  const coreMode = opts.core ?? 'none';
+  const unlinked = opts.core === 'unlinked';
+  // an unlinked PC sees the same account as `elsewhere`, minus its own device row
+  const coreMode = unlinked ? 'elsewhere' : (opts.core ?? 'none');
   const deviceStore = createStore<DevicesState>({
-    devices: coreMode === 'none' || !demo ? [] : seedDevices(now(), coreMode !== 'elsewhere'),
-    thisDeviceId: coreMode === 'none' ? null : THIS_DEVICE_ID,
+    devices: (coreMode === 'none' || !demo ? [] : seedDevices(now(), coreMode !== 'elsewhere')).filter((d) => !unlinked || d.id !== THIS_DEVICE_ID),
+    thisDeviceId: coreMode === 'none' || unlinked ? null : THIS_DEVICE_ID,
     loading: false,
   });
   const coreStore = createStore<CoreStatus>({
     registered: coreMode !== 'none',
     isThisDeviceCore: coreMode !== 'none' && coreMode !== 'elsewhere',
+    thisDeviceLinked: coreMode !== 'none' && !unlinked,
     coreOnline: coreMode === 'online' || coreMode === 'elsewhere',
     engine: coreMode === 'none' ? null : 'claude-code',
     availableEngines: coreMode === 'none' ? [] : ['claude-code', 'codex'],
@@ -150,6 +156,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       ...c,
       registered: !!core,
       isThisDeviceCore: core?.id === deviceStore.getSnapshot().thisDeviceId,
+      thisDeviceLinked: deviceStore.getSnapshot().devices.some((d) => d.id === deviceStore.getSnapshot().thisDeviceId),
       coreDeviceName: core?.name ?? null,
       coreOnline: core ? c.coreOnline : false,
       lastSeenAt: core?.last_seen_at ?? null,
@@ -590,6 +597,13 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async renameCategory(id, name) {
       todoStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: name.trim(), updated_at: ts() } : c)) }));
     },
+    async reorderCategories(ids) {
+      const at = new Map(ids.map((id, i) => [id, i]));
+      todoStore.update((s) => ({
+        ...s,
+        categories: [...s.categories].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length)).map((c, i) => ({ ...c, sort_order: i })),
+      }));
+    },
     async removeCategory(id) {
       todoStore.update((s) => ({
         ...s,
@@ -768,7 +782,19 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           memory_enabled: true, memory_status: 'ready', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
         };
         deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [me, ...s.devices.filter((d) => d.id !== THIS_DEVICE_ID)] }));
-        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off' }));
+        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, thisDeviceLinked: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off' }));
+      },
+      async linkThisDevice({ code, name }) {
+        await wait();
+        // the mock accepts one fixed code, like the mock sign-in accepts one password
+        if (code.replace(/\D/g, '') !== MOCK_PAIRING_CODE) throw new Error(tr('mock.badPairingCode'));
+        const t = ts();
+        const me: Device = {
+          id: THIS_DEVICE_ID, user_id: MOCK_USER_ID, type: 'pc', name, is_core: false, push_token: null, last_seen_at: t,
+          memory_enabled: false, memory_status: 'off', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
+        };
+        deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [...s.devices.filter((d) => d.id !== THIS_DEVICE_ID), me] }));
+        syncCoreFromDevices();
       },
       async setEngines({ available, defaultEngine }) {
         coreStore.update((c) => ({ ...c, availableEngines: available, engine: defaultEngine }));

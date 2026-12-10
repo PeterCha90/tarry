@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(15);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'a@example.com'),
@@ -40,6 +40,16 @@ update public.pairing_codes set expires_at = now() - interval '1 minute' where c
 set local role authenticated;
 select throws_ok(format($$select public.claim_pairing_code(%L, 'late', 'mobile', 'android', 'pk')$$, (select code from t_code2)),
   'P0002', 'pairing_code_expired', 'expired code rejected');
+
+-- a second PC of the same account links the same way and is not a core (the PC app's "link this PC" screen)
+create temp table t_code3 on commit drop as select * from public.create_pairing_code();
+grant select on t_code3 to authenticated;
+select is((select d.type || '/' || d.is_core::text from public.claim_pairing_code((select code from t_code3), '두 번째 Mac', 'pc', 'macos', 'pk-pc2') d),
+  'pc/false', 'a second PC is claimed as a non-core device');
+select is((select count(*)::int from public.devices where user_id = '00000000-0000-0000-0000-0000000000a1' and is_core and revoked_at is null), 1,
+  'the account still has exactly one core');
+select throws_ok(format($$select public.create_pairing_code(%L)$$, (select id from public.devices where name = '두 번째 Mac')),
+  '42501', 'not_core_device', 'a non-core PC cannot make pairing codes');
 
 -- revoke
 select is((select revoked_at is not null from public.revoke_device((select id from public.devices where name = '내 폰'))), true, 'revoke_device marks revoked');

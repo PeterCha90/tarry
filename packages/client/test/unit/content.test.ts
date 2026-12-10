@@ -163,6 +163,20 @@ describe('todos api', () => {
     const cat = await createTodosApi(ctx, createRemindersApi(ctx)).createCategory('집안일');
     expect(cat).toMatchObject({ name: '집안일', sort_order: 5 });
   });
+
+  it('reorderCategories numbers the categories in the order given', async () => {
+    const fake = fakeSupabase(() => ({ data: null }));
+    const ctx = makeCtx(fake);
+    await createTodosApi(ctx, createRemindersApi(ctx)).reorderCategories(['c', 'a', 'b']);
+    const written = fake.calls.map((c) => [(op(c, 'eq') as [string, string])[1], (op(c, 'update')![0] as { sort_order: number }).sort_order]);
+    expect(written.sort()).toEqual([['a', 1], ['b', 2], ['c', 0]]);
+  });
+
+  it('reorderCategories fails when one of the writes fails', async () => {
+    const fake = fakeSupabase((c) => ((op(c, 'eq') as [string, string])[1] === 'b' ? { error: { message: 'boom' } } : { data: null }));
+    const ctx = makeCtx(fake);
+    await expect(createTodosApi(ctx, createRemindersApi(ctx)).reorderCategories(['a', 'b'])).rejects.toBeDefined();
+  });
 });
 
 describe('reminders api', () => {

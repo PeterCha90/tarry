@@ -30,6 +30,7 @@ export function useTodos() {
     restoreTodo: todos.restoreTodo,
     createCategory: todos.createCategory,
     renameCategory: todos.renameCategory,
+    reorderCategories: todos.reorderCategories,
     deleteCategory: todos.deleteCategory,
   };
 }

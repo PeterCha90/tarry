@@ -27,7 +27,8 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: Animated,
     ...Animated,
-    useSharedValue: (v: unknown) => ({ value: v }),
+    // one object for the life of the component, like the real hook: a value set in a handler survives the next render
+    useSharedValue: (v: unknown) => React.useState(() => ({ value: v }))[0],
     // react-native-gesture-handler 3 hook gestures (usePanGesture) check config values with it
     isSharedValue: (v: unknown) => typeof v === 'object' && v !== null && 'value' in v,
     useAnimatedStyle: () => ({}),

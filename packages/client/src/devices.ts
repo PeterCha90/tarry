@@ -44,6 +44,12 @@ export interface ClaimPairingInput {
   name: string;
   deviceType: DeviceType;
   platform: DevicePlatform;
+  /**
+   * The public half of a key this device already holds outside the key store (the PC app: Rust keeps the private
+   * key in the OS keychain). When given, no key pair is generated and the key store is not written; the caller
+   * records the returned device id itself.
+   */
+  publicKey?: string;
 }
 
 export interface DevicesApi {
@@ -136,8 +142,7 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
     claimPairingCode(input) {
       const code = parsePairingInput(input.code);
       if (!code) return Promise.reject(new TarryError('invalid_pairing_code', 'pairing code must be 6 digits'));
-      return withNewKey(async (publicKey) => {
-        let device: Device;
+      const claim = async (publicKey: string): Promise<Device> => {
         try {
           const res = await invokeFn<{ device: Device }>(supabase, 'pair-device', {
             code,
@@ -146,10 +151,10 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
             platform: input.platform,
             public_key: publicKey,
           });
-          device = res.device;
+          return res.device;
         } catch (e) {
           if (!(e instanceof TarryError) || e.code !== 'function_unavailable') throw e;
-          device = unwrap(
+          return unwrap(
             await supabase.rpc('claim_pairing_code', {
               p_code: code,
               p_device_name: input.name,
@@ -159,8 +164,8 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
             }),
           ) as unknown as Device;
         }
-        return device;
-      });
+      };
+      return input.publicKey ? claim(input.publicKey) : withNewKey(claim);
     },
 
     list,

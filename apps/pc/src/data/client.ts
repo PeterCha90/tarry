@@ -24,7 +24,7 @@ export function mockOptionsFromSearch(search: string): MockOptions {
   const core = q.get('core');
   return {
     signedIn: q.get('signedIn') === '1',
-    core: core === 'online' || core === 'offline' || core === 'elsewhere' ? core : 'none',
+    core: core === 'online' || core === 'offline' || core === 'elsewhere' || core === 'unlinked' ? core : 'none',
     googleConnected: q.get('google') === '1',
     canListCalendars: q.get('listcal') !== '0',
     demo: q.get('demo') !== '0',

@@ -160,6 +160,11 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
 
     await a.todos.delete(later.todo.id);
     expect(await a.reminders.list('todo', later.todo.id)).toEqual([]);
+    // the order of the categories is the user's: a later one can be moved to the front
+    const home = await a.todos.createCategory('집');
+    expect((await a.todos.listCategories()).map((c) => c.id)).toEqual([cat.id, home.id]);
+    await a.todos.reorderCategories([home.id, cat.id]);
+    expect((await a.todos.listCategories()).map((c) => c.id)).toEqual([home.id, cat.id]);
     await a.todos.deleteCategory(cat.id);
     expect((await a.todos.get(todo.id))?.category_id).toBeNull();
   });
