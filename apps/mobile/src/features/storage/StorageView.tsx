@@ -9,7 +9,7 @@ import { formatDateShort } from '@/lib/format';
 import { pickDocument, pickImage, takePhoto, formatBytes } from '@/native/filePicker';
 import { listReceivedFiles } from '@/native/fileTransfer';
 import { haptic } from '@/native/haptics';
-import { attachmentIcon, useAttachmentFile, useOpenAttachment } from '@/native/openAttachment';
+import { attachmentIcon, useAttachmentFile } from '@/native/openAttachment';
 import { useTheme } from '@/theme';
 import { AppText, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
 import { Sheet, afterSheetsClose } from '@/ui/Sheet';
@@ -76,7 +76,6 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const toast = useToast();
   const storage = useStorage();
   const { messages, deleteAttachment } = useChat(conversationId);
-  const open = useOpenAttachment();
   const locate = useAttachmentFile();
   const { folders, files } = storage;
 
@@ -156,16 +155,17 @@ export function StorageView({ conversationId, active = true }: { conversationId:
     transfer: 'ready',
   });
   /**
-   * A picture, PDF, Markdown or text file opens as a preview; anything else goes to the share sheet. Both look for
-   * a copy on this phone first. Without a relay (sample data) nothing can be opened.
+   * A picture, PDF, Markdown or text file opens as a preview, from the copy on this phone when there is one. Anything
+   * else (an installer, an archive, an office document) is not opened here at all: the phone only says to look at
+   * it on the PC. Without a relay (sample data) nothing can be fetched, so nothing opens.
    */
   const openAttachment = async (a: ChatAttachment) => {
     const kind = previewKind(a.name, a.mimeType);
-    if (!kind || !locate) {
-      if (open) void open(a);
+    if (!kind) {
+      toast.show({ message: tr('storage.pcOnly') });
       return;
     }
-    if (opening) return;
+    if (!locate || opening) return;
     setOpening(a.id);
     try {
       const uri = await locate(a);
@@ -175,7 +175,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
     }
   };
 
-  // iOS shows nothing new while a sheet is still leaving, and a share sheet opened under a leaving menu took the
+  // iOS shows nothing new while a sheet is still leaving, and something presented under a leaving menu took the
   // whole screen with it (touches went nowhere). What a menu row starts therefore waits until the menu is gone.
   const afterMenu = useRef<(() => void) | null>(null);
   useEffect(() => {

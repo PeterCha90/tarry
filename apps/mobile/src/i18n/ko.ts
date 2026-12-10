@@ -434,6 +434,7 @@ const ko = {
     uploading: '올리는 중',
     memoFilesHint: '메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.',
     movedToast: '"{{name}}" 파일을 옮겼어요',
+    pcOnly: 'PC 버전에서 확인해 주세요',
     previewLoading: '불러오는 중',
     previewFailed: '미리보기를 열지 못했어요. 공유 버튼으로 다른 앱에서 열어 보세요.',
     previewTextCut: '앞부분만 보여줘요. 전체는 공유 버튼으로 다른 앱에서 확인해 주세요.',
