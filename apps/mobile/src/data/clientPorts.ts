@@ -383,6 +383,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     const dataQ = queryStore<PortChatData>(qc, {
       queryKey: [...qk.chat, 'port', conversationId],
       queryFn: () => loadPortData(conversationId),
+      // A chat opened once stays loaded while the app runs. Dropped after the usual ten minutes, coming back to it
+      // (from 보관소, say) showed the empty-chat screen for a moment before its messages returned.
+      gcTime: Infinity,
     });
     const jobsQ = queryStore<AgentJob[]>(qc, { queryKey: qk.jobsFor(conversationId), queryFn: () => client.jobs.listRecent(conversationId) });
     const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages, transfersQ], ([d, j, l, local, f]) => {

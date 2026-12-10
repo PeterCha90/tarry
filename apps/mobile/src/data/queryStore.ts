@@ -19,6 +19,8 @@ export interface QueryStoreOptions<T> {
   queryKey: QueryKey;
   queryFn: () => Promise<T>;
   staleTime?: number;
+  /** How long the data stays in memory after the last screen stopped looking at it. */
+  gcTime?: number;
   refetchInterval?: number;
   retry?: boolean | number;
 }
@@ -46,6 +48,7 @@ export function queryStore<T>(qc: QueryClient, opts: QueryStoreOptions<T>): Stor
         queryKey: opts.queryKey,
         queryFn: opts.queryFn,
         ...(opts.staleTime !== undefined ? { staleTime: opts.staleTime } : {}),
+        ...(opts.gcTime !== undefined ? { gcTime: opts.gcTime } : {}),
         ...(opts.refetchInterval !== undefined ? { refetchInterval: opts.refetchInterval } : {}),
         ...(opts.retry !== undefined ? { retry: opts.retry } : {}),
       });

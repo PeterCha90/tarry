@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FlatList, Platform, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -33,6 +33,13 @@ import { NotepadView } from '@/features/notepad/NotepadView';
 const JUMP_THRESHOLD = 300;
 /** Wider than any screen: a sideways limit the finger cannot reach. */
 const SWIPE_NO_LIMIT = 100_000;
+// 보관소 -> chat: how far the screen moves while it fades, how long it takes to leave and to come in
+const SWIPE_SHIFT = 36;
+const SWIPE_OUT_MS = 110;
+// the switch starts a little before the 보관소 has fully gone: by then it is too faint to see, and the wait is shorter
+const SWIPE_SWITCH_MS = 70;
+const SWIPE_IN_MS = 220;
+const SWIPE_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 /** The avatar's full height (portrait + ring); half of it overlaps the header row. */
 const AGENT_FULL = AGENT_SIZE + AGENT_RING * 2;
 /** Nudge below the exact half-and-half line, so the face sits a touch lower than the name. */
@@ -163,25 +170,66 @@ function ChatView({ conversationId }: { conversationId: string }) {
     setShowJump(false);
   }, [conversationId]);
 
-  // 보관소 only: a swipe to the right goes back to the chat that was talked in last. The chat then comes in from the
-  // left, the way the finger moved; with reduced motion it just appears.
+  // 보관소 only: a swipe to the right goes back to the chat that was talked in last. In three steps, so that no frame
+  // shows a half-way screen: the 보관소 leaves the way the finger moved, the chat is put in place while nothing is
+  // shown, and only then it comes in from the left. (Starting the entrance together with the switch showed the 보관소
+  // once more, faintly, and then cut to a chat whose messages were not up yet.) With reduced motion it just appears.
   const reduced = useReducedMotion();
-  const enter = useSharedValue(0);
-  const enterStyle = useAnimatedStyle(() => ({ opacity: 1 - enter.value, transform: [{ translateX: -36 * enter.value }] }));
+  // -1: out of sight to the left, 0: in place, 1: out of sight to the right
+  const shift = useSharedValue(0);
+  const swipeStyle = useAnimatedStyle(() => ({ opacity: 1 - Math.abs(shift.value), transform: [{ translateX: SWIPE_SHIFT * shift.value }] }));
+  /** The chat that is about to come in, while the screen is hidden for it. */
+  const arriving = useRef<string | null>(null);
+  const swipeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const comeIn = useCallback(() => {
+    arriving.current = null;
+    shift.value = -1;
+    shift.value = withTiming(0, { duration: SWIPE_IN_MS, easing: SWIPE_EASE });
+  }, [shift]);
   const openLatestChat = () => {
     const show = (id: string) => {
       haptic.light();
-      if (!reduced) {
-        enter.value = 1;
-        enter.value = withTiming(0, { duration: 220, easing: Easing.bezier(0.23, 1, 0.32, 1) });
+      if (reduced) {
+        setActiveConversation(id);
+        return;
       }
-      setActiveConversation(id);
+      if (arriving.current) return; // a second swipe during the first
+      arriving.current = id;
+      shift.value = withTiming(1, { duration: SWIPE_OUT_MS, easing: SWIPE_EASE });
+      swipeTimer.current = setTimeout(() => {
+        setActiveConversation(id);
+        // the screen must never stay hidden: if the chat did not take over, what is there comes back
+        swipeTimer.current = setTimeout(() => {
+          if (arriving.current) comeIn();
+        }, 500);
+      }, SWIPE_SWITCH_MS);
     };
     const id = latestChatId(conversations, lastChatId);
     if (id) show(id);
     // an account with no chat yet gets its first one
     else void ensureConversation().then((c) => show(c.id));
   };
+  // the chat has taken the screen's place; two frames later its rows are up too, and it may be seen
+  useLayoutEffect(() => {
+    if (arriving.current !== conversationId) return;
+    if (swipeTimer.current) clearTimeout(swipeTimer.current);
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(comeIn);
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+      // left again before it came in: show whatever is here now
+      if (arriving.current === conversationId) comeIn();
+    };
+  }, [conversationId, comeIn]);
+  useEffect(
+    () => () => {
+      if (swipeTimer.current) clearTimeout(swipeTimer.current);
+    },
+    [],
+  );
 
   // swipe left anywhere in the chat -> the conversation drawer slides in from the right (swipe right or a tap on
   // the blurred strip closes it). Vertical drags fail fast so the message list keeps scrolling normally.
@@ -211,7 +259,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
         so dragging the keyboard down left a gap under the composer. This one follows it frame by frame. */}
     <KeyboardAvoidingView testID="chat-keyboard" style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <GestureDetector gesture={openList}>
-    <Animated.View testID="chat-swipe-area" style={[{ flex: 1 }, enterStyle]} onTouchStart={onTouch} onTouchMove={onTouch}>
+    <Animated.View testID="chat-swipe-area" style={[{ flex: 1 }, swipeStyle]} onTouchStart={onTouch} onTouchMove={onTouch}>
       <View
         onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: t.spacing.lg, paddingTop: 2, paddingBottom: t.spacing.sm }}
