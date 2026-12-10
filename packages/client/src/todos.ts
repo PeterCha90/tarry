@@ -63,6 +63,8 @@ export interface TodosApi {
   listCategories(): Promise<TodoCategory[]>;
   createCategory(name: string): Promise<TodoCategory>;
   updateCategory(id: string, patch: { name?: string; sort_order?: number }): Promise<TodoCategory>;
+  /** Stores the order of the categories: `ids` is every category id, first to last. */
+  reorderCategories(ids: string[]): Promise<void>;
   /** Todos of the category stay and become uncategorized (FK on delete set null). */
   deleteCategory(id: string): Promise<void>;
   /** All todos of the user; filter/sort with `selectTodos`. */
@@ -125,6 +127,12 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
       const body = { ...patch, ...(patch.name !== undefined ? { name: validateCategoryName(patch.name, ctx.language()) } : {}) };
       const res = await supabase.from('todo_categories').update(body).eq('id', id).select('*').single();
       return unwrap(res) as unknown as TodoCategory;
+    },
+
+    async reorderCategories(ids) {
+      // the position in the list is the order; a category that is not named keeps its number
+      const results = await Promise.all(ids.map((id, i) => supabase.from('todo_categories').update({ sort_order: i }).eq('id', id)));
+      for (const res of results) unwrapVoid(res);
     },
 
     async deleteCategory(id) {

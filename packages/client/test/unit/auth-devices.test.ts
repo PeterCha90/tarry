@@ -94,6 +94,21 @@ describe('devices api', () => {
     expect(fake.calls.some((c) => c.name === 'bind_device_session')).toBe(true);
   });
 
+  it('claims with a key the device already holds (a PC whose key lives in the OS keychain) and leaves the key store alone', async () => {
+    const keyStore = memoryKeyStore(null);
+    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { device: device({ id: 'pc2', is_core: false, type: 'pc' }) } } : { data: null }));
+    const api = createDevicesApi(makeCtx(fake, { keyStore }));
+    const d = await api.claimPairingCode({ code: '123456', name: 'MacBook', deviceType: 'pc', platform: 'macos', publicKey: 'PUB-FROM-KEYCHAIN' });
+    expect(d.id).toBe('pc2');
+    expect((op(fake.calls[0] as Call, 'opts')?.[0] as { body: Record<string, string> }).body).toMatchObject({
+      code: '123456',
+      device_type: 'pc',
+      platform: 'macos',
+      public_key: 'PUB-FROM-KEYCHAIN',
+    });
+    expect(keyStore.record).toBeNull();
+  });
+
   it('falls back to the RPC only when the pair-device function is not reachable', async () => {
     const fake = fakeSupabase((c) => {
       if (c.kind === 'invoke') return { error: { name: 'FunctionsFetchError', message: 'Failed to send a request' } };

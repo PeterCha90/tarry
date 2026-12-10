@@ -9,6 +9,7 @@ import { BookmarkScreen } from '../screens/bookmark/BookmarkScreen';
 import { CalendarScreen } from '../screens/calendar/CalendarScreen';
 import { ChatScreen } from '../screens/chat/ChatScreen';
 import { MemoryScreen } from '../screens/memory/MemoryScreen';
+import { LinkDeviceScreen } from '../screens/onboarding/LinkDeviceScreen';
 import { Onboarding } from '../screens/onboarding/Onboarding';
 import { FoundScreen } from '../screens/settings/FoundScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
@@ -39,6 +40,18 @@ function RequireCore() {
   const core = useCoreStatus();
   if (core.loading) return <Loading />;
   if (!core.registered || isOnboardingInProgress()) return <Navigate to="/onboarding" replace />;
+  // The account has a Core, but it is another PC and this one is not one of the account's devices yet: nothing
+  // can be sent from here until it is linked (every write is signed as a device).
+  if (!core.thisDeviceLinked) return <Navigate to="/link" replace />;
+  return <Outlet />;
+}
+
+/** The link screen is only for a PC that is not registered while the account has a Core elsewhere. */
+function RequireUnlinked() {
+  const core = useCoreStatus();
+  if (core.loading) return <Loading />;
+  if (!core.registered || isOnboardingInProgress()) return <Navigate to="/onboarding" replace />;
+  if (core.thisDeviceLinked) return <Navigate to="/" replace />;
   return <Outlet />;
 }
 
@@ -76,6 +89,9 @@ export function App() {
       </Route>
       <Route element={<RequireAuth />}>
         <Route path="/onboarding" element={<Onboarding />} />
+        <Route element={<RequireUnlinked />}>
+          <Route path="/link" element={<LinkDeviceScreen />} />
+        </Route>
         <Route element={<RequireCore />}>
           <Route element={<AppShell />}>
             <Route index element={<Navigate to="/chat" replace />} />

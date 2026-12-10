@@ -190,6 +190,29 @@ describe('message editing', () => {
 });
 
 describe('todo', () => {
+  it('reorders categories from the grip of a row with the arrow keys, and the tabs follow', async () => {
+    const { user, client } = renderApp({ route: '/todo' });
+    const names = () => client.todos.getSnapshot().categories.map((c) => c.name);
+    const before = names();
+    expect(before.length).toBeGreaterThan(1);
+    await user.click(await screen.findByRole('button', { name: '카테고리' }));
+    const dialog = await screen.findByRole('dialog');
+    const grip = (name: string) => within(dialog).getByRole('button', { name: `${name} 순서 바꾸기` });
+    // the first row cannot move past the top of the list
+    grip(before[0]!).focus();
+    await user.keyboard('{ArrowUp}');
+    expect(names()).toEqual(before);
+    await user.keyboard('{ArrowDown}');
+    const after = [before[1]!, before[0]!, ...before.slice(2)];
+    await waitFor(() => expect(names()).toEqual(after));
+    // the grip that moved keeps the focus, so the next key moves the same row again
+    await waitFor(() => expect(grip(before[0]!)).toHaveFocus());
+    const shown = within(dialog).getAllByRole('listitem').map((el) => el.textContent ?? '');
+    expect(shown.slice(0, 2)).toEqual([after[0], after[1]]);
+    const tabs = within(screen.getByRole('tablist', { name: '카테고리' })).getAllByRole('tab').map((el) => el.textContent ?? '');
+    expect(tabs.findIndex((x) => x.startsWith(after[0]!))).toBeLessThan(tabs.findIndex((x) => x.startsWith(after[1]!)));
+  });
+
   it('has a "전체" tab plus category tabs and filters by tab', async () => {
     const { user } = renderApp({ route: '/todo' });
     const tabs = await screen.findByRole('tablist', { name: '카테고리' });

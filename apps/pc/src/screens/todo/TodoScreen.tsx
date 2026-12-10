@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_REMINDERS_PER_ITEM, type Todo } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
@@ -243,6 +243,16 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
   );
 }
 
+/** A row being dragged by its grip: where it started, where it would land, and how far the pointer has moved. */
+interface CategoryDrag {
+  id: string;
+  from: number;
+  to: number;
+  dy: number;
+  /** one row plus the gap under it, in px */
+  stride: number;
+}
+
 function CategoryManager({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const todos = useTodos();
@@ -250,6 +260,92 @@ function CategoryManager({ open, onClose }: { open: boolean; onClose: () => void
   const [editId, setEditId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [drag, setDrag] = useState<CategoryDrag | null>(null);
+  // the order just chosen, shown until the store has it: a drop must not flash the old order for a frame
+  const [order, setOrder] = useState<string[] | null>(null);
+  const saving = useRef(0);
+  const dragStartY = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  const focusGrip = useRef<string | null>(null);
+
+  const cats = useMemo(() => {
+    if (!order) return todos.categories;
+    const at = new Map(order.map((id, i) => [id, i]));
+    return [...todos.categories].sort((a, b) => (at.get(a.id) ?? order.length) - (at.get(b.id) ?? order.length));
+  }, [todos.categories, order]);
+
+  // a row moved with the keyboard keeps the focus on its grip
+  useEffect(() => {
+    const id = focusGrip.current;
+    if (!id) return;
+    focusGrip.current = null;
+    listRef.current?.querySelector<HTMLElement>(`[data-grip="${CSS.escape(id)}"]`)?.focus();
+  }, [cats]);
+
+  async function reorder(ids: string[]) {
+    const mine = ++saving.current;
+    setOrder(ids);
+    setError(null);
+    try {
+      await todos.reorderCategories(ids);
+    } catch (e) {
+      setError(errMessage(e));
+    } finally {
+      if (saving.current === mine) setOrder(null);
+    }
+  }
+
+  function moveTo(from: number, to: number) {
+    if (to === from || to < 0 || to >= cats.length) return;
+    const ids = cats.map((c) => c.id);
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved!);
+    void reorder(ids);
+  }
+
+  function gripDown(e: PointerEvent<HTMLButtonElement>, index: number, id: string) {
+    if (e.button !== 0) return;
+    const row = e.currentTarget.closest('li');
+    const list = listRef.current;
+    if (!row || !list) return;
+    const stride = row.getBoundingClientRect().height + (parseFloat(getComputedStyle(list).rowGap) || 0);
+    if (!(stride > 0)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStartY.current = e.clientY;
+    setDrag({ id, from: index, to: index, dy: 0, stride });
+  }
+
+  function gripMove(e: PointerEvent<HTMLButtonElement>) {
+    const y = e.clientY;
+    const last = cats.length - 1;
+    setDrag((d) => {
+      if (!d) return d;
+      const dy = Math.min(Math.max(y - dragStartY.current, -d.from * d.stride), (last - d.from) * d.stride);
+      return { ...d, dy, to: d.from + Math.round(dy / d.stride) };
+    });
+  }
+
+  function gripUp() {
+    const d = drag;
+    setDrag(null);
+    if (d) moveTo(d.from, d.to);
+  }
+
+  function gripKey(e: KeyboardEvent<HTMLButtonElement>, index: number, id: string) {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    focusGrip.current = id;
+    moveTo(index, index + by);
+  }
+
+  /** While a row is dragged, the rows it passes step aside by one row. */
+  function rowShift(index: number): number {
+    if (!drag) return 0;
+    if (drag.from < index && index <= drag.to) return -drag.stride;
+    if (drag.to <= index && index < drag.from) return drag.stride;
+    return 0;
+  }
 
   async function add() {
     const n = name.trim();
@@ -267,24 +363,44 @@ function CategoryManager({ open, onClose }: { open: boolean; onClose: () => void
         <Button icon="plus" onClick={() => void add()} disabled={!name.trim()}>{t('common.add')}</Button>
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
-      <ul className="cat-list">
-        {todos.categories.map((c) => (
-          <li key={c.id} className="cat-row">
-            {editId === c.id ? (
-              <>
-                <Input aria-label={t('categories.editName')} value={editName} autoFocus onChange={(e) => setEditName(e.target.value)} />
-                <Button size="sm" variant="primary" onClick={async () => { if (editName.trim()) await todos.renameCategory(c.id, editName); setEditId(null); }}>{t('common.save')}</Button>
-              </>
-            ) : (
-              <>
-                <span className="grow">{c.name}</span>
-                <IconButton icon="edit" label={t('categories.rename', { name: c.name })} onClick={() => { setEditId(c.id); setEditName(c.name); }} />
-                <IconButton icon="trash" label={t('categories.deleteNamed', { name: c.name })} onClick={() => void todos.removeCategory(c.id)} />
-              </>
-            )}
-          </li>
-        ))}
-        {todos.categories.length === 0 && <li className="muted small">{t('categories.none')}</li>}
+      <ul ref={listRef} className={drag ? 'cat-list sorting' : 'cat-list'}>
+        {cats.map((c, i) => {
+          const dragging = drag?.id === c.id;
+          const shift = dragging ? drag.dy : rowShift(i);
+          return (
+            <li key={c.id} className={dragging ? 'cat-row dragging' : 'cat-row'} style={shift ? { transform: `translateY(${shift}px)` } : undefined}>
+              {editId === c.id ? (
+                <>
+                  <Input aria-label={t('categories.editName')} value={editName} autoFocus onChange={(e) => setEditName(e.target.value)} />
+                  <Button size="sm" variant="primary" onClick={async () => { if (editName.trim()) await todos.renameCategory(c.id, editName); setEditId(null); }}>{t('common.save')}</Button>
+                </>
+              ) : (
+                <>
+                  {cats.length > 1 && (
+                    <button
+                      type="button"
+                      className="cat-grip"
+                      data-grip={c.id}
+                      aria-label={t('categories.reorder', { name: c.name })}
+                      title={t('categories.reorderHint')}
+                      onPointerDown={(e) => gripDown(e, i, c.id)}
+                      onPointerMove={gripMove}
+                      onPointerUp={gripUp}
+                      onPointerCancel={() => setDrag(null)}
+                      onKeyDown={(e) => gripKey(e, i, c.id)}
+                    >
+                      <Icon name="grip" size={18} strokeWidth={2.8} />
+                    </button>
+                  )}
+                  <span className="grow">{c.name}</span>
+                  <IconButton icon="edit" label={t('categories.rename', { name: c.name })} onClick={() => { setEditId(c.id); setEditName(c.name); }} />
+                  <IconButton icon="trash" label={t('categories.deleteNamed', { name: c.name })} onClick={() => void todos.removeCategory(c.id)} />
+                </>
+              )}
+            </li>
+          );
+        })}
+        {cats.length === 0 && <li className="muted small">{t('categories.none')}</li>}
       </ul>
       <p className="field-hint">{t('todo.categoryDeleteHint')}</p>
     </Modal>

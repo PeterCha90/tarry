@@ -812,6 +812,16 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         todosStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
         return okVoid();
       },
+      async reorderCategories(ids) {
+        const at = new Map(ids.map((id, i) => [id, i]));
+        todosStore.update((s) => ({
+          ...s,
+          categories: [...s.categories]
+            .sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length))
+            .map((c, i) => ({ ...c, sort_order: i })),
+        }));
+        return okVoid();
+      },
       async deleteCategory(id) {
         todosStore.update((s) => ({
           ...s,

@@ -193,6 +193,7 @@ export default function TodoTab() {
         categories={todos.categories}
         onCreate={todos.createCategory}
         onRename={todos.renameCategory}
+        onReorder={todos.reorderCategories}
         onDelete={todos.deleteCategory}
       />
     </Screen>

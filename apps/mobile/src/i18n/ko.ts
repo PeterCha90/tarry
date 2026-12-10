@@ -366,6 +366,10 @@ const ko = {
     deleteBody: '안에 있는 항목은 지워지지 않고 카테고리 없음으로 옮겨져요.',
     rename: '{{name}} 이름 바꾸기',
     deleteLabel: '{{name}} 삭제',
+    moveUp: '{{name}} 위로 옮기기',
+    moveDown: '{{name}} 아래로 옮기기',
+    reorder: '{{name}} 순서 바꾸기',
+    reorderHint: '끌어서 위아래로 옮겨요',
   },
   notepad: {
     new: '새 메모',

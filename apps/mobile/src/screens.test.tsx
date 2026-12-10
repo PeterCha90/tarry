@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import SignIn from '@/app/(auth)/sign-in';
 import Otp from '@/app/(auth)/otp';
 import ChatTab from '@/app/(tabs)/index';
@@ -163,6 +164,56 @@ describe('engine setting', () => {
 });
 
 describe('todo', () => {
+  it('reorders categories from the grip of a row in the manage sheet', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
+    const cats = () => ports.todos.state.getSnapshot().categories;
+    const before = cats().map((c) => c.id);
+    expect(before.length).toBeGreaterThan(1);
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByTestId('manage-categories'));
+    await screen.findByTestId('category-sheet');
+    const grip = (id: string) => screen.getByTestId(`category-grip-${id}`);
+    const act = (id: string, actionName: string) => fireEvent(grip(id), 'accessibilityAction', { nativeEvent: { actionName } });
+    // without a drag (a screen reader) the grip offers the moves; the ends do not offer a move past the list
+    expect(grip(before[0]!).props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['moveDown']);
+    expect(grip(before[before.length - 1]!).props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['moveUp']);
+    await act(before[0]!, 'moveDown');
+    await waitFor(() => expect(cats().map((c) => c.id)).toEqual([before[1], before[0], ...before.slice(2)]));
+    await act(before[0]!, 'moveUp');
+    await waitFor(() => expect(cats().map((c) => c.id)).toEqual(before));
+  });
+
+  it('reorders categories by dragging the grip of a row', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
+    const ids = () => ports.todos.state.getSnapshot().categories.map((c) => c.id);
+    const before = ids();
+    expect(before.length).toBeGreaterThan(2);
+    await fireEvent.press(screen.getByTestId('category-filter'));
+    await fireEvent.press(await screen.findByTestId('manage-categories'));
+    await screen.findByTestId('category-sheet');
+    // the rows are placed once the first one has been measured (48 high here, plus the gap between rows)
+    await fireEvent(screen.getByTestId(`category-row-${before[0]}`), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 48 } } });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    const drag = (id: string, dy: number) => fireGestureHandler(getByGestureTestId(`category-drag-${id}`), [{ translationY: 0 }, { translationY: dy / 2 }, { translationY: dy }]);
+    // a little over one row down: it swaps with the next one
+    await act(async () => drag(before[0]!, 62));
+    await waitFor(() => expect(ids()).toEqual([before[1], before[0], ...before.slice(2)]));
+    // far past the end: it stops at the last place
+    await act(async () => drag(before[0]!, 900));
+    await waitFor(() => expect(ids()).toEqual([...before.slice(1), before[0]]));
+    // and back up to the top
+    await act(async () => drag(before[0]!, -900));
+    await waitFor(() => expect(ids()).toEqual(before));
+    // a nudge that does not reach the next row changes nothing
+    await act(async () => drag(before[0]!, 12));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(ids()).toEqual(before);
+  });
+
   it('filters by category from the header dropdown (전체 by default)', async () => {
     const { ports } = await renderScreen(<TodoTab />);
     expect(screen.getByText('주간 보고서 쓰기')).toBeTruthy();

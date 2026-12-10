@@ -84,6 +84,8 @@ export interface CoreStatus {
   registered: boolean;
   /** This PC is the Core Device. */
   isThisDeviceCore: boolean;
+  /** This PC is one of the account's active devices (the Core, or an extra PC linked with a pairing code). */
+  thisDeviceLinked: boolean;
   /** Derived from devices.last_seen_at (<= 90 s) or the local runtime. */
   coreOnline: boolean;
   engine: Engine | null;
@@ -106,6 +108,11 @@ export interface PairingCode {
 export interface CorePort extends Store<CoreStatus> {
   /** Onboarding step 2: register this PC as the account's Core Device (PRD 4.2, MEM-1 later). */
   registerThisDevice(input: { name: string }): Promise<void>;
+  /**
+   * A second PC of an account that already has a Core: link it as an extra device with a pairing code made on the
+   * Core PC, the way a phone is linked. Tarry keeps running on the Core only.
+   */
+  linkThisDevice(input: { code: string; name: string }): Promise<void>;
   /** Onboarding step 3: engines detected on this PC and the default pick. */
   setEngines(input: { available: Engine[]; defaultEngine: Engine | null }): Promise<void>;
   selectEngine(engine: Engine): Promise<void>;
@@ -287,6 +294,8 @@ export interface TodosPort extends Store<TodosState> {
   remove(id: string): Promise<void>;
   createCategory(name: string): Promise<TodoCategory>;
   renameCategory(id: string, name: string): Promise<void>;
+  /** The new order of the categories: every category id, first to last. */
+  reorderCategories(ids: string[]): Promise<void>;
   removeCategory(id: string): Promise<void>;
 }
 

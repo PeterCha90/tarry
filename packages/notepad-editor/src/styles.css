@@ -149,6 +149,27 @@
   padding-left: 1.5em;
 }
 
+/* The markers are spelled out: a host page's reset (`ul, ol { list-style: none }`) would otherwise remove them. */
+.np-root ul {
+  list-style: disc outside;
+}
+
+.np-root ol {
+  list-style: decimal outside;
+}
+
+.np-root ul ul {
+  list-style-type: circle;
+}
+
+.np-root ul ul ul {
+  list-style-type: square;
+}
+
+.np-root li {
+  display: list-item;
+}
+
 .np-root li > p {
   margin: 0;
 }

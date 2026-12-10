@@ -295,6 +295,8 @@ export interface TodosPort {
   restoreTodo(todo: Todo): Promise<Result>;
   createCategory(name: string): Promise<Result<TodoCategory>>;
   renameCategory(id: string, name: string): Promise<Result>;
+  /** The new order of the categories: every category id, first to last. */
+  reorderCategories(ids: string[]): Promise<Result>;
   deleteCategory(id: string): Promise<Result>;
 }
 

@@ -350,6 +350,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return {
       registered: !!core,
       isThisDeviceCore: isThis,
+      thisDeviceLinked: !!d.thisDeviceId && d.devices.some((x) => x.id === d.thisDeviceId),
       coreOnline: status.online || localReady,
       engine,
       availableEngines: available,
@@ -662,6 +663,20 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async renameCategory(id, name) {
       await sdk.todos.updateCategory(id, { name });
       await invalidate(qk.todos);
+    },
+    async reorderCategories(ids) {
+      // shown at once: the rows move on the click, not after the server answered
+      const before = qc.getQueryData<TodosState['categories']>(qk.todoCategories);
+      const at = new Map(ids.map((id, i) => [id, i]));
+      if (before) qc.setQueryData(qk.todoCategories, [...before].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length)));
+      try {
+        await sdk.todos.reorderCategories(ids);
+      } catch (e) {
+        if (before) qc.setQueryData(qk.todoCategories, before);
+        throw e;
+      } finally {
+        await invalidate(qk.todoCategories);
+      }
     },
     async removeCategory(id) {
       await sdk.todos.deleteCategory(id);
@@ -1048,6 +1063,20 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       });
       if (error) throw new Error(error.message);
       const device = data as unknown as Device;
+      persistDeviceId(storage, deviceId, device.id);
+      await sdk.devices.bindSession().catch(() => undefined);
+      await invalidate(qk.devices);
+    },
+    async linkThisDevice({ code, name }) {
+      // the same key as a Core registration would use: made by Rust, private half in the OS keychain
+      const publicKey = await nativeRaw.devicePublicKey();
+      const platform = await nativeRaw.platform();
+      let device: Device;
+      try {
+        device = await sdk.devices.claimPairingCode({ code, name, deviceType: 'pc', platform, publicKey });
+      } catch (e) {
+        throw e instanceof TarryError ? new Error(describeError(e, currentLanguage())) : e;
+      }
       persistDeviceId(storage, deviceId, device.id);
       await sdk.devices.bindSession().catch(() => undefined);
       await invalidate(qk.devices);

@@ -426,6 +426,12 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
 
   // ---- todos ---------------------------------------------------------------------------------------------------------
 
+  /** `rows` in the order of `ids`; a row that is not named keeps its place after them. */
+  const sortByIds = <T extends { id: string }>(rows: readonly T[], ids: readonly string[]): T[] => {
+    const at = new Map(ids.map((id, i) => [id, i]));
+    return [...rows].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length));
+  };
+
   const todosState = derive<TodosState>([todosQ, todoCatsQ], ([t, c]) => {
     const ts = t as Snap<Todo[]>;
     const cs = c as Snap<TodosState['categories']>;
@@ -896,6 +902,20 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.todos.updateCategory(id, { name });
           await qc.invalidateQueries({ queryKey: qk.todos });
+        }),
+      reorderCategories: (ids) =>
+        attempt(async () => {
+          // shown at once: the rows must move under the finger, not after the server answered
+          const before = qc.getQueryData<TodosState['categories']>(qk.todoCategories);
+          if (before) qc.setQueryData(qk.todoCategories, sortByIds(before, ids));
+          try {
+            await client.todos.reorderCategories(ids);
+          } catch (e) {
+            if (before) qc.setQueryData(qk.todoCategories, before);
+            throw e;
+          } finally {
+            await qc.invalidateQueries({ queryKey: qk.todoCategories });
+          }
         }),
       deleteCategory: (id) =>
         attempt(async () => {

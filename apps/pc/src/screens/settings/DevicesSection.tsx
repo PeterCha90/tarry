@@ -6,6 +6,7 @@ import { Badge, Banner, Button, ConfirmDialog, Field, Input, Modal, StatusDot, e
 import { useDevices } from '../../data/hooks';
 import { isCoreOnline } from '@tarry/shared';
 import { lastSeenText } from '../../lib/format';
+import { PairingPanel } from '../onboarding/steps/PairingStep';
 
 const PLATFORM_LABEL: Record<string, string> = { macos: 'macOS', windows: 'Windows', ios: 'iOS', android: 'Android' };
 
@@ -16,9 +17,12 @@ export function DevicesSection() {
   const [toRevoke, setToRevoke] = useState<Device | null>(null);
   const [forceOpen, setForceOpen] = useState(false);
   const [releaseOpen, setReleaseOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   const core = devices.devices.find((d) => d.is_core);
   const coreIsElsewhere = !!core && core.id !== devices.thisDeviceId;
+  // pairing codes are made by the Core PC only (the server refuses any other device)
+  const coreIsThis = !!core && core.id === devices.thisDeviceId;
 
   return (
     <div className="stack">
@@ -49,6 +53,12 @@ export function DevicesSection() {
         {devices.devices.length === 0 && <li className="muted small">{t('devices.none')}</li>}
       </ul>
 
+      {coreIsThis && (
+        <div className="row">
+          <Button size="sm" icon="plus" onClick={() => setAddOpen(true)}>{t('devices.add')}</Button>
+        </div>
+      )}
+
       {coreIsElsewhere && (
         <Banner tone="warning" icon="alert" title={t('devices.stuckTitle')} action={<Button size="sm" onClick={() => setForceOpen(true)}>{t('devices.forceRelease')}</Button>}>
           {t('devices.stuckBody')}
@@ -67,6 +77,11 @@ export function DevicesSection() {
           toast.show(t('devices.unlinked'));
         }}
       />
+      <Modal open={addOpen} title={t('devices.addTitle')} onClose={() => setAddOpen(false)} width={560} footer={<Button variant="primary" onClick={() => setAddOpen(false)}>{t('common.close')}</Button>}>
+        <p className="muted">{t('devices.addBody')}</p>
+        {/* mounted only while open: a code is made when the panel appears, and each new code cancels the last */}
+        {addOpen && <PairingPanel />}
+      </Modal>
       <ReleaseCoreDialog open={releaseOpen} onClose={() => setReleaseOpen(false)} />
       <ForceReleaseDialog open={forceOpen} coreName={core?.name ?? 'Core PC'} onClose={() => setForceOpen(false)} />
     </div>
@@ -106,7 +121,7 @@ function ReleaseCoreDialog({ open, onClose }: { open: boolean; onClose: () => vo
   );
 }
 
-function ForceReleaseDialog({ open, coreName, onClose }: { open: boolean; coreName: string; onClose: () => void }) {
+export function ForceReleaseDialog({ open, coreName, onClose }: { open: boolean; coreName: string; onClose: () => void }) {
   const { t } = useTranslation();
   const devices = useDevices();
   const toast = useToast();
