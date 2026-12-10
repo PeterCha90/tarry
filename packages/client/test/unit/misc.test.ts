@@ -244,7 +244,7 @@ describe('files', () => {
     await expect(api.send({ data: { arrayBuffer: async () => new ArrayBuffer(0), size: MAX_FILE_BYTES + 1 }, fileName: 'big' })).rejects.toMatchObject({ code: 'file_too_large' });
   });
 
-  it('send passes retain to the relay only when asked (메모장 files stay until the TTL)', async () => {
+  it('send passes retain to the relay only when asked (보관소 files stay until the TTL)', async () => {
     const r = relay();
     const api = createFilesApi(makeCtx(fakeSupabase(), { relay: r }));
     await api.send({ data: new Uint8Array(1), fileName: 'n.md', retain: true });

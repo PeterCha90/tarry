@@ -132,7 +132,7 @@ export class JobProcessor {
   }
 
   /**
-   * 메모장 (kind 'notes') is notes-to-self: the agent never answers there. Clients do not submit jobs for it,
+   * 보관소 (kind 'notes') is notes-to-self: the agent never answers there. Clients do not submit jobs for it,
    * so a job that names one is a bug or abuse: fail it without touching an engine or writing any message.
    */
   private async assertNotNotes(conversationId: string | null): Promise<void> {
@@ -200,7 +200,7 @@ export class JobProcessor {
     if (!conversationId) return;
     const conv = await this.d.sb.from('conversations').select('title, kind').eq('id', conversationId).maybeSingle();
     if (conv.error || !conv.data) return;
-    if ((conv.data as { kind?: string }).kind === 'notes') return; // 메모장 keeps its fixed name
+    if ((conv.data as { kind?: string }).kind === 'notes') return; // 보관소 keeps its fixed name
     const current = (conv.data.title as string | null) ?? null;
     const rows = await this.d.sb
       .from('messages')

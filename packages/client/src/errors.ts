@@ -18,6 +18,7 @@ export type TarryErrorCode =
   | 'device_not_active'
   | 'device_not_found'
   | 'conversation_not_found'
+  | 'note_not_found'
   | 'reminder_limit_exceeded'
   | 'subscription_expired'
   | 'invalid_password'
@@ -129,6 +130,7 @@ export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): 
     case 'too_many_attempts':
     case 'timeout':
     case 'file_too_large':
+    case 'note_not_found':
     case 'provider_disabled':
       return tr(lang, `e_${code}`);
     default:

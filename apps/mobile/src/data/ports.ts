@@ -189,7 +189,7 @@ export interface SendMessageInput {
   replyToId?: string;
 }
 
-/** One message that matched a keyword search (the user's own words in a chat or in 메모장, or the agent's). */
+/** One message that matched a keyword search (the user's own words in a chat or in 보관소, or the agent's). */
 export interface SearchHit {
   messageId: string;
   conversationId: string;
@@ -204,26 +204,31 @@ export interface ChatPort {
   /** Messages are ordered oldest -> newest. */
   messages(conversationId: string): Store<ChatMessage[]>;
   createConversation(): Promise<Conversation>;
-  /** The most recent *chat* conversation (never 메모장), or a new one when the account has none (waits for the list to load). */
+  /** The most recent *chat* conversation (never 보관소), or a new one when the account has none (waits for the list to load). */
   ensureConversation(): Promise<Conversation>;
   /** Inserts the user message and the signed `agent_jobs` row. */
   send(input: SendMessageInput): Promise<Result<{ messageId: string }>>;
   deleteConversation(conversationId: string): Promise<Result>;
-  /** Edit the text of one of the user's own messages (chat or 메모장). The agent is not asked again. */
+  /** Edit the text of one of the user's own messages (chat or 보관소). The agent is not asked again. */
   editMessage(id: string, text: string): Promise<Result>;
+  /**
+   * 보관소: delete one of the user's own notes. Files that also sit in 저장소 stay there; the relay copy of any other
+   * file goes too. On failure the note is back in the list.
+   */
+  deleteMessage(messageId: string): Promise<Result>;
   /** CHAT-8: delete a conversation's messages older than `before` (ISO). */
   deleteMessagesBefore(conversationId: string, before: string): Promise<Result>;
   /**
-   * 메모장: delete one file of a note (relay blob + the note's reference, like the PC). A note left with no text
+   * 보관소: delete one file of a note (relay blob + the note's reference, like the PC). A note left with no text
    * and no files disappears.
    */
   deleteAttachment(messageId: string, attachmentId: string): Promise<Result>;
   /**
-   * 메모장: take one file out of its note but keep it in 저장소 (filed at the top level when it has no entry yet).
+   * 보관소: take one file out of its note but keep it in 저장소 (filed at the top level when it has no entry yet).
    * Nothing is deleted from the relay. A note left with no text and no files disappears.
    */
   hideAttachment(messageId: string, attachment: ChatAttachment): Promise<Result>;
-  /** Messages in every conversation (and 메모장) that contain `keyword`, newest first. A blank keyword finds nothing. */
+  /** Messages in every conversation (and 보관소) that contain `keyword`, newest first. A blank keyword finds nothing. */
   search(keyword: string): Promise<Result<SearchHit[]>>;
   /**
    * Makes sure a conversation's messages reach back to `createdAt` (ISO), so a hit older than what is loaded can be
@@ -324,7 +329,7 @@ export interface BookmarksPort {
   renameCategory(id: string, name: string): Promise<Result>;
 }
 
-// ---- storage (저장소 tab of 메모장) ------------------------------------------------
+// ---- storage (저장소 tab of 보관소) ------------------------------------------------
 
 export interface StorageState {
   loading: boolean;
@@ -351,6 +356,44 @@ export interface StoragePort {
   moveFile(id: string, folderId: string | null): Promise<Result>;
   renameFile(id: string, fileName: string): Promise<Result>;
   deleteFile(id: string): Promise<Result>;
+}
+
+// ---- notepad (메모장 tab of 보관소) --------------------------------------------------
+
+/** One row of the list: the note without its text (just the first lines, enough for a title and a preview). */
+export interface NotepadHead {
+  id: string;
+  head: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotepadNote extends NotepadHead {
+  /** Markdown source. */
+  content: string;
+}
+
+export interface NotepadState {
+  loading: boolean;
+  /** Newest updated first. */
+  notes: NotepadHead[];
+}
+
+/**
+ * A failed write. `gone` = the note no longer exists (deleted on another device), `tooLong` = over the length limit
+ * (`error` is then the message to show); anything else is a plain failure such as a lost connection.
+ */
+export type NotepadFailure = { ok: false; error: string; reason?: 'gone' | 'tooLong' };
+export type NotepadResult<T = void> = { ok: true; value: T } | NotepadFailure;
+
+export interface NotepadPort {
+  state: Store<NotepadState>;
+  /** The whole note; `null` when it does not exist (any more). */
+  get(id: string): Promise<Result<NotepadNote | null>>;
+  create(content?: string): Promise<NotepadResult<NotepadNote>>;
+  /** Replaces the whole text (last write wins). */
+  update(id: string, content: string): Promise<NotepadResult<NotepadNote>>;
+  remove(id: string): Promise<Result>;
 }
 
 // ---- calendar --------------------------------------------------------------
@@ -484,6 +527,7 @@ export interface TarryPorts {
   reminders: RemindersPort;
   bookmarks: BookmarksPort;
   storage: StoragePort;
+  notepad: NotepadPort;
   calendar: CalendarPort;
   memory: MemoryPort;
   profile: ProfilePort;

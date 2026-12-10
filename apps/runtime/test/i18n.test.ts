@@ -203,7 +203,7 @@ describe('job processing in English', () => {
   it('notes conversation failure and engine failures are in English', async () => {
     const t = await setup('en', 'Tarry');
     t.db.seed('conversations', [{ id: 'n1', user_id: USER, kind: 'notes', title: 'Notes' }]);
-    await expect(t.proc.handle(job(t.db, 'chat', { prompt: 'hi' }, 'n1'), sig)).rejects.toMatchObject({ code: 'notes_conversation', message: 'Tarry does not reply in Notes' });
+    await expect(t.proc.handle(job(t.db, 'chat', { prompt: 'hi' }, 'n1'), sig)).rejects.toMatchObject({ code: 'notes_conversation', message: 'Tarry does not reply in the Archive' });
     const bad = await setup('en', 'Tarry');
     await expect(bad.proc.handle(job(bad.db, 'chat', { prompt: 'hi', engine: 'codex' }, 'c1'), sig)).rejects.toMatchObject({ message: expect.stringMatching(/^The codex engine is not available/) });
   });

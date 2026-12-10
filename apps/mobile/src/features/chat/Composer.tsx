@@ -26,7 +26,7 @@ export interface ReplyBanner {
   text: string | null;
 }
 
-/** The user's own message being edited in the input: its text, and a note for the banner (null in 메모장). */
+/** The user's own message being edited in the input: its text, and a note for the banner (null in 보관소). */
 export interface EditTarget {
   id: string;
   text: string;

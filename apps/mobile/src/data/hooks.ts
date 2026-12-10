@@ -49,6 +49,7 @@ export function useChat(conversationId: string) {
       chat.send({ conversationId, text, ...extra }),
     deleteConversation: () => chat.deleteConversation(conversationId),
     editMessage: (id: string, text: string) => chat.editMessage(id, text),
+    deleteMessage: (id: string) => chat.deleteMessage(id),
     deleteMessagesBefore: (before: string) => chat.deleteMessagesBefore(conversationId, before),
     deleteAttachment: (messageId: string, attachmentId: string) => chat.deleteAttachment(messageId, attachmentId),
     hideAttachment: (messageId: string, attachment: import('./ports').ChatAttachment) => chat.hideAttachment(messageId, attachment),
@@ -97,6 +98,12 @@ export function useStorage() {
   const { storage } = usePorts();
   const state = useStore(storage.state);
   return { ...state, createFolder: storage.createFolder, renameFolder: storage.renameFolder, deleteFolder: storage.deleteFolder, upload: storage.upload, addExisting: storage.addExisting, moveFile: storage.moveFile, renameFile: storage.renameFile, deleteFile: storage.deleteFile };
+}
+
+export function useNotepad() {
+  const { notepad } = usePorts();
+  const state = useStore(notepad.state);
+  return { ...state, get: notepad.get, create: notepad.create, update: notepad.update, remove: notepad.remove };
 }
 
 export function useCalendar() {

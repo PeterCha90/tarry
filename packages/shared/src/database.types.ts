@@ -648,6 +648,33 @@ export type Database = {
           },
         ]
       }
+      notepad_notes: {
+        Row: {
+          content: string
+          created_at: string
+          head: string | null
+          id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content?: string
+          created_at?: string
+          head?: never
+          id?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          head?: never
+          id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           created_at: string

@@ -166,10 +166,10 @@ export default function Conversations() {
         keyExtractor={(c) => c.id}
         contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.sm }}
         ListEmptyComponent={<EmptyState icon="chatbubbles-outline" title={tr('conversations.emptyTitle')} description={tr('conversations.emptyDesc')} />}
-        // only 메모장 left: still invite the user to start a chat
+        // only 보관소 left: still invite the user to start a chat
         ListFooterComponent={conversations.length > 0 && conversations.every((c) => c.kind === 'notes') ? <EmptyState icon="chatbubbles-outline" title={tr('conversations.noneYet')} description={tr('conversations.emptyDesc')} /> : undefined}
         renderItem={({ item }) => item.kind === 'notes' ? (
-          // 메모장: pinned first, notes-to-self, cannot be deleted
+          // 보관소: pinned first, notes-to-self, cannot be deleted
           <Card padded={false}>
             <PressableScale
               accessibilityRole="button"

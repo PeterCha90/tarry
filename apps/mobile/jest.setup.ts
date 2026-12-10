@@ -182,3 +182,27 @@ jest.mock('expo-iap', () => ({
   purchaseUpdatedListener: jest.fn(() => ({ remove: jest.fn() })),
   purchaseErrorListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
+
+// react-native-webview: a host view that keeps the latest props (so a test can call `onMessage`) and records what
+// the app injects. Read it through `webViewMock` in src/test/utils.tsx.
+const mockWebView = { injected: [] as string[], props: null as Record<string, unknown> | null };
+(globalThis as Record<string, unknown>).__webViewMock = mockWebView;
+jest.mock('react-native-webview', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const state = (globalThis as unknown as { __webViewMock: { injected: string[]; props: Record<string, unknown> | null } }).__webViewMock;
+  const WebView = React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+    state.props = props;
+    React.useImperativeHandle(ref, () => ({
+      injectJavaScript: (js: string) => void state.injected.push(js),
+      reload: () => undefined,
+      requestFocus: () => undefined,
+    }));
+    return React.createElement(View, { testID: (props.testID as string | undefined) ?? 'webview' });
+  });
+  return { __esModule: true, default: WebView, WebView };
+});
+afterEach(() => {
+  mockWebView.injected.length = 0;
+  mockWebView.props = null;
+});

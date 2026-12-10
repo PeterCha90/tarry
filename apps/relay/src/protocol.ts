@@ -17,7 +17,7 @@ export const HEADER_FILE_NAME = 'x-tarry-file-name';
 export const HEADER_MIME_TYPE = 'x-tarry-mime-type';
 /** Comma separated device ids. Only honoured when the Worker has no Supabase configured (local dev). */
 export const HEADER_TARGET_DEVICES = 'x-tarry-target-devices';
-/** `1`: keep the blob until the 72 h TTL even after every device acked (메모장 files are opened again later). */
+/** `1`: keep the blob until the 72 h TTL even after every device acked (보관소 files are opened again later). */
 export const HEADER_RETAIN = 'x-tarry-retain';
 
 export type TransferStatus = 'active' | 'completed' | 'expired';

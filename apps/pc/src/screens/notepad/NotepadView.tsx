@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { noteHeadLines } from '@tarry/client';
+import { Button, EmptyState, Spinner, errMessage, useToast } from '../../components/ui';
+import { useNotepad } from '../../data/hooks';
+import { formatDate, formatTime, isSameDay } from '../../lib/format';
+import { usePersistentString } from '../../lib/usePersistentString';
+import { NotePane } from './NotePane';
+
+export const NOTEPAD_NOTE_KEY = 'tarry.pc.notepadNote';
+
+/** Today shows the time, any other day the date. */
+const shortDate = (iso: string, now: Date = new Date()): string => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return isSameDay(d, now) ? formatTime(d) : formatDate(d, false);
+};
+
+/**
+ * 메모장: Markdown notes in two panes. The list on the left, the open note in the editor on the right. Which note
+ * is open is remembered per device; the editor and its saving live in `NotePane`.
+ */
+export function NotepadView() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const { notes, loading, create } = useNotepad();
+  const [lastOpened, setLastOpened] = usePersistentString<string>(NOTEPAD_NOTE_KEY, '');
+  const [openId, setOpenId] = useState<string | null>(null);
+  // the open note's text as typed, so its list row and the "is it empty" check do not wait for a save
+  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
+  /** Notes found deleted on another device: the list may still show them until it refetches. */
+  const gone = useRef(new Set<string>());
+  const creating = useRef(false);
+  const paneRef = useRef<HTMLDivElement>(null);
+
+  // Open the remembered note, else the newest one; with no notes the empty state shows.
+  useEffect(() => {
+    if (openId !== null || loading) return;
+    const list = notes.filter((n) => !gone.current.has(n.id));
+    const next = list.find((n) => n.id === lastOpened) ?? list[0];
+    if (next) setOpenId(next.id);
+  }, [openId, loading, notes, lastOpened]);
+
+  const open = useCallback(
+    (id: string) => {
+      if (id === openId) return;
+      setDraft(null);
+      setOpenId(id);
+      setLastOpened(id);
+    },
+    [openId, setLastOpened],
+  );
+
+  const onText = useCallback((id: string, text: string) => setDraft({ id, text }), []);
+
+  /** Close `id` and open the newest note that is left. */
+  const leave = useCallback(
+    (id: string) => {
+      const next = notes.find((n) => n.id !== id && !gone.current.has(n.id));
+      setDraft(null);
+      setOpenId(next?.id ?? null);
+      if (next) setLastOpened(next.id);
+    },
+    [notes, setLastOpened],
+  );
+
+  const onGone = useCallback(
+    (id: string) => {
+      gone.current.add(id);
+      toast.show(t('notepad.goneElsewhere'));
+      leave(id);
+    },
+    [leave, toast, t],
+  );
+
+  const onDeleted = useCallback(
+    (id: string) => {
+      gone.current.add(id);
+      leave(id);
+    },
+    [leave],
+  );
+
+  async function newNote() {
+    if (creating.current) return;
+    // an empty note is already open: write there instead of piling up another
+    if (openId !== null && draft?.id === openId && draft.text.trim() === '') {
+      paneRef.current?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
+      return;
+    }
+    creating.current = true;
+    try {
+      const note = await create();
+      setDraft({ id: note.id, text: '' });
+      setOpenId(note.id);
+      setLastOpened(note.id);
+    } catch (e) {
+      toast.show(errMessage(e), 'danger');
+    } finally {
+      creating.current = false;
+    }
+  }
+
+  if (loading && notes.length === 0) {
+    return (
+      <div className="np np-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (notes.length === 0 && openId === null) {
+    return (
+      <div className="np np-center">
+        <EmptyState
+          icon="file"
+          title={t('notepad.emptyTitle')}
+          hint={t('notepad.emptyBody')}
+          action={<Button variant="primary" icon="plus" onClick={() => void newNote()}>{t('notepad.newNote')}</Button>}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="np">
+      <aside className="np-side">
+        <Button className="np-new" variant="secondary" icon="plus" onClick={() => void newNote()}>{t('notepad.newNote')}</Button>
+        <ul className="np-list" aria-label={t('notepad.listLabel')}>
+          {notes.filter((n) => !gone.current.has(n.id)).map((n) => {
+            const mine = draft?.id === n.id;
+            const { title, preview } = noteHeadLines(mine ? draft.text.slice(0, 240) : n.head);
+            const name = title || t('notepad.untitled');
+            return (
+              <li key={n.id}>
+                <button type="button" className={`np-row${n.id === openId ? ' is-active' : ''}`} aria-label={name} aria-current={n.id === openId ? 'true' : undefined} onClick={() => open(n.id)}>
+                  <span className={`np-row-title truncate${title ? '' : ' muted'}`}>{name}</span>
+                  <span className="np-row-meta">
+                    <span className="np-row-preview truncate muted">{preview}</span>
+                    <span className="np-row-date muted">{shortDate(n.updatedAt)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </aside>
+      <div className="np-pane" ref={paneRef}>
+        {openId !== null && <NotePane key={openId} id={openId} onText={onText} onGone={onGone} onDeleted={onDeleted} />}
+      </div>
+    </div>
+  );
+}

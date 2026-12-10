@@ -8,7 +8,7 @@ export interface AppState {
   pairingSkipped: boolean;
   /** Conversation shown in the chat tab (null = most recent). */
   activeConversationId: string | null;
-  /** The chat conversation that was open last (never 메모장): where a swipe out of 메모장 goes back to. */
+  /** The chat conversation that was open last (never 보관소): where a swipe out of 보관소 goes back to. */
   lastChatId: string | null;
   /** A message the chat screen should bring to the middle of its list (picked in the search); cleared once handled. */
   focusMessage: FocusMessage | null;
@@ -48,13 +48,13 @@ export function resetAppState(): void {
 export function useActiveConversationId(): string | null {
   const { activeConversationId } = useAppState();
   const { conversations, ensureConversation } = useConversations();
-  // default = the newest *chat* conversation; 메모장 (notes) is only open when picked explicitly
+  // default = the newest *chat* conversation; 보관소 (notes) is only open when picked explicitly
   const current = conversations.find((c) => c.id === activeConversationId) ?? conversations.find((c) => c.kind !== 'notes') ?? null;
   useEffect(() => {
     // waits for the conversation list to load, so an existing account never gets a stray empty conversation
     if (!current) void ensureConversation();
   }, [current, ensureConversation]);
-  // remember the chat that is open, so 메모장 knows which one was talked in last
+  // remember the chat that is open, so 보관소 knows which one was talked in last
   const chatId = current && current.kind !== 'notes' ? current.id : null;
   useEffect(() => {
     if (chatId && appStateStore.getSnapshot().lastChatId !== chatId) appStateStore.update((s) => ({ ...s, lastChatId: chatId }));
@@ -63,7 +63,7 @@ export function useActiveConversationId(): string | null {
 }
 
 /**
- * The chat to show when leaving 메모장: the one that was open last, else the newest in the list (the same pick the
+ * The chat to show when leaving 보관소: the one that was open last, else the newest in the list (the same pick the
  * chat tab makes by default). null when the account has no chat conversation yet.
  */
 export function latestChatId(conversations: readonly { id: string; kind: string }[], lastChatId: string | null): string | null {

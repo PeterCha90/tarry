@@ -100,7 +100,7 @@ type DeleteFile = (messageId: string, a: AttachmentRef) => Promise<void>;
 /**
  * A file: click to download. Images become a thumbnail, everything else a chip.
  * Files stay on the relay for 72 h after upload, then the chip reads "만료됨", unless this PC kept its own copy.
- * With `onDelete` (메모장) a small × removes the file after a confirmation; with `onHide` a second small button
+ * With `onDelete` (보관소) a small × removes the file after a confirmation; with `onHide` a second small button
  * takes it out of the note at once and leaves it in 저장소.
  */
 function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: (() => Promise<void>) | undefined; onHide?: (() => Promise<void>) | undefined }) {
@@ -237,13 +237,14 @@ function CopyAnswerButton({ text }: { text: string }) {
   );
 }
 
-const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, onDeleteFile, onHideFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; hit?: boolean; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined; onHideFile?: DeleteFile | undefined }) {
+const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, onDeleteNote, onDeleteFile, onHideFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; hit?: boolean; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteNote?: ((id: string) => Promise<void>) | undefined; onDeleteFile?: DeleteFile | undefined; onHideFile?: DeleteFile | undefined }) {
   const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
   const native = useNative();
   const { theme } = useTheme();
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editWidth, setEditWidth] = useState(280);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const pencilRef = useRef<HTMLButtonElement>(null);
@@ -296,6 +297,9 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
               }}
             />
           )}
+          {isUser && onDeleteNote && (
+            <IconButton icon="trash" size={14} label={t('chat.deleteNote')} className="bubble-edit-btn" onClick={() => setDeleting(true)} />
+          )}
           <div ref={bubbleRef} className={`bubble ${isUser ? 'bubble-user' : 'bubble-agent'}${streaming ? ' bubble-streaming' : ''}`}>
             {m.content
               ? isUser
@@ -309,6 +313,23 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
           </div>
         )}
         {!isUser && files}
+        {isUser && onDeleteNote && (
+          <ConfirmDialog
+            open={deleting}
+            title={t('chat.deleteNoteTitle')}
+            message={t('chat.deleteNoteBody')}
+            confirmLabel={t('common.delete')}
+            onClose={() => setDeleting(false)}
+            onConfirm={async () => {
+              try {
+                await onDeleteNote(m.id);
+              } catch (e) {
+                // the dialog shows the message and stays open; the note is back in the list
+                throw new Error(errMessage(e, t('chat.deleteNoteFailed')));
+              }
+            }}
+          />
+        )}
         {m.surface_ids.map((sid) => (
           <A2uiSurfaceSlot key={sid} surfaceId={sid} messageId={m.id} store={m.surfaces ?? null} conversationId={m.conversation_id} />
         ))}
@@ -326,7 +347,7 @@ const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, 
   );
 });
 
-export function MessageList({ messages, agentName, target = null, onTargetHandled, onEdit, onDeleteFile, onHideFile }: { messages: ChatMessage[]; agentName: string; target?: string | null; onTargetHandled?: () => void; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile; onHideFile?: DeleteFile }) {
+export function MessageList({ messages, agentName, target = null, onTargetHandled, onEdit, onDeleteNote, onDeleteFile, onHideFile }: { messages: ChatMessage[]; agentName: string; target?: string | null; onTargetHandled?: () => void; onEdit?: (id: string, text: string) => Promise<void>; onDeleteNote?: (id: string) => Promise<void>; onDeleteFile?: DeleteFile; onHideFile?: DeleteFile }) {
   const { t } = useTranslation();
   const toast = useToast();
   const edit = useCallback(
@@ -429,7 +450,7 @@ export function MessageList({ messages, agentName, target = null, onTargetHandle
             if (!m) return null;
             return (
               <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
-                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} hit={m.id === hitId} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} onHideFile={onHideFile} />
+                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} hit={m.id === hitId} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteNote={onDeleteNote} onDeleteFile={onDeleteFile} onHideFile={onHideFile} />
               </div>
             );
           })}

@@ -43,7 +43,7 @@ function confirmDestructive(spy: jest.SpyInstance) {
 }
 
 describe('tabs of the notes screen', () => {
-  it('shows them only in 메모장, memo first, and switches the views', async () => {
+  it('shows them only in 보관소, memo first, and switches the views', async () => {
     const { ports } = await renderScreen(<ChatTab />);
     // the default conversation is a normal chat: no tabs, no storage
     expect(await screen.findByTestId('composer-input')).toBeTruthy();

@@ -29,7 +29,7 @@ export interface ChatItem {
   surfaceIds: string[];
   /** User messages: state of the job that answers it (offline queue notice). */
   delivery: DeliveryStatus | null;
-  /** Persisted `messages.attachment_transfer_ids` (메모장 notes carry their files here; chat uses the job payload). */
+  /** Persisted `messages.attachment_transfer_ids` (보관소 notes carry their files here; chat uses the job payload). */
   attachmentTransferIds?: string[];
   error: string | null;
   /** True while the text comes from the live stream rather than the DB row. */

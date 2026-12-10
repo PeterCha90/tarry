@@ -17,7 +17,7 @@ const mockClient = () => createMockClient({ streamDelayMs: 0, signedIn: true, co
 
 async function openStorage(opts: RenderAppOptions = {}) {
   const r = renderApp({ route: '/chat', ...opts });
-  await r.user.click(await screen.findByRole('button', { name: /메모장/ }));
+  await r.user.click(await screen.findByRole('button', { name: /보관소/ }));
   await r.user.click(await screen.findByRole('tab', { name: '저장소' }));
   await screen.findByRole('navigation', { name: '폴더 경로' });
   return r;

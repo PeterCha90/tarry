@@ -27,7 +27,7 @@ describe('searching messages from the conversation list', () => {
     await type('은행');
     const rows = await screen.findAllByTestId('search-result');
     expect(rows).toHaveLength(1);
-    expect(screen.getByText('메모장')).toBeTruthy();
+    expect(screen.getByText('보관소')).toBeTruthy();
     expect(screen.getByText('나')).toBeTruthy();
     expect(screen.queryByTestId('notes-conversation')).toBeNull();
     // the match is emphasised in its own nested text

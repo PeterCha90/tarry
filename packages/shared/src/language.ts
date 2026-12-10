@@ -51,5 +51,5 @@ export function displayAgentName(name: string | null | undefined, lang: Language
 
 /** Title of the notes-to-self conversation. */
 export function notesTitle(lang: Language = DEFAULT_LANGUAGE): string {
-  return lang === 'en' ? 'Notes' : '메모장';
+  return lang === 'en' ? 'Archive' : '보관소';
 }

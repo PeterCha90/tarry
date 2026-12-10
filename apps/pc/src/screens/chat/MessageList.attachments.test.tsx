@@ -72,7 +72,7 @@ describe('message attachments', () => {
     expect(onDownload).not.toHaveBeenCalled();
   });
 
-  it('메모장: × deletes my file after a confirmation', async () => {
+  it('보관소: × deletes my file after a confirmation', async () => {
     const onDeleteFile = vi.fn(async () => undefined);
     const { user } = setup([note('', [ref('t1', 'a.pdf'), ref('t2', 'b.md')])], onDeleteFile);
     await user.click(screen.getByRole('button', { name: 'a.pdf 삭제' }));
@@ -82,7 +82,7 @@ describe('message attachments', () => {
     expect(await screen.findByText('a.pdf 삭제됨')).toBeInTheDocument();
   });
 
-  it('메모장: the hide button takes my file out of the note at once, with no confirmation', async () => {
+  it('보관소: the hide button takes my file out of the note at once, with no confirmation', async () => {
     const onHideFile = vi.fn(async () => undefined);
     const { user } = setup([note('', [ref('t1', 'a.pdf')])], vi.fn(async () => undefined), onHideFile);
     await user.click(screen.getByRole('button', { name: 'a.pdf 채팅방에서 숨기기' }));
@@ -103,7 +103,7 @@ describe('message attachments', () => {
     expect(client.storage.getSnapshot().files.some((f) => f.transfer_id === a.id && f.folder_id === null)).toBe(true);
   });
 
-  it('no × outside 메모장, and never on the agent\'s files', () => {
+  it('no × outside 보관소, and never on the agent\'s files', () => {
     setup([note('', [ref('t1', 'a.pdf')])]);
     expect(screen.queryByRole('button', { name: 'a.pdf 삭제' })).toBeNull();
   });
@@ -199,7 +199,7 @@ describe('image attachments', () => {
     expect(await screen.findByRole('button', { name: /notes\.txt/ })).toBeInTheDocument();
   });
 
-  it('메모장: an image note keeps its × next to the thumbnail', async () => {
+  it('보관소: an image note keeps its × next to the thumbnail', async () => {
     const native = createBrowserNative();
     await native.saveAttachment('i5', 'pic.png', PNG);
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });

@@ -100,7 +100,7 @@ describe('account file key', () => {
     // sanity: the RN provider is the one in use on the phone
     expect(createReactNativeCryptoProvider().subtle).toBeDefined();
   });
-  it('sends the retain header only for uploads that ask for it (메모장)', async () => {
+  it('sends the retain header only for uploads that ask for it (보관소)', async () => {
     const key = generateKey();
     const { auth } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });
     const seen: Array<Record<string, string>> = [];

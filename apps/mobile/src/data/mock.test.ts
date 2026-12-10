@@ -135,10 +135,10 @@ describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
     }
   });
 
-  it('메모장: pinned first, never the default conversation, notes get no reply or queue entry, not deletable', async () => {
+  it('보관소: pinned first, never the default conversation, notes get no reply or queue entry, not deletable', async () => {
     const { ports } = make({ coreOnline: false });
     const list = ports.chat.conversations.getSnapshot();
-    expect(list[0]).toMatchObject({ kind: 'notes', title: '메모장' });
+    expect(list[0]).toMatchObject({ kind: 'notes', title: '보관소' });
     expect((await ports.chat.ensureConversation()).kind).toBe('chat');
     const created = await ports.chat.createConversation();
     expect(ports.chat.conversations.getSnapshot().map((c) => c.id).slice(0, 2)).toEqual([list[0]!.id, created.id]);
@@ -154,6 +154,17 @@ describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
 
     expect((await ports.chat.deleteConversation(notes.id)).ok).toBe(false);
     expect(ports.chat.conversations.getSnapshot().some((c) => c.kind === 'notes')).toBe(true);
+  });
+
+  it('deleteMessage removes one of the user\'s own notes and fails for an unknown id', async () => {
+    const { ports } = make();
+    const notes = ports.chat.conversations.getSnapshot()[0]!;
+    await ports.chat.send({ conversationId: notes.id, text: '지울 메모', engine: 'claude-code' });
+    const mine = ports.chat.messages(notes.id).getSnapshot().at(-1)!;
+    const before = ports.chat.messages(notes.id).getSnapshot().length;
+    expect((await ports.chat.deleteMessage(mine.id)).ok).toBe(true);
+    expect(ports.chat.messages(notes.id).getSnapshot()).toHaveLength(before - 1);
+    expect((await ports.chat.deleteMessage('missing')).ok).toBe(false);
   });
 
   it('only lets available engines be selected', async () => {
@@ -308,7 +319,7 @@ describe('mock adapter: storage (저장소)', () => {
 });
 
 describe('mock adapter: message search', () => {
-  it('finds messages in chats and 메모장, newest first, ignoring case', async () => {
+  it('finds messages in chats and 보관소, newest first, ignoring case', async () => {
     const { ports } = make();
     const chat = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
     const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
@@ -329,5 +340,57 @@ describe('mock adapter: message search', () => {
     expect(await ports.chat.search('zzzzqqq')).toEqual({ ok: true, value: [] });
     const chat = ports.chat.conversations.getSnapshot()[0]!;
     expect(await ports.chat.revealMessage(chat.id, '2020-01-01T00:00:00.000Z')).toEqual({ ok: true, value: undefined });
+  });
+});
+
+describe('mock adapter: notepad (메모장)', () => {
+  const snap = (p: ReturnType<typeof make>['ports']) => p.notepad.state.getSnapshot();
+
+  it('is seeded with a few Korean notes, newest first, and empty without the seed', () => {
+    const { ports } = make();
+    const { notes } = snap(ports);
+    expect(notes).toHaveLength(3);
+    expect(notes[0]!.head).toContain('장보기');
+    expect(notes.map((n) => n.updatedAt)).toEqual([...notes.map((n) => n.updatedAt)].sort().reverse());
+    expect(snap(make({ seed: false }).ports).notes).toEqual([]);
+  });
+
+  it('creates a note, reads it back whole and lists it first', async () => {
+    const { ports } = make();
+    const made = await ports.notepad.create('# 새 글\n\n본문');
+    if (!made.ok) throw new Error('expected ok');
+    expect(snap(ports).notes[0]!.id).toBe(made.value.id);
+    const got = await ports.notepad.get(made.value.id);
+    expect(got.ok && got.value?.content).toBe('# 새 글\n\n본문');
+    expect((await ports.notepad.get('missing')).ok && true).toBe(true);
+    expect(await ports.notepad.get('missing')).toEqual({ ok: true, value: null });
+  });
+
+  it('an update moves the note to the top with a newer updatedAt, even within one millisecond', async () => {
+    const { ports } = make();
+    const second = snap(ports).notes[1]!;
+    const res = await ports.notepad.update(second.id, '바뀐 글');
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.updatedAt > second.updatedAt).toBe(true);
+    expect(snap(ports).notes[0]).toMatchObject({ id: second.id, head: '바뀐 글' });
+  });
+
+  it('keeps only the first 240 characters in the list row', async () => {
+    const { ports } = make();
+    const made = await ports.notepad.create('가'.repeat(1000));
+    if (!made.ok) throw new Error('expected ok');
+    expect(snap(ports).notes[0]!.head).toHaveLength(240);
+    expect(made.value.content).toHaveLength(1000);
+  });
+
+  it('tells a deleted note and a too long text apart from other failures', async () => {
+    const { ports } = make();
+    const id = snap(ports).notes[0]!.id;
+    expect((await ports.notepad.remove(id)).ok).toBe(true);
+    expect(snap(ports).notes.some((n) => n.id === id)).toBe(false);
+    expect(await ports.notepad.update(id, 'x')).toMatchObject({ ok: false, reason: 'gone' });
+    const other = snap(ports).notes[0]!.id;
+    expect(await ports.notepad.update(other, 'x'.repeat(200_001))).toMatchObject({ ok: false, reason: 'tooLong' });
+    expect((await ports.notepad.get(other)).ok).toBe(true);
   });
 });

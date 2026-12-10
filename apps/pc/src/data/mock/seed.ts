@@ -10,6 +10,7 @@ import type {
   TodoCategory,
   Todo,
 } from '@tarry/shared';
+import type { NotepadNote } from '@tarry/client';
 import type { MemoryItem } from '../ports';
 import { allDayRange, ymdLocal } from '@tarry/shared';
 
@@ -219,5 +220,21 @@ export function seedStorageFiles(now: Date): StorageFile[] {
     mk(7, 3, L('영수증 1.jpg', 'Receipt 1.jpg'), 'image/jpeg', 640_000, 120),
     mk(8, 4, L('회의록.txt', 'Minutes.txt'), 'text/plain', 3_200, 150),
     mk(9, null, L('가계부.xlsx', 'Budget.xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 58_000, 200),
+  ];
+}
+
+/** Notepad notes, newest updated first: a plan with a heading, bullets and a checkbox, a list and a free-form one. */
+export function seedNotepadNotes(now: Date): NotepadNote[] {
+  const mk = (n: number, hAgo: number, content: string): NotepadNote => ({
+    id: `a7000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    head: content.slice(0, 240),
+    content,
+    createdAt: iso(addH(now, -hAgo - 48)),
+    updatedAt: iso(addH(now, -hAgo)),
+  });
+  return [
+    mk(1, 2, L('# 이번 주 계획\n\n- 기획안 초안 마무리하기\n- 팀 회의 자료 준비\n- 운동 3번 가기\n\n- [ ] 월요일 아침에 치과 예약 전화', '# This week\n\n- Finish the proposal draft\n- Prepare the team meeting notes\n- Work out three times\n\n- [ ] Call the dentist on Monday morning')),
+    mk(2, 26, L('# 장 볼 것\n\n- 우유\n- 달걀 한 판\n- 방울토마토\n- 현미밥 재료', '# Groceries\n\n- Milk\n- A tray of eggs\n- Cherry tomatoes\n- Brown rice')),
+    mk(3, 100, L('오늘 읽은 글에서 기억하고 싶은 문장\n\n좋은 습관은 의지가 아니라 환경이 만든다.', 'A line from today\'s reading worth remembering\n\nGood habits come from the environment, not from willpower.')),
   ];
 }

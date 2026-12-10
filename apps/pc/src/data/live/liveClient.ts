@@ -24,7 +24,7 @@ import {
   type SharedState,
   type Subscription,
 } from '@tarry/shared';
-import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type MemoryPage, type OAuthProvider } from '@tarry/client';
+import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type MemoryPage, type NotepadNoteHead, type OAuthProvider } from '@tarry/client';
 import { parseAgentCatalog } from './agentCatalog';
 import { OAuthTimeoutError, createProviderSignIn } from './oauthCallback';
 import { currentLanguage, defaultAgentName, t as tr } from '../../i18n';
@@ -41,6 +41,8 @@ import type {
   SearchHit,
   DevicesState,
   MemoryItem,
+  NotepadNoteState,
+  NotepadState,
   ProfileState,
   RemindersState,
   SettingsState,
@@ -117,6 +119,7 @@ export interface CreateLiveClientOptions {
 
 const NO_CONVERSATIONS: Conversation[] = [];
 const NO_DEVICES: Device[] = [];
+const NO_NOTES: NotepadNoteHead[] = [];
 const NO_ENGINES: Engine[] = [];
 
 const TOOL_LABEL_KEY = {
@@ -368,7 +371,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const invalidate = (...keys: (readonly unknown[])[]) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k }))).then(() => undefined);
 
   // ---- chat ---------------------------------------------------------------------------
-  /** Conversation list with the account's 메모장 (notes) always present and first; it is created on first load. */
+  /** Conversation list with the account's 보관소 (notes) always present and first; it is created on first load. */
   const loadConversations = async (): Promise<Conversation[]> => {
     const list = await sdk.chat.listConversations();
     if (list.some((c) => c.kind === 'notes')) return list;
@@ -390,7 +393,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     const page = await (since ? sdk.chat.listMessages(conversationId, { since }) : sdk.chat.listMessages(conversationId, { limit: 100 }));
     const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
     const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
-    // 메모장 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
+    // 보관소 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
     const transfers = new Map<string, AttachmentRef>();
     if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
       for (const t of await sdk.files.listTransfers().catch(() => [])) {
@@ -464,7 +467,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       // one in flight at a time: remounts / strict-mode effects must not create several empty conversations
       ensuringConversation ??= (async () => {
         const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: loadConversations, staleTime: 0 });
-        // never fall back to 메모장 (notes): the newest *chat* conversation, else a new one
+        // never fall back to 보관소 (notes): the newest *chat* conversation, else a new one
         const found = (preferId ? list.find((c) => c.id === preferId) : undefined) ?? list.find((c) => c.kind !== 'notes');
         if (found) return found;
         const c = await sdk.chat.createConversation(null);
@@ -490,10 +493,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
-      // 메모장 files stay on the relay for the full 72 h (the sender opens them again later)
+      // 보관소 files stay on the relay for the full 72 h (the sender opens them again later)
       const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...(await attachmentIds(input.attachments, input.onUploadProgress, isNotes, !isNotes))];
       if (isNotes) {
-        // 메모장: just store the note (no job, no engine); the agent never answers here
+        // 보관소: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
         await invalidate([...qk.chat, 'pc', conversationId], qk.conversations);
         return;
@@ -509,7 +512,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async uploadAttachment(conversationId, file, onProgress) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
-      // same rules as a send: 메모장 files stay on the relay, chat files are also kept on this PC for the agent
+      // same rules as a send: 보관소 files stay on the relay, chat files are also kept on this PC for the agent
       const [id] = await attachmentIds([file], onProgress ? (p) => onProgress(p.sent, p.total) : undefined, isNotes, !isNotes);
       return { id: id!, name: file.name, size: file.size, mime: file.type || null };
     },
@@ -583,6 +586,39 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         for (const [k, data] of snapshots) qc.setQueryData(k, data);
         throw e;
       }
+    },
+    async deleteMessage(id) {
+      const key = [...qk.chat, 'pc'];
+      type Page = { messages: Message[] };
+      const snapshots = qc.getQueriesData<Page>({ queryKey: key });
+      const fileIds = snapshots.flatMap(([, d]) => d?.messages.find((m) => m.id === id)?.attachment_transfer_ids ?? []);
+      qc.setQueriesData<Page>({ queryKey: key }, (old) => (old ? { ...old, messages: old.messages.filter((m) => m.id !== id) } : old));
+      try {
+        await sdk.chat.deleteMessage(id);
+      } catch (e) {
+        for (const [k, data] of snapshots) qc.setQueryData(k, data);
+        throw e;
+      }
+      // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
+      // stays on the relay for that entry. Cleanup is best effort: the note is already deleted and the relay's TTL
+      // removes anything left over.
+      try {
+        if (relay && fileIds.length > 0) {
+          const stored = new Set((await sdk.storage.listFiles()).map((f) => f.transfer_id));
+          for (const fileId of fileIds) {
+            if (stored.has(fileId)) continue;
+            try {
+              await relay.deleteFile(fileId);
+            } catch (e) {
+              const status = (e as { status?: number } | null)?.status;
+              if (status !== 404 && status !== 410) throw e; // already gone is fine
+            }
+          }
+        }
+      } catch {
+        // see above
+      }
+      await invalidate([...qk.chat, 'pc']);
     },
     async cancel() {
       // The runtime has no cancel control yet (only switch_engine / reload_config / shutdown).
@@ -716,7 +752,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate(qk.storage);
     },
     async upload(file, folderId, onProgress) {
-      // kept on the relay for the full 72 h and on this PC for good, like a 메모장 file
+      // kept on the relay for the full 72 h and on this PC for good, like a 보관소 file
       const [transferId] = await attachmentIds([file], onProgress ? ({ sent, total }) => onProgress({ sent, total }) : undefined, true, true);
       if (!transferId) throw new Error(tr('common.genericError'));
       try {
@@ -745,6 +781,35 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async deleteFile(id) {
       await sdk.storage.deleteFile(id);
       await invalidate(qk.storage);
+    },
+  };
+
+  // ---- 메모장 (notepad) ---------------------------------------------------------------
+  const notepadListQ = queryStore(qk.notepadList, () => sdk.notepad.list());
+  const notepadApi: TarryClient['notepad'] = {
+    ...derived([notepadListQ], (l): NotepadState => ({ notes: l.data ?? NO_NOTES, loading: l.loading })),
+    note(id) {
+      const q = queryStore(qk.notepadNote(id), () => sdk.notepad.get(id));
+      return derived([q], (n): NotepadNoteState => ({ note: n.data, loading: n.loading }));
+    },
+    async create(content) {
+      const note = await sdk.notepad.create(content);
+      // the editor opens it right away: seed its cache so it does not wait for a fetch
+      qc.setQueryData(qk.notepadNote(note.id), note);
+      await invalidate(qk.notepadList);
+      return note;
+    },
+    async update(id, content) {
+      const note = await sdk.notepad.update(id, content);
+      // our own echo: the open note keeps its text and the list re-sorts, without refetching the content
+      qc.setQueryData(qk.notepadNote(id), note);
+      await invalidate(qk.notepadList);
+      return note;
+    },
+    async remove(id) {
+      await sdk.notepad.remove(id);
+      qc.removeQueries({ queryKey: qk.notepadNote(id) });
+      await invalidate(qk.notepadList);
     },
   };
 
@@ -1091,6 +1156,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     reminders,
     bookmarks,
     storage: storageApi,
+    notepad: notepadApi,
     calendar,
     memory,
     subscription,

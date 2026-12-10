@@ -26,7 +26,7 @@ import {
   type Todo,
   type TodoCategory,
 } from '@tarry/shared';
-import { STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { solidPng } from './png';
 import { cleanMemo } from '../../screens/todo/todoLogic';
 import type {
@@ -44,6 +44,8 @@ import type {
   RemindersState,
   SettingsState,
   StorageState,
+  NotepadState,
+  NotepadNoteState,
   TarryClient,
   TodosState,
 } from '../ports';
@@ -57,6 +59,7 @@ import {
   seedCalendars,
   seedEvents,
   seedMemories,
+  seedNotepadNotes,
   seedStorageFiles,
   seedStorageFolders,
   seedTodoCategories,
@@ -300,6 +303,62 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
   };
 
+  // ---- 메모장 (notepad) ---------------------------------------------------------------
+  const notepadStore = createStore<{ notes: NotepadNote[] }>({ notes: demo ? seedNotepadNotes(now()) : [] });
+  const toHead = (n: NotepadNote): NotepadNoteHead => ({ id: n.id, head: n.head, createdAt: n.createdAt, updatedAt: n.updatedAt });
+  const notepadView = (): NotepadState => ({ notes: notepadStore.getSnapshot().notes.map(toHead), loading: false });
+  // `getSnapshot` must hand back the same object until the notes change
+  let notepadSnap: { src: unknown; view: NotepadState } | null = null;
+  const writeNote = (id: string, content: string): NotepadNote => {
+    const cur = notepadStore.getSnapshot().notes.find((n) => n.id === id);
+    if (!cur) throw new TarryError('note_not_found', tr('mock.notepad.notFound'));
+    // strictly later than the last write, so a change made in the same millisecond still counts as newer
+    const at = new Date(Math.max(Date.now(), Date.parse(cur.updatedAt) + 1)).toISOString();
+    const next: NotepadNote = { ...cur, content, head: content.slice(0, 240), updatedAt: at };
+    notepadStore.update((s) => ({ notes: [next, ...s.notes.filter((n) => n.id !== id)] }));
+    return next;
+  };
+  const dropNote = (id: string) => notepadStore.update((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
+  const notepadApi: TarryClient['notepad'] = {
+    subscribe: notepadStore.subscribe,
+    getSnapshot() {
+      const src = notepadStore.getSnapshot();
+      if (!notepadSnap || notepadSnap.src !== src) notepadSnap = { src, view: notepadView() };
+      return notepadSnap.view;
+    },
+    note(id) {
+      let snap: { src: unknown; view: NotepadNoteState } | null = null;
+      return {
+        subscribe: notepadStore.subscribe,
+        getSnapshot() {
+          const src = notepadStore.getSnapshot();
+          if (!snap || snap.src !== src) {
+            const note = src.notes.find((n) => n.id === id) ?? null;
+            // keep the same object while this note did not change, so a keystroke elsewhere does not re-render the editor
+            snap = snap && snap.view.note === note ? { src, view: snap.view } : { src, view: { note, loading: false } };
+          }
+          return snap.view;
+        },
+      };
+    },
+    async create(content = '') {
+      await wait();
+      const t = ts();
+      const note: NotepadNote = { id: uid(), head: content.slice(0, 240), content, createdAt: t, updatedAt: t };
+      notepadStore.update((s) => ({ notes: [note, ...s.notes] }));
+      return note;
+    },
+    async update(id, content) {
+      await wait();
+      if (content.length > NOTEPAD_MAX_CHARS) throw new TarryError('validation', tr('mock.notepad.tooLong'));
+      return writeNote(id, content);
+    },
+    async remove(id) {
+      await wait();
+      dropNote(id);
+    },
+  };
+
   // ---- calendar -----------------------------------------------------------------------
   const canList = opts.canListCalendars ?? true;
   // `allEvents` also holds the events of hidden calendars; the store only shows selected ones
@@ -388,7 +447,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
 
   function addConversation(title: string | null): Conversation {
     const c: Conversation = { id: uid(), user_id: MOCK_USER_ID, title, kind: 'chat', created_at: ts(), updated_at: ts() };
-    // 메모장 always stays first
+    // 보관소 always stays first
     conversationStore.update((l) => {
       const at = l.findIndex((x) => x.kind !== 'notes');
       return at < 0 ? [...l, c] : [...l.slice(0, at), c, ...l.slice(at)];
@@ -804,7 +863,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         ];
         const first = st.getSnapshot().messages.length === 0;
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
-        // 메모장: only store the note, the agent never answers
+        // 보관소: only store the note, the agent never answers
         if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') return;
         if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || tr('chat.newConversation') } : c)));
         if (!coreStore.getSnapshot().coreOnline) {
@@ -891,6 +950,13 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           }
         }
       },
+      async deleteMessage(id) {
+        for (const [, st] of chatStores) {
+          if (st.getSnapshot().messages.some((m) => m.id === id && m.role === 'user')) {
+            st.update((s) => ({ ...s, messages: s.messages.filter((m) => m.id !== id) }));
+          }
+        }
+      },
       async cancel(conversationId) {
         cancelled.add(conversationId);
       },
@@ -908,6 +974,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
     bookmarks: bookmarkApi,
     storage: storageApi,
+    notepad: notepadApi,
     calendar: calendarApi,
     memory: {
       async list() {
@@ -1013,6 +1080,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
     mockControls: {
       setCoreOnline,
+      editNotepadElsewhere: (id, content) => void writeNote(id, content),
+      deleteNotepadElsewhere: dropNote,
       setGoogleConnected: (v) => { calendarStore.update((s) => ({ ...s, googleConnected: v, googleEmail: v ? 'peter@gmail.com' : null })); publishCalendar(); },
     },
     dispose() {

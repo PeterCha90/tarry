@@ -18,6 +18,7 @@ import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
 import { clearSearchTarget, setSearchTarget, useSearchTarget } from './searchTarget';
 import { NOTES_TABS, NOTES_TAB_KEY, NotesTabs, notesPanelId, notesTabId } from './NotesTabs';
+import { NotepadView } from '../notepad/NotepadView';
 import { StorageView } from '../storage/StorageView';
 
 export const CONVS_COLLAPSED_KEY = 'tarry.pc.convsCollapsed';
@@ -101,7 +102,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   const chat = useChat(conversationId);
   const client = useTarryClient();
   const { conversations } = useConversations();
-  // 메모장 (notes-to-self): no agent, no engine, no offline queue
+  // 보관소 (notes-to-self): no agent, no engine, no offline queue
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   const agentName = profile?.agent.name ?? defaultAgentName();
   const offline = !core.coreOnline && !isNotes;
@@ -122,7 +123,8 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   // remembered per device; only the notes conversation has tabs
   const [notesTab, setNotesTab] = usePersistentString(NOTES_TAB_KEY, 'memo', NOTES_TABS);
   const showStorage = isNotes && notesTab === 'storage';
-  // a search result in 메모장 is in the memo view
+  const showNotepad = isNotes && notesTab === 'notepad';
+  // a search result in 보관소 is in the memo view
   const searchTarget = useSearchTarget(conversationId);
   useEffect(() => {
     if (searchTarget && isNotes) setNotesTab('memo');
@@ -146,7 +148,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} target={searchTarget?.messageId ?? null} onTargetHandled={clearSearchTarget} onEdit={chat.editMessage} {...(isNotes ? { onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a), onHideFile: (id, a) => client.chat.hideAttachment(id, a) } : {})} />
+          <MessageList messages={chat.messages} agentName={agentName} target={searchTarget?.messageId ?? null} onTargetHandled={clearSearchTarget} onEdit={chat.editMessage} {...(isNotes ? { onDeleteNote: chat.deleteMessage, onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a), onHideFile: (id, a) => client.chat.hideAttachment(id, a) } : {})} />
         )}
         <div className="chat-fade" aria-hidden="true" />
         {!isNotes && profile && (
@@ -163,7 +165,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         placeholder={isNotes ? t('chat.notesPlaceholder') : undefined}
         hint={isNotes ? t('chat.notesHint', { name: agentName }) : undefined}
         dropTarget={paneRef}
-        dropActive={!showStorage}
+        dropActive={!showStorage && !showNotepad}
         slashCatalog={isNotes ? undefined : core.agentCatalog}
         onUpload={conversationId ? (file, onProgress) => client.chat.uploadAttachment(conversationId, file, onProgress) : undefined}
         onDiscard={(a) => void client.chat.discardAttachment(a)}
@@ -190,9 +192,14 @@ function ChatPane({ conversationId }: { conversationId: string }) {
           <StorageView messages={chat.messages} dropTarget={paneRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} />
         </div>
       )}
+      {showNotepad && (
+        <div className="notes-panel" role="tabpanel" id={notesPanelId('notepad')} aria-labelledby={notesTabId('notepad')}>
+          <NotepadView />
+        </div>
+      )}
       {isNotes ? (
-        // The memo view stays mounted behind the storage tab: its scroll position and an upload in progress survive a switch.
-        <div className="notes-panel" role="tabpanel" id={notesPanelId('memo')} aria-labelledby={notesTabId('memo')} hidden={showStorage}>
+        // The memo view stays mounted behind the other tabs: its scroll position and an upload in progress survive a switch.
+        <div className="notes-panel" role="tabpanel" id={notesPanelId('memo')} aria-labelledby={notesTabId('memo')} hidden={showStorage || showNotepad}>
           {chatBody}
         </div>
       ) : (

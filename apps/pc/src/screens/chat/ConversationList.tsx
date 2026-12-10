@@ -37,7 +37,7 @@ export function ConversationList({ activeId, onSelect, onCreate, onCollapse, onO
               <div className={`conv${c.id === activeId ? ' conv-active' : ''}`}>
                 <button type="button" className="conv-main" onClick={() => onSelect(c.id)} aria-current={c.id === activeId ? 'page' : undefined}>
                   {c.kind === 'notes' ? (
-                    // 메모장 is pinned at the top, always named 메모장 and cannot be deleted
+                    // 보관소 is pinned at the top, always named 보관소 and cannot be deleted
                     <>
                       <span className="conv-title truncate">{t('chat.notes')}</span>
                       <span className="muted small">{t('chat.notesSub')}</span>

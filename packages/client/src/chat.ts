@@ -17,9 +17,11 @@ export const SEARCH_LIMIT = 50;
 export function likePattern(keyword: string): string {
   return `%${keyword.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
-/** Title of the 메모장 conversation. */
-/** Korean title of the notes conversation; use `notesTitle(lang)` from @tarry/shared for display. */
-export const NOTES_TITLE = '메모장';
+/**
+ * Korean title of the notes conversation (the Archive); use `notesTitle(lang)` from @tarry/shared for display.
+ * Nothing matches rows by this title (they are found by `kind = 'notes'`), so rows stored as 메모장 or Notes still work.
+ */
+export const NOTES_TITLE = '보관소';
 
 export interface MessagePage {
   /** Oldest first (render order). */
@@ -40,7 +42,7 @@ export interface SendMessageInput {
 
 export interface SendMessageResult {
   message: Message;
-  /** null for 메모장 (notes) messages: no job is submitted and the agent never answers. */
+  /** null for 보관소 (notes) messages: no job is submitted and the agent never answers. */
   job: AgentJob | null;
 }
 
@@ -59,14 +61,14 @@ export interface SendAgentActionInput {
 }
 
 export interface ChatApi {
-  /** The 메모장 (kind 'notes') conversation always comes first, the rest newest-updated first. */
+  /** The 보관소 (kind 'notes') conversation always comes first, the rest newest-updated first. */
   listConversations(): Promise<Conversation[]>;
   /**
-   * The user's single 메모장 (notes-to-self) conversation. Race-safe: the unique partial index
+   * The user's single 보관소 (notes-to-self) conversation. Race-safe: the unique partial index
    * `conversations_one_notes_per_user` decides, a losing insert re-reads the winner.
    */
   getOrCreateNotesConversation(): Promise<Conversation>;
-  /** Stores a note (text and/or files) in 메모장. Never creates a job; the agent does not answer. */
+  /** Stores a note (text and/or files) in 보관소. Never creates a job; the agent does not answer. */
   sendNote(input: SendNoteInput): Promise<SendMessageResult>;
   createConversation(title?: string | null): Promise<Conversation>;
   renameConversation(id: string, title: string): Promise<Conversation>;
@@ -84,21 +86,26 @@ export interface ChatApi {
     opts?: { before?: string | null; limit?: number; since?: string | null },
   ): Promise<MessagePage>;
   /**
-   * Keyword search over the user's own messages in every conversation and 메모장 (both the user's and the agent's
+   * Keyword search over the user's own messages in every conversation and 보관소 (both the user's and the agent's
    * words), newest first. Case-insensitive, matches anywhere in the text. A blank keyword returns nothing without
    * asking the server.
    */
   searchMessages(keyword: string, opts?: { limit?: number }): Promise<Message[]>;
   /**
-   * Edit the text of one of the user's own messages (chat or 메모장). The server stamps `edited_at`.
+   * Edit the text of one of the user's own messages (chat or 보관소). The server stamps `edited_at`.
    * In chat this does not ask the agent again: its earlier answer stays as it was.
    */
   editMessage(id: string, text: string): Promise<Message>;
   /**
-   * Takes one file off a 메모장 note (`messages.attachment_transfer_ids`). A note left with no text and no files is
+   * Takes one file off a 보관소 note (`messages.attachment_transfer_ids`). A note left with no text and no files is
    * deleted. Returns the updated message, or null when it was deleted. Deleting the relay blob is the caller's job.
    */
   removeAttachment(messageId: string, transferId: string): Promise<Message | null>;
+  /**
+   * Deletes one of the user's own messages (a 보관소 note) with the whole row, files included. Only `role = 'user'`
+   * rows are touched. Deleting relay blobs is the caller's job, like with `removeAttachment`.
+   */
+  deleteMessage(id: string): Promise<void>;
   /** Persisted A2UI surfaces of messages (GUI-12 late join). */
   listSurfaces(messageIds: readonly string[]): Promise<UiSurface[]>;
   /**
@@ -258,6 +265,10 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
       }
       const res = await supabase.from('messages').update({ attachment_transfer_ids: rest }).eq('id', messageId).select('*').single();
       return unwrap(res) as unknown as Message;
+    },
+
+    async deleteMessage(id) {
+      unwrapVoid(await supabase.from('messages').delete().eq('id', id).eq('role', 'user'));
     },
 
     async editMessage(id, text) {

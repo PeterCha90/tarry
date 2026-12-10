@@ -49,6 +49,10 @@ import {
   type AuthState,
   type BookmarksState,
   type StorageState,
+  type NotepadHead,
+  type NotepadNote,
+  type NotepadState,
+  type NotepadResult,
   type CalendarState,
   type ChatAttachment,
   type ChatMessage,
@@ -115,7 +119,7 @@ function toToolCall(c: ToolCallView): ToolCallSummary {
 const EMPTY: never[] = [];
 
 /**
- * File rows behind attachment ids: 메모장 notes and agent jobs keep only transfer ids, so names, sizes and
+ * File rows behind attachment ids: 보관소 notes and agent jobs keep only transfer ids, so names, sizes and
  * types come from `file_transfers` (`transfers` is null until that list has loaded).
  */
 export function attachmentFromTransfer(id: string, transfers: ReadonlyMap<string, FileTransfer> | null, now: number): ChatAttachment {
@@ -175,7 +179,29 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   // realtime changes to storage_folders / storage_files invalidate qk.storage (see keys.ts), so both refetch on their own
   const storageFoldersQ = queryStore<StorageFolder[]>(qc, { queryKey: qk.storageFolders, queryFn: () => client.storage.listFolders() });
   const storageFilesQ = queryStore<StorageFile[]>(qc, { queryKey: qk.storageFiles, queryFn: () => client.storage.listFiles() });
-  /** Conversation list with the account's 메모장 (notes) always present and first; it is created on first load. */
+  // realtime changes to notepad_notes invalidate qk.notepad, so the list (and, through it, an open note) refetches on its own
+  const notepadQ = queryStore<NotepadHead[]>(qc, { queryKey: qk.notepadList, queryFn: () => client.notepad.list() });
+  /**
+   * A notepad write. The list cache takes the stored row at once (the list must show the new title the moment the
+   * user leaves the note, not after a refetch), then is refreshed in the background. A deleted note and an over-long
+   * one are told apart from a plain failure so the editor can react to them.
+   */
+  const notepadWrite = async (write: () => Promise<NotepadNote>): Promise<NotepadResult<NotepadNote>> => {
+    try {
+      const note = await write();
+      const head: NotepadHead = { id: note.id, head: note.head, createdAt: note.createdAt, updatedAt: note.updatedAt };
+      qc.setQueryData<NotepadHead[]>(qk.notepadList, (list) => (list ? [head, ...list.filter((n) => n.id !== note.id)] : list));
+      void qc.invalidateQueries({ queryKey: qk.notepad });
+      return { ok: true, value: note };
+    } catch (e) {
+      const error = describeError(e);
+      if (e instanceof TarryError && e.code === 'note_not_found') return { ok: false, error, reason: 'gone' };
+      if (e instanceof TarryError && e.code === 'validation') return { ok: false, error, reason: 'tooLong' };
+      return { ok: false, error };
+    }
+  };
+
+  /** Conversation list with the account's 보관소 (notes) always present and first; it is created on first load. */
   const loadConversations = async (): Promise<Conversation[]> => {
     const list = await client.chat.listConversations();
     if (list.some((c) => c.kind === 'notes')) return list;
@@ -313,7 +339,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     const now = Date.now();
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
     if (attachments.length === 0 && item.attachmentTransferIds?.length) {
-      // 메모장 notes keep their files on the message itself (no job)
+      // 보관소 notes keep their files on the message itself (no job)
       attachments = item.attachmentTransferIds.map((id) => attachmentFromTransfer(id, transfers, now));
     }
     if (attachments.length === 0 && item.messageId && item.role === 'user') {
@@ -626,7 +652,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         // one in flight at a time: remounts / strict-mode effects must not create several empty conversations
         ensuring ??= (async () => {
           const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: loadConversations, staleTime: 0 });
-          // never open 메모장 (notes) by default: the newest chat conversation, else a new one
+          // never open 보관소 (notes) by default: the newest chat conversation, else a new one
           const first = list.find((c) => c.kind !== 'notes');
           if (first) return first;
           const c = await client.chat.createConversation();
@@ -676,7 +702,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}), ...(isNotes(conversationId) ? { retain: true } : {}) });
             transferIds.push(transferId);
           }
-          // 메모장: store the note only (no job, no engine); the agent never answers there
+          // 보관소: store the note only (no job, no engine); the agent never answers there
           const res = isNotes(conversationId)
             ? await client.chat.sendNote({
                 conversationId,
@@ -736,6 +762,43 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           for (const [key, data] of snapshots) qc.setQueryData(key, data);
           return fail(describeError(e));
         }
+      },
+      async deleteMessage(id) {
+        const prefix = [...qk.chat, 'port'];
+        const snapshots = qc.getQueriesData<PortChatData>({ queryKey: prefix });
+        const fileIds = snapshots.flatMap(([, d]) => d?.messages.find((m) => m.id === id)?.attachment_transfer_ids ?? []);
+        // optimistic: the note leaves the list right away, back on failure
+        for (const [key, data] of snapshots) {
+          if (!data?.messages.some((m) => m.id === id)) continue;
+          qc.setQueryData<PortChatData>(key, { ...data, messages: data.messages.filter((m) => m.id !== id) });
+        }
+        try {
+          await client.chat.deleteMessage(id);
+        } catch (e) {
+          for (const [key, data] of snapshots) qc.setQueryData(key, data);
+          return fail(describeError(e));
+        }
+        // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
+        // stays on the relay for that entry. Best effort: the relay's TTL removes anything left over.
+        try {
+          if (deleteRelayFile && fileIds.length > 0) {
+            const stored = new Set((await client.storage.listFiles()).map((f) => f.transfer_id));
+            for (const fileId of fileIds) {
+              if (stored.has(fileId)) continue;
+              try {
+                await deleteRelayFile(fileId);
+              } catch (e) {
+                const status = (e as { status?: number } | null)?.status;
+                if (status !== 404 && status !== 410) throw e; // already gone is fine
+              }
+            }
+          }
+        } catch {
+          // see above
+        }
+        await qc.invalidateQueries({ queryKey: qk.chat });
+        await qc.invalidateQueries({ queryKey: qk.files });
+        return okVoid();
       },
       deleteConversation: (id) =>
         attempt(async () => {
@@ -964,6 +1027,22 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.storage.deleteFile(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+    },
+
+    notepad: {
+      state: derive<NotepadState>([notepadQ], ([q]) => {
+        const list = q as Snap<NotepadHead[]>;
+        return { loading: list.loading, notes: list.data ?? (EMPTY as NotepadHead[]) };
+      }),
+      get: (id) => attempt(async () => (await client.notepad.get(id)) ?? null),
+      create: (content) => notepadWrite(() => client.notepad.create(content)),
+      update: (id, content) => notepadWrite(() => client.notepad.update(id, content)),
+      remove: (id) =>
+        attempt(async () => {
+          await client.notepad.remove(id);
+          qc.setQueryData<NotepadHead[]>(qk.notepadList, (list) => list?.filter((n) => n.id !== id));
+          void qc.invalidateQueries({ queryKey: qk.notepad });
         }),
     },
 

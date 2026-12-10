@@ -31,6 +31,10 @@ export const qk = {
   storageFolders: ['tarry', 'storage', 'folders'] as const,
   storageFiles: ['tarry', 'storage', 'files'] as const,
 
+  notepad: ['tarry', 'notepad'] as const,
+  notepadList: ['tarry', 'notepad', 'list'] as const,
+  notepadNote: (id: string) => ['tarry', 'notepad', 'item', id] as const,
+
   calendar: ['tarry', 'calendar'] as const,
   events: (from: string, to: string) => ['tarry', 'calendar', 'range', from, to] as const,
   event: (id: string) => ['tarry', 'calendar', 'item', id] as const,
@@ -75,6 +79,8 @@ export function invalidationKeysFor(table: string): Key[] {
     case 'storage_folders':
     case 'storage_files':
       return [qk.storage];
+    case 'notepad_notes':
+      return [qk.notepad];
     case 'calendar_events':
       return [qk.calendar];
     case 'file_transfers':

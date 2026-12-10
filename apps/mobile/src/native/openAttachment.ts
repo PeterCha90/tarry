@@ -19,7 +19,7 @@ export function attachmentIcon(mimeType: string | null, name: string): IconName 
 }
 
 /**
- * Opens a chat/메모장 attachment in the share sheet: a local file directly, a file already received on this
+ * Opens a chat/보관소 attachment in the share sheet: a local file directly, a file already received on this
  * phone from its copy, otherwise download and decrypt it from the relay first. Null without a relay (mock data).
  */
 export function useOpenAttachment(): ((a: ChatAttachment) => Promise<void>) | null {

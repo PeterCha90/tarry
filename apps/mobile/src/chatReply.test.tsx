@@ -99,7 +99,7 @@ describe('comments (댓글) on an agent bubble', () => {
     spy.mockRestore();
   });
 
-  it('has no comment button in 메모장', async () => {
+  it('has no comment button in 보관소', async () => {
     const { ports } = await renderScreen(<ChatTab />);
     const notesId = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
     await act(async () => setActiveConversation(notesId));

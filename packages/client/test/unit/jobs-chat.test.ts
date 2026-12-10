@@ -263,7 +263,7 @@ describe('chat api', () => {
   });
 });
 
-describe('메모장 (notes conversation)', () => {
+describe('보관소 (notes conversation)', () => {
   const conv = (kind: 'chat' | 'notes', id = kind === 'notes' ? 'n1' : 'c1') => ({ id, kind, title: null, updated_at: '2026-12-05T10:00:00Z' });
 
   it('listConversations puts the notes conversation first', async () => {
@@ -286,7 +286,7 @@ describe('메모장 (notes conversation)', () => {
     const fake = fakeSupabase((call) => (op(call, 'insert') ? echoInsert(call) : { data: null }));
     const ctx = makeCtx(fake);
     const c = await createChatApi(ctx, createJobsApi(ctx)).getOrCreateNotesConversation();
-    expect(c).toMatchObject({ user_id: 'user-1', kind: 'notes', title: '메모장' });
+    expect(c).toMatchObject({ user_id: 'user-1', kind: 'notes', title: '보관소' });
   });
 
   it('getOrCreateNotesConversation re-reads the winner when the unique index rejects the insert (race)', async () => {
@@ -373,5 +373,15 @@ describe('메모장 (notes conversation)', () => {
     expect(op(call, 'update')?.[0]).toEqual({ content: '고친 문장' });
     expect(call.ops.filter((o) => o.m === 'eq').map((o) => o.a)).toEqual([['id', 'm1'], ['role', 'user']]);
     expect(m.edited_at).toBe('2026-12-07T09:00:00Z');
+  });
+
+  it('deleteMessage deletes the row of the user\'s own message only', async () => {
+    const fake = fakeSupabase(() => ({ data: null }));
+    const ctx = makeCtx(fake);
+    await createChatApi(ctx, createJobsApi(ctx)).deleteMessage('m1');
+    const call = fake.calls[0] as Call;
+    expect(call.name).toBe('messages');
+    expect(op(call, 'delete')).toBeTruthy();
+    expect(call.ops.filter((o) => o.m === 'eq').map((o) => o.a)).toEqual([['id', 'm1'], ['role', 'user']]);
   });
 });

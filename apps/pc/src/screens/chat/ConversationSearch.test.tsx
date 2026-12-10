@@ -91,7 +91,7 @@ describe('conversation search', () => {
     const { user } = renderApp({ route: '/chat', client });
     await screen.findByText('이번 주에 해야 할 일 정리해줘');
     await user.type(field(), '영수증');
-    const row = await screen.findByRole('button', { name: /메모장/ });
+    const row = await screen.findByRole('button', { name: /보관소/ });
     await user.click(row);
     const bubble = await screen.findByText('정리할 영수증 메모', { selector: '.bubble' });
     await waitFor(() => expect(bubble.closest('.msg')).toHaveClass('msg-hit'));

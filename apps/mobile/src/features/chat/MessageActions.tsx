@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Alert } from 'react-native';
 import { useTr } from '@/i18n';
 import type { ChatAttachment, ChatMessage, Result } from '@/data/ports';
 import { haptic } from '@/native/haptics';
@@ -28,16 +28,18 @@ export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean 
 }
 
 /**
- * Long-press menus for the user's own messages (chat and 메모장): edit the text, or delete one file.
+ * Long-press menus for the user's own messages (chat and 보관소): edit the text, or delete one file.
  * Editing happens in the chat composer, not in a sheet: `editTarget` is the message being edited, the composer
  * shows its text and calls `saveEdit` / `cancelEdit`.
- * With `hideAttachment` (메모장) the file menu also offers to hide a file from the notes: it stays in 저장소 only.
+ * With `hideAttachment` (보관소) the file menu also offers to hide a file from the notes: it stays in 저장소 only.
+ * With `deleteMessage` (보관소 only) the message menu also offers to delete the whole note, after a confirmation.
  */
 export function useMessageEditing(
   editMessage: (id: string, text: string) => Promise<Result>,
   deleteAttachment?: (messageId: string, attachmentId: string) => Promise<Result>,
   onReply?: (m: ChatMessage) => void,
   hideAttachment?: (messageId: string, attachment: ChatAttachment) => Promise<Result>,
+  deleteMessage?: (messageId: string) => Promise<Result>,
 ): {
   onEdit: (m: ChatMessage) => void;
   onAgentMenu?: (m: ChatMessage) => void;
@@ -86,6 +88,25 @@ export function useMessageEditing(
     }
   };
 
+  const confirmDeleteNote = (m: ChatMessage) => {
+    setMenuFor(null);
+    Alert.alert(tr('chat.deleteNoteTitle'), tr('chat.deleteNoteBody'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      {
+        text: tr('common.delete'),
+        style: 'destructive',
+        onPress: async () => {
+          haptic.warning();
+          const res = await deleteMessage!(m.id);
+          if (!res.ok) {
+            haptic.error();
+            toast.show({ message: res.error || tr('chat.deleteNoteFailed'), tone: 'danger' });
+          }
+        },
+      },
+    ]);
+  };
+
   const startEdit = (m: ChatMessage) => {
     setMenuFor(null);
     setEditing(m);
@@ -114,6 +135,9 @@ export function useMessageEditing(
     <>
       <Sheet visible={menuFor !== null} onClose={() => setMenuFor(null)} testID="message-menu">
         {menuFor && menuFor.role === 'user' ? <ListRow icon="create-outline" title={tr('chat.edit')} onPress={() => startEdit(menuFor)} testID="message-menu-edit" /> : null}
+        {menuFor && menuFor.role === 'user' && deleteMessage ? (
+          <ListRow icon="trash-outline" title={tr('common.delete')} tone="danger" onPress={() => confirmDeleteNote(menuFor)} testID="message-menu-delete" />
+        ) : null}
         {menuFor && menuFor.role !== 'user' && onReply ? (
           <ListRow
             icon="chatbubble-outline"
