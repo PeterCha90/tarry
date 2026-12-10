@@ -3,13 +3,22 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-
 import ChatTab from '@/app/(tabs)/index';
 import { setActiveConversation } from '@/state/app';
 import { MEMO_FILES_ID } from '@/features/storage/storageTree';
-import { renderScreen } from '@/test/utils';
+import * as Sharing from 'expo-sharing';
+import { renderScreen, webViewMock } from '@/test/utils';
 import type { TarryPorts } from '@/data/ports';
 
 const mockOpen = jest.fn();
+// where a file is on this phone; null is a phone that cannot fetch files (sample data), so nothing previews
+const mockLocate: { fn: jest.Mock | null } = { fn: null };
 jest.mock('@/native/openAttachment', () => ({
   ...jest.requireActual('@/native/openAttachment'),
   useOpenAttachment: () => mockOpen,
+  useAttachmentFile: () => mockLocate.fn,
+}));
+const mockReadFile = jest.fn();
+jest.mock('@/native/fileTransfer', () => ({
+  ...jest.requireActual('@/native/fileTransfer'),
+  readLocalFile: (...a: unknown[]) => mockReadFile(...a),
 }));
 const mockPickImage = jest.fn();
 jest.mock('@/native/filePicker', () => ({
@@ -19,6 +28,8 @@ jest.mock('@/native/filePicker', () => ({
 
 beforeEach(() => {
   mockOpen.mockClear();
+  mockLocate.fn = null;
+  mockReadFile.mockReset();
   mockPickImage.mockReset();
 });
 
@@ -233,9 +244,70 @@ describe('storage view: file actions', () => {
     await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
     expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ id: file.transfer_id, name: 'IMG_0412.jpg', kind: 'image' }));
 
+    // from the menu the file waits for the menu to leave: iOS shows nothing over a sheet that is still closing
     await fireEvent.press(screen.getByTestId(`storage-file-${file.id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-file-open'));
-    expect(mockOpen).toHaveBeenCalledTimes(2);
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockOpen).toHaveBeenCalledTimes(2));
+    expect(mockOpen).toHaveBeenLastCalledWith(expect.objectContaining({ id: file.transfer_id }));
+  });
+
+  it('shows a PDF and a picture in place, and hands the file on from there', async () => {
+    mockLocate.fn = jest.fn(async (a: { name: string }) => `file:///doc/Tarry/abcd1234-${a.name}`);
+    const { ports } = await openStorage();
+    const pdf = fileNamed(ports, '여행 일정.pdf');
+    await fireEvent.press(screen.getByTestId(`storage-file-${pdf.id}`));
+    expect(await screen.findByTestId('file-preview-pdf')).toBeTruthy();
+    expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: pdf.transfer_id }));
+    expect(webViewMock.props).toMatchObject({ source: { uri: 'file:///doc/Tarry/abcd1234-여행 일정.pdf' }, javaScriptEnabled: false });
+    expect(within(screen.getByTestId('file-preview')).getByText('여행 일정.pdf')).toBeTruthy();
+    expect(mockOpen).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId('file-preview-share'));
+    expect(Sharing.shareAsync).toHaveBeenCalledWith('file:///doc/Tarry/abcd1234-여행 일정.pdf');
+    await fireEvent.press(screen.getByTestId('file-preview-close'));
+    await waitFor(() => expect(screen.queryByTestId('file-preview')).toBeNull());
+
+    // a picture uses the chat's viewer
+    const picture = fileNamed(ports, 'IMG_0412.jpg');
+    await fireEvent.press(screen.getByTestId(`storage-file-${picture.id}`));
+    expect(await screen.findByTestId('image-viewer-close')).toBeTruthy();
+    expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('shows the words of a text file, and says so when it cannot be read', async () => {
+    mockLocate.fn = jest.fn(async () => 'file:///doc/Tarry/abcd1234-memo.txt');
+    const { ports } = await openStorage();
+    const file = fileNamed(ports, '여행 일정.pdf');
+    await act(async () => void (await ports.storage.renameFile(file.id, '장보기.txt')));
+    mockReadFile.mockResolvedValueOnce(new TextEncoder().encode('두부 한 모\n대파'));
+    await fireEvent.press(await screen.findByTestId(`storage-file-${file.id}`));
+    expect(await within(await screen.findByTestId('file-preview-text')).findByText('두부 한 모\n대파')).toBeTruthy();
+    expect(mockReadFile).toHaveBeenCalledWith('file:///doc/Tarry/abcd1234-memo.txt');
+    await fireEvent.press(screen.getByTestId('file-preview-close'));
+    await waitFor(() => expect(screen.queryByTestId('file-preview')).toBeNull());
+
+    mockReadFile.mockRejectedValueOnce(new Error('gone'));
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    expect(await screen.findByTestId('file-preview-error')).toBeTruthy();
+  });
+
+  it('keeps the share sheet for a file it cannot show, and for a file that is not available', async () => {
+    mockLocate.fn = jest.fn(async () => null);
+    const { ports } = await openStorage();
+    // not available (expired, no key): the reason was already told, nothing opens
+    const pdf = fileNamed(ports, '여행 일정.pdf');
+    await fireEvent.press(screen.getByTestId(`storage-file-${pdf.id}`));
+    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalled());
+    expect(screen.queryByTestId('file-preview')).toBeNull();
+    expect(mockOpen).not.toHaveBeenCalled();
+
+    const docs = folderNamed(ports, '문서');
+    await fireEvent.press(screen.getByTestId(`storage-folder-${docs.id}`));
+    const doc = fileNamed(ports, '이력서.docx');
+    await fireEvent.press(await screen.findByTestId(`storage-file-${doc.id}`));
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ id: doc.transfer_id }));
+    expect(mockLocate.fn).toHaveBeenCalledTimes(1);
   });
 
   it('opens the menu with a long press and moves a file into a folder, then back to the top', async () => {
@@ -348,7 +420,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     expect(screen.queryByTestId('storage-file-rename')).toBeNull();
     expect(screen.queryByTestId('storage-file-delete')).toBeNull();
     await fireEvent.press(screen.getByTestId('storage-memo-open'));
-    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ id: att.id }));
+    await waitFor(() => expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ id: att.id })));
 
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${att.id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-memo-move'));

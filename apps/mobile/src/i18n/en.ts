@@ -436,6 +436,9 @@ const en: typeof ko = {
     uploading: 'Uploading',
     memoFilesHint: 'These come from the Memos tab. You can move them into a folder.',
     movedToast: 'Moved "{{name}}"',
+    previewLoading: 'Loading',
+    previewFailed: 'Could not show a preview. Use the share button to open it in another app.',
+    previewTextCut: 'Only the first part is shown. Use the share button to see the whole file in another app.',
   },
   settings: {
     title: 'Settings',
