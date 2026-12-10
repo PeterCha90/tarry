@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, FlatList, StyleSheet, View } from 'react-native';
 import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import type { StorageFile, StorageFolder } from '@tarry/shared';
@@ -9,12 +9,14 @@ import { formatDateShort } from '@/lib/format';
 import { pickDocument, pickImage, takePhoto, formatBytes } from '@/native/filePicker';
 import { listReceivedFiles } from '@/native/fileTransfer';
 import { haptic } from '@/native/haptics';
-import { attachmentIcon, useOpenAttachment } from '@/native/openAttachment';
+import { attachmentIcon, useAttachmentFile, useOpenAttachment } from '@/native/openAttachment';
 import { useTheme } from '@/theme';
 import { AppText, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
-import { Sheet } from '@/ui/Sheet';
+import { Sheet, afterSheetsClose } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
+import { FilePreview, type PreviewTarget } from './FilePreview';
 import { NameSheet } from './NameSheet';
+import { previewKind } from './previewKind';
 import { StorageRow } from './StorageRow';
 import { MEMO_FILES_ID, childFolders, filesIn, folderPath, folderTree, itemCount, memoAttachments, transferPrefix, type MemoFile, type Place } from './storageTree';
 import { canDeleteAttachment } from '@/features/chat/MessageActions';
@@ -75,11 +77,15 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const storage = useStorage();
   const { messages, deleteAttachment } = useChat(conversationId);
   const open = useOpenAttachment();
+  const locate = useAttachmentFile();
   const { folders, files } = storage;
 
   const [place, setPlace] = useState<Place>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
+  const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  // the file being fetched for its preview (transfer id): its row shows a spinner, and a second tap waits
+  const [opening, setOpening] = useState<string | null>(null);
 
   const memoFiles = useMemo(() => memoAttachments(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
   const inMemo = place === MEMO_FILES_ID;
@@ -149,9 +155,45 @@ export function StorageView({ conversationId, active = true }: { conversationId:
     uri: null,
     transfer: 'ready',
   });
-  // useOpenAttachment looks for a copy on this phone itself; null (sample data, no relay) means nothing can be opened
-  const openAttachment = (a: ChatAttachment) => {
-    if (open) void open(a);
+  /**
+   * A picture, PDF, Markdown or text file opens as a preview; anything else goes to the share sheet. Both look for
+   * a copy on this phone first. Without a relay (sample data) nothing can be opened.
+   */
+  const openAttachment = async (a: ChatAttachment) => {
+    const kind = previewKind(a.name, a.mimeType);
+    if (!kind || !locate) {
+      if (open) void open(a);
+      return;
+    }
+    if (opening) return;
+    setOpening(a.id);
+    try {
+      const uri = await locate(a);
+      if (uri) setPreview({ uri, name: a.name, kind });
+    } finally {
+      setOpening(null);
+    }
+  };
+
+  // iOS shows nothing new while a sheet is still leaving, and a share sheet opened under a leaving menu took the
+  // whole screen with it (touches went nowhere). What a menu row starts therefore waits until the menu is gone.
+  const afterMenu = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (overlay !== null || !afterMenu.current) return;
+    const run = afterMenu.current;
+    afterMenu.current = null;
+    let cancel = () => {};
+    const id = setTimeout(() => {
+      cancel = afterSheetsClose(run);
+    }, 0);
+    return () => {
+      clearTimeout(id);
+      cancel();
+    };
+  }, [overlay]);
+  const openFromMenu = (a: ChatAttachment) => {
+    afterMenu.current = () => void openAttachment(a);
+    setOverlay(null);
   };
 
   // ---- adding -----------------------------------------------------------------------------------------------------
@@ -261,7 +303,8 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             thumbUri={thumbOf(f.transfer_id, f.mime_type, f.file_name)}
             title={f.file_name}
             subtitle={fileMeta(f.size, f.created_at)}
-            onPress={() => openAttachment(toAttachment(f))}
+            busy={opening === f.transfer_id}
+            onPress={() => void openAttachment(toAttachment(f))}
             onLongPress={() => setOverlay({ kind: 'fileMenu', file: f })}
             menuLabel={tr('storage.more', { name: f.file_name })}
             onMenu={() => setOverlay({ kind: 'fileMenu', file: f })}
@@ -277,7 +320,8 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             thumbUri={thumbOf(a.id, a.mimeType, a.name, a.uri)}
             title={a.name}
             subtitle={fileMeta(a.size, item.item.createdAt)}
-            onPress={() => openAttachment(a)}
+            busy={opening === a.id}
+            onPress={() => void openAttachment(a)}
             onLongPress={() => setOverlay({ kind: 'memoMenu', item: item.item })}
             menuLabel={tr('storage.more', { name: a.name })}
             onMenu={() => setOverlay({ kind: 'memoMenu', item: item.item })}
@@ -356,10 +400,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             <ListRow
               icon="open-outline"
               title={tr('common.open')}
-              onPress={() => {
-                setOverlay(null);
-                openAttachment(toAttachment(overlay.file));
-              }}
+              onPress={() => openFromMenu(toAttachment(overlay.file))}
               testID="storage-file-open"
             />
             <Separator />
@@ -378,10 +419,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             <ListRow
               icon="open-outline"
               title={tr('common.open')}
-              onPress={() => {
-                setOverlay(null);
-                openAttachment(overlay.item.attachment);
-              }}
+              onPress={() => openFromMenu(overlay.item.attachment)}
               testID="storage-memo-open"
             />
             <Separator />
@@ -463,6 +501,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
         onClose={() => setOverlay(null)}
         testID="storage-rename-sheet"
       />
+      <FilePreview target={preview} onClose={() => setPreview(null)} />
     </View>
   );
 }
