@@ -79,6 +79,11 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
     measuredFor.current = shown;
     setRemeasure((v) => !v);
   }, [shown]);
+  // The chevron only shows once the text runs to a second line (typed or wrapped). The input reports its content
+  // height; the shortest one seen is a single line. It stays while expanded, so there is always a way back.
+  const oneLineHeight = useRef<number | null>(null);
+  const [wrapped, setWrapped] = useState(false);
+  const showExpand = expanded || wrapped || shown.includes('\n');
   // picking a bubble to comment on puts the cursor in the input; a target restored with the draft must not pop the keyboard
   const lastReplyId = useRef(replyTo?.id ?? null);
   useEffect(() => {
@@ -122,7 +127,7 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
   };
 
   return (
-    <View style={[styles.wrap, { backgroundColor: t.colors.bg, borderTopColor: t.colors.border, paddingBottom: bottomInset ? insets.bottom + 8 : 8 }]}>
+    <View style={[styles.wrap, { backgroundColor: t.colors.bg, borderTopColor: t.colors.border, paddingTop: showExpand ? 4 : 8, paddingBottom: bottomInset ? insets.bottom + 8 : 8 }]}>
       <SlashMenu items={slashItems} onPick={(item) => {
           const next = `/${item.name} `;
           setText(next);
@@ -191,17 +196,19 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
           </PressableScale>
         </Animated.View>
       ) : null}
-      <PressableScale
-        testID="composer-expand"
-        accessibilityRole="button"
-        accessibilityLabel={tr(expanded ? 'chat.collapseInput' : 'chat.expandInput')}
-        accessibilityState={{ expanded }}
-        hitSlop={{ top: 10, bottom: 6, left: 28, right: 28 }}
-        onPress={() => setExpanded((v) => !v)}
-        style={styles.expand}
-      >
-        <Icon name={expanded ? 'chevron-down' : 'chevron-up'} size={18} color={t.colors.textMuted} />
-      </PressableScale>
+      {showExpand ? (
+        <PressableScale
+          testID="composer-expand"
+          accessibilityRole="button"
+          accessibilityLabel={tr(expanded ? 'chat.collapseInput' : 'chat.expandInput')}
+          accessibilityState={{ expanded }}
+          hitSlop={{ top: 10, bottom: 6, left: 28, right: 28 }}
+          onPress={() => setExpanded((v) => !v)}
+          style={styles.expand}
+        >
+          <Icon name={expanded ? 'chevron-down' : 'chevron-up'} size={18} color={t.colors.textMuted} />
+        </PressableScale>
+      ) : null}
       <View style={styles.row}>
         {edit ? null : <IconButton name="add" label={tr('chat.attachFile')} tone="filled" onPress={() => setSheet(true)} testID="attach-button" />}
         <View style={[styles.inputWrap, { backgroundColor: t.colors.surface, borderColor: t.colors.border, borderRadius: 22 }, expanded ? { maxHeight: expandedHeight } : null]}>
@@ -218,6 +225,11 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
             }}
             selection={selection}
             onSelectionChange={() => setSelection(undefined)}
+            onContentSizeChange={(e) => {
+              const h = e.nativeEvent.contentSize.height;
+              if (oneLineHeight.current === null || h < oneLineHeight.current) oneLineHeight.current = h;
+              setWrapped(h > oneLineHeight.current + 8);
+            }}
             placeholder={placeholder ?? tr('chat.placeholder')}
             placeholderTextColor={t.colors.textMuted}
             selectionColor={t.colors.primary}
@@ -245,7 +257,7 @@ export function Composer({ onSend, placeholder, bottomInset = false, slashCatalo
 }
 
 const styles = StyleSheet.create({
-  wrap: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingTop: 4 },
+  wrap: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
   expand: { alignSelf: 'center', width: 44, height: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   inputWrap: { flex: 1, borderWidth: 1, paddingHorizontal: 14, minHeight: 40, maxHeight: 130, justifyContent: 'center' },
