@@ -62,17 +62,32 @@ describe('editing own messages', () => {
     expect(screen.queryByText('수정됨')).toBeNull();
   });
 
-  it('the chevron above the input makes it taller and back, and sending shrinks it again', async () => {
+  it('the chevron shows from the second line, makes the input taller and back, and leaves after a send', async () => {
     await renderScreen(<ChatTab />);
-    const toggle = await screen.findByTestId('composer-expand');
+    const input = await screen.findByTestId('composer-input');
+    expect(screen.queryByTestId('composer-expand')).toBeNull();
+    await fireEvent.changeText(input, '한 줄');
+    expect(screen.queryByTestId('composer-expand')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '첫째 줄\n둘째 줄');
+    const toggle = screen.getByTestId('composer-expand');
     expect(toggle.props.accessibilityLabel).toBe('입력창 크게 보기');
     expect(toggle.props.accessibilityState).toEqual({ expanded: false });
     await fireEvent.press(toggle);
     expect(screen.getByTestId('composer-expand').props.accessibilityLabel).toBe('입력창 작게 보기');
     expect(screen.getByTestId('composer-expand').props.accessibilityState).toEqual({ expanded: true });
-    await fireEvent.changeText(screen.getByTestId('composer-input'), '긴 글');
     await fireEvent.press(screen.getByTestId('send-button'));
-    await waitFor(() => expect(screen.getByTestId('composer-expand').props.accessibilityState).toEqual({ expanded: false }));
+    await waitFor(() => expect(screen.queryByTestId('composer-expand')).toBeNull());
+  });
+
+  it('the chevron also shows when one long paragraph wraps to a second line', async () => {
+    await renderScreen(<ChatTab />);
+    const size = (height: number) => ({ nativeEvent: { contentSize: { width: 200, height } } });
+    await fireEvent(await screen.findByTestId('composer-input'), 'contentSizeChange', size(38));
+    expect(screen.queryByTestId('composer-expand')).toBeNull();
+    await fireEvent(screen.getByTestId('composer-input'), 'contentSizeChange', size(60));
+    expect(screen.getByTestId('composer-expand')).toBeTruthy();
+    await fireEvent(screen.getByTestId('composer-input'), 'contentSizeChange', size(38));
+    expect(screen.queryByTestId('composer-expand')).toBeNull();
   });
 
   it('agent bubbles offer no edit', async () => {
