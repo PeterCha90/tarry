@@ -2,12 +2,12 @@ import { latestChatId } from '@/state/app';
 import { swipeTarget } from './swipe';
 
 describe('swipeTarget', () => {
-  it('a swipe to the left opens the conversation drawer, in a chat and in 메모장', () => {
+  it('a swipe to the left opens the conversation drawer, in a chat and in 보관소', () => {
     expect(swipeTarget({ translationX: -90, velocityX: 0 }, false)).toBe('conversations');
     expect(swipeTarget({ translationX: -10, velocityX: -900 }, true)).toBe('conversations');
   });
 
-  it('a swipe to the right leaves 메모장 for the latest chat, by distance or by a flick', () => {
+  it('a swipe to the right leaves 보관소 for the latest chat, by distance or by a flick', () => {
     expect(swipeTarget({ translationX: 90, velocityX: 0 }, true)).toBe('latest-chat');
     expect(swipeTarget({ translationX: 20, velocityX: 800 }, true)).toBe('latest-chat');
   });
@@ -35,7 +35,7 @@ describe('latestChatId', () => {
     expect(latestChatId(list, 'deleted')).toBe('new');
   });
 
-  it('is never 메모장, and null when there is no chat at all', () => {
+  it('is never 보관소, and null when there is no chat at all', () => {
     expect(latestChatId(list, 'notes')).toBe('new');
     expect(latestChatId([{ id: 'notes', kind: 'notes' }], null)).toBeNull();
   });

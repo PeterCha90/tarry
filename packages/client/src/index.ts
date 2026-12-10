@@ -10,6 +10,7 @@ export * from './jobs.js';
 export * from './chat.js';
 export * from './todos.js';
 export * from './bookmarks.js';
+export * from './notepad.js';
 export * from './storage.js';
 export * from './calendar.js';
 export * from './reminders.js';

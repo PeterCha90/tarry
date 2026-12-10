@@ -47,7 +47,7 @@ WEB_COPY = [
     REPO / 'apps/web/src/content/copy.en.ts',
 ]
 # Titles that are not in the i18n files: tab names, the default agent names, the notes conversation.
-EXTRA = ['Todo', 'Bookmark', 'Calendar', '태리', 'Tarry', '메모장', 'Notes']
+EXTRA = ['Todo', 'Bookmark', 'Calendar', '태리', 'Tarry', '보관소', 'Archive']
 # Every title may use plain ASCII and a little punctuation.
 ALWAYS = ''.join(chr(c) for c in range(0x20, 0x7F)) + '·…–—‘’“”'
 

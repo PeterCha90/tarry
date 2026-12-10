@@ -120,7 +120,7 @@ export function Composer({
     if (taRef.current) fitHeight(taRef.current);
   }, []);
 
-  // The box may mount, or be re-wrapped, while it cannot be measured: 메모장 keeps the memo view mounted but hidden
+  // The box may mount, or be re-wrapped, while it cannot be measured: 보관소 keeps the memo view mounted but hidden
   // behind the storage tab. It is fitted again whenever its width changes, which covers being shown, a resized
   // window and the side panels opening.
   useEffect(() => {

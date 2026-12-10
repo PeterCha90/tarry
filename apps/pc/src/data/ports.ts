@@ -11,6 +11,7 @@
  * `useSyncExternalStore`, plus async mutations. Row types are the `@tarry/shared` entities.
  */
 import type { SurfaceStore } from '@tarry/a2ui';
+import type { NotepadNote, NotepadNoteHead } from '@tarry/client';
 import type {
   AgentCatalog,
   AgentProfile,
@@ -178,7 +179,7 @@ export interface ChatMessage extends Message {
   replyToId?: string | null;
 }
 
-/** One message found by keyword search (a user's own or the agent's), in any conversation or 메모장. */
+/** One message found by keyword search (a user's own or the agent's), in any conversation or 보관소. */
 export interface SearchHit {
   messageId: string;
   conversationId: string;
@@ -220,7 +221,7 @@ export interface ChatPort {
   messages(conversationId: string): Store<ChatState>;
   createConversation(title?: string): Promise<Conversation>;
   /**
-   * The conversation to open: `preferId` when it exists, else the newest *chat* conversation (never 메모장), else a new one.
+   * The conversation to open: `preferId` when it exists, else the newest *chat* conversation (never 보관소), else a new one.
    * Asks the server instead of trusting the list store, which is still empty right after login.
    */
   ensureConversation(preferId?: string): Promise<Conversation>;
@@ -238,16 +239,21 @@ export interface ChatPort {
   cancel(conversationId: string): Promise<void>;
   /** Edit the text of one of the user's own messages (the agent's earlier answer stays). Rejects when it fails. */
   editMessage(id: string, text: string): Promise<void>;
+  /**
+   * 보관소: deletes one of the user's own notes. Files that also sit in 저장소 stay there; the relay copy of any other
+   * file is deleted too. Rejects when the note cannot be deleted (it is back in the list then).
+   */
+  deleteMessage(id: string): Promise<void>;
   /** Downloads one attachment (also one the user uploaded). Rejects with a readable message when it expired. */
   fetchAttachment(a: AttachmentRef): Promise<{ bytes: Uint8Array; name: string }>;
-  /** 메모장: deletes one file (from the relay and from the note). A note left with no text and no files goes away. */
+  /** 보관소: deletes one file (from the relay and from the note). A note left with no text and no files goes away. */
   deleteAttachment(messageId: string, a: AttachmentRef): Promise<void>;
   /**
-   * 메모장: takes one file out of its note but keeps it in 저장소 (filed at the top level when it has no entry yet).
+   * 보관소: takes one file out of its note but keeps it in 저장소 (filed at the top level when it has no entry yet).
    * Nothing is deleted from the relay. A note left with no text and no files goes away.
    */
   hideAttachment(messageId: string, a: AttachmentRef): Promise<void>;
-  /** Keyword search over every conversation and 메모장 (case-insensitive), newest first. A blank keyword gives `[]`. Rejects when the search fails. */
+  /** Keyword search over every conversation and 보관소 (case-insensitive), newest first. A blank keyword gives `[]`. Rejects when the search fails. */
   search(keyword: string): Promise<SearchHit[]>;
   /**
    * Makes sure the message sent at `createdAt` is loaded in that conversation's message list: when the list starts
@@ -346,6 +352,29 @@ export interface StoragePort extends Store<StorageState> {
   renameFile(id: string, name: string): Promise<void>;
   /** Removes the entry only: copies already on devices stay. */
   deleteFile(id: string): Promise<void>;
+}
+
+// ---- 메모장 (notepad) -------------------------------------------------------------------
+
+export interface NotepadState {
+  /** Newest updated first; heads only (no full content). */
+  notes: NotepadNoteHead[];
+  loading: boolean;
+}
+
+/** One note followed live: `note` is null once it is gone (deleted on another device), undefined while loading. */
+export interface NotepadNoteState {
+  note: NotepadNote | null | undefined;
+  loading: boolean;
+}
+
+export interface NotepadPort extends Store<NotepadState> {
+  /** A store for one note that refreshes when the note changes on another device. Call it once per open note. */
+  note(id: string): Store<NotepadNoteState>;
+  create(content?: string): Promise<NotepadNote>;
+  /** Replaces the whole content (last write wins). Rejects with a `TarryError` of code `note_not_found` when the note is gone. */
+  update(id: string, content: string): Promise<NotepadNote>;
+  remove(id: string): Promise<void>;
 }
 
 // ---- calendar ---------------------------------------------------------------------------
@@ -472,6 +501,7 @@ export interface TarryClient {
   reminders: RemindersPort;
   bookmarks: BookmarksPort;
   storage: StoragePort;
+  notepad: NotepadPort;
   calendar: CalendarPort;
   memory: MemoryPort;
   subscription: SubscriptionPort;
@@ -488,4 +518,8 @@ export interface TarryClient {
 export interface MockControls {
   setCoreOnline(online: boolean): void;
   setGoogleConnected(connected: boolean): void;
+  /** Simulates another device changing a note's content. */
+  editNotepadElsewhere(id: string, content: string): void;
+  /** Simulates another device deleting a note. */
+  deleteNotepadElsewhere(id: string): void;
 }

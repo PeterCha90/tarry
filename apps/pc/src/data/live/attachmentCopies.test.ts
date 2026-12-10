@@ -17,7 +17,7 @@ describe('uploadAttachments', () => {
     expect(Array.from(kept?.bytes ?? [])).toEqual([1, 2, 3]);
   });
 
-  it('writes no copy for 메모장 (no native given)', async () => {
+  it('writes no copy for 보관소 (no native given)', async () => {
     const native = createBrowserNative();
     await uploadAttachments([new File(['x'], 'n.md')], async () => ({ transferId: T1 }), null);
     expect(await native.readAttachment(T1)).toBeNull();

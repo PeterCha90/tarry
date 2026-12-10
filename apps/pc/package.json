@@ -22,6 +22,7 @@
     "@tarry/a2ui": "workspace:*",
     "@tarry/a2ui-react": "workspace:*",
     "@tarry/client": "workspace:*",
+    "@tarry/notepad-editor": "workspace:*",
     "@tarry/relay": "workspace:*",
     "@tarry/shared": "workspace:*",
     "@tauri-apps/api": "2.13.0",

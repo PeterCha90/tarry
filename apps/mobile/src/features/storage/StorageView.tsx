@@ -64,7 +64,7 @@ function useLocalCopies(dep: unknown): ReadonlyMap<string, string> {
 }
 
 /**
- * 저장소: the file drawer of the 메모장. Folders (3 levels) and files in one scrolling list, plus the built-in
+ * 저장소: the file drawer of the 보관소. Folders (3 levels) and files in one scrolling list, plus the built-in
  * folder with memo attachments that are not filed yet (open, move or delete; deleting takes the file out of its note). Bytes are never stored in the cloud; a row only names a
  * relay transfer, and the phone keeps its own copy.
  */

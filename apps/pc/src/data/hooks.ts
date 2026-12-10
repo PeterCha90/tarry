@@ -63,7 +63,7 @@ export function useProfile() {
 export function useConversations() {
   const c = useTarryClient();
   const conversations = useStore(c.chat.conversations);
-  // 메모장 (notes-to-self) is pinned: `notes` is it, `chats` are the regular conversations (newest first)
+  // 보관소 (notes-to-self) is pinned: `notes` is it, `chats` are the regular conversations (newest first)
   const notes = useMemo(() => conversations.find((x) => x.kind === 'notes') ?? null, [conversations]);
   const chats = useMemo(() => conversations.filter((x) => x.kind !== 'notes'), [conversations]);
   return {
@@ -91,7 +91,8 @@ export function useChat(conversationId: string | null) {
   );
   const cancel = useCallback(() => (conversationId ? c.chat.cancel(conversationId) : Promise.resolve()), [c, conversationId]);
   const editMessage = useCallback((id: string, text: string) => c.chat.editMessage(id, text), [c]);
-  return { ...state, send, cancel, editMessage };
+  const deleteMessage = useCallback((id: string) => c.chat.deleteMessage(id), [c]);
+  return { ...state, send, cancel, editMessage, deleteMessage };
 }
 
 export function useTodos() {
@@ -170,6 +171,19 @@ export function useStorage() {
     renameFile: c.storage.renameFile,
     deleteFile: c.storage.deleteFile,
   };
+}
+
+export function useNotepad() {
+  const c = useTarryClient();
+  const state = useStore(c.notepad);
+  return { ...state, create: c.notepad.create, update: c.notepad.update, remove: c.notepad.remove };
+}
+
+/** One note, kept fresh when it changes on another device. */
+export function useNotepadNote(id: string) {
+  const c = useTarryClient();
+  const store = useMemo(() => c.notepad.note(id), [c, id]);
+  return useStore(store);
 }
 
 export function useCalendar() {

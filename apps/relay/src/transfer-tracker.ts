@@ -32,7 +32,7 @@ export interface RegisterInit {
   targetDeviceIds: string[];
   /** When the object landed in R2 (ms); the 72 h TTL counts from here. */
   uploadedAtMs: number;
-  /** Keep the blob until the TTL even when every target acked (메모장 attachments). */
+  /** Keep the blob until the TTL even when every target acked (보관소 attachments). */
   retain?: boolean;
 }
 
@@ -188,7 +188,7 @@ export class TransferTracker extends DurableObject<Env> {
   }
 
   /**
-   * The owner deletes the file before its TTL (메모장 "delete file"). Any device of the user may do it: the tracker is
+   * The owner deletes the file before its TTL (보관소 "delete file"). Any device of the user may do it: the tracker is
    * keyed by user, and a phone paired after the upload is not in `targets`. Idempotent for finished transfers.
    */
   async remove(): Promise<'ok' | 'not_found'> {

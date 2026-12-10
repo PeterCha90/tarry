@@ -254,7 +254,7 @@ describe('size limits', () => {
   });
 });
 
-describe('retained transfers (메모장 notes)', () => {
+describe('retained transfers (보관소 notes)', () => {
   const retainHeaders = (name: string) => ({ 'x-tarry-file-name': encodeURIComponent(name), 'x-tarry-retain': '1' });
 
   it('a self-chat file stays downloadable by the uploader when it is the only device', async () => {

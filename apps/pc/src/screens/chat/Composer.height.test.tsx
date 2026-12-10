@@ -10,7 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('composer height', () => {
   it('a box that mounts hidden keeps its one-row default instead of being squashed to 0px', () => {
-    // 메모장 keeps the memo view mounted behind the storage tab (display: none), where the scroll height reads 0
+    // 보관소 keeps the memo view mounted behind the storage tab (display: none), where the scroll height reads 0
     scrollHeight(0);
     renderWithProviders(<Composer onSend={vi.fn()} />);
     expect(box().style.height).toBe('auto');

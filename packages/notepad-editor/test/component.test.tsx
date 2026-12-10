@@ -1,0 +1,90 @@
+import type { Editor } from '@tiptap/core';
+import { act, render } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { NotepadEditor } from '../src/index.js';
+import { getMarkdown, type } from './helpers.js';
+
+function editorOf(container: HTMLElement): Editor {
+  const dom = container.querySelector('.ProseMirror') as (HTMLElement & { editor?: Editor }) | null;
+  if (!dom?.editor) throw new Error('editor not mounted');
+  return dom.editor;
+}
+
+describe('NotepadEditor value semantics', () => {
+  it('renders the initial Markdown', () => {
+    const { container } = render(<NotepadEditor value={'# Hi\n\n- a'} onChange={() => {}} />);
+    expect(container.querySelector('h1')?.textContent).toBe('Hi');
+    expect(container.querySelector('li')?.textContent).toBe('a');
+  });
+
+  it('emits Markdown when the user types, and not for the initial load', () => {
+    const onChange = vi.fn();
+    const { container } = render(<NotepadEditor value="" onChange={onChange} />);
+    expect(onChange).not.toHaveBeenCalled();
+    const editor = editorOf(container);
+    act(() => type(editor, '- hello'));
+    expect(onChange).toHaveBeenLastCalledWith('- hello');
+  });
+
+  it('replaces the document when value changes to something it did not emit', () => {
+    const { container, rerender } = render(<NotepadEditor value="local" onChange={() => {}} />);
+    rerender(<NotepadEditor value={'# from the other device'} onChange={() => {}} />);
+    expect(container.querySelector('h1')?.textContent).toBe('from the other device');
+    expect(getMarkdown(editorOf(container))).toBe('# from the other device');
+  });
+
+  it('does not reset the selection when the host echoes back what the editor emitted', () => {
+    let latest = 'hello world';
+    const onChange = (m: string) => {
+      latest = m;
+    };
+    const { container, rerender } = render(<NotepadEditor value={latest} onChange={onChange} />);
+    const editor = editorOf(container);
+    act(() => {
+      editor.commands.setTextSelection(3);
+      type(editor, 'X'); // "heXllo world", caret after X
+    });
+    expect(latest).toBe('heXllo world');
+    const before = editor.state.selection.from;
+    const docBefore = editor.state.doc;
+    rerender(<NotepadEditor value={latest} onChange={onChange} />);
+    expect(editor.state.selection.from).toBe(before);
+    expect(editor.state.doc).toBe(docBefore); // untouched, not even re-created
+  });
+
+  it('treats an older echo (slow host) as an echo too, so typing is not rolled back', () => {
+    const emitted: string[] = [];
+    const onChange = (m: string) => emitted.push(m);
+    const { container, rerender } = render(<NotepadEditor value="" onChange={onChange} />);
+    const editor = editorOf(container);
+    act(() => type(editor, 'ab'));
+    expect(emitted).toEqual(['a', 'ab']);
+    rerender(<NotepadEditor value="a" onChange={onChange} />); // host is one step behind
+    expect(getMarkdown(editor)).toBe('ab');
+  });
+
+  it('applies a genuine remote change after echoes and keeps the caret within the document', () => {
+    const { container, rerender } = render(<NotepadEditor value="hello world" onChange={() => {}} />);
+    const editor = editorOf(container);
+    act(() => editor.commands.setTextSelection(10));
+    rerender(<NotepadEditor value="hi" onChange={() => {}} />);
+    expect(getMarkdown(editor)).toBe('hi');
+    expect(editor.state.selection.from).toBeLessThanOrEqual(editor.state.doc.content.size);
+  });
+
+  it('honours editable and placeholder', () => {
+    const { container, rerender } = render(<NotepadEditor value="" onChange={() => {}} placeholder="Write here" />);
+    const editor = editorOf(container);
+    expect(editor.isEditable).toBe(true);
+    expect(container.querySelector('[data-placeholder]')?.getAttribute('data-placeholder')).toBe('Write here');
+    rerender(<NotepadEditor value="" onChange={() => {}} placeholder="Other" />);
+    expect(container.querySelector('[data-placeholder]')?.getAttribute('data-placeholder')).toBe('Other');
+    rerender(<NotepadEditor value="" onChange={() => {}} placeholder="Other" editable={false} />);
+    expect(editor.isEditable).toBe(false);
+  });
+
+  it('adds the host class next to np-root', () => {
+    const { container } = render(<NotepadEditor value="" onChange={() => {}} className="mine" />);
+    expect(container.querySelector('.np-root.mine')).not.toBeNull();
+  });
+});

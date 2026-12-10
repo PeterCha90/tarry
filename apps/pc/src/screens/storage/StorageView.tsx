@@ -35,7 +35,7 @@ interface Upload {
 const percentOf = (u: Upload): number => (u.total > 0 ? Math.min(100, Math.floor((u.sent / u.total) * 100)) : 0);
 
 /**
- * 저장소: the file drawer of the 메모장 pane. Folders and files of one level as tiles, a breadcrumb to go back up,
+ * 저장소: the file drawer of the 보관소 pane. Folders and files of one level as tiles, a breadcrumb to go back up,
  * upload by button or by dropping files on `dropTarget`. Bytes follow the chat attachment rules (see storageLogic).
  */
 export function StorageView({

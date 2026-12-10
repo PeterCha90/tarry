@@ -18,8 +18,8 @@ const folderTile = (name: string) => screen.getByRole('button', { name: `${name}
 
 async function openNotes(opts: RenderAppOptions = {}) {
   const r = renderApp({ route: '/chat', ...opts });
-  await r.user.click(await screen.findByRole('button', { name: /메모장/ }));
-  await screen.findByRole('region', { name: '메모장' });
+  await r.user.click(await screen.findByRole('button', { name: /보관소/ }));
+  await screen.findByRole('region', { name: '보관소' });
   return r;
 }
 
@@ -36,15 +36,15 @@ async function enter(user: ReturnType<typeof renderApp>['user'], ...names: strin
 
 const notesId = (c: TarryClient) => c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!.id;
 
-describe('메모장 tabs', () => {
+describe('보관소 tabs', () => {
   it('shows 메모 and 저장소 tabs only in the notes conversation', async () => {
     const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /메모장/ }));
-    await screen.findByRole('region', { name: '메모장' });
-    const tabs = within(screen.getByRole('tablist', { name: '메모장 보기' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['메모', '저장소']);
+    await user.click(screen.getByRole('button', { name: /보관소/ }));
+    await screen.findByRole('region', { name: '보관소' });
+    const tabs = within(screen.getByRole('tablist', { name: '보관소 보기' })).getAllByRole('tab');
+    expect(tabs.map((t) => t.textContent)).toEqual(['메모', '메모장', '저장소']);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     // back to a normal chat: no tabs, the composer is the chat's
     await user.click(screen.getByText('이번 주 계획 세우기', { selector: '.conv-title' }));
@@ -69,6 +69,8 @@ describe('메모장 tabs', () => {
     const memo = screen.getByRole('tab', { name: '메모' });
     memo.focus();
     await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: '저장소' })).toHaveFocus();
     await user.keyboard('{Home}');
@@ -79,7 +81,7 @@ describe('메모장 tabs', () => {
     // a restart on the same device opens the notes on the storage tab
     renderApp({ route: '/chat', keepStorage: true });
     await screen.findByText('이번 주 계획 세우기');
-    await user.click(screen.getByRole('button', { name: /메모장/ }));
+    await user.click(screen.getByRole('button', { name: /보관소/ }));
     expect(await screen.findByRole('navigation', { name: '폴더 경로' })).toBeInTheDocument();
   });
 
@@ -247,7 +249,7 @@ describe('저장소 files', () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const upload = vi.spyOn(client.storage, 'upload');
     await openStorage({ client });
-    const pane = screen.getByRole('region', { name: '메모장' });
+    const pane = screen.getByRole('region', { name: '보관소' });
     const files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')];
     fireEvent.dragEnter(pane, { dataTransfer: { types: ['Files'], files } });
     expect(await screen.findByTestId('drop-overlay')).toHaveTextContent('저장소에 올라가요');
@@ -392,7 +394,7 @@ describe('메모에 올린 파일', () => {
     expect(screen.queryByTestId('storage-input')).not.toBeInTheDocument();
     // dropping files does nothing here
     const upload = vi.spyOn(client.storage, 'upload');
-    const pane = screen.getByRole('region', { name: '메모장' });
+    const pane = screen.getByRole('region', { name: '보관소' });
     fireEvent.drop(pane, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'x.txt')] } });
     expect(upload).not.toHaveBeenCalled();
     // opening still works
@@ -515,7 +517,7 @@ describe('저장소 drag and drop', () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const upload = vi.spyOn(client.storage, 'upload');
     await openStorage({ client });
-    const pane = screen.getByRole('region', { name: '메모장' });
+    const pane = screen.getByRole('region', { name: '보관소' });
     fireEvent.dragStart(tile('가계부.xlsx'), { dataTransfer: dt() });
     fireEvent.dragEnter(pane, { dataTransfer: dt() });
     fireEvent.dragOver(pane, { dataTransfer: dt() });

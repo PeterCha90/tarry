@@ -27,6 +27,7 @@ import { ConversationIdContext } from '@/features/chat/SurfaceSlot';
 import { useToast } from '@/ui/Toast';
 import { Segmented } from '@/ui/Segmented';
 import { StorageView } from '@/features/storage/StorageView';
+import { NotepadView } from '@/features/notepad/NotepadView';
 
 /** How far (in points) the list must be scrolled up before the jump-to-latest button appears. */
 const JUMP_THRESHOLD = 300;
@@ -57,7 +58,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const { conversations, ensureConversation } = useConversations();
   const { lastChatId, focusMessage } = useAppState();
   const { revealMessage } = useMessageSearch();
-  // 메모장 (notes-to-self): no agent, no engine, no offline queue
+  // 보관소 (notes-to-self): no agent, no engine, no offline queue
   const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   // the floating avatar glances toward the last touch anywhere in the chat
   const gaze = useRef(createGazeSource()).current;
@@ -74,7 +75,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
     },
     [conversationId],
   );
-  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, isNotes ? undefined : startReply, isNotes ? chat.hideAttachment : undefined);
+  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, isNotes ? undefined : startReply, isNotes ? chat.hideAttachment : undefined, isNotes ? chat.deleteMessage : undefined);
   // an edit belongs to the conversation it was started in
   const cancelEdit = editing.cancelEdit;
   useEffect(() => cancelEdit(), [conversationId, cancelEdit]);
@@ -96,9 +97,10 @@ function ChatView({ conversationId }: { conversationId: string }) {
     [data],
   );
   const offline = !core.online && !isNotes;
-  // 메모장 only: the memo view (this screen as it always was) or the file drawer. Memo each time the screen opens.
-  const [notesTab, setNotesTab] = useState<'memo' | 'storage'>('memo');
+  // 보관소 only: the memo view (this screen as it always was), the notepad or the file drawer. Memo each time the screen opens.
+  const [notesTab, setNotesTab] = useState<'memo' | 'notepad' | 'storage'>('memo');
   const showStorage = isNotes && notesTab === 'storage';
+  const showNotepad = isNotes && notesTab === 'notepad';
   useEffect(() => setNotesTab('memo'), [conversationId]);
 
   // A message picked in the search: bring it to the middle of the list and tint it for a moment. A hit older than what
@@ -109,7 +111,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const revealing = useRef<string | null>(null);
   useEffect(() => {
     if (!target) return;
-    // 메모장 hits live in the memo view, not in the file drawer
+    // 보관소 hits live in the memo view, not in the notepad or the file drawer
     if (isNotes && notesTab !== 'memo') {
       setNotesTab('memo');
       return;
@@ -161,7 +163,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
     setShowJump(false);
   }, [conversationId]);
 
-  // 메모장 only: a swipe to the right goes back to the chat that was talked in last. The chat then comes in from the
+  // 보관소 only: a swipe to the right goes back to the chat that was talked in last. The chat then comes in from the
   // left, the way the finger moved; with reduced motion it just appears.
   const reduced = useReducedMotion();
   const enter = useSharedValue(0);
@@ -183,10 +185,12 @@ function ChatView({ conversationId }: { conversationId: string }) {
 
   // swipe left anywhere in the chat -> the conversation drawer slides in from the right (swipe right or a tap on
   // the blurred strip closes it). Vertical drags fail fast so the message list keeps scrolling normally.
-  // In 메모장 the same gesture also takes a swipe to the right (see openLatestChat).
+  // In 보관소 the same gesture also takes a swipe to the right (see openLatestChat).
   const openList = usePanGesture({
+    // the notepad's editor is a web view: a sideways drag there is text selection or caret movement, not a swipe
+    enabled: !showNotepad,
     activeOffsetX: isNotes ? [-24, 24] : -24,
-    // a chat gives up on a move to the right; 메모장 must not (a range this wide is never left).
+    // a chat gives up on a move to the right; 보관소 must not (a range this wide is never left).
     // Spelled out as a value: the worklets compiler does not take a spread in this object.
     failOffsetX: isNotes ? [-SWIPE_NO_LIMIT, SWIPE_NO_LIMIT] : 24,
     failOffsetY: [-14, 14],
@@ -235,6 +239,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
             onChange={setNotesTab}
             items={[
               { id: 'memo', label: tr('storage.tabMemo'), testID: 'notes-tab-memo' },
+              { id: 'notepad', label: tr('storage.tabNotepad'), testID: 'notes-tab-notepad' },
               { id: 'storage', label: tr('storage.tabStorage'), testID: 'notes-tab-storage' },
             ]}
           />
@@ -243,6 +248,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
 
       {showStorage ? (
         <StorageView conversationId={conversationId} />
+      ) : showNotepad ? (
+        <NotepadView />
       ) : (
       <>
       {offline ? (

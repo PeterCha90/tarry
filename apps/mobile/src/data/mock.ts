@@ -17,6 +17,9 @@ import type {
   MemoryState,
   ProfileState,
   RemindersState,
+  NotepadHead,
+  NotepadNote,
+  NotepadState,
   Result,
   SearchHit,
   StorageState,
@@ -25,7 +28,7 @@ import type {
   TodosState,
   PlanSummary,
 } from './ports';
-import { cleanMemo, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { cleanMemo, NOTEPAD_MAX_CHARS, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
@@ -299,6 +302,30 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     return ids;
   };
 
+  // ---- notepad (메모장) --------------------------------------------------------
+  const NOTE_HEAD_CHARS = 240;
+  const notepadBodies = new Map<string, NotepadNote>();
+  const toHead = (n: NotepadNote): NotepadHead => ({ id: n.id, head: n.content.slice(0, NOTE_HEAD_CHARS), createdAt: n.createdAt, updatedAt: n.updatedAt });
+  const mkNote = (content: string, ageMin = 0): NotepadNote => {
+    const at = iso(t0 - ageMin * MIN);
+    const n: NotepadNote = { id: uid(), head: content.slice(0, NOTE_HEAD_CHARS), content, createdAt: at, updatedAt: at };
+    notepadBodies.set(n.id, n);
+    return n;
+  };
+  const notepadSeed = seed
+    ? [
+        mkNote('# 이번 주 장보기\n\n- 우유\n- 달걀 한 판\n- 방울토마토\n\n- [ ] 세탁 세제도 확인하기', 40),
+        mkNote('# 제주 여행 준비\n\n- 항공권 예약\n- 렌터카 알아보기\n\n- [x] 숙소 정하기\n- [ ] 맛집 목록 정리', 600),
+        mkNote('회의 전에 물어볼 것\n\n- 일정이 밀리면 어디부터 줄일지\n- 다음 분기 우선순위', 2000),
+      ]
+    : [];
+  const notepadStore = createStore<NotepadState>({ loading: false, notes: notepadSeed.map(toHead) });
+  // updatedAt always moves forward, so "newest first" and "did it change" hold even within one millisecond
+  let lastNoteStamp = 0;
+  const noteStamp = () => iso((lastNoteStamp = Math.max(now(), lastNoteStamp + 1)));
+  const sortNotes = (list: NotepadHead[]) => [...list].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  const noteTooLong = (content: string) => [...content].length > NOTEPAD_MAX_CHARS;
+
   // ---- calendar --------------------------------------------------------------
   const startOfToday = new Date(t0);
   startOfToday.setHours(0, 0, 0, 0);
@@ -397,7 +424,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
 
   // ---- chat ------------------------------------------------------------------
   const conv: Conversation = { id: uid(), user_id: userId, title: '새 대화', kind: 'chat', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
-  const notesConv: Conversation = { id: uid(), user_id: userId, title: '메모장', kind: 'notes', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
+  const notesConv: Conversation = { id: uid(), user_id: userId, title: '보관소', kind: 'notes', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
   const conversationsStore = createStore<Conversation[]>([notesConv, conv]);
   const insertChat = (c: Conversation) =>
     conversationsStore.update((l) => {
@@ -433,7 +460,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         mkMsg({ role: 'user', content: '이 느낌으로 가고 싶어', createdAt: iso(t0 - 10 * 60_000), attachments: [picture('참고 사진.png')] }),
       ] : []),
     ]);
-    // 메모장 samples (design work): a text note, a file-only note with a long name, and text + file
+    // 보관소 samples (design work): a text note, a file-only note with a long name, and text + file
     const file = (name: string, mimeType: string, size: number): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType, size, kind: 'file', uri: null, transfer: 'ready' });
     messagesOf(notesConv.id).set([
       mkMsg({ role: 'user', content: '내일 오전에 은행 들르기', createdAt: iso(t0 - 50 * 60_000) }),
@@ -653,7 +680,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           })),
         });
         messagesOf(conversationId).update((l) => [...l, message]);
-        // 메모장: only store the note, the agent never answers
+        // 보관소: only store the note, the agent never answers
         if (toNotes) {
           return ok({ messageId: message.id });
         }
@@ -696,6 +723,15 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           if (!store.getSnapshot().some((m) => m.id === id && m.role === 'user')) continue;
           found = true;
           store.update((l) => l.map((m) => (m.id === id ? { ...m, content: trimmed, editedAt: iso(now()) } : m)));
+        }
+        return found ? okVoid() : fail(t('errors.messageNotFound'));
+      },
+      async deleteMessage(id) {
+        let found = false;
+        for (const store of messageStores.values()) {
+          if (!store.getSnapshot().some((m) => m.id === id && m.role === 'user')) continue;
+          found = true;
+          store.update((l) => l.filter((m) => m.id !== id));
         }
         return found ? okVoid() : fail(t('errors.messageNotFound'));
       },
@@ -894,6 +930,36 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async deleteFile(id) {
         storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
+        return okVoid();
+      },
+    },
+
+    notepad: {
+      state: notepadStore,
+      async get(id) {
+        const n = notepadBodies.get(id);
+        return ok(n ? { ...n } : null);
+      },
+      async create(content = '') {
+        if (noteTooLong(content)) return { ok: false, error: t('errors.noteTooLong'), reason: 'tooLong' };
+        const stamp = noteStamp();
+        const n: NotepadNote = { id: uid(), head: content.slice(0, NOTE_HEAD_CHARS), content, createdAt: stamp, updatedAt: stamp };
+        notepadBodies.set(n.id, n);
+        notepadStore.update((s) => ({ ...s, notes: sortNotes([...s.notes, toHead(n)]) }));
+        return { ok: true, value: { ...n } };
+      },
+      async update(id, content) {
+        const prev = notepadBodies.get(id);
+        if (!prev) return { ok: false, error: t('errors.noteNotFound'), reason: 'gone' };
+        if (noteTooLong(content)) return { ok: false, error: t('errors.noteTooLong'), reason: 'tooLong' };
+        const n: NotepadNote = { ...prev, content, head: content.slice(0, NOTE_HEAD_CHARS), updatedAt: noteStamp() };
+        notepadBodies.set(id, n);
+        notepadStore.update((s) => ({ ...s, notes: sortNotes(s.notes.map((h) => (h.id === id ? toHead(n) : h))) }));
+        return { ok: true, value: { ...n } };
+      },
+      async remove(id) {
+        notepadBodies.delete(id);
+        notepadStore.update((s) => ({ ...s, notes: s.notes.filter((h) => h.id !== id) }));
         return okVoid();
       },
     },

@@ -24,7 +24,7 @@ describe('chat screen brings a searched message into view', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it('opens 메모장 on its memo tab for a hit there', async () => {
+  it('opens 보관소 on its memo tab for a hit there', async () => {
     jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => undefined);
     const { ports } = await renderScreen(<ChatTab />);
     const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;

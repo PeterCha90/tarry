@@ -215,14 +215,14 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
   });
 
   // ---------------------------------------------------------------------------------------------------------------
-  it('메모장: get-or-create is race-safe, listed first, takes notes without a job, and cannot be deleted', async () => {
+  it('보관소: get-or-create is race-safe, listed first, takes notes without a job, and cannot be deleted', async () => {
     const [n1, n2, n3] = await Promise.all([
       a.chat.getOrCreateNotesConversation(),
       a2.chat.getOrCreateNotesConversation(),
       a.chat.getOrCreateNotesConversation(),
     ]);
     expect(new Set([n1.id, n2.id, n3.id]).size).toBe(1);
-    expect(n1).toMatchObject({ kind: 'notes', title: '메모장' });
+    expect(n1).toMatchObject({ kind: 'notes', title: '보관소' });
     const { count } = await admin.from('conversations').select('*', { count: 'exact', head: true }).eq('user_id', userA).eq('kind', 'notes');
     expect(count).toBe(1);
 

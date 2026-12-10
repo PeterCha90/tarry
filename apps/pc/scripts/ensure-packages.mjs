@@ -14,6 +14,7 @@ const PACKAGES = [
   ['packages/a2ui', 'dist/index.js', 'pnpm build'],
   ['packages/client', 'dist/index.js', 'pnpm build'],
   ['packages/a2ui-react', 'dist/index.js', 'pnpm build'],
+  ['packages/notepad-editor', 'dist/index.js', 'pnpm build'],
   // the relay package's `build` also dry-runs a wrangler deploy: only compile the client library
   ['apps/relay', 'dist/client.js', 'pnpm exec tsc -p tsconfig.build.json'],
 ];

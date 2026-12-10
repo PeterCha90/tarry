@@ -117,7 +117,7 @@ export const ConversationSchema = z.object({
   id: UuidSchema,
   user_id: UuidSchema,
   title: z.string().nullable(),
-  /** 'notes' = 메모장 (notes-to-self, the agent never answers); at most one per user. */
+  /** 'notes' = 보관소 (notes-to-self, the agent never answers); at most one per user. */
   kind: ConversationKindSchema,
   ...timestamps,
 });
@@ -134,9 +134,9 @@ export const MessageSchema = z.object({
   run_id: z.string().nullable(),
   status: MessageStatusSchema,
   surface_ids: z.array(z.string()),
-  /** File transfers attached to a message that has no job (메모장). Chat attachments live in the job payload. */
+  /** File transfers attached to a message that has no job (보관소). Chat attachments live in the job payload. */
   attachment_transfer_ids: z.array(UuidSchema),
-  /** Set by the server when the user edits the text of their own message (chat or 메모장); null = never edited. */
+  /** Set by the server when the user edits the text of their own message (chat or 보관소); null = never edited. */
   edited_at: TimestampSchema.nullable().optional(),
   /** The earlier message this one comments on. Optional like `edited_at`, so rows (and fixtures) from a database without the column still parse and type-check; readers treat undefined as null. */
   reply_to_id: UuidSchema.nullable().optional(),

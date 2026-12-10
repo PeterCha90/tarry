@@ -38,6 +38,8 @@ const MESSAGES = {
   runFailed: { ko: '실행 중 오류가 났어요', en: 'Something went wrong while running' },
 
   // describeError
+  noteTooLong: { ko: '메모는 20만 자까지 쓸 수 있어요', en: 'Notes can be up to 200,000 characters' },
+  e_note_not_found: { ko: '메모를 찾을 수 없어요. 다른 기기에서 지워졌을 수 있어요', en: 'That note could not be found. It may have been deleted on another device' },
   e_not_authenticated: { ko: '로그인이 필요해요', en: 'Please sign in' },
   e_reauth_required: {
     ko: '보안을 위해 비밀번호와 이메일 인증 코드를 다시 확인해야 해요',

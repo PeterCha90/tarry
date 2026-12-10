@@ -13,7 +13,7 @@ const M = {
   workspaceDenied: { ko: '허용되지 않은 작업 폴더예요', en: 'That workspace folder is not allowed' },
 
   // processor / jobs
-  notesNoAnswer: { ko: '메모장에서는 {agent}가 답하지 않아요', en: '{agent} does not reply in Notes' },
+  notesNoAnswer: { ko: '보관소에서는 {agent}가 답하지 않아요', en: '{agent} does not reply in the Archive' },
   noEngine: { ko: '사용할 수 있는 AI 엔진이 없어요', en: 'No AI engine is available' },
   engineUnavailableNow: { ko: '{engine} 엔진을 지금 사용할 수 없어요', en: 'The {engine} engine is not available right now' },
   replyNotCreated: { ko: '답변 메시지를 만들지 못했어요: {error}', en: "Couldn't create the reply message: {error}" },

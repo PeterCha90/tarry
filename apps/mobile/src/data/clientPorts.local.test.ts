@@ -158,7 +158,7 @@ suite('client backed ports (local stack)', () => {
     expect((await ports.chat.deleteConversation(a.id)).ok).toBe(true);
   });
 
-  it('메모장: listed first, ensureConversation skips it, notes are stored without a job and it cannot be deleted', async () => {
+  it('보관소: listed first, ensureConversation skips it, notes are stored without a job and it cannot be deleted', async () => {
     const conversations = await until(() => {
       const l = ports.chat.conversations.getSnapshot();
       return l.some((c) => c.kind === 'notes') ? l : null;

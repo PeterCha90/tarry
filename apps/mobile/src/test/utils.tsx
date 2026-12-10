@@ -41,3 +41,26 @@ export async function renderScreen(ui: ReactElement, options: MockOptions = {}, 
   );
   return { ...utils, ports: mock.ports, controls: mock.controls };
 }
+
+/** What the mocked `react-native-webview` (jest.setup.ts) saw: the page's messages go in, the app's scripts come out. */
+export const webViewMock = {
+  /** The page posts a message to the app (what `window.ReactNativeWebView.postMessage` does). */
+  post(message: unknown) {
+    const props = (globalThis as unknown as { __webViewMock: { props: { onMessage?: (e: unknown) => void } | null } }).__webViewMock.props;
+    if (!props?.onMessage) throw new Error('no web view is mounted (or it has no onMessage)');
+    props.onMessage({ nativeEvent: { data: JSON.stringify(message) } });
+  },
+  /** The props the web view was last rendered with. */
+  get props(): Record<string, unknown> {
+    return (globalThis as unknown as { __webViewMock: { props: Record<string, unknown> | null } }).__webViewMock.props ?? {};
+  },
+  /** Every script injected so far, decoded back into the bridge messages they carry. */
+  get sent(): { type: string; [key: string]: unknown }[] {
+    const injected = (globalThis as unknown as { __webViewMock: { injected: string[] } }).__webViewMock.injected;
+    return injected.map((js) => {
+      const m = /receive\((".*")\); true;$/s.exec(js);
+      if (!m) throw new Error(`not a bridge script: ${js}`);
+      return JSON.parse(JSON.parse(m[1]!) as string) as { type: string };
+    });
+  },
+};
