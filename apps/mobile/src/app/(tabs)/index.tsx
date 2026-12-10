@@ -75,6 +75,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
     [conversationId],
   );
   const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, isNotes ? undefined : startReply, isNotes ? chat.hideAttachment : undefined);
+  // an edit belongs to the conversation it was started in
+  const cancelEdit = editing.cancelEdit;
+  useEffect(() => cancelEdit(), [conversationId, cancelEdit]);
   const identity: AgentIdentity = useMemo(() => ({ name: agentLabel, presetId: agent.preset_id }), [agent.preset_id, agentLabel]);
   // what the agent is doing right now: drives the prop inside the avatar and the short line under it
   const activity = useSteadyActivity(useMemo(() => (isNotes ? null : describeActivity(chat.messages)), [chat.messages, isNotes]));
@@ -321,6 +324,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
         draftKey={conversationId}
         replyTo={!isNotes && replyToId ? { id: replyToId, name: replyOriginal?.role === 'user' ? null : agentLabel, text: replyOriginal?.content ?? null } : null}
         slashCatalog={isNotes ? undefined : core.agentCatalog}
+        editing={editing.editTarget ? { id: editing.editTarget.id, text: editing.editTarget.content, note: isNotes ? null : tr('chat.editNote', { name: agentLabel }) } : null}
+        onSaveEdit={editing.saveEdit}
+        onCancelEdit={editing.cancelEdit}
         {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
         onSend={async (text, attachments, replyTo) => {
           const res = await chat.send(text, { attachments, ...(replyTo ? { replyToId: replyTo } : {}), ...(isNotes ? {} : { engine: core.engine ?? undefined }) });
