@@ -34,6 +34,21 @@ function sheetClosingEnded(): void {
   for (const open of run) open();
 }
 
+/**
+ * Run `fn` once no sheet is closing (at once when none is): for something that should follow a sheet, like
+ * putting the cursor in a field under it. Returns a cancel.
+ */
+export function afterSheetsClose(fn: () => void): () => void {
+  if (closingSheets === 0) {
+    fn();
+    return () => {};
+  }
+  waitingToOpen.add(fn);
+  return () => {
+    waitingToOpen.delete(fn);
+  };
+}
+
 export interface SheetProps {
   visible: boolean;
   onClose: () => void;
@@ -147,7 +162,8 @@ export function Sheet({ visible, onClose, title, children, footer, testID }: She
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bottom: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
+  // in the flow, not absolute: the keyboard view makes room with padding, and padding does not move absolute children
+  bottom: { flex: 1, justifyContent: 'flex-end' },
   sheet: { maxHeight: '88%' },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 8, marginBottom: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 8 },

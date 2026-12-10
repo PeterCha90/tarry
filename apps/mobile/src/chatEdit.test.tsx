@@ -23,10 +23,19 @@ describe('editing own messages', () => {
 
     await fireEvent(bubble, 'longPress');
     await fireEvent.press(await screen.findByTestId('message-menu-edit'));
-    const input = await screen.findByTestId('message-edit-input');
+    // no second sheet: the chat input itself holds the message, under a banner, with a save button for send
+    expect(await screen.findByTestId('edit-banner')).toBeTruthy();
+    expect(screen.getByText('메시지 수정 중')).toBeTruthy();
+    expect(screen.getByText('고쳐도 태리의 답변은 그대로예요.')).toBeTruthy();
+    const input = screen.getByTestId('composer-input');
     expect(input.props.value).toBe('금요일까지 보고서 쓰기');
+    expect(screen.queryByTestId('send-button')).toBeNull();
+    expect(screen.queryByTestId('attach-button')).toBeNull();
     await fireEvent.changeText(input, '목요일까지 보고서 쓰기');
     await fireEvent.press(screen.getByTestId('message-edit-save'));
+    await waitFor(() => expect(screen.queryByTestId('edit-banner')).toBeNull());
+    expect(screen.getByTestId('composer-input').props.value).toBe('');
+    expect(screen.getByTestId('send-button')).toBeTruthy();
 
     expect(await screen.findByText('수정됨')).toBeTruthy();
     expect(within(screen.getAllByTestId('bubble-user')[0]!).getByText('목요일까지 보고서 쓰기')).toBeTruthy();
@@ -37,15 +46,33 @@ describe('editing own messages', () => {
     await renderScreen(<ChatTab />);
     const bubble = await sendAndOpenMenu('원래 내용');
     await fireEvent(bubble, 'longPress');
+    // a half-typed new message must survive the edit
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '쓰다 만 말');
     await fireEvent.press(await screen.findByTestId('message-menu-edit'));
-    const input = await screen.findByTestId('message-edit-input');
+    await screen.findByTestId('edit-banner');
+    const input = screen.getByTestId('composer-input');
+    expect(input.props.value).toBe('원래 내용');
     await fireEvent.changeText(input, '   ');
     expect(screen.getByTestId('message-edit-save').props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(input, '바뀐 내용');
     await fireEvent.press(screen.getByTestId('message-edit-cancel'));
-    await waitFor(() => expect(screen.queryByTestId('message-edit-input')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('edit-banner')).toBeNull());
+    expect(screen.getByTestId('composer-input').props.value).toBe('쓰다 만 말');
     expect(within(screen.getAllByTestId('bubble-user')[0]!).getByText('원래 내용')).toBeTruthy();
     expect(screen.queryByText('수정됨')).toBeNull();
+  });
+
+  it('the chevron above the input makes it taller and back, and sending shrinks it again', async () => {
+    await renderScreen(<ChatTab />);
+    const toggle = await screen.findByTestId('composer-expand');
+    expect(toggle.props.accessibilityLabel).toBe('입력창 크게 보기');
+    expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+    await fireEvent.press(toggle);
+    expect(screen.getByTestId('composer-expand').props.accessibilityLabel).toBe('입력창 작게 보기');
+    expect(screen.getByTestId('composer-expand').props.accessibilityState).toEqual({ expanded: true });
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '긴 글');
+    await fireEvent.press(screen.getByTestId('send-button'));
+    await waitFor(() => expect(screen.getByTestId('composer-expand').props.accessibilityState).toEqual({ expanded: false }));
   });
 
   it('agent bubbles offer no edit', async () => {
@@ -63,7 +90,10 @@ describe('editing own messages', () => {
     const bubble = await sendAndOpenMenu('우유 사기');
     await fireEvent(bubble, 'longPress');
     await fireEvent.press(await screen.findByTestId('message-menu-edit'));
-    await fireEvent.changeText(await screen.findByTestId('message-edit-input'), '우유와 계란 사기');
+    await screen.findByTestId('edit-banner');
+    // 메모장 has no agent, so the banner says nothing about a reply
+    expect(screen.queryByText(/답변은 그대로예요/)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '우유와 계란 사기');
     await fireEvent.press(screen.getByTestId('message-edit-save'));
     expect(await screen.findByText('수정됨')).toBeTruthy();
     expect(within(screen.getAllByTestId('bubble-user')[0]!).getByText('우유와 계란 사기')).toBeTruthy();

@@ -145,12 +145,12 @@ export function Button({ label, onPress, variant = 'primary', size = 'md', icon,
   );
 }
 
-export function IconButton({ name, onPress, label, size = 22, color, tone = 'plain', testID }: { name: IconName; onPress?: () => void; label: string; size?: number; color?: string; tone?: 'plain' | 'filled' | 'primary'; testID?: string }) {
+export function IconButton({ name, onPress, label, size = 22, color, tone = 'plain', disabled = false, testID }: { name: IconName; onPress?: () => void; label: string; size?: number; color?: string; tone?: 'plain' | 'filled' | 'primary'; disabled?: boolean; testID?: string }) {
   const t = useTheme();
   const bg = tone === 'filled' ? t.colors.surfaceSunken : tone === 'primary' ? t.colors.primary : 'transparent';
   const fg = color ?? (tone === 'primary' ? t.colors.primaryText : t.colors.text);
   return (
-    <PressableScale testID={testID} accessibilityRole="button" accessibilityLabel={label} haptics onPress={onPress} scaleTo={0.9} hitSlop={8} style={[styles.iconButton, { backgroundColor: bg, borderRadius: t.radius.full }]}>
+    <PressableScale testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={disabled ? { disabled: true } : undefined} disabled={disabled} haptics onPress={onPress} scaleTo={0.9} hitSlop={8} style={[styles.iconButton, { backgroundColor: bg, borderRadius: t.radius.full }]}>
       <Icon name={name} size={size} color={fg} />
     </PressableScale>
   );

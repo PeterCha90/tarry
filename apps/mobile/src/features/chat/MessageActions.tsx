@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { useCallback, useState, type ReactNode } from 'react';
+import { ActivityIndicator } from 'react-native';
 import { useTr } from '@/i18n';
 import type { ChatAttachment, ChatMessage, Result } from '@/data/ports';
 import { haptic } from '@/native/haptics';
-import { AppText, Button, ListRow, TextField } from '@/ui/primitives';
+import { ListRow } from '@/ui/primitives';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
 
@@ -29,6 +29,8 @@ export function canDeleteAttachment(m: ChatMessage, a: ChatAttachment): boolean 
 
 /**
  * Long-press menus for the user's own messages (chat and 메모장): edit the text, or delete one file.
+ * Editing happens in the chat composer, not in a sheet: `editTarget` is the message being edited, the composer
+ * shows its text and calls `saveEdit` / `cancelEdit`.
  * With `hideAttachment` (메모장) the file menu also offers to hide a file from the notes: it stays in 저장소 only.
  */
 export function useMessageEditing(
@@ -36,13 +38,20 @@ export function useMessageEditing(
   deleteAttachment?: (messageId: string, attachmentId: string) => Promise<Result>,
   onReply?: (m: ChatMessage) => void,
   hideAttachment?: (messageId: string, attachment: ChatAttachment) => Promise<Result>,
-): { onEdit: (m: ChatMessage) => void; onAgentMenu?: (m: ChatMessage) => void; onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void; element: ReactNode } {
+): {
+  onEdit: (m: ChatMessage) => void;
+  onAgentMenu?: (m: ChatMessage) => void;
+  onFileMenu?: (m: ChatMessage, a: ChatAttachment) => void;
+  editTarget: ChatMessage | null;
+  /** Resolves true when edit mode is over (saved, or nothing changed); false when the text was not saved. */
+  saveEdit: (text: string) => Promise<boolean>;
+  cancelEdit: () => void;
+  element: ReactNode;
+} {
   const toast = useToast();
   const tr = useTr();
   const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
-  const [draft, setDraft] = useState('');
-  const [saving, setSaving] = useState(false);
   const [fileMenu, setFileMenu] = useState<{ message: ChatMessage; attachment: ChatAttachment } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [hiding, setHiding] = useState(false);
@@ -79,27 +88,26 @@ export function useMessageEditing(
 
   const startEdit = (m: ChatMessage) => {
     setMenuFor(null);
-    setDraft(m.content);
     setEditing(m);
   };
-  const save = async () => {
-    if (!editing || saving) return;
-    const text = draft.trim();
-    if (!text) return;
+  const cancelEdit = useCallback(() => setEditing(null), []);
+  const saveEdit = async (raw: string): Promise<boolean> => {
+    if (!editing) return false;
+    const text = raw.trim();
+    if (!text) return false;
     if (text === editing.content) {
       setEditing(null);
-      return;
+      return true;
     }
-    setSaving(true);
     const res = await editMessage(editing.id, text);
-    setSaving(false);
     if (res.ok) {
       haptic.success();
       setEditing(null);
-    } else {
-      haptic.error();
-      toast.show({ message: res.error || tr('chat.editFailed'), tone: 'danger' });
+      return true;
     }
+    haptic.error();
+    toast.show({ message: res.error || tr('chat.editFailed'), tone: 'danger' });
+    return false;
   };
 
   const element = (
@@ -139,27 +147,6 @@ export function useMessageEditing(
           testID="file-menu-delete"
         />
       </Sheet>
-      <Sheet
-        visible={editing !== null}
-        onClose={() => setEditing(null)}
-        title={tr('chat.editSheetTitle')}
-        testID="message-edit-sheet"
-        footer={
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Button label={tr('common.cancel')} variant="secondary" onPress={() => setEditing(null)} testID="message-edit-cancel" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button label={tr('common.save')} onPress={() => void save()} disabled={draft.trim().length === 0} loading={saving} testID="message-edit-save" />
-            </View>
-          </View>
-        }
-      >
-        <AppText variant="caption" tone="muted" style={{ marginBottom: 8 }}>
-          {tr('chat.editNote')}
-        </AppText>
-        <TextField testID="message-edit-input" value={draft} onChangeText={setDraft} multiline autoFocus accessibilityLabel={tr('chat.editInput')} />
-      </Sheet>
     </>
   );
 
@@ -184,6 +171,9 @@ export function useMessageEditing(
           },
         }
       : {}),
+    editTarget: editing,
+    saveEdit,
+    cancelEdit,
     element,
   };
 }
