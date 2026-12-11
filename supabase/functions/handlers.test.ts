@@ -283,7 +283,8 @@ function reminderDeps(rows: DueNotification[], over: Partial<SendRemindersDeps> 
     mobileDevices: () => Promise.resolve([
       { id: 'm1', user_id: UID, push_token: 'ExponentPushToken[good]' },
       { id: 'm2', user_id: UID, push_token: 'ExponentPushToken[dead]' },
-      { id: 'm3', user_id: UID, push_token: 'not-an-expo-token' },
+      { id: 'm3', user_id: UID, push_token: 'not-a-push-token' },
+      { id: 'm4', user_id: UID, push_token: 'apns:good0123456789abcdef0123456789abcdef' },
     ]),
     clearPushToken: (id) => {
       cleared.push(id);
@@ -296,7 +297,6 @@ function reminderDeps(rows: DueNotification[], over: Partial<SendRemindersDeps> 
     sendPush: (messages) => {
       sent.push(...messages.map((m) => m.to));
       return Promise.resolve(messages.map((message) => ({
-        message,
         ok: message.to.includes('good'),
         deviceNotRegistered: message.to.includes('dead'),
         transient: false,
@@ -308,11 +308,11 @@ function reminderDeps(rows: DueNotification[], over: Partial<SendRemindersDeps> 
   return { deps, sent, released, cleared, broadcasts };
 }
 
-Deno.test('send-reminders: broadcast to PC, expo push to valid mobile tokens, dead tokens cleared', async () => {
+Deno.test('send-reminders: broadcast to PC, push to every known token shape, dead tokens cleared', async () => {
   const t = reminderDeps([due('n1')]);
   const s = await runReminders(t.deps, Date.parse('2026-12-05T10:00:30Z'));
-  assertEquals(s, { claimed: 1, broadcasted: 1, pushed: 1, released: 0, invalidTokens: 1 });
-  assertEquals(t.sent, ['ExponentPushToken[good]', 'ExponentPushToken[dead]']);
+  assertEquals(s, { claimed: 1, broadcasted: 1, pushed: 2, released: 0, invalidTokens: 1 });
+  assertEquals(t.sent, ['ExponentPushToken[good]', 'ExponentPushToken[dead]', 'apns:good0123456789abcdef0123456789abcdef']);
   assertEquals(t.cleared, ['m2']);
   assertEquals(t.broadcasts[0].event, 'notification');
   assertEquals(t.broadcasts[0].payload.body, '1시간 59분 뒤 마감이에요');
@@ -331,12 +331,12 @@ Deno.test('send-reminders: idempotent across repeated runs; nothing due is a no-
 Deno.test('send-reminders: releases for retry only when no channel accepted it and failure was transient', async () => {
   const t = reminderDeps([due('n1')], {
     broadcast: () => Promise.resolve(false),
-    sendPush: (messages) => Promise.resolve(messages.map((message) => ({ message, ok: false, deviceNotRegistered: false, transient: true }))),
+    sendPush: (messages) => Promise.resolve(messages.map(() => ({ ok: false, deviceNotRegistered: false, transient: true }))),
   });
   assertEquals((await runReminders(t.deps, Date.now())).released, 1);
   assertEquals(t.released, ['n1']);
 
-  const ok = reminderDeps([due('n1')], { sendPush: (m) => Promise.resolve(m.map((message) => ({ message, ok: false, deviceNotRegistered: false, transient: true }))) });
+  const ok = reminderDeps([due('n1')], { sendPush: (m) => Promise.resolve(m.map(() => ({ ok: false, deviceNotRegistered: false, transient: true }))) });
   assertEquals((await runReminders(ok.deps, Date.now())).released, 0);   // broadcast delivered, so no duplicate retry
 });
 

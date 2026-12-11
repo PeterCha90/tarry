@@ -122,18 +122,18 @@ describe('chat', () => {
     expect(screen.queryByText(/할 일 만들기/)).toBeNull();
   });
 
-  it('shows the offline banner and marks queued messages, then clears when the PC returns', async () => {
+  it('shows the offline banner with the queued count and no per-message waiting label, then clears when the PC returns', async () => {
     const { controls } = await renderScreen(<ChatTab />, { coreOnline: false });
     expect(screen.getByText(/PC가 오프라인이에요/)).toBeTruthy();
     // the header no longer repeats the PC status; the banner carries it
     expect(screen.queryByTestId('core-status-text')).toBeNull();
     await fireEvent.changeText(screen.getByTestId('composer-input'), '나중에 처리해 줘');
     await fireEvent.press(screen.getByTestId('send-button'));
-    expect(await screen.findByTestId('queued-indicator')).toBeTruthy();
-    expect(screen.getByText(/대기 중 1건/)).toBeTruthy();
+    expect(await screen.findByText(/대기 중 1건/)).toBeTruthy();
+    expect(screen.queryByTestId('queued-indicator')).toBeNull();
+    expect(screen.queryByText(/PC를 기다리는 중/)).toBeNull();
     await act(async () => controls.setCoreOnline(true));
-    await waitFor(() => expect(screen.queryByTestId('queued-indicator')).toBeNull());
-    expect(screen.queryByText(/PC가 오프라인이에요/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/PC가 오프라인이에요/)).toBeNull());
   });
 
   it('has no engine picker on the chat screen', async () => {

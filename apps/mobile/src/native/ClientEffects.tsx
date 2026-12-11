@@ -15,7 +15,7 @@ import { registerForPush } from './push';
 /**
  * Background duties of the real (non-mock) data layer, mounted once under the toast provider:
  *  - app foreground/background -> query focus + token auto refresh
- *  - Expo push token -> `devices.push_token` once this phone is paired
+ *  - this phone's push token (`apns:` / `fcm:`) -> `devices.push_token` once this phone is paired
  *  - a sign of life every 30 s while the app is in front, so the PC's device list can show this phone as online
  *  - incoming file transfers -> download, store in app documents, ACK, offer the share sheet
  */

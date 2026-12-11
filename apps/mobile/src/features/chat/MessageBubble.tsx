@@ -303,14 +303,6 @@ export const MessageBubble = memo(function MessageBubble({
         ) : null}
         {message.surfaceIds.length > 0 ? <SurfaceSlot surfaceIds={message.surfaceIds} store={message.surfaces ?? null} fallbackText={message.content} /> : null}
         <View style={styles.meta}>
-          {mine && message.delivery === 'queued' ? (
-            <View testID="queued-indicator" style={styles.metaItem}>
-              <Icon name="time-outline" size={12} color={t.tones.warning.solid} />
-              <AppText variant="caption" style={{ color: t.tones.warning.fg }}>
-                {tr('chat.waitingPc')}
-              </AppText>
-            </View>
-          ) : null}
           {failed ? (
             <View style={styles.metaItem}>
               <Icon name="alert-circle" size={12} color={t.tones.danger.solid} />

@@ -1,7 +1,7 @@
 import { requireServiceRole } from '../_shared/auth.ts';
 import type { Broadcaster } from '../_shared/broadcast.ts';
 import { buildReminderMessage, type DueNotification } from '../_shared/reminder-text.ts';
-import { type ExpoMessage, type ExpoResult, isExpoPushToken } from '../_shared/expo.ts';
+import { isPushToken, type PushMessage, type PushResult } from '../_shared/push.ts';
 import { json, requireMethod, withErrors } from '../_shared/http.ts';
 
 export interface MobileDevice {
@@ -20,7 +20,8 @@ export interface SendRemindersDeps {
   mobileDevices: (userIds: string[]) => Promise<MobileDevice[]>;
   clearPushToken: (deviceId: string) => Promise<void>;
   broadcast: Broadcaster;
-  sendPush: (messages: ExpoMessage[]) => Promise<ExpoResult[]>;
+  /** one result per message, in order; never rejects (see makePushSender) */
+  sendPush: (messages: PushMessage[]) => Promise<PushResult[]>;
   now?: () => number;
 }
 
@@ -38,7 +39,8 @@ export interface SendSummary {
  * Idempotency: `claim` stamps sent_at inside the database transaction (FOR UPDATE SKIP LOCKED), so overlapping or
  * repeated invocations never deliver the same notification twice. Skipped (NOTI-9) and stale rows are never claimed.
  * Delivery: PC (and any open client) gets the realtime broadcast event `notification` on `user:{uid}`;
- * mobile devices get an Expo push. A notification no channel accepted is released and retried on the next run
+ * phones get a push from Apple or Firebase (older builds: Expo), chosen by the shape of their token.
+ * A notification no channel accepted is released and retried on the next run
  * while it is still inside the lateness window.
  */
 export function createHandler(deps: SendRemindersDeps) {
@@ -57,12 +59,12 @@ export async function run(deps: SendRemindersDeps, now: number): Promise<SendSum
   const devices = await deps.mobileDevices([...new Set(due.map((n) => n.user_id))]);
   const devicesByUser = new Map<string, MobileDevice[]>();
   for (const d of devices) {
-    if (!isExpoPushToken(d.push_token)) continue;
+    if (!isPushToken(d.push_token)) continue;
     devicesByUser.set(d.user_id, [...(devicesByUser.get(d.user_id) ?? []), d]);
   }
 
   // realtime first (PC + open apps), collecting push messages as we go
-  const pushMessages: { n: DueNotification; device: MobileDevice; message: ExpoMessage }[] = [];
+  const pushMessages: { n: DueNotification; device: MobileDevice; message: PushMessage }[] = [];
   const delivered = new Set<string>();
   const hadTransientFailure = new Set<string>();
 
@@ -91,9 +93,8 @@ export async function run(deps: SendRemindersDeps, now: number): Promise<SendSum
           to: device.push_token!,
           title: text.title,
           body: text.body,
-          sound: 'default',
-          priority: 'high',
           data: { notification_id: n.id, target_type: n.target_type, target_id: n.target_id },
+          collapseId: n.id,
         },
       });
     }
