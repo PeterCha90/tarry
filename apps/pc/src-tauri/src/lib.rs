@@ -50,10 +50,14 @@ pub fn run() {
             // macOS shows nothing from an app that was never allowed to notify, and does not ask by itself:
             // ask once, at the first start, so the first reminder is not the one that gets lost. Off the main
             // thread (the answer arrives when the user picks one). A dev binary has no bundle and is skipped.
+            // Once the user (or macOS) has said no, this never asks again: the logged state is how to tell
+            // "denied in System Settings > Notifications" apart from a reminder that was never sent.
             #[cfg(target_os = "macos")]
             if !tauri::is_dev() {
                 std::thread::spawn(|| {
-                    let _ = notify_rust::request_auth_blocking();
+                    let granted = notify_rust::request_auth_blocking();
+                    let settings = notify_rust::get_notification_settings_blocking();
+                    eprintln!("[notify] permission: {granted:?}, settings: {settings:?}");
                 });
             }
             if std::env::args().any(|a| a == "--minimized") {
