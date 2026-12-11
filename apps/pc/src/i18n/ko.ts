@@ -698,6 +698,10 @@ export const ko = {
     },
     notify: {
       desc: '마감이나 일정 앞에 이 시간만큼 먼저 알려드려요',
+      test: '테스트 알림 보내기',
+      testBody: '이 컴퓨터에서 Tarry 알림이 잘 보여요.',
+      testHint: '아무것도 안 뜨면 시스템 설정 > 알림에서 Tarry를 허용해 주세요.',
+      testTitle: 'Tarry 알림',
       title: '알림 기본값',
     },
     plan: {
