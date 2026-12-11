@@ -169,7 +169,7 @@ export function createServices(deps: ServicesDeps): Services {
       if (inFlight.has(t.id)) continue;
       inFlight.add(t.id);
       try {
-        const file = await relay.fetchFile(t.id);
+        const file = await relay.fetchFile(t.id, { size: t.size, ...(t.file_name ? { name: t.file_name } : {}) });
         const name = t.file_name ?? file.fileName ?? `tarry-${t.id.slice(0, 8)}`;
         await native.saveDownload(name, file.bytes); // FILE-2: store locally first ...
         await native.saveAttachment(t.id, name, file.bytes); // ... also where the agent and the chat read it from ...

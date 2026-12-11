@@ -260,7 +260,8 @@ pub fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 
 /// FILE-2: store an incoming file in `~/Downloads/Tarry`. Raw request body = file bytes,
 /// header `x-file-name` = URI-encoded name. Returns the saved path.
-#[tauri::command]
+// async: a large file must not be read or written on the main thread, which would hold the window still
+#[tauri::command(async)]
 pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
     use tauri::Manager;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -364,7 +365,8 @@ fn attachments_root(app: &AppHandle) -> Result<std::path::PathBuf> {
 
 /// Keep a chat attachment on this PC. Raw request body = file bytes, headers `x-transfer-id` and
 /// `x-file-name` (URI-encoded). Returns the saved path.
-#[tauri::command]
+// async: a large file must not be read or written on the main thread, which would hold the window still
+#[tauri::command(async)]
 pub fn attachment_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(TarryError::Invalid("expected a raw body".into()));
@@ -383,7 +385,8 @@ pub fn attachment_name(app: AppHandle, transfer_id: String) -> Result<Option<Str
 }
 
 /// Bytes of the kept copy (raw response body).
-#[tauri::command]
+// async: a large file must not be read or written on the main thread, which would hold the window still
+#[tauri::command(async)]
 pub fn attachment_read(app: AppHandle, transfer_id: String) -> Result<tauri::ipc::Response> {
     let path = stored_attachment(&attachments_root(&app)?, &transfer_id)
         .ok_or_else(|| TarryError::Invalid("no local copy of this file".into()))?;

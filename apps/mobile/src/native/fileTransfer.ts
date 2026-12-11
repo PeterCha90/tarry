@@ -4,6 +4,7 @@ import * as Sharing from 'expo-sharing';
 import type { RelayClient as ClientRelay, RelayUploadInput } from '@tarry/client';
 import { RelayClient, decryptBytes, encryptBytes, generateKey, keyFromBase64Url, keyToBase64Url } from '@tarry/relay/client';
 import type { FileTransfer } from '@tarry/shared';
+import { receiving } from './receiving';
 import { createReactNativeCryptoProvider } from './rnCrypto';
 import { t } from '@/i18n';
 
@@ -156,21 +157,29 @@ export function writeReceivedFile(transferId: string, name: string, bytes: Uint8
  * acknowledges it, so the relay never deletes a file this device failed to save.
  */
 export async function receiveTransfer(raw: RelayClient, transfer: FileTransfer, getFileKey: FileKeyProvider): Promise<ReceivedFile> {
-  const { data, fileName } = await raw.downloadFile(transfer.id);
-  let plain = data; // a sender without client-side encryption (FILE-6 is a recommendation)
-  if (isEncrypted(data)) {
-    // not being able to fetch the key (offline) is a failure to retry, not a file that cannot be opened
-    const key = await getFileKey();
-    try {
-      plain = await decryptBytes(key, data, { provider });
-    } catch {
-      throw new Error('undecryptable');
+  // shown by `ReceivingBanner` for as long as this runs: nothing here stops the user from using the app
+  receiving.start(transfer.id, transfer.file_name ?? '', transfer.size);
+  try {
+    const { data, fileName } = await raw.downloadFile(transfer.id, {
+      onProgress: ({ loaded, total }) => receiving.progress(transfer.id, loaded, total),
+    });
+    let plain = data; // a sender without client-side encryption (FILE-6 is a recommendation)
+    if (isEncrypted(data)) {
+      // not being able to fetch the key (offline) is a failure to retry, not a file that cannot be opened
+      const key = await getFileKey();
+      try {
+        plain = await decryptBytes(key, data, { provider });
+      } catch {
+        throw new Error('undecryptable');
+      }
     }
+    const name = safeFileName(fileName ?? transfer.file_name, `file-${transfer.id.slice(0, 8)}`);
+    const file = writeReceivedFile(transfer.id, name, plain);
+    await raw.ackFile(transfer.id);
+    return { transferId: transfer.id, name, uri: file.uri, size: plain.length };
+  } finally {
+    receiving.end(transfer.id);
   }
-  const name = safeFileName(fileName ?? transfer.file_name, `file-${transfer.id.slice(0, 8)}`);
-  const file = writeReceivedFile(transfer.id, name, plain);
-  await raw.ackFile(transfer.id);
-  return { transferId: transfer.id, name, uri: file.uri, size: plain.length };
 }
 
 /** Share sheet for a received file. */
