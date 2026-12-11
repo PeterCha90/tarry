@@ -38,6 +38,10 @@ export const en: Messages = {
   bookmark: {
     addLink: 'Add link',
     addPlaceholder: 'Paste a link and press Enter',
+    addSubmit: 'Save link',
+    copyLink: 'Copy link',
+    linkCopied: 'Link copied',
+    copyFailed: 'Could not copy',
     categoriesLabel: 'Bookmark categories',
     categoriesTitle: 'Bookmark categories',
     categoryDeleteHint: 'If you delete a category, its bookmarks become \'Uncategorized\'.',

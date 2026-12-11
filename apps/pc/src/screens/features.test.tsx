@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultDueDate, defaultDueTime } from '../lib/format';
+import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
 
 describe('chat', () => {
@@ -414,6 +415,37 @@ describe('bookmark', () => {
     await user.type(await screen.findByLabelText('링크 추가'), 'example.org/post{Enter}');
     await waitFor(() => expect(client.bookmarks.getSnapshot().bookmarks[0]?.url).toBe('https://example.org/post'));
     expect(await screen.findByText('북마크에 저장했어요')).toBeInTheDocument();
+  });
+
+  it('the link field has a save button that wakes up once something is typed', async () => {
+    const { user, client } = renderApp({ route: '/bookmark' });
+    const save = await screen.findByRole('button', { name: '링크 저장' });
+    expect(save).toBeDisabled();
+    await user.type(screen.getByLabelText('링크 추가'), 'example.org/button');
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(client.bookmarks.getSnapshot().bookmarks[0]?.url).toBe('https://example.org/button'));
+  });
+
+  it('a card opens its link in the system browser, from the picture and from the title', async () => {
+    const opened: string[] = [];
+    const native = { ...createBrowserNative(), openExternal: async (url: string) => void opened.push(url) };
+    const { user, client } = renderApp({ route: '/bookmark', native });
+    const title = await screen.findByText('React 블로그');
+    const url = client.bookmarks.getSnapshot().bookmarks.find((b) => b.title === 'React 블로그')!.url;
+    await user.click(title);
+    await user.click(screen.getByRole('link', { name: 'React 블로그 열기' }));
+    expect(opened).toEqual([url, url]);
+  });
+
+  it('copies just the link of a card', async () => {
+    const { user, client } = renderApp({ route: '/bookmark' });
+    await screen.findByText('React 블로그');
+    const first = client.bookmarks.getSnapshot().bookmarks.find((b) => b.title === (screen.getAllByRole('heading', { level: 3 })[0]!.textContent ?? ''))!;
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await user.click(screen.getAllByRole('button', { name: '링크 복사' })[0]!);
+    expect(writeText).toHaveBeenCalledWith(first.url);
+    expect(await screen.findByText('링크를 복사했어요')).toBeInTheDocument();
   });
 
   it('merges categories', async () => {
