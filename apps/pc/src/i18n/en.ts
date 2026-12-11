@@ -699,6 +699,10 @@ export const en: Messages = {
     },
     notify: {
       desc: 'You will be reminded this long before a due date or event',
+      test: 'Send a test notification',
+      testBody: 'Tarry notifications show on this computer.',
+      testHint: 'If nothing shows, allow Tarry in System Settings > Notifications.',
+      testTitle: 'Tarry notification',
       title: 'Default reminders',
     },
     plan: {

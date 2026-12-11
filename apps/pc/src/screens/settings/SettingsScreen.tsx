@@ -8,6 +8,7 @@ import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
 import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings, useSubscription } from '../../data/hooks';
+import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { useAppLanguage } from '../../i18n/LanguageProvider';
 import { defaultAgentName, type Lang } from '../../i18n';
@@ -210,8 +211,21 @@ function ProfileSection() {
 }
 
 function ReminderDefaults() {
+  const { t } = useTranslation();
   const rem = useReminders();
-  return <RemindersEditor offsets={rem.defaults.offsets_min} onChange={(o) => void rem.setDefaults(o)} />;
+  const native = useNative();
+  return (
+    <div className="stack">
+      <RemindersEditor offsets={rem.defaults.offsets_min} onChange={(o) => void rem.setDefaults(o)} />
+      {/* the one way to see that this computer is allowed to show Tarry's notifications at all */}
+      <div className="row">
+        <Button variant="secondary" icon="bell" onClick={() => void native.notify(t('settings.notify.testTitle'), t('settings.notify.testBody')).catch(() => undefined)}>
+          {t('settings.notify.test')}
+        </Button>
+        <span className="muted small">{t('settings.notify.testHint')}</span>
+      </div>
+    </div>
+  );
 }
 
 function ApiKeys() {
