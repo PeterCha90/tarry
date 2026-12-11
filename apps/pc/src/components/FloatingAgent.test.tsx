@@ -1,5 +1,5 @@
-import { act as flush, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOG_ID } from '../assets/dogs';
 import type { AgentActivity } from '../lib/agentActivity';
 import { FloatingAgent } from './FloatingAgent';
@@ -51,33 +51,14 @@ describe('FloatingAgent', () => {
     expect(screen.getByRole('status')).toHaveTextContent('생각 중이에요');
   });
 
-  describe('following the pointer', () => {
-    afterEach(() => vi.useRealTimers());
+  it('where the turned face cannot be drawn (no WebGL here) the still picture stays in view', () => {
+    const { container } = render(<FloatingAgent name="초코" presetId={DEFAULT_DOG_ID} />);
+    expect(container.querySelector('canvas.fa-warp')).toHaveAttribute('hidden');
+    expect(container.querySelector('.fa-photo img')).toBeInTheDocument();
+  });
 
-    /** Moves the pointer far to the right of the face and lets the animation settle. */
-    const lookRight = async () => {
-      await flush(async () => {
-        window.dispatchEvent(new MouseEvent('pointermove', { clientX: 900, clientY: 0 }));
-        await vi.advanceTimersByTimeAsync(3000);
-      });
-    };
-    const face = (container: HTMLElement) => container.querySelector<HTMLElement>('.fa-photo')!;
-    const turn = (el: HTMLElement) => Number(/rotateY\((-?[\d.]+)deg\)/.exec(el.style.transform)?.[1] ?? 0);
-
-    it('the face turns a little toward the pointer as well as the pupils', async () => {
-      vi.useFakeTimers();
-      const { container } = render(<FloatingAgent name="초코" presetId={DEFAULT_DOG_ID} />);
-      await lookRight();
-      expect(container.querySelector<HTMLElement>('.fa-pupil')!.style.transform).toMatch(/translate3d\((?!0\.00px)/);
-      expect(turn(face(container))).toBeGreaterThan(0);
-      expect(turn(face(container))).toBeLessThanOrEqual(6);
-    });
-
-    it('the face looks straight ahead while Tarry is working', async () => {
-      vi.useFakeTimers();
-      const { container } = render(<FloatingAgent name="초코" presetId={DEFAULT_DOG_ID} activity={act('search')} />);
-      await lookRight();
-      expect(turn(face(container))).toBe(0);
-    });
+  it('a photo avatar has no face to turn', () => {
+    const { container } = render(<FloatingAgent name="초코" imageUrl="https://example.com/a.png" />);
+    expect(container.querySelector('canvas.fa-warp')).toBeNull();
   });
 });
