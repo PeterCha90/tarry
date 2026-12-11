@@ -37,6 +37,10 @@ export const ko = {
   bookmark: {
     addLink: '링크 추가',
     addPlaceholder: '링크를 붙여 넣고 Enter',
+    addSubmit: '링크 저장',
+    copyLink: '링크 복사',
+    linkCopied: '링크를 복사했어요',
+    copyFailed: '복사하지 못했어요',
     categoriesLabel: '북마크 카테고리',
     categoriesTitle: '북마크 카테고리',
     categoryDeleteHint: '카테고리를 지우면 그 안의 북마크는 \'미분류\'가 돼요.',

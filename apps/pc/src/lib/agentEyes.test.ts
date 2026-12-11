@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DOG_PRESET_META } from '@tarry/shared';
-import { blinkScale, easeToward, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward, FACE_MAX_SHIFT, faceGeometry, faceWeight, lookDirection } from './agentEyes';
+import { blinkScale, easeToward, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward } from './agentEyes';
 
 describe('pupilBox', () => {
   it('centres a pupil on the eye fractions', () => {
@@ -85,52 +85,3 @@ describe('tiltToward', () => {
     expect(t.ty).toBeCloseTo(-4);
   });
 });
-
-describe('turning the face', () => {
-  const eyes = DOG_PRESET_META[0]!.eyes!;
-  const g = faceGeometry(eyes);
-
-  it('pushes the middle of the face and leaves the ears, the body and the background alone', () => {
-    expect(faceWeight(g.cx, g.cy, g)).toBeCloseTo(1, 5);
-    // both eyes ride along, by the same amount
-    const [l, r] = eyes;
-    expect(faceWeight(l.cx, l.cy, g)).toBeGreaterThan(0.5);
-    expect(faceWeight(l.cx, l.cy, g)).toBeCloseTo(faceWeight(r.cx, r.cy, g), 1);
-    // corners, the top edge (ears), the scarf and chest under the chin
-    for (const [x, y] of [[0.02, 0.02], [0.98, 0.02], [0.5, 0.03], [0.5, 0.72], [0.5, 0.95], [0.05, 0.5], [0.95, 0.5]] as const) {
-      expect(faceWeight(x, y, g)).toBe(0);
-    }
-  });
-
-  it('fades out smoothly: no step anywhere a seam could show', () => {
-    let worst = 0;
-    for (let y = 0; y <= 1; y += 0.01) {
-      for (let x = 0; x < 1; x += 0.01) worst = Math.max(worst, Math.abs(faceWeight(x + 0.01, y, g) - faceWeight(x, y, g)), Math.abs(faceWeight(x, y + 0.01, g) - faceWeight(x, y, g)));
-    }
-    // neighbouring points 1% of the picture apart never differ by more than a tenth of the full push
-    expect(worst).toBeLessThan(0.1);
-    // and the push never folds the picture over itself: it changes more slowly than the position does
-    expect(worst * FACE_MAX_SHIFT).toBeLessThan(0.01);
-  });
-
-  it('every preset keeps its face inside the picture', () => {
-    for (const meta of DOG_PRESET_META) {
-      if (!meta.eyes) continue;
-      const f = faceGeometry(meta.eyes);
-      expect(f.cx - f.r).toBeGreaterThan(0);
-      expect(f.cx + f.r).toBeLessThan(1);
-      expect(f.cy - f.r).toBeGreaterThan(0);
-      expect(f.neck).toBeLessThan(0.75);
-    }
-  });
-
-  it('looks straight ahead without a pointer and never turns further than a full turn', () => {
-    const c = { x: 100, y: 100 };
-    expect(lookDirection(c, null)).toEqual({ x: 0, y: 0 });
-    expect(lookDirection(c, { x: 260, y: 100 })).toEqual({ x: 0.5, y: 0 });
-    const far = lookDirection(c, { x: 5000, y: 5000 });
-    expect(Math.hypot(far.x, far.y)).toBeCloseTo(1, 5);
-    expect(far.x).toBeCloseTo(far.y, 5);
-  });
-});
-
