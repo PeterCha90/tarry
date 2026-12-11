@@ -96,6 +96,19 @@ export function fromLocalInput(v: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+/** The time given to a due date picked without one: the next full hour, capped at 23:00 so it stays on that day. */
+export function defaultDueTime(now: Date = new Date()): string {
+  return `${pad2(Math.min(now.getHours() + 1, 23))}:00`;
+}
+
+/** The date given to a due time (`HH:mm`) picked without one: today, or tomorrow when that time has already passed. */
+export function defaultDueDate(time: string, now: Date = new Date()): string {
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+  const d = today.getTime() > now.getTime() ? today : addDays(today, 1);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n}B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)}KB`;
