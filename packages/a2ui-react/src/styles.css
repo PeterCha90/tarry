@@ -126,13 +126,14 @@
 .a2-markdown ul { list-style: disc; } .a2-markdown ol { list-style: decimal; }
 .a2-markdown a, .a2-link { color: var(--a2-primary); text-decoration: underline; text-underline-offset: 2px; }
 .a2-markdown code { font-family: var(--a2-font-mono); font-size: 0.92em; background: var(--a2-surface-sunken); padding: 1px 5px; border-radius: 4px; }
-.a2-markdown pre { background: var(--a2-surface-sunken); padding: 10px 12px; border-radius: var(--a2-radius-md); overflow: auto; }
+/* Code wraps inside its box (long lines break anywhere) so the box never needs a scrollbar of its own. */
+.a2-markdown pre { background: var(--a2-surface-sunken); padding: 10px 12px; border-radius: var(--a2-radius-md); overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .a2-markdown pre code { background: none; padding: 0; }
 .a2-markdown blockquote { border-inline-start: 3px solid var(--a2-border-strong); padding-inline-start: 12px; color: var(--a2-text-muted); }
 .a2-code { font-family: var(--a2-font-mono); font-size: 0.92em; background: var(--a2-surface-sunken); padding: 1px 6px; border-radius: 4px; }
 .a2-codeblock { margin: 0; border: 1px solid var(--a2-border); border-radius: var(--a2-radius-md); overflow: hidden; background: var(--a2-surface-sunken); }
 .a2-codeblock-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--a2-border); }
-.a2-codeblock pre { margin: 0; padding: 10px 12px; overflow: auto; font-family: var(--a2-font-mono); font-size: var(--a2-fs-code); line-height: var(--a2-lh-code); }
+.a2-codeblock pre { margin: 0; padding: 10px 12px; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--a2-font-mono); font-size: var(--a2-fs-code); line-height: var(--a2-lh-code); }
 .a2-image { width: 100%; max-width: 480px; overflow: hidden; border-radius: var(--a2-radius-md); background: var(--a2-surface-sunken); }
 .a2-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .a2-chip {
@@ -286,7 +287,7 @@
 .a2-steps-list { margin: 0; padding-inline-start: 1.4em; list-style: decimal; display: flex; flex-direction: column; gap: 2px; }
 .a2-confirm { border: 1.5px solid; border-radius: var(--a2-radius-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .a2-diff pre { padding: 0; }
-.a2-diff-line { display: block; padding: 0 12px; white-space: pre; }
+.a2-diff-line { display: block; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .a2-diff-add { background: var(--a2-tone-success-bg); color: var(--a2-tone-success-fg); }
 .a2-diff-del { background: var(--a2-tone-danger-bg); color: var(--a2-tone-danger-fg); }
 .a2-diff-hunk { background: var(--a2-tone-info-bg); color: var(--a2-tone-info-fg); }

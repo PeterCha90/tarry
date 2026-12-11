@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import { Image as RNImage, Linking, ScrollView, Text, View, type TextStyle } from 'react-native';
+import { Image as RNImage, Linking, Text, View, type TextStyle } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { useDyn, useOpenUrl, useUiState } from '../context.js';
 import { hostOf, isHttps, useNow, useResolver } from '../hooks.js';
@@ -41,9 +41,7 @@ const useStyles = themedStyles((t) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.colors.border,
   },
-  // A scroll view grows and shrinks by default. Inside a chat bubble that hugs its content that stretched the bubble
-  // to the height of the whole message list, a blank box over the newer messages. The code sets its own height.
-  codeScroll: { flexGrow: 0, flexShrink: 0 },
+  // Code wraps inside its box: a long line breaks instead of scrolling sideways.
   codeText: { fontFamily: monoFont, fontSize: 13, lineHeight: 20, color: t.colors.text, padding: spacing.md },
   link: { color: t.colors.primary, textDecorationLine: 'underline' },
   quote: { borderLeftWidth: 3, borderLeftColor: t.colors.borderStrong, paddingLeft: spacing.md, gap: spacing.xs },
@@ -184,11 +182,9 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
     case 'code':
       return (
         <View style={s.codeBlock}>
-          <ScrollView horizontal nestedScrollEnabled style={s.codeScroll}>
-            <Text style={s.codeText} selectable>
-              {block.text}
-            </Text>
-          </ScrollView>
+          <Text style={s.codeText} selectable>
+            {block.text}
+          </Text>
         </View>
       );
     case 'list':
@@ -256,11 +252,9 @@ export const CodeBlock = memo(function CodeBlock({ c }: NodeProps<'CodeBlock'>) 
           {c.language ? <Text style={s.caption}>{c.language}</Text> : null}
         </View>
       ) : null}
-      <ScrollView horizontal nestedScrollEnabled style={s.codeScroll}>
-        <Text style={s.codeText} selectable>
-          {code == null ? '' : displayValue(code, lang)}
-        </Text>
-      </ScrollView>
+      <Text style={s.codeText} selectable>
+        {code == null ? '' : displayValue(code, lang)}
+      </Text>
     </View>
   );
 });
