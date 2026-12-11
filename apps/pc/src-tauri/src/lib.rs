@@ -111,11 +111,18 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tarry")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // Managed state is not dropped on exit, so child processes started with
             // std::process would outlive the app and hold ai-memory's data-dir lock.
-            if let tauri::RunEvent::Exit = event {
+            tauri::RunEvent::Exit => {
                 app.state::<ai_memory::MemoryManager>().shutdown();
             }
+            // Closing the window only hides it, and macOS sends this (not a second launch) when the Dock or
+            // Launchpad icon of a running app is clicked: without it the window could never come back.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => {
+                tray::show_main_window(app);
+            }
+            _ => {}
         });
 }
