@@ -40,6 +40,34 @@ describe('composer drag and drop', () => {
   });
 });
 
+describe('composer paste', () => {
+  const paste = (el: Element, files: File[], text: Record<string, string> = {}) =>
+    fireEvent.paste(el, {
+      clipboardData: { files, items: [], types: [...Object.keys(text), ...(files.length > 0 ? ['Files'] : [])], getData: (type: string) => text[type] ?? '' },
+    });
+
+  it('pasting a screen capture attaches it under a name of its own, with the same size limit', async () => {
+    renderApp({ route: '/chat' });
+    const box = await screen.findByLabelText('메시지 입력');
+    const big = new File(['x'], 'big.bin');
+    Object.defineProperty(big, 'size', { value: 101 * 1024 * 1024 });
+    // not cancelled = the box would take it as text; cancelled = the composer took the files
+    expect(paste(box, [new File(['png'], 'image.png', { type: 'image/png' }), big])).toBe(false);
+    expect(await screen.findByTitle(/^붙여넣은 이미지 \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}\.png$/)).toBeInTheDocument();
+    expect(await screen.findByText(/big\.bin은\(는\) 100MB를 넘어서/)).toBeInTheDocument();
+    expect(box).toHaveValue('');
+  });
+
+  it('pasting text is left to the box', async () => {
+    renderApp({ route: '/chat' });
+    const box = await screen.findByLabelText('메시지 입력');
+    expect(paste(box, [], { 'text/plain': '안녕' })).toBe(true);
+    // cells copied from a spreadsheet bring a picture of themselves: still text
+    expect(paste(box, [new File(['png'], 'image.png', { type: 'image/png' })], { 'text/plain': '1\t2', 'text/html': '<table></table>' })).toBe(true);
+    expect(document.querySelector('.composer-files')).toBeNull();
+  });
+});
+
 describe('composer early upload', () => {
   type Upload = (id: string, file: File, onProgress?: (sent: number, total: number) => void) => Promise<AttachmentRef>;
   const refOf = (file: File, n = 1): AttachmentRef => ({ id: `up-${n}`, name: file.name, size: file.size, mime: file.type || null });

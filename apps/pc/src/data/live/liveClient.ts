@@ -64,6 +64,7 @@ import {
   type SettingsStore,
 } from './platform';
 import { createAllowWritesSetter, createCatalogPort } from './localControls';
+import { createPresenceBeat } from './presence';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
@@ -531,6 +532,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       } catch (e) {
         const status = (e as { status?: number } | null)?.status;
         if (status === 404 || status === 410) throw new Error(tr('chat.fileGone'));
+        // any other answer of the relay carries its own English text: say it in the user's words instead
+        if (typeof status === 'number') throw new Error(tr('chat.downloadFailed'));
         throw e;
       }
     },
@@ -1152,8 +1155,13 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   let offBoot: (() => void) | null = null;
   if (autoStart) {
     void runtime.attach();
+    // a linked Mac that is not the Core has no runtime to say it is running, so the app says it itself
+    const presence = createPresenceBeat(() => sdk.devices.heartbeat());
     const react = () => {
       const a = authStore.getSnapshot();
+      const d = devicesStore.getSnapshot();
+      const mine = d.devices.find((x) => x.id === d.thisDeviceId);
+      presence.set(a.status === 'signedIn' && !!mine && !mine.is_core);
       if (a.status === 'signedIn' && deviceId.getSnapshot()) void services.start(a.user.id);
       if (a.status === 'signedOut') void services.stop();
       const c = coreStore.getSnapshot();
@@ -1170,7 +1178,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       }
     };
     const offs = [authStore.subscribe(react), deviceId.subscribe(react), devicesStore.subscribe(react), runtime.subscribe(react)];
-    offBoot = () => offs.forEach((o) => o());
+    offBoot = () => {
+      offs.forEach((o) => o());
+      presence.set(false);
+    };
     react();
   }
 

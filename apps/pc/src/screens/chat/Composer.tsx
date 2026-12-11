@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { errMessage, IconButton, useToast } from '../../components/ui';
@@ -10,6 +10,7 @@ import { formatBytes } from '../../lib/format';
 import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
 import { SlashMenu, slashOptionId } from './SlashMenu';
 import { useFileDrop } from '../../lib/useFileDrop';
+import { pastedFiles } from '../../lib/pastedFiles';
 import { clearDraft, getDraft, setDraft } from './drafts';
 import { forgetUpload, startUpload, subscribeUploads, uploadOf, uploadsVersion, type Uploader } from './uploads';
 
@@ -239,6 +240,14 @@ export function Composer({
     if (fileRef.current) fileRef.current.value = '';
   }
 
+  /** Cmd+V with a screen capture, a copied picture or a copied file attaches it; a text paste is left alone. */
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = pastedFiles(e.clipboardData, t('composer.pastedImage'));
+    if (pasted.length === 0) return;
+    e.preventDefault();
+    if (!disabled) addFiles(pasted);
+  }
+
   function removeFile(index: number) {
     const f = files[index];
     if (f) {
@@ -327,6 +336,7 @@ export function Composer({
             fitHeight(e.target);
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
         {streaming ? (
           <button type="button" className="send-btn send-stop" aria-label={t('composer.stop')} onClick={onCancel}><Icon name="x" size={18} /></button>

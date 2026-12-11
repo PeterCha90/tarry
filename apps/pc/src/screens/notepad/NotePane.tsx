@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NotepadEditor } from '@tarry/notepad-editor';
 import '@tarry/notepad-editor/styles.css';
@@ -23,6 +23,7 @@ export function NotePane({
   onText,
   onGone,
   onDeleted,
+  leading,
 }: {
   id: string;
   /** The text as it is now (also once at load), for the list row and the "is it empty" check. */
@@ -30,6 +31,8 @@ export function NotePane({
   /** The note no longer exists on the server (deleted on another device). */
   onGone: (id: string) => void;
   onDeleted: (id: string) => void;
+  /** Buttons at the start of the bar (the way back to a folded list). */
+  leading?: ReactNode;
 }) {
   const { t } = useTranslation();
   const notepad = useTarryClient().notepad;
@@ -178,7 +181,8 @@ export function NotePane({
 
   return (
     <div className="np-main">
-      <div className="np-bar">
+      <div className="np-bar" data-leading={leading ? '' : undefined}>
+        {leading && <div className="np-bar-lead">{leading}</div>}
         <div className="np-state" role="status" aria-live="polite">
           {status === 'saving' && <span className="muted small">{t('notepad.saving')}</span>}
           {status === 'saved' && <span className="muted small">{t('notepad.saved')}</span>}
