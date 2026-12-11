@@ -115,6 +115,8 @@ function createTransport(fetchImpl: typeof fetch): UploadTransport {
     if (Xhr && req.onProgress) {
       const onProgress = req.onProgress;
       return new Promise<UploadResponse>((resolve, reject) => {
+        // aborted before it started: an 'abort' listener added now would never fire
+        if (req.signal?.aborted) return reject(new RelayError(0, 'network', 'upload aborted'));
         const xhr = new Xhr();
         xhr.open('POST', req.url);
         for (const [k, v] of Object.entries(req.headers)) xhr.setRequestHeader(k, v);

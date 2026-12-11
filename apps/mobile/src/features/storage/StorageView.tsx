@@ -33,7 +33,7 @@ type Overlay =
   | { kind: 'memoMove'; item: MemoFile };
 
 type Row =
-  | { key: string; type: 'pending'; name: string; size: number | null }
+  | { key: string; type: 'pending'; id: number; name: string; size: number | null }
   | { key: string; type: 'memoFolder'; count: number }
   | { key: string; type: 'folder'; folder: StorageFolder; count: number }
   | { key: string; type: 'file'; file: StorageFile }
@@ -122,7 +122,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
       for (const item of memoFiles) out.push({ key: `m:${item.attachment.id}`, type: 'memoFile', item });
       return out;
     }
-    for (const p of pending) if (p.folderId === place) out.push({ key: `p:${p.id}`, type: 'pending', name: p.name, size: p.size });
+    for (const p of pending) if (p.folderId === place) out.push({ key: `p:${p.id}`, type: 'pending', id: p.id, name: p.name, size: p.size });
     if (place === null && memoFiles.length > 0) out.push({ key: MEMO_FILES_ID, type: 'memoFolder', count: memoFiles.length });
     for (const folder of childFolders(folders, place)) out.push({ key: folder.id, type: 'folder', folder, count: itemCount(folders, files, folder.id) });
     for (const file of filesIn(files, place)) out.push({ key: file.id, type: 'file', file });
@@ -198,12 +198,23 @@ export function StorageView({ conversationId, active = true }: { conversationId:
 
   // ---- adding -----------------------------------------------------------------------------------------------------
 
+  // one controller per upload in progress, so the "x" on a row stops just that upload
+  const uploads = useRef(new Map<number, AbortController>());
   const startUpload = async (file: OutgoingAttachment) => {
     const id = ++pendingSeq;
+    const controller = new AbortController();
+    uploads.current.set(id, controller);
     setPending((l) => [...l, { id, name: file.name, size: file.size, folderId: place }]);
-    const res = await storage.upload(file, place);
+    const res = await storage.upload(file, place, { signal: controller.signal });
+    uploads.current.delete(id);
     setPending((l) => l.filter((p) => p.id !== id));
+    // a cancel is not a failure: whatever the port answered, stay silent
+    if (controller.signal.aborted) return;
     settle(res);
+  };
+  const cancelUpload = (id: number) => {
+    uploads.current.get(id)?.abort();
+    setPending((l) => l.filter((p) => p.id !== id));
   };
 
   const pick = async (fn: typeof pickImage) => {
@@ -277,7 +288,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const renderRow = ({ item }: { item: Row }) => {
     switch (item.type) {
       case 'pending':
-        return <StorageRow icon="cloud-upload-outline" busy title={item.name} subtitle={tr('storage.uploading')} testID="storage-pending" />;
+        return <StorageRow icon="cloud-upload-outline" busy title={item.name} subtitle={tr('storage.uploading')} testID="storage-pending" cancelLabel={tr('storage.cancelUpload', { name: item.name })} onCancel={() => cancelUpload(item.id)} />;
       case 'memoFolder':
         return <StorageRow testID="storage-memo-folder" icon="pin" title={tr('storage.memoFiles')} subtitle={countLabel(item.count)} chevron onPress={() => setPlace(MEMO_FILES_ID)} />;
       case 'folder':

@@ -233,6 +233,7 @@ export const en: Messages = {
   composer: {
     attach: 'Attach files',
     attachments: 'Attachments',
+    cancelUpload: 'Cancel upload of {{name}}',
     dropHere: 'Drop files here to attach them',
     hint: 'Press Enter to send, Shift+Enter for a new line',
     input: 'Message',

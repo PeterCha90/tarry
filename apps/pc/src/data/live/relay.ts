@@ -94,7 +94,7 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
   return {
     fetchFile,
     deleteFile: (transferId) => http.deleteFile(transferId),
-    async upload({ data, fileName, mimeType, retain, onProgress }) {
+    async upload({ data, fileName, mimeType, retain, onProgress, signal }) {
       const plain =
         data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());
       const blob = await encryptBytes(await opts.getFileKey(), plain);
@@ -104,6 +104,7 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
         ...(retain ? { retain: true } : {}),
         // sent/total of the encrypted blob (a few bytes larger than the file)
         ...(onProgress ? { onProgress: ({ loaded, total }) => onProgress(loaded, total) } : {}),
+        ...(signal ? { signal } : {}),
       });
       return { id: info.id };
     },

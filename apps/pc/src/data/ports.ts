@@ -240,7 +240,7 @@ export interface ChatPort {
    * Uploads one file ahead of its message: the composer starts this the moment a file is attached, so sending
    * does not wait for it. The result goes into `SendInput.uploaded`.
    */
-  uploadAttachment(conversationId: string, file: File, onProgress?: (sent: number, total: number) => void): Promise<AttachmentRef>;
+  uploadAttachment(conversationId: string, file: File, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<AttachmentRef>;
   /** Takes back an uploaded file that was never sent (removed from the composer). Best effort, never rejects. */
   discardAttachment(a: AttachmentRef): Promise<void>;
   cancel(conversationId: string): Promise<void>;
@@ -351,7 +351,7 @@ export interface StoragePort extends Store<StorageState> {
    * Uploads one file to the relay (kept 72 h), keeps a copy on this device and files it under `folderId`
    * (null = top level). Rejects, leaving no entry behind, when the upload or the filing fails.
    */
-  upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void): Promise<StorageFile>;
+  upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void, signal?: AbortSignal): Promise<StorageFile>;
   /**
    * Files an upload that already exists (a 메모 attachment) under `folderId` without uploading again. Rejects when
    * that transfer already has a storage entry.

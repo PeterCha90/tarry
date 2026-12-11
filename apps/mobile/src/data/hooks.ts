@@ -48,6 +48,7 @@ export function useChat(conversationId: string) {
     queueLength: status.queueLength,
     send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[]; replyToId?: string }) =>
       chat.send({ conversationId, text, ...extra }),
+    cancelSend: (pendingMessageId: string) => chat.cancelSend(pendingMessageId),
     deleteConversation: () => chat.deleteConversation(conversationId),
     editMessage: (id: string, text: string) => chat.editMessage(id, text),
     deleteMessage: (id: string) => chat.deleteMessage(id),

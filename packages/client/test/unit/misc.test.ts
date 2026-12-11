@@ -261,6 +261,16 @@ describe('files', () => {
     expect(r.upload).toHaveBeenCalledWith(expect.objectContaining({ onProgress }));
   });
 
+  it('send forwards an abort signal to the relay only when given', async () => {
+    const r = relay();
+    const api = createFilesApi(makeCtx(fakeSupabase(), { relay: r }));
+    const { signal } = new AbortController();
+    await api.send({ data: new Uint8Array(3), fileName: 'a.pdf', signal });
+    expect(r.upload).toHaveBeenLastCalledWith(expect.objectContaining({ signal }));
+    await api.send({ data: new Uint8Array(3), fileName: 'a.pdf' });
+    expect(r.upload.mock.calls.at(-1)?.[0]).not.toHaveProperty('signal');
+  });
+
   it('send without a relay reports relay_unavailable', async () => {
     const api = createFilesApi(makeCtx(fakeSupabase(), { relay: null }));
     await expect(api.send({ data: new Uint8Array(1), fileName: 'x' })).rejects.toMatchObject({ code: 'relay_unavailable' });

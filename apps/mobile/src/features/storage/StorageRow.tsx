@@ -19,6 +19,8 @@ export function StorageRow({
   onLongPress,
   menuLabel,
   onMenu,
+  cancelLabel,
+  onCancel,
 }: {
   testID?: string;
   icon: IconName;
@@ -33,11 +35,14 @@ export function StorageRow({
   onLongPress?: () => void;
   menuLabel?: string;
   onMenu?: () => void;
+  /** An upload in progress: the "x" at the trailing edge that stops it. */
+  cancelLabel?: string;
+  onCancel?: () => void;
 }) {
   const t = useTheme();
   return (
     <>
-      <View style={[styles.row, { paddingLeft: t.spacing.lg, paddingRight: onMenu ? t.spacing.xs : t.spacing.lg }]}>
+      <View style={[styles.row, { paddingLeft: t.spacing.lg, paddingRight: onMenu || onCancel ? t.spacing.xs : t.spacing.lg }]}>
         {/* The pressable only styles its inner view, so the row's remaining width is claimed out here. Without this
             the pressable shrank to the thumbnail and the name and the size line had no room at all. */}
         <View style={styles.grow}>
@@ -72,6 +77,7 @@ export function StorageRow({
         </PressableScale>
         </View>
         {onMenu ? <IconButton name="ellipsis-horizontal" label={menuLabel ?? ''} size={20} onPress={onMenu} testID={testID ? `${testID}-menu` : undefined} /> : null}
+        {onCancel ? <IconButton name="close" label={cancelLabel ?? ''} size={20} onPress={onCancel} testID={testID ? `${testID}-cancel` : undefined} /> : null}
       </View>
       <Separator />
     </>

@@ -85,6 +85,7 @@ export interface ClientPortsDeps {
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 const okVoid = (): Result => ({ ok: true, value: undefined });
 const fail = (error: string): Result<never> => ({ ok: false, error });
+const cancelled = (): Result<never> => ({ ok: false, error: '', cancelled: true });
 
 async function attempt<T>(fn: () => Promise<T>): Promise<Result<T>> {
   try {
@@ -140,6 +141,19 @@ export function attachmentFromTransfer(id: string, transfers: ReadonlyMap<string
 
 export function createClientPorts({ client, queryClient: qc, initialDeviceId, deleteRelayFile }: ClientPortsDeps): TarryPorts {
   const supabase = client.supabase;
+
+  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay's TTL removes what is left. */
+  const dropRelayFile = async (transferId: string): Promise<void> => {
+    if (!deleteRelayFile) return;
+    try {
+      await deleteRelayFile(transferId);
+    } catch {
+      // see above
+    }
+  };
+
+  // pending sends that can still be cancelled, by the id of their local bubble
+  const pendingSends = new Map<string, AbortController>();
 
   // ---- auth ------------------------------------------------------------------------------------------------
 
@@ -704,13 +718,21 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         }
         const dropPending = () =>
           localMessages.update((m) => ({ ...m, [conversationId]: (m[conversationId] ?? []).filter((x) => x.id !== pendingId) }));
+        const controller = new AbortController();
+        const { signal } = controller;
+        if (files.length > 0) pendingSends.set(pendingId, controller);
+        const transferIds: string[] = [];
         try {
-          const transferIds: string[] = [];
           for (const a of files) {
+            if (signal.aborted) break;
             const bytes = await readLocalFile(a.uri);
-            const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}), ...(isNotes(conversationId) ? { retain: true } : {}) });
+            if (signal.aborted) break;
+            const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}), ...(isNotes(conversationId) ? { retain: true } : {}), signal });
             transferIds.push(transferId);
           }
+          if (signal.aborted) throw new Error('aborted');
+          // from here the message is being created: too late to cancel
+          pendingSends.delete(pendingId);
           // 보관소: store the note only (no job, no engine); the agent never answers there
           const res = isNotes(conversationId)
             ? await client.chat.sendNote({
@@ -727,12 +749,31 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
               });
           if (files.length > 0) sentAttachments.set(res.message.id, localAtts.map((a) => ({ ...a, transfer: 'ready' as const })));
           await invalidateChat();
+          pendingSends.delete(pendingId);
           dropPending();
           return ok({ messageId: res.message.id });
         } catch (e) {
+          pendingSends.delete(pendingId);
           dropPending();
+          if (signal.aborted) {
+            // a cancel is not a failure: the files that already landed go, and the caller stays quiet
+            await Promise.all(transferIds.map(dropRelayFile));
+            return cancelled();
+          }
           return fail(describeError(e));
         }
+      },
+      cancelSend(pendingMessageId) {
+        const c = pendingSends.get(pendingMessageId);
+        if (!c) return;
+        pendingSends.delete(pendingMessageId);
+        c.abort();
+        // the bubble goes at once; `send` cleans up the relay when its upload call returns
+        localMessages.update((m) => {
+          const next: typeof m = {};
+          for (const [id, list] of Object.entries(m)) next[id] = list.filter((x) => x.id !== pendingMessageId);
+          return next;
+        });
       },
       search: (keyword) =>
         attempt(async () => {
@@ -1015,11 +1056,17 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await client.storage.deleteFolder(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
         }),
-      upload: (file, folderId) =>
+      upload: (file, folderId, opts) =>
         attempt(async () => {
+          const signal = opts?.signal;
           const bytes = await readLocalFile(file.uri);
           // retain: the relay keeps the blob for the full 72 hours even after another device has fetched it
-          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true });
+          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) });
+          // cancelled while the last bytes landed: nothing is filed and the relay copy goes
+          if (signal?.aborted) {
+            await dropRelayFile(transferId);
+            throw new Error('aborted');
+          }
           // the relay never sends a device its own upload back: keep a copy where openers and thumbnails look
           try {
             writeReceivedFile(transferId, file.name, bytes);
@@ -1027,6 +1074,17 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             // the upload itself worked; only opening it here after 72 hours is affected
           }
           const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
+          if (signal?.aborted) {
+            // cancelled while the row was being created: take it back out
+            try {
+              await client.storage.deleteFile(row.id);
+            } catch {
+              // best effort
+            }
+            await dropRelayFile(transferId);
+            await qc.invalidateQueries({ queryKey: qk.storage });
+            throw new Error('aborted');
+          }
           await qc.invalidateQueries({ queryKey: qk.storage });
           return row;
         }),

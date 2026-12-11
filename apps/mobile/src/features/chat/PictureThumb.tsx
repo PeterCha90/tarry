@@ -5,6 +5,7 @@ import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import type { ChatAttachment } from '@/data/ports';
 import { Icon } from '@/ui/primitives';
+import { CancelUploadButton } from './CancelUploadButton';
 import { ImageViewer } from './ImageViewer';
 
 export const THUMB_MAX_W = 220;
@@ -30,6 +31,7 @@ export function PictureThumb({
   bare,
   onLongPress,
   onBroken,
+  onCancelUpload,
 }: {
   a: ChatAttachment;
   /** Local file of the picture; null while it downloads. */
@@ -39,6 +41,8 @@ export function PictureThumb({
   onLongPress?: (() => void) | undefined;
   /** The picture could not be drawn: the parent falls back to the file chip. */
   onBroken: () => void;
+  /** Set while the picture is still uploading: shows the cancel button in its corner. */
+  onCancelUpload?: (() => void) | undefined;
 }) {
   const t = useTheme();
   const tr = useTr();
@@ -49,10 +53,13 @@ export function PictureThumb({
   const size = natural ? fitThumb(natural.width, natural.height, boxW, THUMB_MAX_H) : { width: boxW, height: Math.round(boxW * 0.75) };
   const radius = t.radius.md;
 
+  const cancel = onCancelUpload ? <CancelUploadButton name={a.name} onPress={onCancelUpload} color="#fff" style={styles.cancel} /> : null;
+
   if (!uri) {
     return (
       <View testID={`attachment-${a.id}-loading`} accessibilityLabel={tr('chat.imageLoading')} style={[styles.box, size, { borderRadius: radius, backgroundColor: t.colors.surfaceSunken, marginBottom: bare ? 0 : 6 }]}>
         <Icon name="image-outline" size={28} color={t.colors.textMuted} />
+        {cancel}
       </View>
     );
   }
@@ -83,6 +90,7 @@ export function PictureThumb({
           }}
           onError={onBroken}
         />
+        {cancel}
       </Pressable>
       {opened ? <ImageViewer visible={viewing} uri={uri} name={a.name} size={natural} onClose={() => setViewing(false)} /> : null}
     </>
@@ -91,4 +99,6 @@ export function PictureThumb({
 
 const styles = StyleSheet.create({
   box: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  // over the picture: a dark disc keeps the "x" readable on any image
+  cancel: { position: 'absolute', top: 6, right: 6, backgroundColor: 'rgba(0,0,0,0.55)' },
 });

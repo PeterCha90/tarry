@@ -30,6 +30,8 @@ interface Upload {
   size: number;
   sent: number;
   total: number;
+  /** Stops this upload. */
+  cancel: () => void;
 }
 
 const percentOf = (u: Upload): number => (u.total > 0 ? Math.min(100, Math.floor((u.sent / u.total) * 100)) : 0);
@@ -84,11 +86,13 @@ export function StorageView({
         continue;
       }
       const id = ++uploadId.current;
-      setUploads((cur) => [...cur, { id, name: f.name, size: f.size, sent: 0, total: f.size }]);
+      const abort = new AbortController();
+      setUploads((cur) => [...cur, { id, name: f.name, size: f.size, sent: 0, total: f.size, cancel: () => abort.abort() }]);
       try {
-        await store.upload(f, target, (p) => setUploads((cur) => cur.map((u) => (u.id === id ? { ...u, sent: p.sent, total: p.total } : u))));
+        await store.upload(f, target, (p) => setUploads((cur) => cur.map((u) => (u.id === id ? { ...u, sent: p.sent, total: p.total } : u))), abort.signal);
       } catch (e) {
-        toast.show(t('storage.uploadFailed', { name: f.name, error: errMessage(e) }), 'danger');
+        // a cancelled upload rejects too, but the user asked for that
+        if (!abort.signal.aborted) toast.show(t('storage.uploadFailed', { name: f.name, error: errMessage(e) }), 'danger');
       } finally {
         setUploads((cur) => cur.filter((u) => u.id !== id));
       }
@@ -214,6 +218,9 @@ export function StorageView({
                 <span className="upload-bar-fill" style={{ width: `${percentOf(u)}%` }} />
               </span>
               <span className="upload-pct small muted">{percentOf(u)}%</span>
+              <button type="button" className="chip-x" aria-label={t('composer.cancelUpload', { name: u.name })} onClick={u.cancel}>
+                <Icon name="x" size={12} />
+              </button>
             </li>
           ))}
         </ul>
