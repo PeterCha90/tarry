@@ -20,9 +20,11 @@ describe('composer height', () => {
     scrollHeight(56);
     const { user } = renderWithProviders(<Composer onSend={vi.fn()} />);
     expect(box().style.height).toBe('56px');
+    expect(box().style.overflowY).toBe('hidden');
     vi.restoreAllMocks();
     scrollHeight(400);
     await user.type(box(), 'a');
     expect(box().style.height).toBe('180px');
+    expect(box().style.overflowY).toBe('auto');
   });
 });

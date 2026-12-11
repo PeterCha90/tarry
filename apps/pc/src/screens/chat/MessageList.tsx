@@ -11,6 +11,7 @@ import { formatBytes, formatTime } from '../../lib/format';
 import { MarkdownInline, MarkdownText } from '@tarry/a2ui-react';
 import { useNative } from '../../data/provider';
 import { t as tr } from '../../i18n';
+import { fitTextarea } from '../../lib/fitTextarea';
 import { useTheme } from '../../theme/ThemeProvider';
 import { FilePreview } from '../storage/FilePreview';
 import { previewKind } from '../storage/previewKind';
@@ -44,8 +45,8 @@ function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; w
   const grow = () => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+    // the same limit as the stylesheet (max-height: 40vh)
+    fitTextarea(el, window.innerHeight * 0.4);
   };
   useLayoutEffect(grow, [text]);
   useEffect(() => {

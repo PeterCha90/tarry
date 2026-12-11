@@ -9,6 +9,7 @@ import { isThumbImage } from '../../lib/attachmentLocal';
 import { formatBytes } from '../../lib/format';
 import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
 import { SlashMenu, slashOptionId } from './SlashMenu';
+import { fitTextarea } from '../../lib/fitTextarea';
 import { useFileDrop } from '../../lib/useFileDrop';
 import { pastedFiles } from '../../lib/pastedFiles';
 import { clearDraft, getDraft, setDraft } from './drafts';
@@ -19,14 +20,9 @@ export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
 const percentOf = (p: { sent: number; total: number } | undefined): number => (p && p.total > 0 ? Math.min(100, Math.floor((p.sent / p.total) * 100)) : 0);
 
-/**
- * As tall as its text, up to 180px. A hidden box has nothing to measure (its scroll height reads 0): it keeps the
- * one-row default instead of being squashed to 0px, which is how it used to look once it was shown again.
- */
-function fitHeight(el: HTMLTextAreaElement): void {
-  el.style.height = 'auto';
-  if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
-}
+/** The box grows with its text up to this height, then scrolls. */
+const MAX_INPUT_HEIGHT = 180;
+const fitHeight = (el: HTMLTextAreaElement): void => fitTextarea(el, MAX_INPUT_HEIGHT);
 
 /** The picture itself, straight from the file: it shows before a single byte is uploaded. */
 function FileThumb({ file }: { file: File }) {

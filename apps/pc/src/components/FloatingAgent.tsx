@@ -7,7 +7,7 @@ import { AgentProp } from './AgentProps';
 interface Props {
   name: string;
   presetId?: string | null;
-  /** Uploaded photo: no eye positions, so the whole picture tilts toward the pointer instead. */
+  /** Uploaded photo: no eye positions, so only the whole picture leans toward the pointer. */
   imageUrl?: string | null;
   /** Displayed diameter in px */
   size?: number;
@@ -16,10 +16,14 @@ interface Props {
 }
 
 const EASE_MS = 90;
+/** How far the face leans toward the pointer (degrees, px) and how much slower than the pupils it gets there. */
+const HEAD_TURN = { deg: 6, px: 2.5, lag: 3 };
+const PHOTO_TILT = { deg: 7, px: 4, lag: 2 };
 
 /**
  * The agent's face, floating at the top centre of the chat pane. Pupils are drawn on top of the
- * eye-less portrait and follow the pointer (no React re-render per frame: the loop writes styles).
+ * eye-less portrait and follow the pointer, and the face turns a little after them (no React re-render
+ * per frame: the loop writes styles).
  */
 export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = null }: Props) {
   const dog = dogById(presetId) ?? dogById(DEFAULT_DOG_ID);
@@ -81,9 +85,13 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = 
           c.y = ny;
           el.style.transform = `translate3d(${nx.toFixed(2)}px, ${ny.toFixed(2)}px, 0) scaleY(${blink.toFixed(3)})`;
         });
-      } else if (photoRef.current) {
-        const t = reduce() ? tiltToward(rect, null) : tiltToward({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, target);
-        const tauTilt = tau ? tau * 2 : 0;
+      }
+      // The whole face leans toward the pointer. With drawn eyes it is a small turn that trails the pupils, the way a
+      // head follows a glance; an uploaded photo has no pupils to move, so it leans further.
+      if (photoRef.current) {
+        const lean = eyes ? HEAD_TURN : PHOTO_TILT;
+        const t = tiltToward({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, reduce() ? null : target, lean.deg, lean.px);
+        const tauTilt = tau * lean.lag;
         tilt.rotX = easeToward(tilt.rotX, t.rotX, dt, tauTilt);
         tilt.rotY = easeToward(tilt.rotY, t.rotY, dt, tauTilt);
         tilt.tx = easeToward(tilt.tx, t.tx, dt, tauTilt);
