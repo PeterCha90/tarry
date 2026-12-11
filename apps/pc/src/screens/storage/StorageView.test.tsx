@@ -241,7 +241,7 @@ describe('저장소 files', () => {
     const photos = client.storage.getSnapshot().folders.find((f) => f.name === '사진')!;
     const file = new File(['hello'], 'new.txt', { type: 'text/plain' });
     await user.upload(screen.getByTestId('storage-input'), file);
-    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, photos.id, expect.any(Function)));
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, photos.id, expect.any(Function), expect.any(AbortSignal)));
     expect(await screen.findByRole('button', { name: 'new.txt 열기' })).toBeInTheDocument();
   });
 
@@ -255,7 +255,7 @@ describe('저장소 files', () => {
     expect(await screen.findByTestId('drop-overlay')).toHaveTextContent('저장소에 올라가요');
     fireEvent.drop(pane, { dataTransfer: { types: ['Files'], files } });
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
-    expect(upload).toHaveBeenCalledWith(files[0], null, expect.any(Function));
+    expect(upload).toHaveBeenCalledWith(files[0], null, expect.any(Function), expect.any(AbortSignal));
     expect(await screen.findByRole('button', { name: 'b.txt 열기' })).toBeInTheDocument();
     expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument();
   });
@@ -278,6 +278,26 @@ describe('저장소 files', () => {
     await waitFor(() => expect(bar).toHaveAttribute('aria-valuenow', '50'));
     finish();
     await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
+  });
+
+  it('an upload in progress can be cancelled: it stops without an error and the next file still uploads', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const signals: AbortSignal[] = [];
+    client.storage.upload = (f, _folder, _onProgress, signal) =>
+      new Promise((resolve, reject) => {
+        signals.push(signal!);
+        // the first file hangs until it is cancelled, like the relay client; the second lands at once
+        if (f.name === 'big.bin') signal!.addEventListener('abort', () => reject(new Error('upload aborted')));
+        else resolve({ id: 'x' } as never);
+      });
+    const { user } = await openStorage({ client });
+    await user.upload(screen.getByTestId('storage-input'), [new File(['12345678'], 'big.bin'), new File(['1'], 'next.txt')]);
+    await screen.findByRole('progressbar', { name: 'big.bin 업로드 진행률' });
+    await user.click(screen.getByRole('button', { name: 'big.bin 업로드 취소' }));
+    expect(signals[0]!.aborted).toBe(true);
+    await waitFor(() => expect(signals).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
+    expect(screen.queryByText(/올리지 못했어요/)).not.toBeInTheDocument();
   });
 
   it('a failed upload shows an error and leaves no entry; an oversized file is refused before uploading', async () => {

@@ -43,7 +43,8 @@ export interface Store<T> {
   subscribe(listener: () => void): Unsubscribe;
 }
 
-export type Result<T = void> = { ok: true; value: T } | { ok: false; error: string };
+/** `cancelled` marks a failure the user asked for (an upload they stopped): the UI stays silent instead of showing `error`. */
+export type Result<T = void> = { ok: true; value: T } | { ok: false; error: string; cancelled?: true };
 
 // ---- auth ------------------------------------------------------------------
 
@@ -208,6 +209,12 @@ export interface ChatPort {
   ensureConversation(): Promise<Conversation>;
   /** Inserts the user message and the signed `agent_jobs` row. */
   send(input: SendMessageInput): Promise<Result<{ messageId: string }>>;
+  /**
+   * Stops a message that is still uploading its files (the `local:` id of its pending bubble). The bubble goes away, no
+   * message is created, files already on the relay are deleted (best effort) and the `send` call resolves with
+   * `{ ok: false, cancelled: true }`. Unknown ids are ignored.
+   */
+  cancelSend(pendingMessageId: string): void;
   deleteConversation(conversationId: string): Promise<Result>;
   /** Edit the text of one of the user's own messages (chat or 보관소). The agent is not asked again. */
   editMessage(id: string, text: string): Promise<Result>;
@@ -348,8 +355,11 @@ export interface StoragePort {
   renameFolder(id: string, name: string): Promise<Result>;
   /** Subfolders go too; files inside move to the top level. */
   deleteFolder(id: string): Promise<Result>;
-  /** Sends the file to the relay (kept 72 hours, like notes) and files it under `folderId` (null = top level). */
-  upload(file: OutgoingAttachment, folderId: string | null): Promise<Result<StorageFile>>;
+  /**
+   * Sends the file to the relay (kept 72 hours, like notes) and files it under `folderId` (null = top level).
+   * Aborting `opts.signal` stops it: nothing is filed, the relay copy is deleted (best effort) and the result is a failure.
+   */
+  upload(file: OutgoingAttachment, folderId: string | null, opts?: { signal?: AbortSignal }): Promise<Result<StorageFile>>;
   /**
    * Files an upload that is already on the relay (a memo attachment) under `folderId`, without sending it again.
    * Rejects a transfer that already has a storage entry.

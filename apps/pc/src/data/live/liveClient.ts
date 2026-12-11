@@ -442,17 +442,31 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return store;
   }
 
-  const attachmentIds = (files: readonly File[] | undefined, onProgress?: SendInput['onUploadProgress'], retain = false, keepLocal = false): Promise<string[]> =>
+  const attachmentIds = (
+    files: readonly File[] | undefined,
+    onProgress?: SendInput['onUploadProgress'],
+    retain = false,
+    keepLocal = false,
+    signal?: AbortSignal,
+  ): Promise<string[]> =>
     uploadAttachments(
       files,
-      (f, index) =>
-        sdk.files.send({
+      async (f, index) => {
+        const sent = await sdk.files.send({
           data: f,
           fileName: f.name,
           ...(f.type ? { mimeType: f.type } : {}),
           ...(retain ? { retain: true } : {}),
           ...(onProgress ? { onProgress: (sent: number, total: number) => onProgress({ index, sent, total }) } : {}),
-        }),
+          ...(signal ? { signal } : {}),
+        });
+        // cancelled just as the last bytes landed: the upload "succeeded", so take the blob back
+        if (signal?.aborted) {
+          await relay?.deleteFile(sent.transferId).catch(() => undefined);
+          throw new Error('upload cancelled');
+        }
+        return sent;
+      },
       keepLocal ? nativeRaw : null,
     );
 
@@ -512,10 +526,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       });
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
     },
-    async uploadAttachment(conversationId, file, onProgress) {
+    async uploadAttachment(conversationId, file, onProgress, signal) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
       // same rules as a send: 보관소 files stay on the relay, chat files are also kept on this PC for the agent
-      const [id] = await attachmentIds([file], onProgress ? (p) => onProgress(p.sent, p.total) : undefined, isNotes, !isNotes);
+      const [id] = await attachmentIds([file], onProgress ? (p) => onProgress(p.sent, p.total) : undefined, isNotes, !isNotes, signal);
       return { id: id!, name: file.name, size: file.size, mime: file.type || null };
     },
     async discardAttachment(a) {
@@ -769,11 +783,13 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await sdk.storage.deleteFolder(id);
       await invalidate(qk.storage);
     },
-    async upload(file, folderId, onProgress) {
+    async upload(file, folderId, onProgress, signal) {
       // kept on the relay for the full 72 h and on this PC for good, like a 보관소 file
-      const [transferId] = await attachmentIds([file], onProgress ? ({ sent, total }) => onProgress({ sent, total }) : undefined, true, true);
+      const [transferId] = await attachmentIds([file], onProgress ? ({ sent, total }) => onProgress({ sent, total }) : undefined, true, true, signal);
       if (!transferId) throw new Error(tr('common.genericError'));
       try {
+        // cancelled while the copy on this PC was being written: file nothing (the catch takes the blob back)
+        if (signal?.aborted) throw new Error('upload cancelled');
         const row = await sdk.storage.addFile({ transferId, fileName: file.name, mimeType: file.type || null, size: file.size, folderId });
         await invalidate(qk.storage);
         return row;

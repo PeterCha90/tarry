@@ -63,6 +63,7 @@ export interface MockControls {
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 const okVoid = (): Result => ({ ok: true, value: undefined });
 const fail = (error: string): Result<never> => ({ ok: false, error });
+const cancelled = (): Result<never> => ({ ok: false, error: '', cancelled: true });
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -96,6 +97,20 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const seed = opts.seed ?? true;
   const iso = (ms: number) => new Date(ms).toISOString();
   const wait = (ms = latency) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
+  /** Like `wait`, but ends early (resolving) when the signal aborts, so a cancel does not sit out the simulated upload. */
+  const waitAbortable = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      if (ms <= 0 || signal?.aborted) return resolve();
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      signal?.addEventListener('abort', done);
+    });
+  // chat sends that are still "uploading", by the id of their local bubble
+  const pendingSends = new Map<string, { conversationId: string; controller: AbortController }>();
 
   const userId = MOCK_USER_ID;
   let coreOnline = opts.coreOnline ?? true;
@@ -664,6 +679,27 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         if (!trimmed && !(attachments?.length)) return fail(t('errors.nothingToSend'));
         const toNotes = conversationsStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes';
         const queued = !coreOnline && !toNotes;
+        if (attachments?.length && latency > 0) {
+          // simulated upload: a local bubble like the real port's, until the time is up or the user cancels
+          const pendingId = `local:${uid()}`;
+          const controller = new AbortController();
+          pendingSends.set(pendingId, { conversationId, controller });
+          messagesOf(conversationId).update((l) => [
+            ...l,
+            mkMsg({
+              id: pendingId,
+              role: 'user',
+              content: trimmed,
+              delivery: 'sent',
+              ...(replyToId ? { replyToId } : {}),
+              attachments: attachments.map((a) => ({ id: `${pendingId}:${a.uri}`, name: a.name, mimeType: a.mimeType, size: a.size, kind: a.kind, uri: a.uri, transfer: 'uploading' as const })),
+            }),
+          ]);
+          await waitAbortable(latency * 6, controller.signal);
+          pendingSends.delete(pendingId);
+          messagesOf(conversationId).update((l) => l.filter((m) => m.id !== pendingId));
+          if (controller.signal.aborted) return cancelled();
+        }
         const message = mkMsg({
           role: 'user',
           content: trimmed,
@@ -692,6 +728,9 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           void runJob(job);
         }
         return ok({ messageId: message.id });
+      },
+      cancelSend(pendingMessageId) {
+        pendingSends.get(pendingMessageId)?.controller.abort();
       },
       async deleteConversation(id) {
         if (conversationsStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') return fail(t('errors.notesUndeletable'));
@@ -913,8 +952,10 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         }));
         return okVoid();
       },
-      async upload(file, folderId) {
-        await wait();
+      async upload(file, folderId, opts) {
+        // a stretch long enough to reach the cancel button on the simulator
+        await waitAbortable(latency * 6, opts?.signal);
+        if (opts?.signal?.aborted) return cancelled();
         const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: file.name, mime_type: file.mimeType, size: file.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
         storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         return ok(row);

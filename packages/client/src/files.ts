@@ -13,6 +13,8 @@ export interface SendFileInput {
   retain?: boolean;
   /** Optional upload progress `(sentBytes, totalBytes)`. */
   onProgress?: UploadProgressCallback;
+  /** Aborting it cancels the upload; `send` then rejects. The caller knows it was a cancel from its own signal. */
+  signal?: AbortSignal;
 }
 
 export interface FileReceipt {
@@ -69,6 +71,7 @@ export function createFilesApi(ctx: ClientContext): FilesApi {
         ...(input.retain ? { retain: true } : {}),
         ...(key?.deviceId ? { uploaderDeviceId: key.deviceId } : {}),
         ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
       };
       try {
         const { id } = await relay().upload(upload);

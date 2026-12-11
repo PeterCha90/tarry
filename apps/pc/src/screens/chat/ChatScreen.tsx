@@ -167,7 +167,7 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         dropTarget={paneRef}
         dropActive={!showStorage && !showNotepad}
         slashCatalog={isNotes ? undefined : core.agentCatalog}
-        onUpload={conversationId ? (file, onProgress) => client.chat.uploadAttachment(conversationId, file, onProgress) : undefined}
+        onUpload={conversationId ? (file, onProgress, signal) => client.chat.uploadAttachment(conversationId, file, onProgress, signal) : undefined}
         onDiscard={(a) => void client.chat.discardAttachment(a)}
         onSend={(text, files, onUploadProgress, uploaded) => send({ text, engine: isNotes ? null : core.engine, attachments: files, onUploadProgress, ...(uploaded?.length ? { uploaded } : {}) })}
       />

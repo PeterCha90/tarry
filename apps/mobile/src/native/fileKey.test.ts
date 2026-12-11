@@ -100,6 +100,36 @@ describe('account file key', () => {
     // sanity: the RN provider is the one in use on the phone
     expect(createReactNativeCryptoProvider().subtle).toBeDefined();
   });
+  it('hands the abort signal to the upload, and does not start one that was cancelled during encryption', async () => {
+    const key = generateKey();
+    const { auth } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });
+    const controller = new AbortController();
+    let seen: AbortSignal | null | undefined;
+    const fetchStub = (async (_url: string, init?: { signal?: AbortSignal | null }) => {
+      seen = init?.signal;
+      // the request is in flight when the user cancels; fetch rejects like the real one
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        controller.abort();
+      });
+    }) as unknown as typeof fetch;
+    const { relay } = createRelayFiles({ baseUrl: 'http://relay.test', getToken: async () => 'tok', getFileKey: createAccountFileKey(auth), fetch: fetchStub });
+    await expect(relay.upload({ data: new Uint8Array([1]), fileName: 'a.txt', signal: controller.signal })).rejects.toThrow();
+    expect(seen).toBeTruthy();
+    expect(seen?.aborted).toBe(true);
+
+    // already cancelled once the bytes are sealed: nothing goes out
+    const calls: unknown[] = [];
+    const quiet = (async (...a: unknown[]) => {
+      calls.push(a);
+      return new Response('{}', { status: 201 });
+    }) as unknown as typeof fetch;
+    const second = createRelayFiles({ baseUrl: 'http://relay.test', getToken: async () => 'tok', getFileKey: createAccountFileKey(auth), fetch: quiet });
+    const done = new AbortController();
+    done.abort();
+    await expect(second.relay.upload({ data: new Uint8Array([1]), fileName: 'b.txt', signal: done.signal })).rejects.toThrow('aborted');
+    expect(calls).toHaveLength(0);
+  });
   it('sends the retain header only for uploads that ask for it (보관소)', async () => {
     const key = generateKey();
     const { auth } = fakeAuth({ [FILE_KEY_FIELD]: keyToBase64Url(key) });

@@ -15,6 +15,7 @@ import { formatTime } from '@/lib/format';
 import { inlinePlainText, markdownPreview, MarkdownText } from '@tarry/a2ui-native';
 import { MarkdownPreview } from '@/ui/MarkdownPreview';
 import { SurfaceSlot } from './SurfaceSlot';
+import { CancelUploadButton } from './CancelUploadButton';
 import { PictureThumb } from './PictureThumb';
 import { canDeleteAttachment, canEditMessage, canReplyTo } from './MessageActions';
 
@@ -48,7 +49,7 @@ export function TypingDots() {
  * One file of a message. `bare` = a file-only note: drawn as its own card instead of inside the orange bubble.
  * Long press opens the delete menu (`onLongPress`) for the user's own files.
  */
-function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachment; mine: boolean; bare?: boolean; onLongPress?: () => void }) {
+function AttachmentView({ a, mine, bare = false, onLongPress, onCancelUpload }: { a: ChatAttachment; mine: boolean; bare?: boolean; onLongPress?: () => void; onCancelUpload?: (() => void) | undefined }) {
   const t = useTheme();
   const tr = useTr();
   const open = useOpenAttachment();
@@ -59,7 +60,7 @@ function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachm
   const preview = useImagePreview(a);
   const [broken, setBroken] = useState(false);
   if (preview.status !== 'none' && !broken) {
-    return <PictureThumb a={a} uri={preview.status === 'ready' ? preview.uri : null} maxWidth={maxWidth} bare={bare} onLongPress={onLongPress} onBroken={() => setBroken(true)} />;
+    return <PictureThumb a={a} uri={preview.status === 'ready' ? preview.uri : null} maxWidth={maxWidth} bare={bare} onLongPress={onLongPress} onBroken={() => setBroken(true)} onCancelUpload={onCancelUpload} />;
   }
   const onOrange = mine && !bare;
   const fg = onOrange ? t.colors.primaryText : t.colors.text;
@@ -104,6 +105,7 @@ function AttachmentView({ a, mine, bare = false, onLongPress }: { a: ChatAttachm
         </AppText>
       </View>
       {canOpen && !expired ? <Icon name="download-outline" size={16} color={muted} /> : null}
+      {onCancelUpload ? <CancelUploadButton name={a.name} onPress={onCancelUpload} color={muted} /> : null}
     </Pressable>
   );
 }
@@ -203,6 +205,7 @@ export const MessageBubble = memo(function MessageBubble({
   onAgentMenu,
   replyOriginal,
   onQuotePress,
+  onCancelUpload,
   highlighted = false,
 }: {
   message: ChatMessage;
@@ -216,6 +219,8 @@ export const MessageBubble = memo(function MessageBubble({
   /** For a user message that comments on another: that message, when it is loaded. */
   replyOriginal?: ChatMessage | undefined;
   onQuotePress?: (id: string) => void;
+  /** Cancel the send whose files are still uploading (the pending bubble). */
+  onCancelUpload?: (m: ChatMessage) => void;
   /** Tint this message for a moment: it is the one the search brought the user to. */
   highlighted?: boolean;
 }) {
@@ -229,6 +234,7 @@ export const MessageBubble = memo(function MessageBubble({
   // (a comment keeps its bubble even without text: the quote needs somewhere to sit)
   const filesOnly = mine && message.content.trim().length === 0 && message.attachments.length > 0 && !message.replyToId;
   const fileLongPress = (a: ChatAttachment) => (onFileMenu && canDeleteAttachment(message, a) ? () => onFileMenu(message, a) : undefined);
+  const cancelUpload = (a: ChatAttachment) => (onCancelUpload && a.transfer === 'uploading' && message.id.startsWith('local:') ? () => onCancelUpload(message) : undefined);
   const replyable = onReply !== undefined && canReplyTo(message);
   const editProps = editable
     ? {
@@ -263,7 +269,7 @@ export const MessageBubble = memo(function MessageBubble({
         {filesOnly ? (
           <View testID="files-only" style={{ gap: 6, alignItems: 'flex-end', maxWidth: '100%' }}>
             {message.attachments.map((a) => (
-              <AttachmentView key={a.id} a={a} mine bare onLongPress={fileLongPress(a)} />
+              <AttachmentView key={a.id} a={a} mine bare onLongPress={fileLongPress(a)} onCancelUpload={cancelUpload(a)} />
             ))}
           </View>
         ) : message.content.length > 0 || message.attachments.length > 0 || streaming ? (
@@ -284,7 +290,7 @@ export const MessageBubble = memo(function MessageBubble({
           >
             {quoted ? <ReplyQuote original={replyOriginal} agentName={agent.name} {...(onQuotePress && replyOriginal ? { onPress: () => onQuotePress(quoted) } : {})} /> : null}
             {message.attachments.map((a) => (
-              <AttachmentView key={a.id} a={a} mine={mine} onLongPress={fileLongPress(a)} />
+              <AttachmentView key={a.id} a={a} mine={mine} onLongPress={fileLongPress(a)} onCancelUpload={cancelUpload(a)} />
             ))}
             {message.content.length > 0 && mine ? (
               <AppText selectable={!editable} style={{ color: t.colors.primaryText }}>

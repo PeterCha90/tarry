@@ -44,6 +44,8 @@ export interface RelayUploadInput {
   retain?: boolean;
   /** Optional upload progress, `sentBytes` of `totalBytes` (of the blob actually sent). Ignored by relays that cannot report it. */
   onProgress?: UploadProgressCallback;
+  /** Aborting it stops the upload: `upload` then rejects and nothing is left on the relay. */
+  signal?: AbortSignal;
 }
 
 export interface RelayTransfer {

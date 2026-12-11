@@ -269,9 +269,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         files: s.files.map((f) => (f.folder_id && gone.has(f.folder_id) ? { ...f, folder_id: null, updated_at: ts() } : f)),
       }));
     },
-    async upload(file, folderId, onProgress) {
-      await wait();
+    async upload(file, folderId, onProgress, signal) {
       onProgress?.({ sent: 0, total: file.size });
+      await wait();
+      if (signal?.aborted) throw new Error('upload cancelled');
       onProgress?.({ sent: file.size, total: file.size });
       const t = ts();
       const row: StorageFile = {
@@ -900,9 +901,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         }
         void runReply(conversationId, text, input.engine);
       },
-      async uploadAttachment(_conversationId, file, onProgress) {
+      async uploadAttachment(_conversationId, file, onProgress, signal) {
         onProgress?.(0, file.size);
         await wait();
+        if (signal?.aborted) throw new Error('upload cancelled');
         onProgress?.(file.size, file.size);
         const a = { id: uid(), name: file.name, size: file.size, mime: file.type || null };
         uploadedFiles.set(a.id, file);

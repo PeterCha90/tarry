@@ -1,7 +1,7 @@
 import type { AttachmentRef } from '../../data/ports';
 
-/** Sends one file to the relay ahead of its message and reports how far it is. */
-export type Uploader = (file: File, onProgress: (sent: number, total: number) => void) => Promise<AttachmentRef>;
+/** Sends one file to the relay ahead of its message and reports how far it is. Aborting `signal` stops it. */
+export type Uploader = (file: File, onProgress: (sent: number, total: number) => void, signal: AbortSignal) => Promise<AttachmentRef>;
 
 export interface UploadJob {
   status: 'uploading' | 'done' | 'error';
@@ -9,6 +9,8 @@ export interface UploadJob {
   total: number;
   /** Settles with the upload. The composer awaits it when the message is sent. */
   promise: Promise<AttachmentRef>;
+  /** Stops an upload that is still running; `promise` then rejects. No effect once it is done. */
+  cancel: () => void;
 }
 
 /**
@@ -39,12 +41,17 @@ export const uploadOf = (file: File): UploadJob | undefined => jobs.get(file);
 export function startUpload(file: File, upload: Uploader): UploadJob {
   const cur = jobs.get(file);
   if (cur && cur.status !== 'error') return cur;
-  const job: UploadJob = { status: 'uploading', sent: 0, total: file.size, promise: null as unknown as Promise<AttachmentRef> };
-  job.promise = upload(file, (sent, total) => {
-    job.sent = sent;
-    job.total = total;
-    changed();
-  }).then(
+  const abort = new AbortController();
+  const job: UploadJob = { status: 'uploading', sent: 0, total: file.size, promise: null as unknown as Promise<AttachmentRef>, cancel: () => abort.abort() };
+  job.promise = upload(
+    file,
+    (sent, total) => {
+      job.sent = sent;
+      job.total = total;
+      changed();
+    },
+    abort.signal,
+  ).then(
     (ref) => {
       job.status = 'done';
       changed();

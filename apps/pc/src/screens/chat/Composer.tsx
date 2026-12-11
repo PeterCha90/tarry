@@ -94,6 +94,8 @@ export function Composer({
   const [progress, setProgress] = useState<Record<number, { sent: number; total: number }> | null>(null);
   // waiting for early uploads to land (or the send itself) after Enter
   const [sending, setSending] = useState(false);
+  // a file was taken off the box while its message waited for uploads: that send is called off
+  const sendCancelled = useRef(false);
   const uploading = progress !== null || sending;
   useSyncExternalStore(subscribeUploads, uploadsVersion);
   // also covers a draft restored into a new box: a file that is already on its way is not started twice
@@ -161,8 +163,11 @@ export function Composer({
     if (onUpload) {
       // usually already uploaded while the message was being typed; a failed one is tried once more here
       setSending(true);
+      sendCancelled.current = false;
       try {
         const uploaded = await Promise.all(files.map((f) => startUpload(f, onUpload).promise));
+        // cancelled while waiting: nothing is sent, the text and the other files stay in the box
+        if (sendCancelled.current) return;
         const ok = await onSend(text, [], () => undefined, uploaded);
         if (ok !== false) {
           files.forEach(forgetUpload);
@@ -170,7 +175,8 @@ export function Composer({
           resetBox();
         }
       } catch (e) {
-        toast.show(t('chat.sendFailed', { error: errMessage(e) }), 'danger');
+        // a cancelled upload rejects too, but the user asked for that
+        if (!sendCancelled.current) toast.show(t('chat.sendFailed', { error: errMessage(e) }), 'danger');
       } finally {
         setSending(false);
       }
@@ -251,8 +257,10 @@ export function Composer({
   function removeFile(index: number) {
     const f = files[index];
     if (f) {
-      // already uploaded, or still on its way: take it back from the relay once it has landed
       const job = uploadOf(f);
+      if (sending) sendCancelled.current = true;
+      // still on its way: stop it. Already uploaded (or it landed before the stop): take it back from the relay
+      job?.cancel();
       forgetUpload(f);
       if (job && onDiscard) void job.promise.then(onDiscard, () => undefined);
     }
@@ -284,8 +292,10 @@ export function Composer({
                 <span className="upload-bar-fill" style={{ width: `${pct}%` }} />
               </span>
             );
-            const remove = !uploading && (
-              <button type="button" className="chip-x" aria-label={t('composer.removeAttachment', { name: f.name })} onClick={() => removeFile(i)}>
+            // while the message waits for its uploads, a file that is still uploading can be cancelled
+            const inFlight = job?.status === 'uploading';
+            const remove = (!uploading || (sending && inFlight)) && (
+              <button type="button" className="chip-x" aria-label={t(inFlight ? 'composer.cancelUpload' : 'composer.removeAttachment', { name: f.name })} onClick={() => removeFile(i)}>
                 <Icon name="x" size={12} />
               </button>
             );

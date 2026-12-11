@@ -69,7 +69,7 @@ describe('composer paste', () => {
 });
 
 describe('composer early upload', () => {
-  type Upload = (id: string, file: File, onProgress?: (sent: number, total: number) => void) => Promise<AttachmentRef>;
+  type Upload = (id: string, file: File, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) => Promise<AttachmentRef>;
   const refOf = (file: File, n = 1): AttachmentRef => ({ id: `up-${n}`, name: file.name, size: file.size, mime: file.type || null });
 
   function setup(uploadImpl?: Upload) {
@@ -171,6 +171,35 @@ describe('composer early upload', () => {
     await user.click(screen.getByRole('button', { name: '보내기' }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  // an upload that never lands by itself and rejects when its signal is aborted, like the relay client
+  const untilCancelled: Upload = (_id, _file, _onProgress, signal) =>
+    new Promise<AttachmentRef>((_resolve, reject) => signal!.addEventListener('abort', () => reject(new Error('upload aborted'))));
+
+  it('an upload in progress can be cancelled from its chip: it stops, and nothing is taken back or reported', async () => {
+    const { user, upload, discard, send } = setup(untilCancelled);
+    await user.upload((await screen.findByTestId('attach-input')) as HTMLInputElement, new File(['hello'], 'a.txt'));
+    await screen.findByRole('progressbar', { name: /a\.txt/ });
+    await user.click(screen.getByRole('button', { name: 'a.txt 업로드 취소' }));
+    expect(upload.mock.calls[0]![3]!.aborted).toBe(true);
+    expect(screen.queryByText('a.txt')).not.toBeInTheDocument();
+    expect(screen.queryByText(/upload aborted/)).not.toBeInTheDocument();
+    expect(discard).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('cancelling an upload after Enter calls the send off and keeps the text', async () => {
+    const { user, send } = setup(untilCancelled);
+    await user.upload((await screen.findByTestId('attach-input')) as HTMLInputElement, new File(['hello'], 'a.txt'));
+    await user.type(screen.getByLabelText('메시지 입력'), '메모{Enter}');
+    expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'a.txt 업로드 취소' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '보내기' })).toBeEnabled());
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.queryByText(/upload aborted/)).not.toBeInTheDocument();
+    expect(screen.queryByText('a.txt')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('메시지 입력')).toHaveValue('메모');
   });
 
   it('text-only sends still clear the box immediately', async () => {

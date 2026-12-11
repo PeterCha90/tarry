@@ -330,6 +330,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
             agent={identity}
             onEdit={editing.onEdit}
             onFileMenu={editing.onFileMenu}
+            onCancelUpload={(m) => chat.cancelSend(m.id)}
             {...(isNotes ? {} : { onReply: startReply, onAgentMenu: editing.onAgentMenu, onQuotePress: jumpToMessage })}
             replyOriginal={item.replyToId ? byId.get(item.replyToId) : undefined}
             highlighted={item.id === highlightId}
@@ -385,7 +386,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
         {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
         onSend={async (text, attachments, replyTo) => {
           const res = await chat.send(text, { attachments, ...(replyTo ? { replyToId: replyTo } : {}), ...(isNotes ? {} : { engine: core.engine ?? undefined }) });
-          if (!res.ok) toast.show({ message: res.error, tone: 'danger' });
+          // a cancelled upload is the user's own choice: no toast (the typed text is not put back, like after a failure)
+          if (!res.ok && !res.cancelled) toast.show({ message: res.error, tone: 'danger' });
         }}
       />
       </>

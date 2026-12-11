@@ -213,7 +213,7 @@ describe('storage view: adding', () => {
     await fireEvent.press(screen.getByTestId('storage-add-photo'));
 
     await waitFor(() => expect(ports.storage.upload).toHaveBeenCalledTimes(1));
-    expect(ports.storage.upload).toHaveBeenCalledWith(expect.objectContaining({ name: 'new.jpg' }), travel.id);
+    expect(ports.storage.upload).toHaveBeenCalledWith(expect.objectContaining({ name: 'new.jpg' }), travel.id, { signal: expect.any(AbortSignal) });
     await waitFor(() => expect(snap(ports).files.some((f) => f.file_name === 'new.jpg' && f.folder_id === travel.id)).toBe(true));
     expect(await screen.findByTestId(`storage-file-${fileNamed(ports, 'new.jpg').id}`)).toBeTruthy();
     expect(screen.queryByTestId('storage-pending')).toBeNull();
@@ -235,6 +235,48 @@ describe('storage view: adding', () => {
     await act(async () => release({ ok: false, error: '올리지 못했어요' }));
     await waitFor(() => expect(screen.queryByTestId('storage-pending')).toBeNull());
     expect(await screen.findByText('올리지 못했어요')).toBeTruthy();
+  });
+});
+
+describe('storage view: cancelling an upload', () => {
+  it('the x aborts the upload, drops the pending row at once and shows no toast; nothing is filed', async () => {
+    let signal: AbortSignal | undefined;
+    let release: (v: { ok: false; error: string }) => void = () => undefined;
+    const { ports } = await renderScreen(<ChatTab />, {}, (p) => {
+      p.storage.upload = jest.fn((_file, _folder, opts) => {
+        signal = opts?.signal;
+        return new Promise((r) => (release = r as typeof release));
+      });
+    });
+    const before = snap(ports).files.length;
+    await act(async () => setActiveConversation(notesIdOf(ports)));
+    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+    mockPickImage.mockResolvedValue({ ok: true, value: { name: 'slow.jpg', uri: 'file:///slow.jpg', mimeType: 'image/jpeg', size: 10, kind: 'image' } });
+    await fireEvent.press(screen.getByTestId('storage-add'));
+    await fireEvent.press(screen.getByTestId('storage-add-photo'));
+    expect(await screen.findByTestId('storage-pending')).toBeTruthy();
+    expect(signal?.aborted).toBe(false);
+
+    const x = screen.getByLabelText('slow.jpg 업로드 취소');
+    await fireEvent.press(x);
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByTestId('storage-pending')).toBeNull();
+
+    // the port then fails (a real one rejects on abort): still no toast
+    await act(async () => release({ ok: false, error: 'aborted' }));
+    expect(screen.queryByText('aborted')).toBeNull();
+    expect(screen.queryByTestId('storage-pending')).toBeNull();
+    expect(snap(ports).files).toHaveLength(before);
+  });
+
+  it('the mock port files nothing when its upload is aborted', async () => {
+    const { ports } = await renderScreen(<ChatTab />, { latencyMs: 5 });
+    const before = snap(ports).files.length;
+    const c = new AbortController();
+    const res = ports.storage.upload({ name: 'x.jpg', uri: 'file:///x.jpg', mimeType: 'image/jpeg', size: 1, kind: 'image' }, null, { signal: c.signal });
+    c.abort();
+    expect((await res).ok).toBe(false);
+    expect(snap(ports).files).toHaveLength(before);
   });
 });
 

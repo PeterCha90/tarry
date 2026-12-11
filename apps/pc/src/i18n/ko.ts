@@ -232,6 +232,7 @@ export const ko = {
   composer: {
     attach: '파일 첨부',
     attachments: '첨부 파일',
+    cancelUpload: '{{name}} 업로드 취소',
     dropHere: '파일을 여기에 놓으면 첨부돼요',
     hint: 'Enter로 보내고 Shift+Enter로 줄을 바꿔요',
     input: '메시지 입력',
