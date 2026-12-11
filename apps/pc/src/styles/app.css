@@ -949,7 +949,10 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .np-side, .np-main { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; overflow: hidden; }
 .np-pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .np-pane > .np-main { flex: 1; }
-.np-new { margin: 10px 10px 6px; }
+.np[data-list='closed'] { grid-template-columns: minmax(0, 1fr); }
+.np-side[hidden] { display: none; }
+.np-side-head { display: flex; align-items: center; gap: 4px; padding: 10px 6px 6px 10px; }
+.np-new { flex: 1; min-width: 0; }
 .np-list { list-style: none; margin: 0; padding: 4px 6px 8px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .np-row { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; text-align: left; border: 0; border-radius: 10px; background: none; color: inherit; }
 .np-row:hover { background: var(--c-surface-sunken); }
@@ -959,7 +962,9 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .np-row-preview { flex: 1; min-width: 0; }
 .np-row-date { flex: none; font-size: 12px; }
 .np-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 8px 4px 18px; border-bottom: 1px solid var(--c-border); }
-.np-state { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.np-bar[data-leading] { padding-left: 8px; }
+.np-bar-lead { display: flex; align-items: center; gap: 2px; flex: none; }
+.np-state { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .np-state-error { color: var(--tone-danger-fg); font-weight: 600; }
 .np-state-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The editor fills its parent and needs a definite box, so it is laid over a positioned flex item. */

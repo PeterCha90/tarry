@@ -9,12 +9,14 @@ import { useStore } from '@/data/hooks';
 import { queryStore } from '@/data/queryStore';
 import { useToast } from '@/ui/Toast';
 import { receiveTransfer, shareReceivedFile } from './fileTransfer';
+import { createPresenceBeat } from './presence';
 import { registerForPush } from './push';
 
 /**
  * Background duties of the real (non-mock) data layer, mounted once under the toast provider:
  *  - app foreground/background -> query focus + token auto refresh
  *  - Expo push token -> `devices.push_token` once this phone is paired
+ *  - a sign of life every 30 s while the app is in front, so the PC's device list can show this phone as online
  *  - incoming file transfers -> download, store in app documents, ACK, offer the share sheet
  */
 export function ClientEffects() {
@@ -46,6 +48,20 @@ function Effects() {
     const sub = AppState.addEventListener('change', apply);
     return () => sub.remove();
   }, [runtime]);
+
+  // sign of life while the app is in front
+  useEffect(() => {
+    if (!runtime || !thisDeviceId) return;
+    const { client } = runtime;
+    const presence = createPresenceBeat(() => client.devices.heartbeat());
+    const apply = (state: string) => presence.set(state === 'active');
+    apply(AppState.currentState ?? 'active');
+    const sub = AppState.addEventListener('change', apply);
+    return () => {
+      sub.remove();
+      presence.set(false);
+    };
+  }, [runtime, thisDeviceId]);
 
   // push token
   useEffect(() => {

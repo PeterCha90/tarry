@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { noteHeadLines } from '@tarry/client';
-import { Button, EmptyState, Spinner, errMessage, useToast } from '../../components/ui';
+import { Button, EmptyState, IconButton, Spinner, errMessage, useToast } from '../../components/ui';
 import { useNotepad } from '../../data/hooks';
 import { formatDate, formatTime, isSameDay } from '../../lib/format';
+import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { usePersistentString } from '../../lib/usePersistentString';
 import { NotePane } from './NotePane';
 
 export const NOTEPAD_NOTE_KEY = 'tarry.pc.notepadNote';
+export const NOTEPAD_LIST_COLLAPSED_KEY = 'tarry.pc.notepadListCollapsed';
 
 /** Today shows the time, any other day the date. */
 const shortDate = (iso: string, now: Date = new Date()): string => {
@@ -18,13 +20,15 @@ const shortDate = (iso: string, now: Date = new Date()): string => {
 
 /**
  * 메모장: Markdown notes in two panes. The list on the left, the open note in the editor on the right. Which note
- * is open is remembered per device; the editor and its saving live in `NotePane`.
+ * is open is remembered per device; the editor and its saving live in `NotePane`. The list folds away to give the
+ * note the whole width (remembered per device too); the note's bar then carries the way back and 새 기록.
  */
 export function NotepadView() {
   const { t } = useTranslation();
   const toast = useToast();
   const { notes, loading, create } = useNotepad();
   const [lastOpened, setLastOpened] = usePersistentString<string>(NOTEPAD_NOTE_KEY, '');
+  const [listCollapsed, setListCollapsed] = usePersistentFlag(NOTEPAD_LIST_COLLAPSED_KEY, false);
   const [openId, setOpenId] = useState<string | null>(null);
   // the open note's text as typed, so its list row and the "is it empty" check do not wait for a save
   const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
@@ -123,9 +127,12 @@ export function NotepadView() {
   }
 
   return (
-    <div className="np">
-      <aside className="np-side">
-        <Button className="np-new" variant="secondary" icon="plus" onClick={() => void newNote()}>{t('notepad.newNote')}</Button>
+    <div className="np" data-list={listCollapsed ? 'closed' : 'open'}>
+      <aside className="np-side" id="notepad-list" hidden={listCollapsed}>
+        <div className="np-side-head">
+          <Button className="np-new" variant="secondary" icon="plus" onClick={() => void newNote()}>{t('notepad.newNote')}</Button>
+          <IconButton icon="chevron-left" label={t('notepad.collapseList')} aria-expanded aria-controls="notepad-list" onClick={() => setListCollapsed(true)} />
+        </div>
         <ul className="np-list" aria-label={t('notepad.listLabel')}>
           {notes.filter((n) => !gone.current.has(n.id)).map((n) => {
             const mine = draft?.id === n.id;
@@ -146,7 +153,23 @@ export function NotepadView() {
         </ul>
       </aside>
       <div className="np-pane" ref={paneRef}>
-        {openId !== null && <NotePane key={openId} id={openId} onText={onText} onGone={onGone} onDeleted={onDeleted} />}
+        {openId !== null && (
+          <NotePane
+            key={openId}
+            id={openId}
+            onText={onText}
+            onGone={onGone}
+            onDeleted={onDeleted}
+            leading={
+              listCollapsed ? (
+                <>
+                  <IconButton icon="chevron-right" label={t('notepad.expandList')} aria-expanded={false} aria-controls="notepad-list" onClick={() => setListCollapsed(false)} />
+                  <IconButton icon="plus" label={t('notepad.newNote')} onClick={() => void newNote()} />
+                </>
+              ) : null
+            }
+          />
+        )}
       </div>
     </div>
   );

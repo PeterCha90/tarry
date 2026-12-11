@@ -104,16 +104,33 @@ describe('upload / download / ack', () => {
     expect(supabase.requests[0]?.url).toContain('revoked_at=is.null');
   });
 
-  it('rejects a recipient that is not one of the captured targets', async () => {
+  it('a device of the same user linked after the upload can read the file; its ACK does not count', async () => {
     const a = principal();
     const b = principal(a.userId);
     supabase.devices.set(a.userId, [a.deviceId, b.deviceId]);
-    const info = (await (await upload(a, bytes(10))).json()) as TransferInfo;
+    const data = bytes(10);
+    const info = (await (await upload(a, data)).json()) as TransferInfo;
 
-    const stranger = principal(a.userId); // same user, but paired after the upload
-    expect((await call(`/files/${info.id}`, { token: await tokenFor(stranger) })).status).toBe(403);
-    expect((await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(stranger) })).status).toBe(403);
+    const late = principal(a.userId); // a second PC, linked after the upload
+    const got = await call(`/files/${info.id}`, { token: await tokenFor(late) });
+    expect(got.status).toBe(200);
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(data);
+    const ack = await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(late) });
+    expect(ack.status).toBe(200);
+    const after = (await ack.json()) as { acked_device_ids: string[]; pending_device_ids: string[] };
+    expect(after.acked_device_ids).not.toContain(late.deviceId);
+    expect(after.pending_device_ids).toEqual([b.deviceId]);
+    // still waiting for the device it was sent to
     expect(await listKeys(`${a.userId}/`)).toHaveLength(1);
+  });
+
+  it('a device of another user cannot reach the file at all', async () => {
+    const a = principal();
+    supabase.devices.set(a.userId, [a.deviceId, principal(a.userId).deviceId]);
+    const info = (await (await upload(a, bytes(10))).json()) as TransferInfo;
+    const other = principal();
+    expect((await call(`/files/${info.id}`, { token: await tokenFor(other) })).status).toBe(404);
+    expect((await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(other) })).status).toBe(404);
   });
 
   it('supports Range requests', async () => {

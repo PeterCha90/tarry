@@ -44,7 +44,7 @@ describe('보관소 tabs', () => {
     await user.click(screen.getByRole('button', { name: /보관소/ }));
     await screen.findByRole('region', { name: '보관소' });
     const tabs = within(screen.getByRole('tablist', { name: '보관소 보기' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['메모', '메모장', '저장소']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['메모', '기록', '저장소']);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     // back to a normal chat: no tabs, the composer is the chat's
     await user.click(screen.getByText('이번 주 계획 세우기', { selector: '.conv-title' }));
@@ -69,7 +69,7 @@ describe('보관소 tabs', () => {
     const memo = screen.getByRole('tab', { name: '메모' });
     memo.focus();
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '기록' })).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: '저장소' })).toHaveFocus();
