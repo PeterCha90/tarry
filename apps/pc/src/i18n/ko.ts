@@ -799,6 +799,9 @@ export const ko = {
     untitled: '제목 없는 기록',
   },
   storage: {
+    receiving: '파일 받는 중 · {{name}}',
+    receivingUnnamed: '파일 받는 중',
+    receivingMany: '파일 {{count}}개 받는 중',
     breadcrumb: '폴더 경로',
     createFolder: '만들기',
     createFolderFailed: '폴더를 만들지 못했어요',

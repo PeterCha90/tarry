@@ -394,6 +394,8 @@ const ko = {
     leaveAnyway: '나가기',
   },
   storage: {
+    receiving: '파일 받는 중 · {{name}}',
+    receivingMany: '파일 {{count}}개 받는 중',
     tabMemo: '메모',
     tabNotepad: '기록',
     tabStorage: '저장소',

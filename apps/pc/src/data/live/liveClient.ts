@@ -541,7 +541,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       if (local) return local;
       if (!relay) throw new Error(tr('chat.downloadFailed'));
       try {
-        const f = await relay.fetchFile(a.id); // no ack: the uploader is already acked, other devices ack in their own sweep
+        const f = await relay.fetchFile(a.id, a.name !== tr('chat.attachment') ? { name: a.name } : {}); // no ack: the uploader is already acked, other devices ack in their own sweep
         return { bytes: f.bytes, name: a.name !== tr('chat.attachment') ? a.name : (f.fileName ?? a.name) };
       } catch (e) {
         const status = (e as { status?: number } | null)?.status;

@@ -13,6 +13,7 @@ import { bootstrapListPrefs } from '@/features/listPrefs';
 import { ThemeProvider, useTheme, bootstrapThemePref } from '@/theme';
 import { loadFonts } from '@/theme/fonts';
 import { ToastProvider } from '@/ui/Toast';
+import { ReceivingBanner } from '@/ui/ReceivingBanner';
 import { LaunchSplash } from '@/ui/LaunchSplash';
 import { configureNotifications } from '@/native/push';
 import { ClientEffects } from '@/native/ClientEffects';
@@ -106,6 +107,7 @@ export default function RootLayout() {
             <TarryDataProvider>
               <ToastProvider>
                 <RootNavigator />
+                <ReceivingBanner />
               </ToastProvider>
             </TarryDataProvider>
           </ThemeProvider>

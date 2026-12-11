@@ -800,6 +800,9 @@ export const en: Messages = {
     untitled: 'Untitled entry',
   },
   storage: {
+    receiving: 'Receiving · {{name}}',
+    receivingUnnamed: 'Receiving a file',
+    receivingMany: 'Receiving {{count}} files',
     breadcrumb: 'Folder path',
     createFolder: 'Create',
     createFolderFailed: 'Could not create the folder',

@@ -396,6 +396,8 @@ const en: typeof ko = {
     leaveAnyway: 'Leave',
   },
   storage: {
+    receiving: 'Receiving · {{name}}',
+    receivingMany: 'Receiving {{count}} files',
     tabMemo: 'Memos',
     tabNotepad: 'Journal',
     tabStorage: 'Storage',
