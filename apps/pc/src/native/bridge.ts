@@ -109,6 +109,8 @@ export interface NativeApi {
   openExternal(url: string): Promise<void>;
   autostartEnabled(): Promise<boolean>;
   setAutostart(enabled: boolean): Promise<void>;
+  /** Scale of everything in the window: 1 is the normal size. */
+  setZoom(factor: number): Promise<void>;
   /** `tarry://...` callbacks (email confirmation / OAuth). */
   onDeepLink(cb: (url: string) => void): Promise<NativeUnsubscribe>;
   /**
@@ -204,6 +206,7 @@ export async function createTauriNative(): Promise<NativeApi> {
       if (enabled) await a.enable();
       else await a.disable();
     },
+    setZoom: async (factor) => (await import('@tauri-apps/api/webview')).getCurrentWebview().setZoom(factor),
     onDeepLink: async (cb) => {
       const d = await import('@tauri-apps/plugin-deep-link');
       const initial = await d.getCurrent();
@@ -278,6 +281,7 @@ export interface BrowserNativeOptions {
   onReveal?: (path: string) => void;
   onOpenExternal?: (url: string) => void;
   onAppIcon?: (icon: AppIconSpec | null) => void;
+  onZoom?: (factor: number) => void;
 }
 
 let browserKeyPair: { secretKey: string; publicKey: string } | null = null;
@@ -409,6 +413,9 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     autostartEnabled: async () => autostart,
     setAutostart: async (v) => {
       autostart = v;
+    },
+    setZoom: async (factor) => {
+      opts.onZoom?.(factor);
     },
     onDeepLink: async () => () => {},
     onNewDeepLink: async () => () => {},

@@ -932,6 +932,7 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .preview-pdf-page canvas { display: block; width: 100%; height: 100%; }
 .preview-wait { display: grid; place-items: center; min-height: 220px; color: var(--c-text-muted); }
 .preview-error { margin: 0; padding: 40px 12px; text-align: center; color: var(--c-text-muted); }
+.preview-none { margin: 0; padding: 28px 12px; text-align: center; color: var(--c-text-muted); }
 .preview-note { margin: 12px 0 0; font-size: 12px; text-align: center; }
 .menu { position: relative; display: inline-flex; }
 /* drawn on the body at a place worked out from its button (Menu.tsx), so no list or panel can cut it off */

@@ -8,6 +8,7 @@
     "core:window:allow-start-dragging",
     "core:window:allow-show",
     "core:window:allow-set-focus",
+    "core:webview:allow-set-webview-zoom",
     "core:event:default",
     "deep-link:default",
     "notification:default",

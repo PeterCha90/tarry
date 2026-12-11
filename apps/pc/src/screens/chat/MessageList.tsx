@@ -12,6 +12,8 @@ import { MarkdownInline, MarkdownText } from '@tarry/a2ui-react';
 import { useNative } from '../../data/provider';
 import { t as tr } from '../../i18n';
 import { useTheme } from '../../theme/ThemeProvider';
+import { FilePreview } from '../storage/FilePreview';
+import { previewKind } from '../storage/previewKind';
 
 /** The jump button shows once the newest message is further than this below the visible area. */
 const JUMP_DISTANCE = 200;
@@ -98,7 +100,7 @@ const HOUR_MS = 3600_000;
 type DeleteFile = (messageId: string, a: AttachmentRef) => Promise<void>;
 
 /**
- * A file: click to download. Images become a thumbnail, everything else a chip.
+ * A file: click to look at it in the viewer, which holds the download button. Images become a thumbnail, everything else a chip.
  * Files stay on the relay for 72 h after upload, then the chip reads "만료됨", unless this PC kept its own copy.
  * With `onDelete` (보관소) a small × removes the file after a confirmation; with `onHide` a second small button
  * takes it out of the note at once and leaves it in 저장소.
@@ -109,6 +111,7 @@ function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: 
   const { busy, download: fetchAndSave } = useAttachmentDownload();
   const [confirming, setConfirming] = useState(false);
   const [hiding, setHiding] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const expMs = a.expiresAt ? Date.parse(a.expiresAt) : NaN;
   const relayExpired = Number.isFinite(expMs) && expMs <= Date.now();
   const generic = a.name === tr('chat.attachment');
@@ -117,20 +120,22 @@ function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: 
   const name = generic && entry ? entry.name : a.name;
   const expired = relayExpired && !entry?.local;
   const hours = Number.isFinite(expMs) ? Math.max(1, Math.ceil((expMs - Date.now()) / HOUR_MS)) : null;
-  const download = async () => {
+  const download = () => {
     if (busy || expired) return;
-    await fetchAndSave(a);
+    void fetchAndSave(a);
   };
-  const main = imageLike && loading ? (
+  const open = () => {
+    if (!expired) setPreviewing(true);
+  };
+  const chip = imageLike && loading ? (
     <span className="attach-thumb attach-thumb-loading" aria-hidden="true" />
   ) : entry?.url ? (
     <button
       type="button"
       className="attach-thumb"
-      disabled={busy}
-      aria-label={t('chat.downloadFile', { name })}
-      title={t('chat.downloadFile', { name })}
-      onClick={() => void download()}
+      aria-label={t('storage.openFile', { name })}
+      title={t('storage.openFile', { name })}
+      onClick={open}
     >
       <img src={entry.url} alt={name} />
     </button>
@@ -138,14 +143,20 @@ function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: 
     <button
       type="button"
       className={`attach-chip attach-chip-btn${expired ? ' is-expired' : ''}`}
-      disabled={expired || busy}
-      aria-label={t('chat.downloadFile', { name })}
+      disabled={expired}
+      aria-label={t('storage.openFile', { name })}
       title={expired ? t('chat.fileExpired') : hours !== null && !entry?.local ? t('chat.fileAvailable', { hours }) : undefined}
-      onClick={() => void download()}
+      onClick={open}
     >
       <Icon name="paperclip" size={13} /> {name}{' '}
       <span className="muted">{expired ? t('chat.fileExpired') : formatBytes(a.size)}</span>
     </button>
+  );
+  const main = (
+    <>
+      {chip}
+      {previewing && <FilePreview name={name} mime={a.mime} file={a} kind={previewKind(name, a.mime)} downloading={busy} onDownload={download} onClose={() => setPreviewing(false)} />}
+    </>
   );
   if (!onDelete) return main;
   return (

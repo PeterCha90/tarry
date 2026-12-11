@@ -138,7 +138,6 @@ export const ko = {
   chat: {
     attachment: '첨부 파일',
     downloadFailed: '파일을 받지 못했어요',
-    downloadFile: '{{name}} 내려받기',
     fileAvailable: '올린 뒤 72시간 동안 받을 수 있어요 (약 {{hours}}시간 남음)',
     fileExpired: '만료됨',
     fileGone: '파일이 만료되었거나 이미 지워졌어요',
@@ -839,6 +838,7 @@ export const ko = {
     openFolder: '{{name}} 폴더 열기',
     previewFailed: '미리보기를 열지 못했어요. 다운로드해서 확인해 주세요.',
     previewLoading: '불러오는 중',
+    previewNone: '이 파일은 여기서 미리 볼 수 없어요. 다운로드해서 확인해 주세요.',
     previewOf: '{{name}} 미리보기',
     previewPage: '{{n}}쪽',
     previewPagesCut: '앞 {{count}}쪽만 보여줘요. 전체는 다운로드해서 확인해 주세요.',

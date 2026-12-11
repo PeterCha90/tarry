@@ -136,7 +136,7 @@ describe('저장소 content', () => {
     expect(tile('계약서 초안.pdf').querySelector('img')).toBeNull();
   });
 
-  it('opening a file the app cannot show saves it to Downloads and reveals it; an expired file says so and fetches nothing', async () => {
+  it('opening a file the app cannot show saves nothing until Download is pressed in the dialog; an expired file says so and fetches nothing', async () => {
     const onDownload = vi.fn();
     const onReveal = vi.fn();
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
@@ -144,9 +144,15 @@ describe('저장소 content', () => {
     const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
     const { user } = await openStorage({ client, native: createBrowserNative({ onDownload, onReveal }) });
     await user.click(screen.getByRole('button', { name: '자료.zip 열기' }));
+    const dialog = await screen.findByRole('dialog', { name: '자료.zip' });
+    expect(within(dialog).getByText(/미리 볼 수 없어요/)).toBeInTheDocument();
+    expect(fetchAttachment).not.toHaveBeenCalled();
+    expect(onDownload).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: '다운로드' }));
     await waitFor(() => expect(onDownload).toHaveBeenCalledWith('자료.zip', expect.anything()));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(onReveal).toHaveBeenCalled());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fetchAttachment.mockClear();
     await enter(user, '여행', '도쿄 2026');
     await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
@@ -375,12 +381,12 @@ describe('저장소 files', () => {
     trigger.focus();
     await user.keyboard('{Enter}');
     const items = screen.getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['열기', '폴더로 이동', '이름 바꾸기', '삭제']);
+    expect(items.map((i) => i.textContent)).toEqual(['열기', '다운로드', '폴더로 이동', '이름 바꾸기', '삭제']);
     expect(items[0]).toHaveFocus();
     await user.keyboard('{ArrowDown}{ArrowDown}');
     expect(items[2]).toHaveFocus();
     await user.keyboard('{ArrowUp}{End}');
-    expect(items[3]).toHaveFocus();
+    expect(items[4]).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();

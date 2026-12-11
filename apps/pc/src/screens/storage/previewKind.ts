@@ -1,11 +1,11 @@
 import { isThumbImage } from '../../lib/attachmentLocal';
 
-/** What the app can show in place, before anything is saved to Downloads. Everything else downloads straight away. */
+/** What the app can show in place, before anything is saved to Downloads. Everything else gets a viewer that only offers the download. */
 export type PreviewKind = 'image' | 'pdf' | 'markdown' | 'text';
 
 const ext = (name: string) => (name.includes('.') ? name.split('.').pop()!.toLowerCase() : '');
 
-/** null: no preview, clicking the file downloads it like before. The file name wins over the reported type. */
+/** null: nothing to show for this type. The file name wins over the reported type. */
 export function previewKind(name: string, mime: string | null | undefined): PreviewKind | null {
   const e = ext(name);
   const m = (mime ?? '').toLowerCase().split(';')[0]!.trim();
