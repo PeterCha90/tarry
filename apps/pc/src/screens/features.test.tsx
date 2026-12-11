@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { defaultDueDate, defaultDueTime } from '../lib/format';
 import { renderApp } from '../test/render';
 
 describe('chat', () => {
@@ -296,14 +297,35 @@ describe('todo', () => {
     await user.type(within(dialog).getByLabelText('제목'), '곧 마감');
     const soon = new Date(Date.now() + 60 * 60_000 + 30_000);
     const pad = (n: number) => String(n).padStart(2, '0');
-    fireEvent.change(within(dialog).getByLabelText('마감일 (시간 포함)'), {
-      target: { value: `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}T${pad(soon.getHours())}:${pad(soon.getMinutes())}` },
-    });
+    // date and time are separate fields; picking the date alone fills in a time
+    fireEvent.change(within(dialog).getByLabelText('마감일'), { target: { value: `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}` } });
+    expect(within(dialog).getByLabelText('마감 시간')).toHaveValue(defaultDueTime());
+    fireEvent.change(within(dialog).getByLabelText('마감 시간'), { target: { value: `${pad(soon.getHours())}:${pad(soon.getMinutes())}` } });
     // default 2h reminder is already past: the editor flags it
     expect(await within(dialog).findByText(/이미 지난 알림은 건너뛰어요/)).toBeInTheDocument();
     // the footer's 추가 button is the last one in the dialog
     await user.click(within(dialog).getAllByRole('button', { name: '추가' }).at(-1)!);
     expect(await screen.findByText(/뒤 마감이에요/)).toBeInTheDocument();
+  });
+
+  it('todo due: a time alone picks the day, clearing empties both, and half a due is not saved', async () => {
+    const { user } = renderApp({ route: '/todo' });
+    await user.click(await screen.findByRole('button', { name: '새 할 일' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('제목'), '반쪽 마감');
+    const date = within(dialog).getByLabelText('마감일');
+    const time = within(dialog).getByLabelText('마감 시간');
+    fireEvent.change(time, { target: { value: '09:30' } });
+    expect(date).toHaveValue(defaultDueDate('09:30'));
+    await user.click(within(dialog).getByRole('button', { name: '마감 지우기' }));
+    expect(date).toHaveValue('');
+    expect(time).toHaveValue('');
+    // a date whose time was then emptied is half a due: saving stops and says so
+    fireEvent.change(date, { target: { value: '2031-05-06' } });
+    fireEvent.change(time, { target: { value: '' } });
+    await user.click(within(dialog).getAllByRole('button', { name: '추가' }).at(-1)!);
+    expect(await within(dialog).findByText('마감일과 시간을 모두 정해 주세요')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('reminders editor: presets, custom interval, max 5 and no duplicates', async () => {

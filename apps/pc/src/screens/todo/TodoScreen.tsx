@@ -6,7 +6,7 @@ import { RemindersEditor } from '../../components/RemindersEditor';
 import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, Textarea, errMessage, useToast } from '../../components/ui';
 import { useReminders, useTodos } from '../../data/hooks';
 import { remainingText } from '../../i18n/sharedText';
-import { formatDate, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
+import { defaultDueDate, defaultDueTime, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { usePersistentString } from '../../lib/usePersistentString';
 import { ALL_TAB, TODO_MEMO_MAX, countByCategory, firstLine, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
@@ -176,15 +176,31 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
   const rem = useReminders('todo', todo?.id);
   const [title, setTitle] = useState(todo?.title ?? '');
   const [categoryId, setCategoryId] = useState<string>(todo?.category_id ?? defaultCategory ?? '');
-  const [due, setDue] = useState(toLocalInput(todo?.due_at));
+  // the due moment is edited as two fields, a date and a time; it only counts once both are filled
+  const [dueDate, setDueDate] = useState(() => toLocalInput(todo?.due_at).slice(0, 10));
+  const [dueTime, setDueTime] = useState(() => toLocalInput(todo?.due_at).slice(11));
+  const [dueError, setDueError] = useState(false);
   const [offsets, setOffsets] = useState<number[]>(() => (todo ? rem.reminders.map((r) => r.offset_min) : [...rem.defaults.offsets_min]));
   const [memo, setMemo] = useState(todo?.memo ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dueIso = fromLocalInput(due);
+  const dueIso = dueDate && dueTime ? fromLocalInput(`${dueDate}T${dueTime}`) : null;
+  const dueHalf = (dueDate === '') !== (dueTime === '');
+
+  // picking one half fills in the other, so a single pick is enough to set a due moment
+  function pickDate(v: string) {
+    setDueDate(v);
+    if (v && !dueTime) setDueTime(defaultDueTime());
+  }
+  function pickTime(v: string) {
+    setDueTime(v);
+    if (v && !dueDate) setDueDate(defaultDueDate(v));
+  }
 
   async function save() {
     if (!title.trim()) return setError(t('todo.titleRequired'));
+    // a half-filled due would be saved as "no due" without a word: stop instead
+    if (dueHalf) return setDueError(true);
     setBusy(true);
     setError(null);
     try {
@@ -220,15 +236,21 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
       <Field label={t('todo.title')} htmlFor="todo-title" error={error}>
         <Input id="todo-title" autoFocus value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder={t('todo.titlePlaceholder')} />
       </Field>
+      <Field label={t('common.category')} htmlFor="todo-cat">
+        <Select id="todo-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <option value="">{t('todo.uncategorized')}</option>
+          {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </Select>
+      </Field>
       <div className="grid-2">
-        <Field label={t('common.category')} htmlFor="todo-cat">
-          <Select id="todo-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">{t('todo.uncategorized')}</option>
-            {todos.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </Select>
+        <Field label={t('todo.dueDate')} htmlFor="todo-due-date" error={dueError && dueHalf && !dueDate ? t('todo.dueIncomplete') : null}>
+          <Input id="todo-due-date" type="date" value={dueDate} onChange={(e) => pickDate(e.target.value)} />
         </Field>
-        <Field label={t('todo.dueLabel')} htmlFor="todo-due">
-          <Input id="todo-due" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+        <Field label={t('todo.dueTime')} htmlFor="todo-due-time" error={dueError && dueHalf && !dueTime ? t('todo.dueIncomplete') : null}>
+          <div className="due-time">
+            <Input id="todo-due-time" type="time" value={dueTime} onChange={(e) => pickTime(e.target.value)} />
+            {dueDate || dueTime ? <IconButton icon="x" label={t('todo.dueClear')} onClick={() => { setDueDate(''); setDueTime(''); }} /> : null}
+          </div>
         </Field>
       </div>
       <Field label={t('todo.memo')} htmlFor="todo-memo">
@@ -237,7 +259,7 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
       {dueIso ? (
         <RemindersEditor offsets={offsets} onChange={setOffsets} targetAt={dueIso} max={MAX_REMINDERS_PER_ITEM} />
       ) : (
-        <p className="muted small">{t('todo.dueHint')}{due === '' ? '' : ` (${formatDate(new Date(due))})`}.</p>
+        <p className="muted small">{t('todo.dueHint')}.</p>
       )}
     </Modal>
   );
