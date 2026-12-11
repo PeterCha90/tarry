@@ -132,7 +132,7 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
 - PC only: Core Device onboarding wizard (register core, detect engines, API keys
   into keychain, start ai-memory, show recovery key once, profile, QR pairing code),
   runtime sidecar lifecycle.
-- Mobile only: QR scan pairing, push registration (Expo notifications -> devices.push_token).
+- Mobile only: QR scan pairing, push registration (the phone's own APNs / FCM token, as `apns:<token>` / `fcm:<token>` -> devices.push_token; `send-reminders` sends straight to Apple and Firebase).
 - UI language: Korean.
 
 ## Environment
