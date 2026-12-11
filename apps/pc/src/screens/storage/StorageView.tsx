@@ -152,10 +152,9 @@ export function StorageView({
     onDragEnd: endDrag,
   });
 
-  const fileMenu = (item: FileItem) => (open: () => void, download?: () => void): MenuItem[] => [
+  const fileMenu = (item: FileItem) => (open: () => void, download: () => void): MenuItem[] => [
     { id: 'open', label: t('storage.menuOpen'), icon: 'external', onSelect: open },
-    // only where "open" is a preview: for every other file, opening already is the download
-    ...(download ? [{ id: 'download', label: t('storage.menuDownload'), icon: 'download', onSelect: download } as MenuItem] : []),
+    { id: 'download', label: t('storage.menuDownload'), icon: 'download', onSelect: download },
     { id: 'move', label: t('storage.menuMove'), icon: 'folder', onSelect: () => setDialog({ kind: 'moveFile', item }) },
     // a memo attachment has no name of its own to change; deleting it takes it out of its note as well
     ...(!item.entry

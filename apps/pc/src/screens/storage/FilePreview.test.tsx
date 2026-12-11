@@ -69,7 +69,7 @@ describe('저장소 file preview', () => {
     expect(onDownload).not.toHaveBeenCalled();
   });
 
-  it('the menu of a previewable file also offers a plain download', async () => {
+  it('the menu of every file offers a plain download', async () => {
     const onDownload = vi.fn();
     const { user } = await openStorage({ client: mockClient(), native: createBrowserNative({ onDownload, onReveal: vi.fn() }) });
     const tile = screen.getByRole('button', { name: '계약서 초안.pdf 열기' }).closest('li') as HTMLElement;
@@ -77,10 +77,10 @@ describe('저장소 file preview', () => {
     await user.click(screen.getByRole('menuitem', { name: '다운로드' }));
     await waitFor(() => expect(onDownload).toHaveBeenCalledWith('계약서 초안.pdf', expect.anything()));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // a file with no preview has no second item: opening it already downloads
+    // a file with no preview has it as well: opening it only shows the dialog
     const other = screen.getByRole('button', { name: '가계부.xlsx 열기' }).closest('li') as HTMLElement;
     await user.click(within(other).getByRole('button', { name: '가계부.xlsx 메뉴' }));
-    expect(screen.queryByRole('menuitem', { name: '다운로드' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '다운로드' })).toBeInTheDocument();
   });
 
   it('when the file cannot be fetched the dialog says so and still offers the download', async () => {

@@ -41,9 +41,9 @@ export function FolderTile({ folder, count, onOpen, menu, drop, over }: { folder
 /**
  * A file: image thumbnail when this PC (or the relay) still has the bytes, a file icon otherwise.
  * Clicking shows a picture, PDF, Markdown or text file in place first; anything else is saved to Downloads and
- * revealed, like a chat attachment. `menu` gets `download` only for files that open as a preview.
+ * revealed, like a chat attachment. A click opens the viewer; saving is the viewer's button or the menu's 다운로드.
  */
-export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?: (open: () => void, download?: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean }) {
+export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?: (open: () => void, download: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { busy, download } = useAttachmentDownload();
@@ -65,7 +65,7 @@ export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?
     void download(ref);
   };
   // nothing to look at once the bytes are gone: the click says so, like a download would
-  const open = () => (kind && !expired ? setPreviewing(true) : save());
+  const open = () => (expired ? save() : setPreviewing(true));
   return (
     <li className={`storage-tile${dragging ? ' is-dragging' : ''}`} draggable={drag ? true : undefined} {...drag}>
       <button type="button" className={`storage-main${expired ? ' is-expired' : ''}`} aria-label={t('storage.openFile', { name: item.name })} aria-busy={busy || undefined} onClick={open}>
@@ -77,8 +77,8 @@ export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?
           {expired ? t('chat.fileExpired') : formatBytes(item.size)} · {formatDate(new Date(item.createdAt), false)}
         </span>
       </button>
-      {menu && <MenuButton className="storage-more" label={t('storage.fileMenu', { name: item.name })} items={menu(open, kind ? save : undefined)} />}
-      {previewing && kind && <FilePreview name={item.name} mime={item.mime} file={ref} kind={kind} downloading={busy} onDownload={save} onClose={() => setPreviewing(false)} />}
+      {menu && <MenuButton className="storage-more" label={t('storage.fileMenu', { name: item.name })} items={menu(open, save)} />}
+      {previewing && <FilePreview name={item.name} mime={item.mime} file={ref} kind={kind} downloading={busy} onDownload={save} onClose={() => setPreviewing(false)} />}
     </li>
   );
 }

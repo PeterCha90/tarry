@@ -1,10 +1,13 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentRef, ChatMessage } from '../../data/ports';
 import { createMockClient } from '../../data/mock/client';
 import { createBrowserNative } from '../../native/bridge';
 import { renderWithProviders } from '../../test/render';
 import { MessageList, resetAttachmentCache } from './MessageList';
+
+// pdf.js needs a real canvas and a worker: the page drawing is checked in a browser, not here
+vi.mock('../storage/PdfPreview', () => ({ default: ({ bytes }: { bytes: Uint8Array }) => <div data-testid="pdf-pages">{bytes.length} bytes</div> }));
 
 const NOW = Date.now();
 function note(content: string, attachments: AttachmentRef[], id = 'm1'): ChatMessage {
@@ -45,11 +48,15 @@ describe('message attachments', () => {
     expect(container.querySelector('.bubble')).not.toBeNull();
   });
 
-  it('clicking a chip downloads the file and saves it', async () => {
+  it('clicking a chip opens the file in the viewer and saves nothing; Download in the viewer saves it', async () => {
     const { user, fetchAttachment, onDownload, onReveal } = setup([note('', [ref('t1', 'a.pdf')])]);
-    await user.click(screen.getByRole('button', { name: /a\.pdf/ }));
-    await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: 'a.pdf 열기' }));
+    const dialog = await screen.findByRole('dialog', { name: 'a.pdf' });
+    expect(await within(dialog).findByTestId('pdf-pages')).toBeInTheDocument();
     expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }));
+    expect(onDownload).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: '다운로드' }));
+    await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1));
     expect(onDownload).toHaveBeenCalledWith('a.pdf', new Uint8Array([1, 2, 3]));
     // the saved file is shown in Finder so the download is visible
     await waitFor(() => expect(onReveal).toHaveBeenCalledWith('~/Downloads/Tarry/a.pdf'));
@@ -64,10 +71,21 @@ describe('message attachments', () => {
     expect(fetchAttachment).not.toHaveBeenCalled();
   });
 
+  it('a file the app cannot show opens a viewer that only offers the download, and fetches nothing until then', async () => {
+    const { user, fetchAttachment, onDownload } = setup([note('', [ref('t1', '자료.zip', { mime: 'application/zip' })])]);
+    await user.click(screen.getByRole('button', { name: '자료.zip 열기' }));
+    const dialog = await screen.findByRole('dialog', { name: '자료.zip' });
+    expect(within(dialog).getByText(/미리 볼 수 없어요/)).toBeInTheDocument();
+    expect(fetchAttachment).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: '다운로드' }));
+    await waitFor(() => expect(onDownload).toHaveBeenCalledWith('자료.zip', new Uint8Array([1, 2, 3])));
+  });
+
   it('a failed download shows an error and does not save', async () => {
-    const { user, fetchAttachment, onDownload } = setup([note('', [ref('t1', 'a.pdf')])]);
+    const { user, fetchAttachment, onDownload } = setup([note('', [ref('t1', '자료.zip', { mime: 'application/zip' })])]);
     fetchAttachment.mockRejectedValueOnce(new Error('boom'));
-    await user.click(screen.getByRole('button', { name: /a\.pdf/ }));
+    await user.click(screen.getByRole('button', { name: '자료.zip 열기' }));
+    await user.click(within(await screen.findByRole('dialog', { name: '자료.zip' })).getByRole('button', { name: '다운로드' }));
     expect(await screen.findByText(/boom|받지 못/)).toBeInTheDocument();
     expect(onDownload).not.toHaveBeenCalled();
   });
@@ -175,7 +193,7 @@ describe('image attachments', () => {
     expect(fetchAttachment).not.toHaveBeenCalled();
   });
 
-  it('an expired transfer with a local copy is still clickable and downloads the local bytes', async () => {
+  it('an expired transfer with a local copy is still clickable and opens from the local bytes', async () => {
     const native = createBrowserNative({ onDownload: vi.fn() });
     await native.saveAttachment('p9', 'old.pdf', new Uint8Array([7]));
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
@@ -189,6 +207,7 @@ describe('image attachments', () => {
     await waitFor(() => expect(chip).toBeEnabled());
     await user.click(chip);
     await waitFor(() => expect(fetchAttachment).toHaveBeenCalled());
+    expect(await screen.findByRole('dialog', { name: 'old.pdf' })).toBeInTheDocument();
   });
 
   it('a transfer the app has no row for takes its name from the local copy', async () => {

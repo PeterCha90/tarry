@@ -31,8 +31,9 @@ function useObjectUrl(bytes: Uint8Array | null, type: string): string | null {
 /**
  * A look at a file before anything lands in Downloads: pictures, PDFs, Markdown and plain text.
  * The bytes come the same way a download gets them (this PC's copy first, then the relay).
+ * `kind` null: nothing to show for this type, so the dialog says so and offers the download. Nothing is fetched.
  */
-export function FilePreview({ name, mime, file, kind, downloading, onDownload, onClose }: { name: string; mime: string | null | undefined; file: AttachmentRef; kind: PreviewKind; downloading: boolean; onDownload: () => void; onClose: () => void }) {
+export function FilePreview({ name, mime, file, kind, downloading, onDownload, onClose }: { name: string; mime: string | null | undefined; file: AttachmentRef; kind: PreviewKind | null; downloading: boolean; onDownload: () => void; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const client = useTarryClient();
   const native = useNative();
@@ -40,6 +41,7 @@ export function FilePreview({ name, mime, file, kind, downloading, onDownload, o
   const [load, setLoad] = useState<Load>({ status: 'loading' });
 
   useEffect(() => {
+    if (!kind) return;
     let alive = true;
     setLoad({ status: 'loading' });
     client.chat.fetchAttachment(file).then(
@@ -51,7 +53,7 @@ export function FilePreview({ name, mime, file, kind, downloading, onDownload, o
     };
     // one fetch per file: the wording of a failure does not start another
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, file.id]);
+  }, [client, file.id, kind]);
 
   const bytes = load.status === 'ready' ? load.bytes : null;
   const text = useMemo(() => (bytes && (kind === 'text' || kind === 'markdown') ? decodeText(bytes) : null), [bytes, kind]);
@@ -69,15 +71,16 @@ export function FilePreview({ name, mime, file, kind, downloading, onDownload, o
       open
       title={name}
       onClose={onClose}
-      width={kind === 'image' ? 1040 : 880}
+      width={kind === 'image' ? 1040 : kind ? 880 : 480}
       footer={
         <Button icon="download" loading={downloading} onClick={onDownload}>
           {t('storage.menuDownload')}
         </Button>
       }
     >
-      {load.status === 'loading' && wait}
-      {load.status === 'error' && (
+      {!kind && <p className="preview-none">{t('storage.previewNone')}</p>}
+      {kind && load.status === 'loading' && wait}
+      {kind && load.status === 'error' && (
         <p className="preview-error" role="alert">
           {load.message}
         </p>

@@ -139,7 +139,6 @@ export const en: Messages = {
   chat: {
     attachment: 'Attachment',
     downloadFailed: 'Could not download the file',
-    downloadFile: 'Download {{name}}',
     fileAvailable: 'Available for 72 hours after upload (about {{hours}} h left)',
     fileExpired: 'Expired',
     fileGone: 'The file has expired or was already removed',
@@ -840,6 +839,7 @@ export const en: Messages = {
     openFolder: 'Open folder {{name}}',
     previewFailed: 'Could not open the preview. Download the file to see it.',
     previewLoading: 'Loading',
+    previewNone: 'This file cannot be shown here. Download it to see it.',
     previewOf: 'Preview of {{name}}',
     previewPage: 'Page {{n}}',
     previewPagesCut: 'Showing the first {{count}} pages. Download the file to see all of it.',
