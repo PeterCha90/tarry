@@ -510,8 +510,9 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
-      // 보관소 files stay on the relay for the full 72 h (the sender opens them again later)
-      const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...(await attachmentIds(input.attachments, input.onUploadProgress, isNotes, !isNotes))];
+      // 보관소 files stay on the relay for the full 48 h (the sender opens them again later); every upload also
+      // stays on this PC, for the agent and so a file filed in 저장소 can be uploaded again after those 48 h
+      const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...(await attachmentIds(input.attachments, input.onUploadProgress, isNotes, true))];
       if (isNotes) {
         // 보관소: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
@@ -529,8 +530,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async uploadAttachment(conversationId, file, onProgress, signal) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
-      // same rules as a send: 보관소 files stay on the relay, chat files are also kept on this PC for the agent
-      const [id] = await attachmentIds([file], onProgress ? (p) => onProgress(p.sent, p.total) : undefined, isNotes, !isNotes, signal);
+      // same rules as a send: 보관소 files stay on the relay, and every upload is also kept on this PC
+      const [id] = await attachmentIds([file], onProgress ? (p) => onProgress(p.sent, p.total) : undefined, isNotes, true, signal);
       return { id: id!, name: file.name, size: file.size, mime: file.type || null };
     },
     async discardAttachment(a) {
@@ -546,6 +547,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         return { bytes: f.bytes, name: a.name !== tr('chat.attachment') ? a.name : (f.fileName ?? a.name) };
       } catch (e) {
         const status = (e as { status?: number } | null)?.status;
+        // 410 is either "expired" (past the relay's 48 h) or "gone" (every device took it and it was deleted)
+        if (status === 410 && (e as { code?: string } | null)?.code === 'expired') throw new Error(tr('chat.downloadExpired'));
         if (status === 404 || status === 410) throw new Error(tr('chat.fileGone'));
         // any other answer of the relay carries its own English text: say it in the user's words instead
         if (typeof status === 'number') throw new Error(tr('chat.downloadFailed'));
@@ -785,7 +788,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate(qk.storage);
     },
     async upload(file, folderId, onProgress, signal) {
-      // kept on the relay for the full 72 h and on this PC for good, like a 보관소 file
+      // kept on the relay for the full 48 h and on this PC for good, like a 보관소 file
       const [transferId] = await attachmentIds([file], onProgress ? ({ sent, total }) => onProgress({ sent, total }) : undefined, true, true, signal);
       if (!transferId) throw new Error(tr('common.genericError'));
       try {
@@ -815,6 +818,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async deleteFile(id) {
       await sdk.storage.deleteFile(id);
+      await invalidate(qk.storage);
+    },
+    async requestRestore(id) {
+      await sdk.storage.requestRestore(id);
       await invalidate(qk.storage);
     },
   };
@@ -1149,6 +1156,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     anonKey: env.anonKey,
     getDeviceId: () => deviceId.getSnapshot(),
     relay,
+    onRestored: () => void invalidate(qk.storage),
   });
 
   let userStoppedRuntime = false;

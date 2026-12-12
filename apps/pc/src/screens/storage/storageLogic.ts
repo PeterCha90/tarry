@@ -1,8 +1,5 @@
-import type { StorageFile, StorageFolder } from '@tarry/shared';
+import { storageFileExpiresAt, type StorageFile, type StorageFolder } from '@tarry/shared';
 import type { AttachmentRef, ChatMessage } from '../../data/ports';
-
-/** The relay keeps an uploaded file this long; a storage entry outlives it, the bytes do not. */
-const RELAY_TTL_MS = 72 * 3600_000;
 
 /** Where the user is: the top level, a real folder (its id) or the built-in read-only memo folder. */
 export const MEMOS = '@memos';
@@ -69,7 +66,7 @@ export function storageFileItem(f: StorageFile): FileItem {
     size: f.size,
     mime: f.mime_type,
     createdAt: f.created_at,
-    ref: { id: f.transfer_id, name: f.file_name, size: f.size, mime: f.mime_type, expiresAt: new Date(Date.parse(f.created_at) + RELAY_TTL_MS).toISOString() },
+    ref: { id: f.transfer_id, name: f.file_name, size: f.size, mime: f.mime_type, expiresAt: new Date(storageFileExpiresAt(f)).toISOString() },
     entry: f,
   };
 }

@@ -31,7 +31,7 @@ export interface RegisterInit {
   uploaderDeviceId: string;
   /** All devices that must receive the file (the uploader is added and pre-ACKed). */
   targetDeviceIds: string[];
-  /** When the object landed in R2 (ms); the 72 h TTL counts from here. */
+  /** When the object landed in R2 (ms); the 48 h TTL counts from here. */
   uploadedAtMs: number;
   /** Keep the blob until the TTL even when every target acked (보관소 attachments). */
   retain?: boolean;

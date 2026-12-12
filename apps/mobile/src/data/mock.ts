@@ -983,6 +983,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
         return okVoid();
       },
+      async requestRestore(id) {
+        // sample data has no Core PC: the request is only recorded, nothing answers it
+        const row = storageStore.getSnapshot().files.find((f) => f.id === id);
+        if (!row) return fail(t('errors.fileNotFound'));
+        const next: StorageFile = { ...row, restore_requested_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? next : f)) }));
+        return ok(next);
+      },
     },
 
     notepad: {

@@ -8,7 +8,7 @@ export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 /** Backups travel through the Worker too, so they share the Worker body ceiling. */
 export const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
 /** FILE-4: transfers are deleted this long after upload. */
-export const TRANSFER_TTL_MS = 72 * 60 * 60 * 1000;
+export const TRANSFER_TTL_MS = 48 * 60 * 60 * 1000;
 /** MEM-13: backups kept per user. */
 export const BACKUP_RETENTION = 7;
 
@@ -17,7 +17,7 @@ export const HEADER_FILE_NAME = 'x-tarry-file-name';
 export const HEADER_MIME_TYPE = 'x-tarry-mime-type';
 /** Comma separated device ids. Only honoured when the Worker has no Supabase configured (local dev). */
 export const HEADER_TARGET_DEVICES = 'x-tarry-target-devices';
-/** `1`: keep the blob until the 72 h TTL even after every device acked (보관소 files are opened again later). */
+/** `1`: keep the blob until the 48 h TTL even after every device acked (보관소 files are opened again later). */
 export const HEADER_RETAIN = 'x-tarry-retain';
 
 export type TransferStatus = 'active' | 'completed' | 'expired';

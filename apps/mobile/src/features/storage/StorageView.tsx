@@ -4,6 +4,7 @@ import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import type { StorageFile, StorageFolder } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useChat, useStorage } from '@/data/hooks';
+import { usePorts } from '@/data/provider';
 import type { ChatAttachment, OutgoingAttachment, Result } from '@/data/ports';
 import { formatDateShort } from '@/lib/format';
 import { pickDocument, pickImage, takePhoto, formatBytes } from '@/native/filePicker';
@@ -17,12 +18,14 @@ import { useToast } from '@/ui/Toast';
 import { FilePreview, type PreviewTarget } from './FilePreview';
 import { NameSheet } from './NameSheet';
 import { previewKind } from './previewKind';
+import { waitForRestore } from './restoreWait';
 import { StorageRow } from './StorageRow';
 import { MEMO_FILES_ID, childFolders, filesIn, folderPath, folderTree, itemCount, memoAttachments, transferPrefix, type MemoFile, type Place } from './storageTree';
 import { canDeleteAttachment } from '@/features/chat/MessageActions';
 
 type Overlay =
   | { kind: 'add' }
+  | { kind: 'help' }
   | { kind: 'newFolder' }
   | { kind: 'fileMenu'; file: StorageFile }
   | { kind: 'folderMenu'; folder: StorageFolder }
@@ -75,6 +78,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const tr = useTr();
   const toast = useToast();
   const storage = useStorage();
+  const storageStore = usePorts().storage.state;
   const { messages, deleteAttachment } = useChat(conversationId);
   const locate = useAttachmentFile();
   const { folders, files } = storage;
@@ -85,6 +89,25 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   // the file being fetched for its preview (transfer id): its row shows a spinner, and a second tap waits
   const [opening, setOpening] = useState<string | null>(null);
+
+  // files whose restore request is out and waiting on the Core PC: the row shows a spinner, and a second tap sends nothing
+  const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set());
+  const restoringRef = useRef(new Set<string>());
+  const waits = useRef(new Set<() => void>());
+  useEffect(() => {
+    const live = waits.current;
+    return () => {
+      for (const cancel of live) cancel();
+      live.clear();
+    };
+  }, []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const memoFiles = useMemo(() => memoAttachments(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
   const inMemo = place === MEMO_FILES_ID;
@@ -159,20 +182,58 @@ export function StorageView({ conversationId, active = true }: { conversationId:
    * else (an installer, an archive, an office document) is not opened here at all: the phone only says to look at
    * it on the PC. Without a relay (sample data) nothing can be fetched, so nothing opens.
    */
-  const openAttachment = async (a: ChatAttachment) => {
+  const openAttachment = async (a: ChatAttachment, entry?: StorageFile) => {
     const kind = previewKind(a.name, a.mimeType);
     if (!kind) {
       toast.show({ message: tr('storage.pcOnly') });
       return;
     }
     if (!locate || opening) return;
+    if (entry && restoringRef.current.has(entry.id)) return;
     setOpening(a.id);
+    let expired = false;
     try {
-      const uri = await locate(a);
+      // a storage entry whose relay copy is gone is asked back from the Core PC; memo attachments keep the expired toast
+      const uri = await (entry ? locate(a, { onExpired: () => void (expired = true) }) : locate(a));
       if (uri) setPreview({ uri, name: a.name, kind });
     } finally {
       setOpening(null);
     }
+    if (expired && entry) await restoreAndOpen(entry);
+  };
+
+  const setRestoringId = (id: string, on: boolean) => {
+    if (on) restoringRef.current.add(id);
+    else restoringRef.current.delete(id);
+    if (mounted.current) setRestoring(new Set(restoringRef.current));
+  };
+
+  /** Asks the Core PC for the file, waits a little for the row to point at the new transfer, then opens it. */
+  const restoreAndOpen = async (entry: StorageFile) => {
+    if (restoringRef.current.has(entry.id)) return;
+    setRestoringId(entry.id, true);
+    let newTransferId: string | null = null;
+    try {
+      const res = await storage.requestRestore(entry.id);
+      if (!mounted.current) return;
+      if (!res.ok) {
+        toast.show({ message: res.error, tone: 'danger' });
+        return;
+      }
+      toast.show({ message: tr('storage.restoreAsked') });
+      const wait = waitForRestore(storageStore, entry.id, entry.transfer_id);
+      waits.current.add(wait.cancel);
+      try {
+        newTransferId = await wait.result;
+      } finally {
+        waits.current.delete(wait.cancel);
+      }
+      if (!mounted.current) return;
+      if (!newTransferId) toast.show({ message: tr('storage.restoreLater') });
+    } finally {
+      setRestoringId(entry.id, false);
+    }
+    if (newTransferId) await openAttachment(toAttachment({ ...entry, transfer_id: newTransferId }), entry);
   };
 
   // iOS shows nothing new while a sheet is still leaving, and something presented under a leaving menu took the
@@ -191,8 +252,8 @@ export function StorageView({ conversationId, active = true }: { conversationId:
       cancel();
     };
   }, [overlay]);
-  const openFromMenu = (a: ChatAttachment) => {
-    afterMenu.current = () => void openAttachment(a);
+  const openFromMenu = (a: ChatAttachment, entry?: StorageFile) => {
+    afterMenu.current = () => void openAttachment(a, entry);
     setOverlay(null);
   };
 
@@ -314,8 +375,8 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             thumbUri={thumbOf(f.transfer_id, f.mime_type, f.file_name)}
             title={f.file_name}
             subtitle={fileMeta(f.size, f.created_at)}
-            busy={opening === f.transfer_id}
-            onPress={() => void openAttachment(toAttachment(f))}
+            busy={opening === f.transfer_id || restoring.has(f.id)}
+            onPress={() => void openAttachment(toAttachment(f), f)}
             onLongPress={() => setOverlay({ kind: 'fileMenu', file: f })}
             menuLabel={tr('storage.more', { name: f.file_name })}
             onMenu={() => setOverlay({ kind: 'fileMenu', file: f })}
@@ -356,6 +417,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             path.map((f, i) => <PathPart key={f.id} label={f.name} current={i === path.length - 1} onPress={() => setPlace(f.id)} testID={`storage-path-${f.id}`} />)
           )}
         </View>
+        <IconButton name="help" label={tr('storage.help')} tone="filled" size={18} onPress={() => setOverlay({ kind: 'help' })} testID="storage-help" />
         {inMemo ? null : <IconButton name="add" label={tr('storage.add')} tone="filled" onPress={() => setOverlay({ kind: 'add' })} testID="storage-add" />}
       </View>
 
@@ -405,13 +467,23 @@ export function StorageView({ conversationId, active = true }: { conversationId:
         <ListRow icon="document-outline" title={tr('chat.chooseFile')} subtitle={tr('chat.maxSize')} onPress={() => void pick(pickDocument)} testID="storage-add-file" />
       </Sheet>
 
+      <Sheet visible={overlay?.kind === 'help'} onClose={() => setOverlay(null)} title={tr('storage.helpTitle')} testID="storage-help-sheet">
+        <View style={{ gap: t.spacing.md, paddingHorizontal: t.spacing.xs, paddingBottom: t.spacing.lg }}>
+          {(['helpLine1', 'helpLine2', 'helpLine3', 'helpLine4'] as const).map((k) => (
+            <AppText key={k} variant="body" tone="muted">
+              {tr(`storage.${k}`)}
+            </AppText>
+          ))}
+        </View>
+      </Sheet>
+
       <Sheet visible={overlay?.kind === 'fileMenu'} onClose={() => setOverlay(null)} title={overlay?.kind === 'fileMenu' ? overlay.file.file_name : undefined} testID="storage-file-menu">
         {overlay?.kind === 'fileMenu' ? (
           <>
             <ListRow
               icon="open-outline"
               title={tr('common.open')}
-              onPress={() => openFromMenu(toAttachment(overlay.file))}
+              onPress={() => openFromMenu(toAttachment(overlay.file), overlay.file)}
               testID="storage-file-open"
             />
             <Separator />

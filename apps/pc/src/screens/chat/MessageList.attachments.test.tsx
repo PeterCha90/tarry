@@ -62,13 +62,14 @@ describe('message attachments', () => {
     await waitFor(() => expect(onReveal).toHaveBeenCalledWith('~/Downloads/Tarry/a.pdf'));
   });
 
-  it('an expired file is not downloadable and says so', async () => {
+  it('an expired file is not downloadable, and a click says the download period is over', async () => {
     const { user, fetchAttachment } = setup([note('', [ref('t1', 'old.pdf', { expiresAt: new Date(NOW - 1000).toISOString() })])]);
     const chip = screen.getByRole('button', { name: /old\.pdf/ });
-    expect(chip).toBeDisabled();
     expect(chip).toHaveTextContent('만료');
     await user.click(chip);
+    expect(await screen.findByText('다운로드 기간이 만료됐어요')).toBeInTheDocument();
     expect(fetchAttachment).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('a file the app cannot show opens a viewer that only offers the download, and fetches nothing until then', async () => {
@@ -189,7 +190,7 @@ describe('image attachments', () => {
   it('never asks the relay for an expired image without a local copy', async () => {
     const { fetchAttachment } = setupLocal([note('', [mk('i3', 'old.png', { expiresAt: new Date(NOW - 1000).toISOString() })])]);
     const chip = await screen.findByRole('button', { name: /old\.png/ });
-    expect(chip).toBeDisabled();
+    expect(chip).toHaveTextContent('만료');
     expect(fetchAttachment).not.toHaveBeenCalled();
   });
 
@@ -204,7 +205,7 @@ describe('image attachments', () => {
       { client, native },
     );
     const chip = screen.getByRole('button', { name: /old\.pdf/ });
-    await waitFor(() => expect(chip).toBeEnabled());
+    await waitFor(() => expect(chip).not.toHaveTextContent('만료'));
     await user.click(chip);
     await waitFor(() => expect(fetchAttachment).toHaveBeenCalled());
     expect(await screen.findByRole('dialog', { name: 'old.pdf' })).toBeInTheDocument();

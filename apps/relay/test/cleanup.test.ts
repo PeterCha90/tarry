@@ -22,7 +22,7 @@ async function uploadTo(p: ReturnType<typeof principal>, size = 100) {
 }
 
 describe('TTL cleanup (FILE-4 / FILE-5)', () => {
-  it('keeps partially acked transfers until 72 h, then deletes them and marks them expired', async () => {
+  it('keeps partially acked transfers until 48 h, then deletes them and marks them expired', async () => {
     const a = principal();
     const b = principal(a.userId);
     const c = principal(a.userId);
@@ -31,14 +31,14 @@ describe('TTL cleanup (FILE-4 / FILE-5)', () => {
     const ack = await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(b) });
     expect(((await ack.json()) as AckResult).pending_device_ids).toEqual([c.deviceId]);
 
-    // 71 h later: untouched.
-    const early = await runCleanup(env, Date.now() + 71 * HOUR);
+    // 47 h later: untouched.
+    const early = await runCleanup(env, Date.now() + 47 * HOUR);
     expect(early.expired).toBe(0);
     expect((await env.RELAY_BUCKET.list({ prefix: `${a.userId}/` })).objects).toHaveLength(1);
     expect((await call(`/files/${info.id}`, { token: await tokenFor(c) })).status).toBe(200);
 
-    // 73 h later: gone, even though C never acked.
-    const late = await runCleanup(env, Date.now() + 73 * HOUR);
+    // 49 h later: gone, even though C never acked.
+    const late = await runCleanup(env, Date.now() + 49 * HOUR);
     expect(late.expired).toBeGreaterThanOrEqual(1);
     expect((await env.RELAY_BUCKET.list({ prefix: `${a.userId}/` })).objects).toHaveLength(0);
 

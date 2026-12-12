@@ -88,6 +88,22 @@ describe('storage api (저장소)', () => {
     expect(fake.calls.at(-1)!.ops.map((o) => o.m)).toEqual(['delete', 'eq']);
   });
 
+  it('requestRestore marks the row; completeRestore points it at the new transfer and clears the request', async () => {
+    const fake = fakeSupabase(() => ({ data: { id: 'x' } }));
+    const api = createStorageApi(makeCtx(fake));
+    await api.requestRestore('x');
+    const asked = op(fake.calls[0]!, 'update')![0] as { restore_requested_at: string };
+    expect(Object.keys(asked)).toEqual(['restore_requested_at']);
+    expect(Number.isNaN(Date.parse(asked.restore_requested_at))).toBe(false);
+    const tid = '11111111-1111-4111-8111-111111111111';
+    await api.completeRestore('x', tid);
+    const done = op(fake.calls[1]!, 'update')![0] as { transfer_id: string; restored_at: string; restore_requested_at: null };
+    expect(done.transfer_id).toBe(tid);
+    expect(done.restore_requested_at).toBeNull();
+    expect(Number.isNaN(Date.parse(done.restored_at))).toBe(false);
+    await expect(api.completeRestore('x', 'nope')).rejects.toMatchObject({ code: 'validation' });
+  });
+
   it('createFolder passes the parent; too-deep and duplicate errors are localized', async () => {
     const ok = fakeSupabase((c) => (op(c, 'insert') ? { data: op(c, 'insert')![0] } : undefined));
     expect(await createStorageApi(makeCtx(ok)).createFolder('하위', 'p1')).toMatchObject({ parent_id: 'p1', name: '하위' });

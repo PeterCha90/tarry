@@ -172,6 +172,7 @@ export function useStorage() {
     moveFile: c.storage.moveFile,
     renameFile: c.storage.renameFile,
     deleteFile: c.storage.deleteFile,
+    requestRestore: c.storage.requestRestore,
   };
 }
 

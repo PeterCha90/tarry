@@ -888,6 +888,8 @@ export type Database = {
           folder_id: string | null
           id: string
           mime_type: string | null
+          restore_requested_at: string | null
+          restored_at: string | null
           size: number
           transfer_id: string
           updated_at: string
@@ -899,6 +901,8 @@ export type Database = {
           folder_id?: string | null
           id?: string
           mime_type?: string | null
+          restore_requested_at?: string | null
+          restored_at?: string | null
           size?: number
           transfer_id: string
           updated_at?: string
@@ -910,6 +914,8 @@ export type Database = {
           folder_id?: string | null
           id?: string
           mime_type?: string | null
+          restore_requested_at?: string | null
+          restored_at?: string | null
           size?: number
           transfer_id?: string
           updated_at?: string

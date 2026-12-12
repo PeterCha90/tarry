@@ -32,7 +32,7 @@ export interface AddStorageFileInput {
 
 /**
  * 저장소: a per-user file drawer with one level of folders. A row names a relay transfer plus display metadata;
- * the bytes are never stored here (the relay drops them after 72 hours, apps keep local copies).
+ * the bytes are never stored here (the relay drops them after 48 hours, apps keep local copies).
  * Changes arrive through `client.realtime.addListener({ onDbChange })` as `table: 'storage_folders' | 'storage_files'`.
  */
 export interface StorageApi {
@@ -50,6 +50,13 @@ export interface StorageApi {
   moveFile(id: string, folderId: string | null): Promise<StorageFile>;
   renameFile(id: string, fileName: string): Promise<StorageFile>;
   deleteFile(id: string): Promise<void>;
+  /**
+   * Asks for a file the relay no longer has: a PC that kept its copy uploads it again (see `completeRestore`).
+   * The answer arrives as a change of the row (`transfer_id`, `restored_at`), whenever such a PC is next online.
+   */
+  requestRestore(id: string): Promise<StorageFile>;
+  /** The PC's half of a restore: point the entry at the transfer it just uploaded and clear the request. */
+  completeRestore(id: string, transferId: string): Promise<StorageFile>;
 }
 
 const cleanFolderName = (name: string, lang: Language): string => {
@@ -152,6 +159,22 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
 
     async deleteFile(id) {
       unwrapVoid(await supabase.from('storage_files').delete().eq('id', id));
+    },
+
+    async requestRestore(id) {
+      const res = await supabase.from('storage_files').update({ restore_requested_at: new Date(ctx.now()).toISOString() }).eq('id', id).select('*').single();
+      return unwrap(res) as unknown as StorageFile;
+    },
+
+    async completeRestore(id, transferId) {
+      if (!UuidSchema.safeParse(transferId).success) throw new TarryError('validation', tr(ctx.language(), 'invalidTransferId'));
+      const res = await supabase
+        .from('storage_files')
+        .update({ transfer_id: transferId, restored_at: new Date(ctx.now()).toISOString(), restore_requested_at: null })
+        .eq('id', id)
+        .select('*')
+        .single();
+      return unwrap(res) as unknown as StorageFile;
     },
   };
 }

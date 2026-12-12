@@ -242,9 +242,21 @@ export const StorageFileSchema = z.object({
   file_name: z.string(),
   mime_type: z.string().nullable(),
   size: z.number(),
+  /** A device asked for the file again after the relay dropped it; a PC with a copy answers and clears this. */
+  restore_requested_at: TimestampSchema.nullable().optional(),
+  /** When a PC last uploaded its copy again: the relay keeps that upload for its 48 hours from here. */
+  restored_at: TimestampSchema.nullable().optional(),
   ...timestamps,
 });
 export type StorageFile = z.infer<typeof StorageFileSchema>;
+
+/** How long the relay keeps an uploaded file. */
+export const RELAY_FILE_TTL_MS = 48 * 60 * 60 * 1000;
+
+/** Until when a 저장소 file can be fetched from the relay (ms): 48 hours from its upload, or from its last restore. */
+export function storageFileExpiresAt(f: Pick<StorageFile, 'created_at' | 'restored_at'>): number {
+  return Date.parse(f.restored_at ?? f.created_at) + RELAY_FILE_TTL_MS;
+}
 
 export const CalendarEventSchema = z.object({
   id: UuidSchema,

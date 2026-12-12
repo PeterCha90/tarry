@@ -212,9 +212,9 @@ export function seedStorageFiles(now: Date): StorageFile[] {
   // newest first, as the server returns them
   return [
     mk(1, null, L('계약서 초안.pdf', 'Contract draft.pdf'), 'application/pdf', 482_000, 5),
-    mk(2, 5, 'IMG_2041.jpg', 'image/jpeg', 2_480_000, 30),
-    mk(3, 5, L('화면 캡처.png', 'Screenshot.png'), 'image/png', 912_000, 48),
-    mk(4, 5, 'poster.webp', 'image/webp', 310_000, 60),
+    mk(2, 5, 'IMG_2041.jpg', 'image/jpeg', 2_480_000, 20),
+    mk(3, 5, L('화면 캡처.png', 'Screenshot.png'), 'image/png', 912_000, 32),
+    mk(4, 5, 'poster.webp', 'image/webp', 310_000, 44),
     mk(5, 2, L('항공권.pdf', 'Flight ticket.pdf'), 'application/pdf', 220_000, 100),
     mk(6, 2, L('숙소 사진.png', 'Hotel room.png'), 'image/png', 1_540_000, 110),
     mk(7, 3, L('영수증 1.jpg', 'Receipt 1.jpg'), 'image/jpeg', 640_000, 120),

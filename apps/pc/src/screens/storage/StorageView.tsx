@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
-import type { StorageFolder } from '@tarry/shared';
+import type { StorageFile, StorageFolder } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import type { MenuItem } from '../../components/Menu';
 import { OverlayScrollbar } from '../../components/OverlayScrollbar';
-import { Button, ConfirmDialog, EmptyState, errMessage, useToast } from '../../components/ui';
-import { useStorage } from '../../data/hooks';
+import { Button, ConfirmDialog, EmptyState, IconButton, Modal, errMessage, useToast } from '../../components/ui';
+import { useDevices, useStorage } from '../../data/hooks';
 import type { ChatMessage } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
 import { INTERNAL_DRAG_TYPE, useFileDrop } from '../../lib/useFileDrop';
@@ -16,6 +16,7 @@ import { FileTile, FolderTile, type DropHandlers } from './StorageTiles';
 import { MEMOS, childFolders, filesIn, folderPath, itemCount, memoFileItems, storageFileItem, type FileItem, type StorageLocation } from './storageLogic';
 
 type Dialog =
+  | { kind: 'help' }
   | { kind: 'newFolder' }
   | { kind: 'renameFolder'; folder: StorageFolder }
   | { kind: 'deleteFolder'; folder: StorageFolder }
@@ -61,6 +62,27 @@ export function StorageView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const uploadId = useRef(0);
   const closeDialog = useCallback(() => setDialog(null), []);
+  const devices = useDevices();
+  const core = devices.devices.find((dv) => dv.is_core);
+  const coreIsThis = !!core && core.id === devices.thisDeviceId;
+  /**
+   * A click on an entry whose bytes are gone from the relay and from this PC. Another PC may still hold its copy
+   * (the Core PC keeps every file that passed through it), so ask for it; when this is the Core PC, nobody can.
+   */
+  const askRestore = (entry: StorageFile) => {
+    if (coreIsThis) {
+      toast.show(t('storage.restoreNoCopy'), 'danger');
+      return;
+    }
+    if (entry.restore_requested_at) {
+      toast.show(t('storage.restoreAsked'));
+      return;
+    }
+    store.requestRestore(entry.id).then(
+      () => toast.show(t('storage.restoreAsked')),
+      (e: unknown) => toast.show(errMessage(e), 'danger'),
+    );
+  };
 
   // an attachment with a storage entry lives in a folder now, so it leaves the built-in folder
   const memoItems = useMemo(() => memoFileItems(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
@@ -197,15 +219,18 @@ export function StorageView({
             })}
           </ol>
         </nav>
-        {!inMemos && (
-          <div className="storage-actions">
-            <span title={tooDeep ? t('storage.folderTooDeep') : undefined}>
-              <Button size="sm" icon="folder-plus" disabled={tooDeep} onClick={() => setDialog({ kind: 'newFolder' })}>{t('storage.newFolder')}</Button>
-            </span>
-            <Button size="sm" variant="primary" icon="upload" onClick={() => fileInput.current?.click()}>{t('storage.upload')}</Button>
-            <input ref={fileInput} type="file" multiple hidden data-testid="storage-input" onChange={(e) => void uploadFiles(e.target.files ? Array.from(e.target.files) : [])} />
-          </div>
-        )}
+        <div className="storage-actions">
+          <IconButton icon="help" size={16} className="storage-help" label={t('storage.help')} onClick={() => setDialog({ kind: 'help' })} />
+          {!inMemos && (
+            <>
+              <span title={tooDeep ? t('storage.folderTooDeep') : undefined}>
+                <Button size="sm" icon="folder-plus" disabled={tooDeep} onClick={() => setDialog({ kind: 'newFolder' })}>{t('storage.newFolder')}</Button>
+              </span>
+              <Button size="sm" variant="primary" icon="upload" onClick={() => fileInput.current?.click()}>{t('storage.upload')}</Button>
+              <input ref={fileInput} type="file" multiple hidden data-testid="storage-input" onChange={(e) => void uploadFiles(e.target.files ? Array.from(e.target.files) : [])} />
+            </>
+          )}
+        </div>
       </div>
 
       {uploads.length > 0 && (
@@ -241,7 +266,7 @@ export function StorageView({
                 <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => setLoc(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} />
               ))}
               {items.map((it) => (
-                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} />
+                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} onExpired={it.entry ? () => askRestore(it.entry!) : undefined} />
               ))}
             </ul>
           )}
@@ -296,6 +321,14 @@ export function StorageView({
           onClose={closeDialog}
         />
       )}
+      <Modal open={d?.kind === 'help'} title={t('storage.helpTitle')} onClose={closeDialog} width={440}>
+        <div className="storage-help-text">
+          <p>{t('storage.helpLine1')}</p>
+          <p>{t('storage.helpLine2')}</p>
+          <p>{t('storage.helpLine3')}</p>
+          <p>{t('storage.helpLine4')}</p>
+        </div>
+      </Modal>
       <ConfirmDialog
         open={d?.kind === 'deleteFile'}
         title={t('storage.deleteFileTitle')}

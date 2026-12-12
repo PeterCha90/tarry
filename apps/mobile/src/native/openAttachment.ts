@@ -22,25 +22,34 @@ export function attachmentIcon(mimeType: string | null, name: string): IconName 
  * Where a chat/보관소 attachment is on this phone: a local file directly, a file already received here from its
  * copy, otherwise download and decrypt it from the relay first. Resolves to null after telling the user why the
  * file is not available. The hook is null without a relay (mock data).
+ *
+ * `opts.onExpired` is for a caller that can bring an expired file back (a storage entry): when the relay no longer
+ * has the file it is called instead of showing the expired toast, and the result is still null.
  */
-export function useAttachmentFile(): ((a: ChatAttachment) => Promise<string | null>) | null {
+export type LocateAttachment = (a: ChatAttachment, opts?: { onExpired?: () => void }) => Promise<string | null>;
+
+export function useAttachmentFile(): LocateAttachment | null {
   const runtime = useClientRuntime();
   const toast = useToast();
   const tr = useTr();
-  const locate = useCallback(
-    async (a: ChatAttachment): Promise<string | null> => {
+  const locate = useCallback<LocateAttachment>(
+    async (a, opts): Promise<string | null> => {
+      const expired = () => {
+        if (opts?.onExpired) opts.onExpired();
+        else toast.show({ message: tr('chat.downloadExpired'), tone: 'warning' });
+      };
       if (a.uri) return a.uri;
       const saved = listReceivedFiles().find((f) => f.uri.includes(`/${a.id.slice(0, 8)}-`));
       if (saved) return saved.uri;
       if (a.transfer === 'expired') {
-        toast.show({ message: tr('chat.fileExpired'), tone: 'warning' });
+        expired();
         return null;
       }
       if (!runtime?.relay || !runtime.fileKey) return null;
       try {
         const row = await runtime.client.files.getTransfer(a.id);
         if (!row || Date.parse(row.expires_at) <= Date.now()) {
-          toast.show({ message: tr('chat.fileExpired'), tone: 'warning' });
+          expired();
           return null;
         }
         return (await receiveTransfer(runtime.relay, row, runtime.fileKey)).uri;

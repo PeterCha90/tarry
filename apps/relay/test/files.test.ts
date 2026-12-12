@@ -42,7 +42,7 @@ describe('upload / download / ack', () => {
     expect(info.target_device_ids.sort()).toEqual([uploader.deviceId, phone.deviceId, tablet.deviceId].sort());
     expect(info.acked_device_ids).toEqual([uploader.deviceId]);
     expect(info.pending_device_ids.sort()).toEqual([phone.deviceId, tablet.deviceId].sort());
-    expect(Date.parse(info.expires_at) - Date.parse(info.created_at)).toBe(72 * 3600 * 1000);
+    expect(Date.parse(info.expires_at) - Date.parse(info.created_at)).toBe(48 * 3600 * 1000);
     expect(await listKeys(`${uploader.userId}/`)).toEqual([`${uploader.userId}/${info.id}`]);
 
     // Mirrored to Supabase with the service role key (via the Durable Object alarm).
@@ -291,7 +291,7 @@ describe('retained transfers (보관소 notes)', () => {
     }
   });
 
-  it('is not deleted when every device acked, and still expires after 72 h', async () => {
+  it('is not deleted when every device acked, and still expires after 48 h', async () => {
     const me = principal();
     const phone = principal(me.userId);
     supabase.devices.set(me.userId, [me.deviceId, phone.deviceId]);
@@ -304,7 +304,7 @@ describe('retained transfers (보관소 notes)', () => {
 
     // the TTL cleanup still removes it
     const { runCleanup } = await import('../src/cleanup.js');
-    await runCleanup(env, Date.now() + 73 * 3600 * 1000);
+    await runCleanup(env, Date.now() + 49 * 3600 * 1000);
     expect(await listKeys(`${me.userId}/`)).toEqual([]);
     expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(410);
   });

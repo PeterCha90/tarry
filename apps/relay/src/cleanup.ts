@@ -10,7 +10,7 @@ export interface CleanupResult {
 
 /**
  * Hourly cron (PRD 7.3: TTL enforcement lives on the server). Deletes every relay object older than
- * 72 h and tells its tracker to mark the transfer expired (FILE-5). Backups are never touched.
+ * 48 h and tells its tracker to mark the transfer expired (FILE-5). Backups are never touched.
  * `now` is injectable for tests.
  */
 export async function runCleanup(env: Env, now: number = Date.now()): Promise<CleanupResult> {
