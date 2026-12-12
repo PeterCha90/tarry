@@ -672,7 +672,6 @@ export const ko = {
       button: '커피 한 잔 사 주기',
       desc: '태리가 마음에 드셨다면',
       hintFree: '태리는 무료예요. 마음에 드셨다면 개발자에게 커피 한 잔 사 주세요.',
-      hintOpens: '브라우저에서 Buy Me a Coffee 페이지가 열려요.',
       title: '개발자 응원하기',
     },
     version: {

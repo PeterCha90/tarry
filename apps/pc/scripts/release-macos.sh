@@ -31,8 +31,9 @@ case "$(uname -m)" in
 esac
 TARGET="darwin-$ARCH"
 BASE_URL="https://relay.tarry.here/releases/pc"
-BUNDLE="src-tauri/target/release/bundle/macos"
-OUT="src-tauri/target/release/bundle/release"
+# full paths: the upload runs wrangler from the relay folder
+BUNDLE="$(pwd)/src-tauri/target/release/bundle/macos"
+OUT="$(pwd)/src-tauri/target/release/bundle/release"
 ARCHIVE="Tarry_${VERSION}_${TARGET}.app.tar.gz"
 
 APPLE_SIGNING_IDENTITY="$TARRY_MAC_SIGN_IDENTITY" TAURI_SIGNING_PRIVATE_KEY="$KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
