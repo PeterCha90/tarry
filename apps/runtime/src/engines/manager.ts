@@ -4,7 +4,6 @@ import type { RuntimeConfig } from '../config.js';
 import { errMessage, type Logger } from '../log.js';
 import { ClaudeAdapter } from './claude.js';
 import { CodexAdapter } from './codex.js';
-import { OllamaAdapter } from './ollama.js';
 import { composePrompt, historyBlock } from './prompt.js';
 import {
   EngineError,
@@ -27,7 +26,8 @@ export class EngineManager {
     private readonly log: Logger,
     adapters?: EngineAdapter[],
   ) {
-    const list = adapters ?? [new ClaudeAdapter(getConfig), new CodexAdapter(getConfig, log), new OllamaAdapter(getConfig, log)];
+    // Ollama is not offered (see OFFERED_ENGINES): its adapter is left out, so it is never detected or run
+    const list = adapters ?? [new ClaudeAdapter(getConfig), new CodexAdapter(getConfig, log)];
     this.adapters = new Map(list.map((a) => [a.name, a]));
   }
 

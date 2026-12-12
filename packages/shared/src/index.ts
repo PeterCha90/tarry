@@ -16,3 +16,4 @@ export type { Database, Tables, TablesInsert, TablesUpdate, Enums, CompositeType
 export { Constants as DatabaseConstants } from './database.types.js';
 export * from './dog-presets.js';
 export * from './catalog.js';
+export * from './engines.js';

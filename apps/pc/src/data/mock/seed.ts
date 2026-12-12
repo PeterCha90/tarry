@@ -180,7 +180,7 @@ export function seedMemories(now: Date): MemoryItem[] {
     mk(2, L('응답은 간결하게', 'Keep replies concise'), L('긴 설명보다 핵심 요약을 먼저 보여주고 필요하면 더 풀어서 설명한다.', 'Show a short summary first rather than a long explanation, and elaborate only if needed.'), 'tarry/assistant', 'operator_authored', 72),
     mk(3, L('tarry 저장소 작업 메모', 'Notes on working in the tarry repo'), L('pnpm 워크스페이스. 테스트는 vitest, Rust는 cargo test. 커밋 메시지는 한글 가능.', 'pnpm workspace. Tests use vitest, Rust uses cargo test. Commit messages may be in Korean.'), 'tarry/tarry', 'tool_result', 8),
     mk(4, L('북마크 분류 습관', 'Bookmark sorting habit'), L('"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'Links about "React" are grouped under Development > Frontend.'), 'tarry/assistant', 'model_generated', 120),
-    mk(5, L('선호하는 엔진', 'Preferred engines'), L('코드 리뷰는 Claude Code, 빠른 질문은 Ollama를 즐겨 쓴다.', 'Uses Claude Code for code review and Ollama for quick questions.'), 'tarry/assistant', 'model_generated', 200),
+    mk(5, L('선호하는 엔진', 'Preferred engines'), L('코드 리뷰는 Claude Code, 빠른 질문은 Codex를 즐겨 쓴다.', 'Uses Claude Code for code review and Codex for quick questions.'), 'tarry/assistant', 'model_generated', 200),
     mk(6, L('내일 오전 일정 알려줘', 'What is on tomorrow morning?'), L('내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'You have a team meeting at 10 tomorrow morning. Finish sorting the materials before it.'), 'assistant', 'operator_authored', 2, 'conversation'),
   ];
 }

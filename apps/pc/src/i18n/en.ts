@@ -464,8 +464,6 @@ export const en: Messages = {
       notFound: 'Not found',
       rescan: 'Scan again',
       searching: 'Searching...',
-      serverDown: 'Server off',
-      serverUp: 'Server running',
       title: 'Choose your AI tools',
     },
     profile: {
@@ -502,7 +500,7 @@ export const en: Messages = {
       welcome: 'Start',
     },
     welcome: {
-      p1Text: 'AI tools like Claude Code, Codex and Ollama only run on this PC.',
+      p1Text: 'AI tools like Claude Code and Codex only run on this PC.',
       p1Title: 'This PC becomes the Core Device',
       p2Text: 'It is the key that protects your memory backup. Be sure to write it down somewhere safe.',
       p2Title: 'You\'ll see your recovery key only once',
@@ -679,7 +677,6 @@ export const en: Messages = {
     keys: {
       desc: 'Stored only in this PC\'s keychain',
       notInstalled: 'Not installed',
-      ollama: 'Ollama runs directly on this PC, so no key is needed.',
       title: 'Engine API keys',
     },
     language: {

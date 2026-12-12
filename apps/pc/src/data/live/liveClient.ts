@@ -13,6 +13,7 @@ import {
 import { createTarryQueryClient, qk, runBelongsTo } from '@tarry/client/react';
 import {
   INITIAL_SHARED_STATE,
+  isOfferedEngine,
   type AgentProfile,
   type Conversation,
   type Device,
@@ -344,7 +345,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     const isThis = !!core && core.id === d.thisDeviceId;
     const shared = live.shared;
     const sharedEngines = shared.availableEngines.length > 0 ? shared.availableEngines : null;
-    const available = sharedEngines ?? (isThis || !core ? s.detectedEngines : NO_ENGINES);
+    const available = (sharedEngines ?? (isThis || !core ? s.detectedEngines : NO_ENGINES)).filter(isOfferedEngine);
     const preferred = s.defaultEngine && available.includes(s.defaultEngine) ? s.defaultEngine : null;
     const engine = preferred ?? (shared.engine && available.includes(shared.engine) ? shared.engine : (available[0] ?? null));
     const localReady = isThis && rt.phase === 'ready';

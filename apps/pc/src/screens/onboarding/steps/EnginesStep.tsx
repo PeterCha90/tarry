@@ -92,7 +92,6 @@ export function EnginesStep({ next }: StepProps) {
                 <div className="row">
                   <strong>{ENGINE_LABEL[e.id]}</strong>
                   {e.installed ? <Badge tone="success" icon="check">{t('onboarding.engines.installed')}</Badge> : <Badge>{t('onboarding.engines.notFound')}</Badge>}
-                  {e.id === 'ollama' && e.installed && <Badge tone={e.reachable ? 'success' : 'warning'}>{e.reachable ? t('onboarding.engines.serverUp') : t('onboarding.engines.serverDown')}</Badge>}
                 </div>
                 <p className="muted small truncate">{e.installed ? [e.version, e.path].filter(Boolean).join(' · ') : t('onboarding.engines.appearsHere')}</p>
               </div>

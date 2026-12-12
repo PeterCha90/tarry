@@ -222,14 +222,21 @@ describe('chat job: AG-UI run + persistence (PRD 4.5, GUI-1)', () => {
 
   it('honours payload.engine over the default and turns UI actions into a prompt', async () => {
     const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('c'));
-    const ollama = new FakeEngine('ollama', (_i, s) => s.appendText('o'));
-    const t = await setup({ engines: [claude, ollama], current: 'claude-code' });
-    await t.proc.handle(job(t.db, 'chat', { engine: 'ollama', action: { action: 'agent.send', surfaceId: 'form-1', context: { dataModel: { 장소: '서울' } } } }), sig);
+    const codex = new FakeEngine('codex', (_i, s) => s.appendText('x'));
+    const t = await setup({ engines: [claude, codex], current: 'claude-code' });
+    await t.proc.handle(job(t.db, 'chat', { engine: 'codex', action: { action: 'agent.send', surfaceId: 'form-1', context: { dataModel: { 장소: '서울' } } } }), sig);
     expect(claude.calls).toHaveLength(0);
-    expect(ollama.calls[0]!.prompt).toContain('surface "form-1"');
-    expect(ollama.calls[0]!.prompt).toContain('"장소":"서울"');
-    expect(ollama.calls[0]!.mcp).toBeNull(); // Ollama gets in-process tools, not MCP
-    expect(ollama.calls[0]!.tools).not.toBeNull();
+    expect(codex.calls[0]!.prompt).toContain('surface "form-1"');
+    expect(codex.calls[0]!.prompt).toContain('"장소":"서울"');
+  });
+
+  it('runs a request for Ollama, which is no longer offered, on the current engine', async () => {
+    const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('c'));
+    const t = await setup({ engines: [claude], current: 'claude-code' });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'ollama' }), sig);
+    expect(claude.calls).toHaveLength(1);
+    await t.proc.handle(job(t.db, 'chat', { engine: 'ollama', prompt: 'y' }), sig);
+    expect(claude.calls).toHaveLength(2);
   });
 
   it('gives MCP engines a per-run endpoint and revokes it afterwards', async () => {
@@ -281,8 +288,9 @@ describe('skills and MCP servers per run', () => {
   it('lists skills in the Ollama system prompt only', async () => {
     const ollama = new FakeEngine('ollama', (_i, sink) => sink.appendText('ok'));
     const claude = new FakeEngine('claude-code', (_i, sink) => sink.appendText('ok'));
-    const t = await setup({ engines: [claude, ollama], catalog: fakeCatalog(caps()) });
-    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'ollama' }), sig);
+    // Ollama is no longer requestable, so it runs only as the current engine
+    const t = await setup({ engines: [claude, ollama], current: 'ollama', catalog: fakeCatalog(caps()) });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
     await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }, { engine: 'claude-code' }), sig);
     expect(ollama.calls[0]!.systemPrompt).toContain('/a (Does a)');
     expect(claude.calls[0]!.systemPrompt).not.toContain('/a (Does a)');

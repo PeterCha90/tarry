@@ -239,7 +239,6 @@ function ApiKeys() {
           <EngineKeyField engine={e} />
         </div>
       ))}
-      <p className="muted small">{t('settings.keys.ollama')}</p>
     </div>
   );
 }

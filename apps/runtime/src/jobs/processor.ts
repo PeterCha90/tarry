@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { displayAgentName, EngineSchema, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
+import { displayAgentName, EngineSchema, isOfferedEngine, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
 import { LanguageResolver, rt } from '../i18n.js';
 import type { RuntimeConfig } from '../config.js';
 import { resolveAttachmentsDir, resolveStateDir } from '../config.js';
@@ -181,7 +181,8 @@ export class JobProcessor {
   // ---- chat ----------------------------------------------------------------
 
   private pickEngine(requested: Engine | undefined): Engine | null {
-    if (requested) return requested;
+    // a request for an engine Tarry no longer offers (Ollama) falls back instead of failing the chat
+    if (requested && isOfferedEngine(requested)) return requested;
     return this.d.engines.current;
   }
 

@@ -463,8 +463,6 @@ export const ko = {
       notFound: '찾지 못했어요',
       rescan: '다시 찾기',
       searching: '찾는 중이에요...',
-      serverDown: '서버 꺼짐',
-      serverUp: '서버 실행 중',
       title: '쓸 AI 도구를 골라요',
     },
     profile: {
@@ -501,7 +499,7 @@ export const ko = {
       welcome: '시작',
     },
     welcome: {
-      p1Text: 'Claude Code, Codex, Ollama 같은 AI 도구는 이 PC에서만 실행돼요.',
+      p1Text: 'Claude Code, Codex 같은 AI 도구는 이 PC에서만 실행돼요.',
       p1Title: '이 PC가 Core Device가 돼요',
       p2Text: '기억 백업을 지키는 열쇠예요. 꼭 안전한 곳에 적어 두세요.',
       p2Title: '복구 키를 한 번만 보여드려요',
@@ -678,7 +676,6 @@ export const ko = {
     keys: {
       desc: '이 PC의 키체인에만 저장돼요',
       notInstalled: '미설치',
-      ollama: 'Ollama는 이 PC에서 직접 실행돼서 키가 필요 없어요.',
       title: '엔진 API 키',
     },
     language: {
