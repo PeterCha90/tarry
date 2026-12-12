@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @plugin '@tailwindcss/typography';
 
-/* Titles: a small cut of Jua holding only the glyphs our headings use (scripts/build-title-font.py). */
+/* Titles: a small cut of 눈누 기초고딕 holding only the glyphs our headings use (scripts/build-title-font.py --web-only). */
 @font-face {
   font-family: 'Tarry Title';
   src: url('/fonts/TarryTitle.woff2') format('woff2');
@@ -48,6 +48,18 @@
   --color-primary-ink: var(--c-primary-ink);
   --font-sans: var(--font-sans);
   --font-title: var(--font-title);
+
+  /* Magic UI's Marquee (components/Marquee.tsx): each copy slides by its own width plus the gap */
+  --animate-marquee: marquee var(--duration) infinite linear;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(-100% - var(--gap)));
+    }
+  }
 }
 
 html {
@@ -71,6 +83,24 @@ body {
   outline: 2px solid var(--c-primary);
   outline-offset: 3px;
   border-radius: 6px;
+}
+
+/*
+ * A pen stroke under a phrase of a heading. It is a background, so a phrase that wraps gets a stroke on
+ * each line. The colour is --c-primary written out, because a picture in a URL cannot read a variable.
+ */
+.stroke {
+  padding-bottom: 0.14em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 12' preserveAspectRatio='none'%3E%3Cpath d='M2 9C60 3 140 1 298 6' fill='none' stroke='%23e8833a' stroke-width='5' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E")
+    no-repeat left bottom / 100% 0.3em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* The moving rows fade out at both edges of the screen instead of being cut off */
+.marquee-fade {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
 }
 
 /* One soft shadow for raised things, tinted to the page instead of plain black */
@@ -429,6 +459,17 @@ body {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  /* the rows stand still: one copy each, swiped by hand, with no faded edges hiding a dog */
+  .marquee {
+    overflow-x: auto;
+  }
+  .marquee-copy[aria-hidden] {
+    display: none;
+  }
+  .marquee-fade {
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   *,
   *::before,

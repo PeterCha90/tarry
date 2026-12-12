@@ -4,8 +4,8 @@ import type { Copy } from './types';
 export const en: Copy = {
   locale: 'en',
   meta: {
-    title: 'Tarry. The dog assistant you can watch at work',
-    description: 'Tarry looks after your to-dos, bookmarks and calendar, and shows you every step as it works. Free.',
+    title: 'Tarry. The AI dog assistant app you can watch at work',
+    description: 'Tarry is a free AI dog assistant app for your to-dos, bookmarks and calendar. It works through Claude Code, Codex or Ollama on your own PC and shows the work live.',
   },
   brand: 'Tarry',
   nav: {
@@ -51,27 +51,27 @@ export const en: Copy = {
       {
         because: 'Because a request from your phone waits for your PC, even while it is off,',
         benefit: 'you can say it the moment you think of it.',
-        meaning: 'So nothing is left to sort out when you get home.',
+        meaning: 'Nothing is left to sort out when you get home.',
       },
       {
         tag: 'Todo',
         because: 'Because “Write the report by Friday” becomes a to-do with a due date and reminders,',
         benefit: 'you never open an app just to write it down.',
-        meaning: 'So no more remembering it alone, the night before.',
+        meaning: 'No more remembering it alone, the night before.',
         sample: { name: 'Write the report', detail: 'Fri, Dec 11 6:00 PM' },
       },
       {
         tag: 'Bookmark',
         because: 'Because a link plus “save this” is filed with its title, picture and topic,',
         benefit: 'you can find that article again.',
-        meaning: 'So the pile of links you sent to yourself stops growing.',
+        meaning: 'The pile of links you sent to yourself stops growing.',
         sample: { name: 'React docs', detail: 'react.dev', badge: 'Dev > React' },
       },
       {
         tag: 'Calendar',
         because: 'Because an event you ask for lands in the Calendar tab and in your Google Calendar,',
         benefit: 'you see it booked, right there.',
-        meaning: 'So no more wondering on the day whether it ever went in.',
+        meaning: 'No more wondering on the day whether it ever went in.',
         sample: { name: 'Dentist', detail: '3:00 PM - 4:00 PM', badge: 'Google Calendar' },
       },
     ],
@@ -89,6 +89,10 @@ export const en: Copy = {
   faq: {
     title: 'Questions people ask',
     items: [
+      {
+        q: 'What kind of app is Tarry?',
+        a: 'Tarry (태리) is a free AI assistant app you hand to-dos, bookmarks and calendar events to in a chat. It is being built as a PC app for macOS and Windows and a phone app for iPhone and Android. The work is done by Claude Code, Codex or Ollama installed on your own PC, and Tarry shows it searching, reading and writing, with the saved result sitting in its Todo, Bookmark and Calendar tabs. You pick its face from ten dogs and give it a name.',
+      },
       {
         q: 'Is it really free?',
         a: 'Yes. The Tarry apps are free. Claude Code and Codex stay on whatever plan you already have, and Ollama is free as well.',
@@ -116,8 +120,8 @@ export const en: Copy = {
     ],
   },
   start: {
-    title: 'Hand something over today',
-    body: 'Install the PC app first, then sign in with the same account on your phone.',
+    title: 'Coming soon',
+    body: 'The macOS, Windows, iPhone and Android apps are on the way. Once they are out, you can get them right here.',
     platforms: { mac: 'macOS', windows: 'Windows', ios: 'iPhone', android: 'Android' },
     get: 'Get',
     soon: 'Coming soon',
@@ -129,7 +133,7 @@ export const en: Copy = {
     mailOrderNumber: 'Mail-order business no.',
     privacy: 'Privacy',
     terms: 'Terms',
-    font: 'Titles are set in Jua by Woowa Brothers (SIL Open Font License)',
+    font: 'Titles are set in Noonnu Basic Gothic',
   },
   notFound: {
     title: 'Nothing lives here',

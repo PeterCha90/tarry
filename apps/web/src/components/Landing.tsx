@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { DemoFilm } from './DemoFilm';
+import { Marquee } from './Marquee';
 import { WorkingDog, type WorkKind } from './WorkingDog';
+import { jsonLdString, landingJsonLd } from '@/content/jsonld';
 import { DOG_IDS, site, type Platform } from '@/content/site';
 import type { Bullet, Copy } from '@/content/types';
 
@@ -9,6 +11,8 @@ const H2 = 'font-title text-3xl leading-[1.25] text-balance sm:text-4xl lg:text-
 const PLATFORMS: Platform[] = ['mac', 'windows', 'ios', 'android'];
 /** What each dog in the gallery is busy with, in order. Neighbours never do the same thing. */
 const WORK: WorkKind[] = ['search', 'read', 'write', 'think', 'code', 'think', 'write', 'search', 'code', 'read'];
+/** The gallery is two rows that pass each other: the first five dogs, then the other five. */
+const DOG_ROWS = [DOG_IDS.slice(0, 5), DOG_IDS.slice(5)];
 
 function Dog({ id, alt = '', className = '', eager = false }: { id: string; alt?: string; className?: string; eager?: boolean }) {
   return <img src={`/dogs/${id}.webp`} alt={alt} width={512} height={512} loading={eager ? 'eager' : 'lazy'} decoding="async" className={className} />;
@@ -55,9 +59,11 @@ export function Landing({ copy }: { copy: Copy }) {
   const home = copy.locale === 'ko' ? '/' : '/en';
   const [one, anywhere, todo, bookmark, calendar] = copy.method.bullets;
   const { operator } = site;
+  const [claim, ...rest] = copy.hero.headline.split('\n');
 
   return (
     <div lang={copy.locale}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(landingJsonLd(copy)) }} />
       <header className="sticky top-0 z-10 border-b border-line/70 bg-bg/85 backdrop-blur">
         <div className={`${WRAP} flex h-16 items-center gap-6`}>
           <a href={home} className="flex items-center gap-2">
@@ -96,7 +102,10 @@ export function Landing({ copy }: { copy: Copy }) {
                 copy.locale === 'ko' ? 'text-[2rem] sm:text-5xl lg:text-[3.5rem]' : 'text-[1.75rem] sm:text-[2.5rem] lg:text-[2.625rem]'
               }`}
             >
-              {copy.hero.headline}
+              {/* the first line is the claim, so it gets the pen stroke under it (globals.css, `.stroke`) */}
+              <span className="stroke">{claim}</span>
+              {'\n'}
+              {rest.join('\n')}
             </h1>
             <p className="enter mt-6 max-w-[34rem] text-lg leading-relaxed text-muted" style={{ '--i': 1 } as CSSProperties}>
               {copy.hero.sub}
@@ -193,17 +202,26 @@ export function Landing({ copy }: { copy: Copy }) {
             <h2 className={`${H2} reveal`}>{copy.dogs.title}</h2>
             <p className="reveal mt-5 max-w-2xl text-lg leading-relaxed text-muted">{copy.dogs.body}</p>
           </div>
-          {/* a strip to swipe on a phone, two rows of five on a wide screen; every dog is busy with something */}
-          <ul className="mx-auto mt-12 flex w-full max-w-6xl snap-x snap-mandatory scroll-px-5 gap-4 overflow-x-auto px-5 pb-4 sm:scroll-px-8 sm:px-8 lg:grid lg:grid-cols-5 lg:gap-x-6 lg:gap-y-12 lg:overflow-visible lg:pb-6">
-            {DOG_IDS.map((id, i) => (
-              <li key={id} className={`reveal w-36 shrink-0 snap-start lg:w-auto ${i % 2 === 1 ? 'lg:translate-y-6' : ''}`}>
-                <WorkingDog id={id} kind={WORK[i % WORK.length]!} alt={copy.dogs.breeds[i] ?? ''} order={i} className="w-full" />
-                <p className="mt-3 text-center text-sm text-muted" aria-hidden="true">
-                  {copy.dogs.breeds[i]}
-                </p>
-              </li>
+          {/* two rows passing each other, one to the left and one to the right; every dog is busy with something */}
+          <div className="reveal marquee-fade mt-12 flex flex-col gap-8">
+            {DOG_ROWS.map((ids, row) => (
+              <Marquee key={row} reverse={row === 1} pauseOnHover duration={row === 0 ? 34 : 40}>
+                {(clone) =>
+                  ids.map((id) => {
+                    const i = DOG_IDS.indexOf(id);
+                    return (
+                      <figure key={id} className="w-32 shrink-0 sm:w-40 lg:w-44">
+                        <WorkingDog id={id} kind={WORK[i % WORK.length]!} alt={clone ? '' : (copy.dogs.breeds[i] ?? '')} order={i} className="w-full" />
+                        <figcaption className="mt-3 text-center text-sm text-muted" aria-hidden="true">
+                          {copy.dogs.breeds[i]}
+                        </figcaption>
+                      </figure>
+                    );
+                  })
+                }
+              </Marquee>
             ))}
-          </ul>
+          </div>
         </section>
 
         <section id="faq" className={`${WRAP} grid gap-10 py-20 lg:grid-cols-[1fr_2fr] lg:gap-16 lg:py-28`}>
@@ -211,8 +229,9 @@ export function Landing({ copy }: { copy: Copy }) {
           <div className="border-t border-line">
             {copy.faq.items.map((item) => (
               <details key={item.q} className="group border-b border-line">
-                <summary className="flex min-h-16 cursor-pointer items-center justify-between gap-6 py-4 text-lg font-semibold">
-                  {item.q}
+                <summary className="flex min-h-16 cursor-pointer items-center justify-between gap-6 py-4">
+                  {/* a real heading, so the question and its answer read as a pair to search and answer engines */}
+                  <h3 className="text-lg font-semibold">{item.q}</h3>
                   <span className="faq-mark text-2xl leading-none font-normal text-muted transition-transform duration-200" aria-hidden="true">
                     +
                   </span>
@@ -299,7 +318,7 @@ export function Landing({ copy }: { copy: Copy }) {
             <a href={copy.nav.other.href} lang={copy.nav.other.lang} hrefLang={copy.nav.other.lang} className="hover:text-ink">
               {copy.nav.other.label}
             </a>
-            <a href="/fonts/TarryTitle-OFL.txt" className="hover:text-ink">
+            <a href="/fonts/TarryTitle-LICENSE.txt" className="hover:text-ink">
               {copy.footer.font}
             </a>
             <p>© 2026 {operator.name}</p>

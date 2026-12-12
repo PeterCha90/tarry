@@ -22,11 +22,18 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#E8833A"
       },
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "versionCode": 1,
+      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-font",
       [
         "expo-splash-screen",
@@ -41,6 +48,7 @@
         "expo-camera",
         {
           "cameraPermission": "PC에 표시된 QR 코드를 스캔해 기기를 연결하려면 카메라가 필요해요.",
+          "microphonePermission": false,
           "recordAudioAndroid": false
         }
       ],
@@ -48,7 +56,8 @@
         "expo-image-picker",
         {
           "photosPermission": "채팅에 사진을 보내거나 프로필 사진을 고르려면 사진 보관함 접근이 필요해요.",
-          "cameraPermission": "사진을 찍어 보내려면 카메라가 필요해요."
+          "cameraPermission": "사진을 찍어 보내려면 카메라가 필요해요.",
+          "microphonePermission": false
         }
       ],
       [

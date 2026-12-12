@@ -24,6 +24,13 @@ export const site = {
   },
   /** Footer links to the legal pages appear only once the pages exist. */
   legal: { privacy: false, terms: false },
+  /**
+   * Ownership codes from the search consoles (Google Search Console, Naver Search Advisor, Bing Webmaster Tools).
+   * Paste the `content` value of the meta tag each console gives; `null` leaves the tag out.
+   */
+  verification: { google: null as string | null, naver: null as string | null, bing: null as string | null },
+  /** The day the page last changed in a way search engines should notice (sitemap lastmod, demo film date). */
+  updated: '2026-12-12',
 } as const;
 
 export type Platform = keyof typeof site.downloads;
