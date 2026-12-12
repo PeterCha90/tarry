@@ -6,7 +6,7 @@
 
 - 다른 플랫폼 이름(Android, Google Play)을 App Store 문구에 쓰지 않는다. Play 문구에는 iPhone, App Store를 쓰지 않는다.
 - 아직 없는 기능, 순위, 가격 자랑을 쓰지 않는다. "무료"는 이름, 부제, 키워드에 넣지 않는다.
-- Claude Code, Codex, Ollama는 설명에서 "필요한 것"으로만 말하고 이름, 부제, 키워드에는 넣지 않는다.
+- Claude Code, Codex는 설명에서 "필요한 것"으로만 말하고 이름, 부제, 키워드에는 넣지 않는다. Ollama는 엔진 선택지에서 빠져 있으니 "준비 중"으로만 쓴다.
 
 ## 공통
 
@@ -56,7 +56,7 @@ AI비서,할일,투두,북마크,일정,캘린더,강아지,비서,에이전트,
 시바부터 닥스훈트까지 강아지 열 마리가 기다려요. 이름은 마음대로 지어 주세요.
 
 ■ 쓰려면 필요한 것
-태리가 AI로 일하려면 Claude Code, Codex, Ollama 중 하나가 설치된 PC와 태리 PC 앱이 필요해요. PC 앱에 같은 계정으로 로그인하면 그 PC가 태리가 일하는 곳이 되고, 폰에서 부탁하면 PC가 일하는 모습이 폰에도 그대로 보여요.
+태리가 AI로 일하려면 Claude Code나 Codex가 설치된 PC와 태리 PC 앱이 필요해요. Ollama 지원은 준비 중이에요. PC 앱에 같은 계정으로 로그인하면 그 PC가 태리가 일하는 곳이 되고, 폰에서 부탁하면 PC가 일하는 모습이 폰에도 그대로 보여요.
 
 ■ 내 데이터가 있는 곳
 태리가 나에 대해 기억하는 내용은 내 PC에만 저장돼요. 채팅, 할 일, 북마크, 일정은 기기끼리 맞추려고 서울에 있는 서버에 저장돼요. 기기 사이로 보낸 파일은 서버에 길어도 48시간만 머물러요.
@@ -103,7 +103,7 @@ Ask from your phone even when your PC is off. Requests wait and are handled in o
 Ten dogs are waiting, from a Shiba to a Dachshund. Name yours whatever you like.
 
 ■ What you need
-For the AI work, Tarry needs a PC with Claude Code, Codex or Ollama installed, and the Tarry PC app. Sign in to the PC app with the same account and that PC becomes where Tarry works. Ask from your phone and you see the PC's work on the phone too.
+For the AI work, Tarry needs a PC with Claude Code or Codex installed, and the Tarry PC app. Ollama support is coming soon. Sign in to the PC app with the same account and that PC becomes where Tarry works. Ask from your phone and you see the PC's work on the phone too.
 
 ■ Where your data lives
 What Tarry remembers about you stays on your PC only. Chats, to-dos, bookmarks and events are stored on a server in Seoul so your devices stay in sync. Files sent between devices stay on the server for 48 hours at most.

@@ -5,7 +5,7 @@ export const en: Copy = {
   locale: 'en',
   meta: {
     title: 'Tarry. The AI dog assistant app you can watch at work',
-    description: 'Tarry is a free AI dog assistant app for your to-dos, bookmarks and calendar. It works through Claude Code, Codex or Ollama on your own PC and shows the work live.',
+    description: 'Tarry is a free AI dog assistant app for your to-dos, bookmarks and calendar. It works through Claude Code or Codex on your own PC (Ollama coming soon) and shows the work live.',
   },
   brand: 'Tarry',
   nav: {
@@ -91,15 +91,15 @@ export const en: Copy = {
     items: [
       {
         q: 'What kind of app is Tarry?',
-        a: 'Tarry (태리) is a free AI assistant app you hand to-dos, bookmarks and calendar events to in a chat. It is being built as a PC app for macOS and Windows and a phone app for iPhone and Android. The work is done by Claude Code, Codex or Ollama installed on your own PC, and Tarry shows it searching, reading and writing, with the saved result sitting in its Todo, Bookmark and Calendar tabs. You pick its face from ten dogs and give it a name.',
+        a: 'Tarry (태리) is a free AI assistant app you hand to-dos, bookmarks and calendar events to in a chat. It is being built as a PC app for macOS and Windows and a phone app for iPhone and Android. The work is done by Claude Code or Codex installed on your own PC (Ollama support is coming soon), and Tarry shows it searching, reading and writing, with the saved result sitting in its Todo, Bookmark and Calendar tabs. You pick its face from ten dogs and give it a name.',
       },
       {
         q: 'Is it really free?',
-        a: 'Yes. The Tarry apps are free. Claude Code and Codex stay on whatever plan you already have, and Ollama is free as well.',
+        a: 'Yes. The Tarry apps are free. Claude Code and Codex stay on whatever plan you already have. Support for Ollama, which is free, is coming soon.',
       },
       {
         q: 'What do I need to use it?',
-        a: 'A PC with Claude Code, Codex or Ollama installed. Install the Tarry PC app, sign in, and that PC becomes the place where Tarry works.',
+        a: 'A PC with Claude Code or Codex installed (Ollama support is coming soon). Install the Tarry PC app, sign in, and that PC becomes the place where Tarry works.',
       },
       {
         q: 'Is one agent really enough?',
