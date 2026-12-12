@@ -14,7 +14,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleLocalizations": ["ko", "en"]
       },
-      "buildNumber": "2",
+      "buildNumber": "3",
       "privacyManifests": {
         "NSPrivacyTracking": false,
         "NSPrivacyAccessedAPITypes": [
@@ -41,7 +41,7 @@
       "package": "app.tarry.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#E8833A"
+        "backgroundColor": "#ACB276"
       },
       "softwareKeyboardLayoutMode": "resize",
       "versionCode": 1,
