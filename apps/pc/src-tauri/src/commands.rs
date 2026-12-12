@@ -466,6 +466,13 @@ pub fn open_external(app: AppHandle, url: String) -> Result<()> {
     app.shell().open(url, None).map_err(|e| TarryError::Other(e.to_string()))
 }
 
+/// Start the app again after an update was installed. Goes through the normal exit (`RunEvent::Exit`), so the
+/// child processes are stopped before the new copy starts.
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.request_restart();
+}
+
 // ---- misc -------------------------------------------------------------------------------
 
 #[tauri::command]

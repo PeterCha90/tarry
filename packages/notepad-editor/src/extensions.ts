@@ -1,6 +1,6 @@
 // The one list of TipTap extensions shared by the React component and the WebView page, so both
 // platforms type and serialize exactly alike.
-import { Extension, InputRule, textInputRule, type Editor, type Extensions } from '@tiptap/core';
+import { Extension, InputRule, Node, textInputRule, type Editor, type Extensions } from '@tiptap/core';
 import Link from '@tiptap/extension-link';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -155,6 +155,13 @@ const BLOCK_START = /^( {0,3})(#{1,6}(?=\s|$)|[-+*](?=\s|$)|\d{1,9}[.)](?=\s|$)|
  * character of every line that would be read as a block start.
  */
 export const NotepadParagraph = Paragraph.extend({
+  // TipTap lifts a picture that is alone on its line out of its paragraph, because its own image node is a block.
+  // Ours is inline (as in Markdown), and a bare inline node at the top level would be an invalid document.
+  parseMarkdown(token, helpers) {
+    const tokens = token.tokens ?? [];
+    if (tokens.length === 1 && tokens[0]?.type === 'image') return helpers.createNode('paragraph', undefined, helpers.parseInline(tokens));
+    return Paragraph.config.parseMarkdown?.call(this, token, helpers) ?? [];
+  },
   renderMarkdown(node, h, ctx) {
     const base = Paragraph.config.renderMarkdown?.call(this, node, h, ctx) ?? '';
     if (!base || base === '&nbsp;') return base;
@@ -175,12 +182,141 @@ export function refreshPlaceholder(editor: Editor): void {
   if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr);
 }
 
+/** Turns the `src` written in the note into something an `<img>` can show, or null when the picture is not available. */
+export type ResolveImage = (src: string) => Promise<string | null>;
+
+/** Sources an `<img>` may load as they are. Anything else goes through the host's `resolveImage`. */
+const DIRECT_IMAGE = /^(data:image\/|blob:)/i;
+
+/**
+ * What a picture without bytes shows: a dashed box with its name, drawn as an image of its own. An `<img>` without
+ * a source lets the webview draw its own frame around the alt text, which looks different in every engine.
+ */
+const placeholderImage = (name: string): string => {
+  const chars = [...name];
+  const label = (chars.length > 26 ? `${chars.slice(0, 25).join('')}…` : name).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="260" height="56">' +
+    '<rect x="1" y="1" width="258" height="54" rx="8" fill="none" stroke="#999" stroke-dasharray="4 4"/>' +
+    '<path d="M16 18h22a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H16a2 2 0 0 1-2-2V20a2 2 0 0 1 2-2zm-2 16 7-7 5 5 4-4 10 9" fill="none" stroke="#999" stroke-width="1.5" stroke-linejoin="round"/>' +
+    `<text x="52" y="33" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#888">${label}</text>` +
+    '</svg>';
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+
+const escapeAlt = (s: string): string => s.replace(/([\\[\]])/g, '\\$1').replace(/\s+/g, ' ');
+const markdownTarget = (src: string): string => (/[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, '')}>` : src);
+
+/**
+ * A picture in the note, written as Markdown `![alt](src)`. The note holds only a reference; the bytes come from
+ * the host through `resolve` (the page never loads a picture from the network by itself, so a pasted web image
+ * shows as its alt text). Inline like in Markdown, drawn on its own line by the stylesheet.
+ */
+export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
+  name: 'image',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  draggable: true,
+  selectable: true,
+
+  addOptions() {
+    return { resolve: null };
+  },
+
+  addAttributes() {
+    return {
+      src: { default: '' },
+      alt: { default: '' },
+      title: { default: null },
+    };
+  },
+
+  // only our own markup (copy and paste inside the editor): an <img> pasted from a web page is not taken over
+  parseHTML() {
+    return [
+      {
+        tag: 'img[data-np-src]',
+        getAttrs: (el) => ({ src: el.getAttribute('data-np-src') ?? '', alt: el.getAttribute('alt') ?? '', title: el.getAttribute('title') }),
+      },
+    ];
+  },
+
+  renderHTML({ node }) {
+    const { src, alt, title } = node.attrs as { src: string; alt: string; title: string | null };
+    return ['img', { 'data-np-src': src, alt, ...(title ? { title } : {}) }];
+  },
+
+  parseMarkdown(token) {
+    const t = token as { href?: string; text?: string; title?: string | null };
+    return { type: 'image', attrs: { src: t.href ?? '', alt: t.text ?? '', title: t.title ?? null } };
+  },
+
+  renderMarkdown(node) {
+    const { src, alt, title } = (node.attrs ?? {}) as { src?: string; alt?: string; title?: string | null };
+    if (!src) return '';
+    return `![${escapeAlt(alt ?? '')}](${markdownTarget(src)}${title ? ` "${title.replace(/"/g, '\\"')}"` : ''})`;
+  },
+
+  addNodeView() {
+    return ({ node }) => {
+      const img = document.createElement('img');
+      img.className = 'np-image';
+      img.draggable = true;
+      let shown: string | null = null;
+      const set = (state: 'loading' | 'ready' | 'missing', url?: string) => {
+        img.dataset.state = state;
+        img.src = url ?? placeholderImage(img.alt);
+      };
+      const show = (src: string, alt: string, title: string | null) => {
+        const renamed = img.alt !== alt;
+        img.alt = alt;
+        if (title) img.title = title;
+        else img.removeAttribute('title');
+        if (src === shown) {
+          // the box carries the name
+          if (renamed && img.dataset.state !== 'ready') img.src = placeholderImage(alt);
+          return;
+        }
+        shown = src;
+        img.setAttribute('data-np-src', src);
+        if (DIRECT_IMAGE.test(src)) return set('ready', src);
+        const resolve = this.options.resolve;
+        if (!resolve) return set('missing');
+        set('loading');
+        resolve(src).then(
+          (url) => {
+            if (shown !== src) return;
+            if (url) set('ready', url);
+            else set('missing');
+          },
+          () => {
+            if (shown === src) set('missing');
+          },
+        );
+      };
+      const read = (n: PMNode) => show(String(n.attrs.src ?? ''), String(n.attrs.alt ?? ''), (n.attrs.title as string | null) ?? null);
+      read(node);
+      return {
+        dom: img,
+        update: (next) => {
+          if (next.type.name !== 'image') return false;
+          read(next);
+          return true;
+        },
+      };
+    };
+  },
+});
+
 export interface CreateExtensionsOptions {
   /** A function lets the host change the text later (then call `refreshPlaceholder`). */
   placeholder?: string | (() => string);
+  /** How pictures in the note get their bytes. Without it a picture shows as its alt text. */
+  resolveImage?: ResolveImage;
 }
 
-export function createExtensions({ placeholder }: CreateExtensionsOptions = {}): Extensions {
+export function createExtensions({ placeholder, resolveImage }: CreateExtensionsOptions = {}): Extensions {
   return [
     // StarterKit v3 already brings: headings (# ), bullet/ordered lists, blockquote (> ), code block
     // (```), horizontal rule (---), bold/italic/strike/code, link (typed and pasted URLs), undo/redo,
@@ -203,6 +339,7 @@ export function createExtensions({ placeholder }: CreateExtensionsOptions = {}):
     TaskInList,
     Typography.configure(TYPOGRAPHY_OPTIONS),
     DoubleArrow,
+    NotepadImage.configure({ resolve: resolveImage ?? null }),
     Placeholder.configure({ placeholder: placeholder ?? '' }),
     Markdown,
   ];

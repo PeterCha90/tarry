@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOTEPAD_MAX_CHARS, createNotepadApi } from '../../src/notepad.js';
+import { NOTEPAD_MAX_CHARS, createNotepadApi, embedNoteImages, noteFileName, noteImageFileId, noteImageRefs, noteImageSrc } from '../../src/notepad.js';
 import { describeError } from '../../src/errors.js';
 import { invalidationKeysFor, qk } from '../../src/react/keys.js';
 import { WATCHED_TABLES } from '../../src/realtime.js';
@@ -99,5 +99,48 @@ describe('noteHeadLines', () => {
     expect(noteHeadLines('---\n```ts\n1. 첫째\n[링크](https://example.com) 보기')).toEqual({ title: '첫째', preview: '링크 보기' });
     expect(noteHeadLines('\\# 제목 아님')).toEqual({ title: '# 제목 아님', preview: '' });
     expect(noteHeadLines('  \n')).toEqual({ title: '', preview: '' });
+  });
+
+  it('leaves pictures out: a line of pictures alone is not the title', async () => {
+    const { noteHeadLines } = await import('../../src/notepad.js');
+    expect(noteHeadLines('![shot.png](tarry-file:1)\n\n# 여행 ![a](tarry-file:2)\n본문')).toEqual({ title: '여행', preview: '본문' });
+  });
+});
+
+describe('picture references in a note', () => {
+  const id = '0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b';
+
+  it('writes and reads a reference to a storage file', () => {
+    expect(noteImageSrc(id)).toBe(`tarry-file:${id}`);
+    expect(noteImageFileId(`tarry-file:${id}`)).toBe(id);
+    expect(noteImageFileId(`tarry-file:${id.toUpperCase()}`)).toBe(id);
+    expect(noteImageFileId('tarry-file:nope')).toBeNull();
+    expect(noteImageFileId('https://example.com/a.png')).toBeNull();
+  });
+
+  it('finds every reference in the Markdown once, in order', () => {
+    const other = '11111111-2222-4333-8444-555555555555';
+    const md = `# t\n\n![a [x\\] b](tarry-file:${id})\n\ntext ![two](tarry-file:${other} "title") and again ![a](tarry-file:${id})\n\n![web](https://example.com/x.png) [link](tarry-file:${other})`;
+    expect(noteImageRefs(md)).toEqual([`tarry-file:${id}`, `tarry-file:${other}`]);
+    expect(noteImageRefs('no pictures')).toEqual([]);
+  });
+});
+
+describe('a note as a file', () => {
+  const a = 'tarry-file:0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b';
+  const b = 'tarry-file:11111111-2222-4333-8444-555555555555';
+
+  it('writes the pictures it was given into the text and names the ones it was not', () => {
+    const md = `![one](${a})\n\n![two](${b} "t") ![one again](${a})\n\n[a link](${a})`;
+    const res = embedNoteImages(md, new Map([[a, 'data:image/png;base64,AAAA']]));
+    expect(res.markdown).toBe(`![one](data:image/png;base64,AAAA)\n\n![two](${b} "t") ![one again](data:image/png;base64,AAAA)\n\n[a link](${a})`);
+    expect(res.missing).toEqual([b]);
+  });
+
+  it('names the file after the first line, without characters a file system refuses', () => {
+    expect(noteFileName('# 여행: 도쿄/오사카 "2026"?\n\nbody', '기록')).toBe('여행 도쿄 오사카 2026.md');
+    expect(noteFileName('\n\n', '기록')).toBe('기록.md');
+    expect(noteFileName('- [ ] todo list.', 'Note')).toBe('todo list.md');
+    expect(noteFileName('x'.repeat(200), 'Note')).toBe(`${'x'.repeat(80)}.md`);
   });
 });

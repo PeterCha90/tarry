@@ -97,12 +97,6 @@ describe('settings', () => {
     expect(document.body.textContent).not.toContain('sk-ant-secret');
   });
 
-  it('shows the subscription status', async () => {
-    renderApp({ route: '/settings' });
-    const section = await screen.findByLabelText('구독', { selector: 'section, div' });
-    expect(within(section).getByText('무료 체험 중')).toBeInTheDocument();
-  });
-
   it('Core PC section controls the runtime and ai-memory', async () => {
     const native = createBrowserNative();
     const { user } = renderApp({ route: '/settings', native });

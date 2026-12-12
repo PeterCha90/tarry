@@ -18,6 +18,7 @@ import { LaunchSplash } from '@/ui/LaunchSplash';
 import { configureNotifications } from '@/native/push';
 import { ClientEffects } from '@/native/ClientEffects';
 import { AppIconEffect } from '@/native/AppIconEffect';
+import { UpdateNotice } from '@/features/update/UpdateNotice';
 import { DEV_ROUTE } from '@/data/env';
 import { useNotificationRouting } from '@/native/notificationRouting';
 import { LanguageSync } from '@/i18n/LanguageSync';
@@ -55,6 +56,8 @@ function RootNavigator() {
       <LanguageSync />
       <ClientEffects />
       <AppIconEffect />
+      {/* waits for the launch screen: a sheet is a system modal and would open over it */}
+      <UpdateNotice enabled={splashDone} />
       {/* react-native-screens owns the iOS status bar once a screen is up and defaults to 'auto' (the phone's
           theme, not ours), so the app theme is set on every screen; nested screens inherit it. */}
       <Stack

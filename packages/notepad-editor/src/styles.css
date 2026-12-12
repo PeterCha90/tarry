@@ -226,3 +226,19 @@
 .np-root ::selection {
   background: color-mix(in srgb, var(--_accent) 28%, transparent);
 }
+
+/* A picture: on its own line, never wider than the note. Without bytes it is a box with its name. */
+.np-root img.np-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.5em 0;
+  border-radius: 8px;
+}
+.np-root img.np-image[data-state='loading'] {
+  opacity: 0.6;
+}
+.np-root img.np-image.ProseMirror-selectednode {
+  outline: 2px solid var(--np-accent, #c96f3b);
+  outline-offset: 2px;
+}

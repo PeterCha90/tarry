@@ -1,0 +1,75 @@
+#!/bin/sh
+# Build a release of the Mac app together with its update archive, and (with --publish) put both where
+# installed apps look for updates: https://relay.tarry.here/releases/pc/latest.json
+#
+#   TARRY_MAC_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/release-macos.sh            # build only
+#   TARRY_MAC_SIGN_IDENTITY=... TARRY_RELEASE_NOTES="what changed" scripts/release-macos.sh --publish     # build and upload
+#
+# Before running: raise "version" in src-tauri/tauri.conf.json, src-tauri/Cargo.toml and package.json. An
+# installed app only updates to a HIGHER version.
+#
+# The update is signed with the key in ~/.tauri/tarry-updater.key (override with TARRY_UPDATER_KEY). Installed
+# apps accept updates signed with that key only: if the file is lost, no installed app can be updated again.
+# It is not in the repository and must be backed up by hand.
+#
+# Signed like scripts/sign-local-macos.sh (same Developer ID, no hardened runtime, not notarized), so the
+# Keychain's "Always Allow" survives an update. Handing the app to other people still needs notarization.
+set -eu
+
+: "${TARRY_MAC_SIGN_IDENTITY:?set TARRY_MAC_SIGN_IDENTITY to a codesigning identity (security find-identity -v -p codesigning)}"
+KEY="${TARRY_UPDATER_KEY:-$HOME/.tauri/tarry-updater.key}"
+[ -f "$KEY" ] || { echo "no update signing key at $KEY" >&2; exit 1; }
+PUBLISH=0
+[ "${1:-}" = "--publish" ] && PUBLISH=1
+
+cd "$(dirname "$0")/.."
+VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+case "$(uname -m)" in
+  arm64) ARCH=aarch64 ;;
+  x86_64) ARCH=x86_64 ;;
+  *) echo "unsupported machine $(uname -m)" >&2; exit 1 ;;
+esac
+TARGET="darwin-$ARCH"
+BASE_URL="https://relay.tarry.here/releases/pc"
+BUNDLE="src-tauri/target/release/bundle/macos"
+OUT="src-tauri/target/release/bundle/release"
+ARCHIVE="Tarry_${VERSION}_${TARGET}.app.tar.gz"
+
+APPLE_SIGNING_IDENTITY="$TARRY_MAC_SIGN_IDENTITY" TAURI_SIGNING_PRIVATE_KEY="$KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
+  pnpm tauri build --bundles app --config src-tauri/tauri.release.conf.json
+
+[ -f "$BUNDLE/Tarry.app.tar.gz" ] && [ -f "$BUNDLE/Tarry.app.tar.gz.sig" ] || { echo "the build made no update archive" >&2; exit 1; }
+codesign --verify --deep --strict "$BUNDLE/Tarry.app"
+
+rm -rf "$OUT" && mkdir -p "$OUT"
+cp "$BUNDLE/Tarry.app.tar.gz" "$OUT/$ARCHIVE"
+
+# The manifest lists every platform of this version. Another platform already published for the same version
+# is kept; an older version's entries are dropped, since they point at older files.
+VERSION="$VERSION" TARGET="$TARGET" URL="$BASE_URL/$ARCHIVE" SIG="$BUNDLE/Tarry.app.tar.gz.sig" OUT="$OUT" MANIFEST_URL="$BASE_URL/latest.json" \
+  node --input-type=module -e '
+import { readFileSync, writeFileSync } from "node:fs";
+const { VERSION, TARGET, URL, SIG, OUT, MANIFEST_URL } = process.env;
+let platforms = {};
+try {
+  const res = await fetch(MANIFEST_URL, { cache: "no-store" });
+  if (res.ok) {
+    const live = await res.json();
+    if (live.version === VERSION && live.platforms && typeof live.platforms === "object") platforms = live.platforms;
+  }
+} catch {
+  // nothing published yet, or offline: this platform alone
+}
+platforms[TARGET] = { signature: readFileSync(SIG, "utf8").trim(), url: URL };
+const manifest = { version: VERSION, notes: process.env.TARRY_RELEASE_NOTES ?? "", pub_date: new Date().toISOString(), platforms };
+writeFileSync(`${OUT}/latest.json`, JSON.stringify(manifest, null, 2) + "\n");
+'
+
+echo "built $OUT/$ARCHIVE and $OUT/latest.json (version $VERSION, $TARGET)"
+[ "$PUBLISH" = 1 ] || { echo "not published: run again with --publish to upload"; exit 0; }
+
+# the archive first: the manifest must never point at a file that is not there yet
+WRANGLER="pnpm --dir ../relay exec wrangler"
+$WRANGLER r2 object put "tarry-releases/pc/$ARCHIVE" --file "$OUT/$ARCHIVE" --content-type application/gzip --remote
+$WRANGLER r2 object put "tarry-releases/pc/latest.json" --file "$OUT/latest.json" --content-type "application/json; charset=utf-8" --remote
+echo "published $VERSION: installed apps find it within six hours, or at once from Settings > App version"

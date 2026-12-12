@@ -8,7 +8,10 @@ import { formatDateShort } from '@/lib/format';
 import { useTheme } from '@/theme';
 import { AppText, Button, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
+import { shareTextFile } from '@/native/noteFiles';
+import { buildNoteExport } from './noteImages';
 import { NotepadEditor } from './NotepadEditor';
+import { useNoteImageResolver } from './useNoteImages';
 import { useNoteSession } from './useNoteSession';
 
 /**
@@ -113,6 +116,28 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
     },
   });
   const leaving = useRef(false);
+  const images = useNoteImageResolver();
+  const [exporting, setExporting] = useState(false);
+  const exportingRef = useRef(false);
+
+  const exportNote = async () => {
+    if (exportingRef.current) return;
+    const markdown = session.text();
+    if (markdown.trim() === '') return;
+    exportingRef.current = true;
+    setExporting(true);
+    try {
+      const out = await buildNoteExport(markdown, tr('notepad.exportFallbackName'), images.resolve);
+      if (!out) return;
+      await shareTextFile(out.fileName, out.text);
+      if (out.missing > 0) toast.show({ message: tr('notepad.exportMissing', { count: out.missing }), tone: 'warning' });
+    } catch {
+      toast.show({ message: tr('notepad.exportFailed'), tone: 'danger' });
+    } finally {
+      exportingRef.current = false;
+      setExporting(false);
+    }
+  };
 
   const back = useCallback(async () => {
     if (leaving.current) return;
@@ -180,6 +205,7 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
             </AppText>
           )}
         </View>
+        <IconButton name="share-outline" label={tr('notepad.export')} onPress={() => void exportNote()} disabled={exporting} testID="notepad-export" />
         <IconButton name="trash-outline" label={tr('notepad.delete')} onPress={confirmDelete} testID="notepad-delete" />
       </View>
       {/* The web view fills the rest. It is an in-flow child of the screen's keyboard view, so it ends above the

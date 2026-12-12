@@ -5,6 +5,53 @@ import type { ClientContext } from './types.js';
 /** Same cap as the `notepad_notes.content` check constraint. Counted in characters, like Postgres `char_length`. */
 export const NOTEPAD_MAX_CHARS = 200000;
 
+/**
+ * A picture in a note is written `![name](tarry-file:<storage file id>)`: the note holds the reference, the bytes
+ * are a 저장소 file (48 hours on the relay, a copy on the device that added it and on the Core PC).
+ */
+export const NOTE_IMAGE_PREFIX = 'tarry-file:';
+const NOTE_IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const noteImageSrc = (storageFileId: string): string => `${NOTE_IMAGE_PREFIX}${storageFileId}`;
+
+/** The storage file a picture reference names, or null when `src` is not such a reference. */
+export function noteImageFileId(src: string): string | null {
+  if (!src.startsWith(NOTE_IMAGE_PREFIX)) return null;
+  const id = src.slice(NOTE_IMAGE_PREFIX.length);
+  return NOTE_IMAGE_ID.test(id) ? id.toLowerCase() : null;
+}
+
+/** Every picture reference in a note's Markdown, in order, each once. */
+export function noteImageRefs(markdown: string): string[] {
+  const out = new Set<string>();
+  for (const m of markdown.matchAll(/!\[(?:\\.|[^\]\\])*\]\(<?(tarry-file:[0-9a-fA-F-]{36})>?(?:\s+"(?:\\.|[^"\\])*")?\)/g)) out.add(m[1]!);
+  return [...out];
+}
+
+/**
+ * The note as a Markdown file that stands on its own: each picture reference found in `urls` (reference ->
+ * `data:` URL) is written into the text, so the file shows its pictures wherever it is opened. References
+ * without an entry stay as they are; `missing` lists them.
+ */
+export function embedNoteImages(markdown: string, urls: ReadonlyMap<string, string>): { markdown: string; missing: string[] } {
+  const missing = new Set<string>();
+  // only where the reference is the target of a picture, never of a plain link
+  const out = markdown.replace(/(!\[(?:\\.|[^\]\\])*\]\()<?(tarry-file:[0-9a-fA-F-]{36})>?/g, (whole: string, head: string, ref: string) => {
+    const url = urls.get(ref);
+    if (url) return `${head}${url}`;
+    missing.add(ref);
+    return whole;
+  });
+  return { markdown: out, missing: [...missing] };
+}
+
+/** A file name for a note: its title without characters a file system refuses, or `fallback`. Always ends in `.md`. */
+export function noteFileName(markdown: string, fallback: string): string {
+  const title = noteHeadLines(markdown.slice(0, 240)).title;
+  const clean = [...title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').replace(/[. ]+$/, '');
+  return `${clean || fallback}.md`;
+}
+
 export interface NotepadNoteHead {
   id: string;
   /** The first 240 characters of the note, for the list preview. */
@@ -40,7 +87,8 @@ export interface NotepadApi {
 const plainLine = (line: string): string =>
   line
     .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]?\]\s+)?|\d+[.)]\s+|\[[ xX]?\]\s+)/, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // a picture is not text: a line of pictures alone is no title
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|__|~~|`)/g, '')
     .replace(/\\([\\`*_{}[\]()#+\-.!>~])/g, '$1')
     .trim();

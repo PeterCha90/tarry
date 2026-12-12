@@ -5,7 +5,10 @@ import { setActiveConversation } from '@/state/app';
 import { setThemePref } from '@/theme';
 import { AUTOSAVE_MS } from '@/features/notepad/useNoteSession';
 import { renderScreen, webViewMock } from '@/test/utils';
+import { shareTextFile } from '@/native/noteFiles';
 import type { NotepadHead, NotepadNote, TarryPorts } from '@/data/ports';
+
+jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined) }));
 
 const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
 const list = (ports: TarryPorts): NotepadHead[] => ports.notepad.state.getSnapshot().notes;
@@ -410,5 +413,39 @@ describe('other devices', () => {
     await wait(AUTOSAVE_MS);
     await wait(50);
     expect(sentOf('set')).toEqual([]);
+  });
+});
+
+describe('pictures and export', () => {
+  it('answers every picture request from the page, even when the picture is unavailable', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    await act(async () => webViewMock.post({ type: 'image', src: 'tarry-file:99999999-9999-4999-8999-999999999999' }));
+    await waitFor(() => expect(sentOf('image')).toEqual([{ type: 'image', src: 'tarry-file:99999999-9999-4999-8999-999999999999', url: null }]));
+  });
+
+  it('exports the current text, unsaved edits included, to the share sheet', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    await type('# 새 제목\n\n내용');
+    await fireEvent.press(screen.getByTestId('notepad-export'));
+    await waitFor(() => expect(shareTextFile).toHaveBeenCalledWith('새 제목.md', '# 새 제목\n\n내용'));
+  });
+
+  it('does nothing for an empty note', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    await type('');
+    (shareTextFile as jest.Mock).mockClear();
+    await fireEvent.press(screen.getByTestId('notepad-export'));
+    expect(shareTextFile).not.toHaveBeenCalled();
+  });
+
+  it('says so when the export fails', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    (shareTextFile as jest.Mock).mockRejectedValueOnce(new Error('disk'));
+    await fireEvent.press(screen.getByTestId('notepad-export'));
+    expect(await screen.findByText('파일로 내보내지 못했어요')).toBeTruthy();
   });
 });

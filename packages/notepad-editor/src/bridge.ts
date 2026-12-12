@@ -14,12 +14,16 @@ export type ToEditor =
   | { type: 'set'; content: string }
   | { type: 'focus' }
   | { type: 'blur' }
-  | { type: 'theme'; theme: EditorTheme };
+  | { type: 'theme'; theme: EditorTheme }
+  /** The answer to the page's `image` request: something an `<img>` can show (a data URL), or null when the picture is not available. */
+  | { type: 'image'; src: string; url: string | null };
 
 /** page -> React Native */
 export type FromEditor =
   | { type: 'ready' }
   | { type: 'change'; content: string }
+  /** The note shows a picture written as `src`: the app answers with a `ToEditor` `image` message. */
+  | { type: 'image'; src: string }
   | { type: 'focus' }
   | { type: 'blur' };
 
@@ -41,7 +45,7 @@ export function toInjectedScript(message: ToEditor): string {
 /** Parse what the page posted; returns null for anything that is not a known `FromEditor` message. */
 export function parseFromEditor(data: string): FromEditor | null {
   try {
-    const msg = JSON.parse(data) as { type?: unknown; content?: unknown };
+    const msg = JSON.parse(data) as { type?: unknown; content?: unknown; src?: unknown };
     switch (msg.type) {
       case 'ready':
       case 'focus':
@@ -49,6 +53,8 @@ export function parseFromEditor(data: string): FromEditor | null {
         return { type: msg.type };
       case 'change':
         return typeof msg.content === 'string' ? { type: 'change', content: msg.content } : null;
+      case 'image':
+        return typeof msg.src === 'string' && msg.src.length > 0 ? { type: 'image', src: msg.src } : null;
       default:
         return null;
     }

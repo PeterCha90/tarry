@@ -6,6 +6,7 @@ import { editorHtml } from '@tarry/notepad-editor/html';
 import { parseFromEditor, toInjectedScript, type EditorTheme, type ToEditor } from '@tarry/notepad-editor/bridge';
 import { useTr } from '@/i18n';
 import { useTheme, type Theme } from '@/theme';
+import { useNoteImageResolver } from './useNoteImages';
 
 export interface NotepadEditorProps {
   /** Only for the test id and the remount: the parent keys this component by the note. */
@@ -56,6 +57,16 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
     ref.current?.injectJavaScript(toInjectedScript(message));
   }, []);
 
+  // pictures: every request the page makes is answered (null when the picture is not available), unless we are gone
+  const images = useNoteImageResolver();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const theme = useMemo(() => editorTheme(t), [t]);
   const themeRef = useRef(theme);
   themeRef.current = theme;
@@ -78,9 +89,14 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
         textRef.current = m.content;
         sentRef.current = undefined;
         onChange(m.content);
+      } else if (m.type === 'image') {
+        const src = m.src;
+        void images.resolve(src).then((url) => {
+          if (mounted.current) send({ type: 'image', src, url });
+        });
       }
     },
-    [onChange, onReady, placeholder, send],
+    [images, onChange, onReady, placeholder, send],
   );
 
   // dark / light switch while the note is open

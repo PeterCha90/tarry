@@ -126,15 +126,29 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const path = useMemo(() => (inMemo ? [] : folderPath(folders, place)), [folders, place, inMemo]);
   const goUp = useCallback(() => setPlace(inMemo ? null : (path[path.length - 1]?.parent_id ?? null)), [inMemo, path]);
 
-  // the hardware back button leaves a folder before it leaves the screen
+  // selection mode: several rows picked to be deleted together (keys of the rows, see `rows`)
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const endSelecting = useCallback(() => {
+    setSelecting(false);
+    setSelected(new Set());
+  }, []);
+  // leaving the screen or the folder ends it
   useEffect(() => {
-    if (!active || place === null) return;
+    endSelecting();
+  }, [active, place, endSelecting]);
+
+  // the hardware back button ends selecting, then leaves a folder, before it leaves the screen
+  useEffect(() => {
+    if (!active || (place === null && !selecting)) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      goUp();
+      if (selecting) endSelecting();
+      else goUp();
       return true;
     });
     return () => sub.remove();
-  }, [active, place, goUp]);
+  }, [active, place, goUp, selecting, endSelecting]);
 
   const depth = inMemo ? 0 : storageFolderDepth(folders, place);
   const atMaxDepth = depth >= STORAGE_MAX_DEPTH;
@@ -153,6 +167,72 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   }, [inMemo, memoFiles, pending, folders, files, place]);
   // the built-in folder and uploads in progress do not make storage "not empty"
   const hasContent = rows.some((r) => r.type === 'folder' || r.type === 'file' || r.type === 'memoFile' || r.type === 'pending');
+
+  // what selecting can pick: folders, storage files and memo files that may be deleted (not uploads in progress, not the built-in folder)
+  const selectableRows = useMemo(
+    () => rows.filter((r) => r.type === 'folder' || r.type === 'file' || (r.type === 'memoFile' && canDeleteAttachment(r.item.message, r.item.attachment))),
+    [rows],
+  );
+  const selectableKeys = useMemo(() => new Set(selectableRows.map((r) => r.key)), [selectableRows]);
+  // picked rows that are gone (deleted on another device) drop out
+  const picked = useMemo(() => selectableRows.filter((r) => selected.has(r.key)), [selectableRows, selected]);
+  const allPicked = selectableRows.length > 0 && picked.length === selectableRows.length;
+  useEffect(() => {
+    if (!selecting) return;
+    if (selectableKeys.size === 0) endSelecting();
+    else if ([...selected].some((k) => !selectableKeys.has(k))) setSelected(new Set([...selected].filter((k) => selectableKeys.has(k))));
+  }, [selecting, selected, selectableKeys, endSelecting]);
+
+  const toggle = (key: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const toggleAll = () => setSelected(allPicked ? new Set() : new Set(selectableKeys));
+
+  const runDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    let done = 0;
+    let failed = 0;
+    let firstError = '';
+    try {
+      for (const r of picked) {
+        const res =
+          r.type === 'folder' ? await storage.deleteFolder(r.folder.id)
+          : r.type === 'file' ? await storage.deleteFile(r.file.id)
+          : r.type === 'memoFile' ? await deleteAttachment(r.item.message.id, r.item.attachment.id)
+          : null;
+        if (!res) continue;
+        if (res.ok) done += 1;
+        else {
+          failed += 1;
+          if (!firstError) firstError = res.error;
+        }
+      }
+    } finally {
+      if (mounted.current) setDeleting(false);
+    }
+    if (!mounted.current) return;
+    endSelecting();
+    if (done > 0) haptic.light();
+    if (failed === 0) toast.show({ message: tr('storage.selectDeleted', { count: done }), tone: 'success' });
+    else if (done === 0) toast.show({ message: firstError, tone: 'danger' });
+    else toast.show({ message: tr('storage.selectDeletedSome', { count: done, failed }), tone: 'danger' });
+  };
+
+  const confirmDeleteSelected = () => {
+    if (picked.length === 0 || deleting) return;
+    const parts: string[] = [];
+    if (picked.some((r) => r.type === 'file')) parts.push(tr('storage.selectDeleteFiles'));
+    if (picked.some((r) => r.type === 'folder')) parts.push(tr('storage.selectDeleteFolders'));
+    if (picked.some((r) => r.type === 'memoFile')) parts.push(tr('storage.selectDeleteMemo'));
+    Alert.alert(tr(picked.length === 1 ? 'storage.selectDeleteTitleOne' : 'storage.selectDeleteTitle', { count: picked.length }), parts.join(' '), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('common.delete'), style: 'destructive', onPress: () => void runDelete() },
+    ]);
+  };
 
   // ---- results ----------------------------------------------------------------------------------------------------
 
@@ -349,9 +429,9 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const renderRow = ({ item }: { item: Row }) => {
     switch (item.type) {
       case 'pending':
-        return <StorageRow icon="cloud-upload-outline" busy title={item.name} subtitle={tr('storage.uploading')} testID="storage-pending" cancelLabel={tr('storage.cancelUpload', { name: item.name })} onCancel={() => cancelUpload(item.id)} />;
+        return <StorageRow icon="cloud-upload-outline" busy title={item.name} subtitle={tr('storage.uploading')} testID="storage-pending" cancelLabel={tr('storage.cancelUpload', { name: item.name })} onCancel={() => cancelUpload(item.id)} selecting={selecting} />;
       case 'memoFolder':
-        return <StorageRow testID="storage-memo-folder" icon="pin" title={tr('storage.memoFiles')} subtitle={countLabel(item.count)} chevron onPress={() => setPlace(MEMO_FILES_ID)} />;
+        return <StorageRow testID="storage-memo-folder" icon="pin" title={tr('storage.memoFiles')} subtitle={countLabel(item.count)} chevron onPress={() => setPlace(MEMO_FILES_ID)} selecting={selecting} />;
       case 'folder':
         return (
           <StorageRow
@@ -364,6 +444,9 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             onLongPress={() => setOverlay({ kind: 'folderMenu', folder: item.folder })}
             menuLabel={tr('storage.more', { name: item.folder.name })}
             onMenu={() => setOverlay({ kind: 'folderMenu', folder: item.folder })}
+            selecting={selecting}
+            selected={selected.has(item.key)}
+            onToggle={() => toggle(item.key)}
           />
         );
       case 'file': {
@@ -380,6 +463,9 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             onLongPress={() => setOverlay({ kind: 'fileMenu', file: f })}
             menuLabel={tr('storage.more', { name: f.file_name })}
             onMenu={() => setOverlay({ kind: 'fileMenu', file: f })}
+            selecting={selecting}
+            selected={selected.has(item.key)}
+            onToggle={() => toggle(item.key)}
           />
         );
       }
@@ -397,6 +483,9 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             onLongPress={() => setOverlay({ kind: 'memoMenu', item: item.item })}
             menuLabel={tr('storage.more', { name: a.name })}
             onMenu={() => setOverlay({ kind: 'memoMenu', item: item.item })}
+            selecting={selecting}
+            selected={selected.has(item.key)}
+            onToggle={selectableKeys.has(item.key) ? () => toggle(item.key) : undefined}
           />
         );
       }
@@ -407,6 +496,24 @@ export function StorageView({ conversationId, active = true }: { conversationId:
 
   return (
     <View style={{ flex: 1 }} testID="storage-view">
+      {selecting ? (
+        <View style={[styles.pathRow, { paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xs }]}>
+          <PressableScale testID="storage-select-cancel" accessibilityRole="button" accessibilityLabel={tr('common.cancel')} hitSlop={8} onPress={endSelecting} scaleTo={0.96} style={styles.textButton}>
+            <AppText variant="label" tone="muted">
+              {tr('common.cancel')}
+            </AppText>
+          </PressableScale>
+          <AppText variant="label" weight="semibold" numberOfLines={1} testID="storage-select-count" style={{ flex: 1, textAlign: 'center' }}>
+            {tr('storage.selectedCount', { count: picked.length })}
+          </AppText>
+          <PressableScale testID="storage-select-all" accessibilityRole="button" accessibilityLabel={allPicked ? tr('storage.selectNone') : tr('storage.selectAll')} hitSlop={8} onPress={toggleAll} scaleTo={0.96} style={styles.textButton}>
+            <AppText variant="label" tone="primary" weight="semibold">
+              {allPicked ? tr('storage.selectNone') : tr('storage.selectAll')}
+            </AppText>
+          </PressableScale>
+          <IconButton name="trash-outline" label={tr('storage.selectDelete')} color={t.tones.danger.solid} disabled={picked.length === 0 || deleting} onPress={confirmDeleteSelected} testID="storage-select-delete" />
+        </View>
+      ) : (
       <View style={[styles.pathRow, { paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xs }]}>
         {place !== null ? <IconButton name="chevron-back" label={tr('storage.up')} onPress={goUp} testID="storage-up" /> : null}
         <View style={styles.path}>
@@ -417,9 +524,18 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             path.map((f, i) => <PathPart key={f.id} label={f.name} current={i === path.length - 1} onPress={() => setPlace(f.id)} testID={`storage-path-${f.id}`} />)
           )}
         </View>
+        {selectableRows.length > 0 ? (
+          <PressableScale testID="storage-select" accessibilityRole="button" accessibilityLabel={tr('storage.select')} hitSlop={8} onPress={() => setSelecting(true)} scaleTo={0.96} style={styles.textButton}>
+            <AppText variant="label" tone="primary" weight="semibold">
+              {tr('storage.select')}
+            </AppText>
+          </PressableScale>
+        ) : null}
         <IconButton name="help" label={tr('storage.help')} tone="filled" size={18} onPress={() => setOverlay({ kind: 'help' })} testID="storage-help" />
         {inMemo ? null : <IconButton name="add" label={tr('storage.add')} tone="filled" onPress={() => setOverlay({ kind: 'add' })} testID="storage-add" />}
       </View>
+
+      )}
 
       <FlatList
         testID="storage-list"
@@ -624,6 +740,7 @@ function MoveTarget({ label, depth, icon, current, onPress, testID }: { label: s
 }
 
 const styles = StyleSheet.create({
+  textButton: { minHeight: 36, paddingHorizontal: 6, justifyContent: 'center' },
   pathRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48 },
   path: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 2 },
   part: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 2 },

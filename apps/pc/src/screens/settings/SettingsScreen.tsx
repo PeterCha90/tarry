@@ -7,15 +7,16 @@ import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
-import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings, useSubscription } from '../../data/hooks';
+import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { useAppLanguage } from '../../i18n/LanguageProvider';
 import { defaultAgentName, type Lang } from '../../i18n';
-import { formatDate } from '../../lib/format';
 import { useTheme, type ThemePref } from '../../theme/ThemeProvider';
 import { ReconnectBanner } from '../calendar/CalendarScreen';
 import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
+import { useAppUpdate } from '../../lib/appUpdate';
+import { SUPPORT_URL } from '../../lib/support';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
 import { SkillsSection } from './SkillsSection';
@@ -46,7 +47,6 @@ const NAV = [
   { id: 's-keys', label: 'settings.nav.keys' },
   { id: 's-folders', label: 'settings.nav.folders' },
   { id: 's-history', label: 'settings.nav.history' },
-  { id: 's-plan', label: 'settings.nav.plan' },
   { id: 's-language', label: 'settings.nav.language' },
   { id: 's-account', label: 'settings.nav.account' },
 ] as const;
@@ -82,9 +82,9 @@ export function SettingsScreen() {
           <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>
           <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>
           <Section id="s-history" icon="clock" title={t('settings.history.title')} desc={t('settings.history.desc')}><HistorySection /></Section>
-          <Section id="s-plan" icon="card" title={t('settings.plan.title')}><PlanSection /></Section>
           <Section id="s-appearance" icon="sun" title={t('settings.appearance.title')}><Appearance /></Section>
           <Section id="s-language" icon="globe" title="언어 / Language"><LanguageSection /></Section>
+          <Section id="s-version" icon="download" title={t('settings.version.title')}><VersionSection /></Section>
           {mock && (
             <Section id="s-dev" icon="wrench" title={t('settings.dev.title')} desc={t('settings.dev.desc')}>
               <label className="setting-row">
@@ -97,6 +97,7 @@ export function SettingsScreen() {
               </label>
             </Section>
           )}
+          <Section id="s-support" icon="heart" title={t('settings.support.title')} desc={t('settings.support.desc')}><SupportSection /></Section>
           <Section id="s-account" icon="shield" title={t('settings.account.title')}><AccountSection /></Section>
         </div>
       </div>
@@ -274,28 +275,6 @@ function Workspace() {
   );
 }
 
-const PLAN_STATUS = {
-  active: { tone: 'success', text: 'settings.plan.active' },
-  trial: { tone: 'info', text: 'settings.plan.trial' },
-  expired: { tone: 'danger', text: 'settings.plan.expired' },
-} as const;
-
-function PlanSection() {
-  const { t } = useTranslation();
-  const sub = useSubscription();
-  if (!sub) return <p className="muted">{t('settings.plan.loading')}</p>;
-  const st = PLAN_STATUS[sub.status];
-  return (
-    <div className="setting-row">
-      <div className="grow">
-        <div className="row"><strong>{t('settings.plan.name')}</strong><Badge tone={st.tone}>{t(st.text)}</Badge></div>
-        <p className="muted small">{sub.expires_at ? t(sub.status === 'trial' ? 'settings.plan.untilTrial' : 'settings.plan.until', { date: formatDate(new Date(sub.expires_at), false) }) : t('settings.plan.noExpiry')}</p>
-      </div>
-      <Button disabled title={t('settings.plan.soon')}>{t('settings.plan.manage')}</Button>
-    </div>
-  );
-}
-
 function Appearance() {
   const { t } = useTranslation();
   const { pref, setPref } = useTheme();
@@ -348,6 +327,68 @@ function HistorySection() {
       </div>
       <Button variant="ghost" onClick={() => setOpen(true)}>{t('settings.history.choose')}</Button>
       <PeriodDeleteDialog open={open} onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
+/** A tip for the developer: opens the Buy Me a Coffee page in the browser. Nothing in the app depends on it. */
+function SupportSection() {
+  const { t } = useTranslation();
+  const native = useNative();
+  const toast = useToast();
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>{t('settings.support.hintFree')}</strong>
+        <p className="muted small">{t('settings.support.hintOpens')}</p>
+      </div>
+      <Button variant="primary" icon="coffee" onClick={() => void native.openExternal(SUPPORT_URL).catch((e) => toast.show(errMessage(e), 'danger'))}>
+        {t('settings.support.button')}
+      </Button>
+    </div>
+  );
+}
+
+/** The app's version, whether a newer one is out, and the button that installs it. */
+function VersionSection() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const { state, updater } = useAppUpdate();
+  const [checking, setChecking] = useState(false);
+  const update = state.available;
+  const working = state.phase === 'downloading' || state.phase === 'installing';
+  const percent = state.progress === null ? null : Math.round(state.progress * 100);
+  // the version is asked for with the first check: opening Settings should not wait for the timer
+  useEffect(() => {
+    if (updater.getSnapshot().status === 'idle') void updater.check();
+  }, [updater]);
+  const checkNow = async () => {
+    setChecking(true);
+    const next = await updater.check();
+    setChecking(false);
+    if (next.status === 'failed') toast.show(t('update.checkFailed'), 'danger');
+    else if (!next.available) toast.show(t('update.latest'));
+  };
+  const hint =
+    state.phase === 'installing' ? t('update.installing')
+    : state.phase === 'downloading' ? (percent === null ? t('update.downloading') : t('update.downloadingPercent', { percent }))
+    : state.phase === 'failed' ? t('update.failed')
+    : update ? t('update.available', { version: update.version })
+    : state.status === 'ok' ? t('update.latest')
+    : t('settings.version.hint');
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>{t('settings.version.current', { version: state.current ?? '…' })}</strong>
+        <p className="muted small" role="status">{hint}</p>
+        {update?.notes && !working ? <p className="small update-notes">{update.notes}</p> : null}
+        {update && !working ? <p className="muted small">{t('update.restartHint')}</p> : null}
+      </div>
+      {update ? (
+        <Button variant="primary" loading={working} onClick={() => void updater.install()}>{state.phase === 'failed' ? t('update.retry') : t('update.now')}</Button>
+      ) : (
+        <Button variant="ghost" loading={checking} onClick={() => void checkNow()}>{t('update.check')}</Button>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderApp, type RenderAppOptions } from '../../test/render';
+import { createBrowserNative } from '../../native/bridge';
 import { AUTOSAVE_MS } from './NotePane';
 
 // The real editor is tested in @tarry/notepad-editor and needs a layout engine; here it is a plain textarea that
@@ -280,5 +281,27 @@ describe('기록 tab', () => {
     // the local text is saved and wins
     expect(client.notepad.note(id).getSnapshot().note?.content).toBe('내가 쓰는 중');
     expect(ed.value).toBe('내가 쓰는 중');
+  });
+});
+
+describe('기록 as a file', () => {
+  it('saves the open note, unsaved typing included, as a .md file in Downloads and says so', async () => {
+    const saveDownload = vi.fn(async (_name: string, _bytes: Uint8Array) => '/Users/me/Downloads/Tarry/x.md');
+    const revealDownload = vi.fn(async () => undefined);
+    const { user } = await openNotepad({ native: { ...createBrowserNative(), saveDownload, revealDownload } });
+    type(await editor(), '# 회의 메모\n\n결정 사항');
+    await user.click(screen.getByRole('button', { name: '.md 파일로 받기' }));
+    await waitFor(() => expect(saveDownload).toHaveBeenCalledTimes(1));
+    const [name, bytes] = saveDownload.mock.calls[0]!;
+    expect(name).toBe('회의 메모.md');
+    expect(new TextDecoder().decode(bytes)).toBe('# 회의 메모\n\n결정 사항\n');
+    expect(await screen.findByText('회의 메모.md 저장됨 · Downloads/Tarry')).toBeInTheDocument();
+    await waitFor(() => expect(revealDownload).toHaveBeenCalledWith('/Users/me/Downloads/Tarry/x.md'));
+  });
+
+  it('has nothing to save for an empty note', async () => {
+    await openNotepad();
+    type(await editor(), '');
+    expect(screen.getByRole('button', { name: '.md 파일로 받기' })).toBeDisabled();
   });
 });

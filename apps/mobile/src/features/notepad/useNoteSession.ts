@@ -206,5 +206,8 @@ export function useNoteSession({ note, onGone }: Options) {
     if (!head || head.updatedAt !== stamp.current) void pull();
   }, [notes, loading, id, pull]);
 
-  return { status, remote, change, retry, flush, leave, discard };
+  /** The note's text right now, including edits not saved yet. */
+  const text = useCallback(() => latest.current, []);
+
+  return { status, remote, change, retry, flush, leave, discard, text };
 }

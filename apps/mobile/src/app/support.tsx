@@ -64,14 +64,9 @@ export default function SupportScreen() {
               {tr('support.thanks')}
             </AppText>
           ) : (
-            <View style={{ gap: t.spacing.xs }}>
-              <AppText weight="semibold" style={{ textAlign: 'center' }}>
-                {tr('support.hintFree')}
-              </AppText>
-              <AppText tone="muted" style={{ textAlign: 'center' }}>
-                {tr('support.hintNoUnlock')}
-              </AppText>
-            </View>
+            <AppText weight="semibold" style={{ textAlign: 'center' }}>
+              {tr('support.hintFree')}
+            </AppText>
           )}
         </View>
 

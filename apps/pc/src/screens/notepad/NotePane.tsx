@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NotepadEditor } from '@tarry/notepad-editor';
 import '@tarry/notepad-editor/styles.css';
-import { Button, ConfirmDialog, IconButton, errMessage } from '../../components/ui';
+import { Button, ConfirmDialog, IconButton, errMessage, useToast } from '../../components/ui';
 import { useNotepadNote } from '../../data/hooks';
-import { useTarryClient } from '../../data/provider';
+import { useNative, useTarryClient } from '../../data/provider';
+import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
+import { createNoteImages } from './noteImages';
 
 /** Wait this long after the last keystroke before saving. */
 export const AUTOSAVE_MS = 700;
@@ -35,8 +37,24 @@ export function NotePane({
   leading?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const notepad = useTarryClient().notepad;
+  const client = useTarryClient();
+  const notepad = client.notepad;
+  const native = useNative();
+  const toast = useToast();
   const { note } = useNotepadNote(id);
+  // pictures: dropped or pasted ones become 저장소 files, and the note keeps a reference to each
+  const tRef = useRef(t);
+  tRef.current = t;
+  const images = useMemo(
+    () =>
+      createNoteImages(client, {
+        folderName: () => tRef.current('notepad.imageFolder'),
+        tooLarge: (name) => tRef.current('composer.tooLarge', { name }),
+        maxBytes: MAX_ATTACHMENT_BYTES,
+      }),
+    [client],
+  );
+  const [exporting, setExporting] = useState(false);
   const [value, setValue] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('saved');
   const [failure, setFailure] = useState<string | null>(null);
@@ -179,6 +197,22 @@ export function NotePane({
     latest.current.onDeleted(id);
   }
 
+  /** Saves the note as a .md file in Downloads, pictures included, and shows where it went. */
+  async function exportNote() {
+    if (exporting || text.current.trim() === '') return;
+    setExporting(true);
+    try {
+      const file = await images.exportFile(text.current, t('notepad.exportFallbackName'));
+      const path = await native.saveDownload(file.name, file.bytes);
+      toast.show(file.missing > 0 ? t('notepad.exportMissing', { name: file.name, count: file.missing }) : t('chat.fileSaved', { name: file.name }), file.missing > 0 ? 'danger' : undefined);
+      await native.revealDownload(path).catch(() => undefined);
+    } catch (e) {
+      toast.show(errMessage(e, t('notepad.exportFailed')), 'danger');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="np-main">
       <div className="np-bar" data-leading={leading ? '' : undefined}>
@@ -194,10 +228,23 @@ export function NotePane({
             </>
           )}
         </div>
+        <IconButton icon="download" label={t('notepad.export')} aria-busy={exporting || undefined} disabled={value === null || value.trim() === ''} onClick={() => void exportNote()} />
         <IconButton icon="trash" label={t('notepad.delete')} onClick={() => setConfirmDelete(true)} />
       </div>
       <div className="np-editor">
-        {value !== null && <NotepadEditor value={value} onChange={change} placeholder={t('notepad.placeholder')} autoFocus editable />}
+        {value !== null && (
+          <NotepadEditor
+            value={value}
+            onChange={change}
+            placeholder={t('notepad.placeholder')}
+            autoFocus
+            editable
+            resolveImage={images.resolve}
+            uploadImage={images.upload}
+            onRejectedFiles={() => toast.show(t('notepad.imageOnly'), 'danger')}
+            onImageError={(e, file) => toast.show(t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger')}
+          />
+        )}
       </div>
       <ConfirmDialog
         open={confirmDelete}

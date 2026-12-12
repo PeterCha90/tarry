@@ -1,6 +1,6 @@
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { useEffect, useMemo, useRef } from 'react';
-import { createExtensions, refreshPlaceholder } from './extensions.js';
+import { createExtensions, refreshPlaceholder, type ResolveImage } from './extensions.js';
 import { getMarkdown, setMarkdown } from './markdown.js';
 
 export interface NotepadEditorProps {
@@ -15,7 +15,20 @@ export interface NotepadEditorProps {
   autoFocus?: boolean;
   editable?: boolean;
   className?: string;
+  /** Gives a picture's bytes for the reference written in the note (see `NotepadImage`). */
+  resolveImage?: ResolveImage;
+  /**
+   * Stores a dropped or pasted picture and answers with the reference to write into the note. Without it,
+   * dropped and pasted files are left to the browser's default (nothing is inserted).
+   */
+  uploadImage?: (file: File) => Promise<{ src: string; alt?: string }>;
+  /** A picture could not be stored. */
+  onImageError?: (error: unknown, file: File) => void;
+  /** Dropped files that are not pictures. They are ignored; the host may say so. */
+  onRejectedFiles?: (files: File[]) => void;
 }
+
+const imageFiles = (dt: DataTransfer | null): File[] => Array.from(dt?.files ?? []).filter((f) => f.type.startsWith('image/'));
 
 /**
  * How many of our own recent emissions still count as echoes. A host that saves asynchronously can
@@ -24,14 +37,48 @@ export interface NotepadEditorProps {
  */
 const ECHO_MEMORY = 16;
 
-export function NotepadEditor({ value, onChange, placeholder, autoFocus, editable = true, className }: NotepadEditorProps) {
+export function NotepadEditor({ value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles }: NotepadEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const images = useRef({ resolveImage, uploadImage, onImageError, onRejectedFiles });
+  images.current = { resolveImage, uploadImage, onImageError, onRejectedFiles };
+  const editorRef = useRef<Editor | null>(null);
+
+  /**
+   * A picture gets a line of its own: the empty line the caret is on, else a new line under the block the caret is
+   * in. Dropped into a heading or the middle of a sentence it would otherwise split that text.
+   */
+  const insertImage = (ed: Editor, attrs: { src: string; alt: string }) => {
+    const node = { type: 'image', attrs };
+    const { $from } = ed.state.selection;
+    const emptyLine = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0;
+    if (emptyLine || $from.depth === 0) ed.chain().focus().insertContent(node).run();
+    else ed.chain().focus().insertContentAt($from.after(), { type: 'paragraph', content: [node] }).run();
+  };
+
+  /** Stores the pictures one after another and puts each under where the caret is by then. */
+  const addImages = async (files: File[]) => {
+    const upload = images.current.uploadImage;
+    if (!upload) return;
+    for (const file of files) {
+      try {
+        const { src, alt } = await upload(file);
+        const ed = editorRef.current;
+        if (!ed || ed.isDestroyed) return;
+        insertImage(ed, { src, alt: alt ?? file.name });
+      } catch (e) {
+        images.current.onImageError?.(e, file);
+      }
+    }
+  };
   const echoes = useRef<string[]>([value]);
   const placeholderRef = useRef(placeholder ?? '');
   placeholderRef.current = placeholder ?? '';
   // Created once, so a new placeholder never rebuilds the editor (and never interrupts typing).
-  const extensions = useMemo(() => createExtensions({ placeholder: () => placeholderRef.current }), []);
+  const extensions = useMemo(
+    () => createExtensions({ placeholder: () => placeholderRef.current, resolveImage: (src) => images.current.resolveImage?.(src) ?? Promise.resolve(null) }),
+    [],
+  );
 
   const editor = useEditor({
     extensions,
@@ -39,12 +86,39 @@ export function NotepadEditor({ value, onChange, placeholder, autoFocus, editabl
     contentType: 'markdown',
     editable,
     autofocus: autoFocus ? 'end' : false,
+    editorProps: {
+      // a picture dragged in from outside (not a move inside the note) lands where it was dropped
+      handleDrop: (view, event, _slice, moved) => {
+        if (moved) return false;
+        const all = Array.from(event.dataTransfer?.files ?? []);
+        if (all.length === 0) return false;
+        // a dropped file is never left to the webview, which would open it in place of the app
+        event.preventDefault();
+        const files = imageFiles(event.dataTransfer);
+        if (files.length < all.length) images.current.onRejectedFiles?.(all.filter((f) => !files.includes(f)));
+        if (files.length === 0 || !images.current.uploadImage || !view.editable) return true;
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        if (at !== undefined) editorRef.current?.commands.setTextSelection(at);
+        void addImages(files);
+        return true;
+      },
+      handlePaste: (view, event) => {
+        if (!images.current.uploadImage || !view.editable) return false;
+        const files = imageFiles(event.clipboardData);
+        if (files.length === 0) return false;
+        event.preventDefault();
+        void addImages(files);
+        return true;
+      },
+    },
     onUpdate: ({ editor: ed }) => {
       const markdown = getMarkdown(ed);
       echoes.current = [markdown, ...echoes.current].slice(0, ECHO_MEMORY);
       onChangeRef.current(markdown);
     },
   });
+
+  editorRef.current = editor;
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;

@@ -3,6 +3,7 @@ import { deleteUserData, runCleanup } from './cleanup.js';
 import type { Env } from './env.js';
 import { ackFile, deleteFile, downloadFile, uploadFile } from './files.js';
 import { errorResponse, HttpError, json, preflight, requireService, requireUser, withCors } from './http.js';
+import { downloadRelease } from './releases.js';
 import { isUuid } from './token.js';
 
 export { TransferTracker } from './transfer-tracker.js';
@@ -26,6 +27,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (segments.length === 2 && method === 'GET' && id) return downloadFile(request, env, await requireUser(request, env), id);
     if (segments.length === 2 && method === 'DELETE' && id) return deleteFile(env, await requireUser(request, env), id);
     if (segments.length === 3 && action === 'ack' && method === 'POST' && id) return ackFile(env, await requireUser(request, env), id);
+  } else if (root === 'releases') {
+    // public: the desktop app asks before anyone is signed in
+    if (segments.length === 3 && method === 'GET' && id && action) return downloadRelease(request, env, id, action);
   } else if (root === 'backups') {
     if (segments.length === 1 && method === 'POST') return uploadBackup(request, env, ctx, await requireUser(request, env));
     if (segments.length === 1 && method === 'GET') return listBackupsResponse(env, await requireUser(request, env));

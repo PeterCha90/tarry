@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import type { StorageFile, StorageFolder } from '@tarry/shared';
@@ -12,7 +12,7 @@ import { formatBytes } from '../../lib/format';
 import { INTERNAL_DRAG_TYPE, useFileDrop } from '../../lib/useFileDrop';
 import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
 import { MoveDialog, NameDialog } from './StorageDialogs';
-import { FileTile, FolderTile, type DropHandlers } from './StorageTiles';
+import { FileTile, FolderTile, type DropHandlers, type TilePick } from './StorageTiles';
 import { MEMOS, childFolders, filesIn, folderPath, itemCount, memoFileItems, storageFileItem, type FileItem, type StorageLocation } from './storageLogic';
 
 type Dialog =
@@ -23,7 +23,11 @@ type Dialog =
   | { kind: 'renameFile'; item: FileItem }
   | { kind: 'moveFile'; item: FileItem }
   | { kind: 'deleteFile'; item: FileItem }
-  | { kind: 'deleteMemoFile'; item: FileItem };
+  | { kind: 'deleteMemoFile'; item: FileItem }
+  | { kind: 'deleteSelected'; items: Picked[] };
+
+/** One thing picked in selection mode, and how it is deleted. */
+type Picked = { key: string; name: string; kind: 'folder' | 'file' | 'memo'; remove: () => Promise<void> };
 
 interface Upload {
   id: number;
@@ -99,6 +103,74 @@ export function StorageView({
   const showMemoFolder = here === null && memoItems.length > 0;
   const empty = subfolders.length === 0 && items.length === 0 && !showMemoFolder;
 
+  // Selection mode: tiles are picked instead of opened, and what is picked is deleted in one go. Everything that
+  // has a 삭제 of its own can be picked: folders, files, and memo files this screen is allowed to delete.
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const pickable = useMemo<Picked[]>(
+    () => [
+      ...subfolders.map((f): Picked => ({ key: `d:${f.id}`, name: f.name, kind: 'folder', remove: () => store.deleteFolder(f.id) })),
+      ...items.flatMap((it): Picked[] => {
+        const { entry, messageId } = it;
+        if (entry) return [{ key: it.key, name: it.name, kind: 'file', remove: () => store.deleteFile(entry.id) }];
+        if (messageId && onDeleteMemoFile) return [{ key: it.key, name: it.name, kind: 'memo', remove: () => onDeleteMemoFile(messageId, it.ref) }];
+        return [];
+      }),
+    ],
+    [subfolders, items, store, onDeleteMemoFile],
+  );
+  // what is picked and still here (another device may have deleted some of it meanwhile)
+  const chosen = useMemo(() => pickable.filter((p) => picked.has(p.key)), [pickable, picked]);
+  const allPicked = pickable.length > 0 && chosen.length === pickable.length;
+  const stopPicking = useCallback(() => {
+    setPicking(false);
+    setPicked(new Set());
+  }, []);
+  const togglePick = (key: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const pickOf = (key: string): TilePick | undefined => (picking ? { selected: pickable.some((p) => p.key === key) ? picked.has(key) : undefined, onToggle: () => togglePick(key) } : undefined);
+  // a selection belongs to the level it was made in
+  const goTo = (to: StorageLocation) => {
+    stopPicking();
+    setLoc(to);
+  };
+  // nothing left to pick (the level emptied): the mode has no use any more
+  useEffect(() => {
+    if (picking && pickable.length === 0) stopPicking();
+  }, [picking, pickable.length, stopPicking]);
+  // Escape leaves the mode, unless a dialog is open (it closes that first)
+  useEffect(() => {
+    if (!picking || dialog) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopPicking();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [picking, dialog, stopPicking]);
+
+  /** Deletes what is picked, one after another, and says how it went. Throws only when nothing could be deleted. */
+  async function deleteChosen(list: Picked[]) {
+    let done = 0;
+    let firstError: unknown = null;
+    for (const p of list) {
+      try {
+        await p.remove();
+        done++;
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    const failed = list.length - done;
+    if (done === 0 && firstError) throw firstError;
+    stopPicking();
+    if (failed > 0) toast.show(t('storage.selectDeletedSome', { count: done, failed }), 'danger');
+    else toast.show(t('storage.selectDeleted', { count: done }));
+  }
+
   async function uploadFiles(list: File[]) {
     if (inMemos) return;
     const target = folderId;
@@ -122,7 +194,7 @@ export function StorageView({
     if (fileInput.current) fileInput.current.value = '';
   }
 
-  const dragging = useFileDrop(dropTarget, (fs) => void uploadFiles(fs), !inMemos);
+  const dragging = useFileDrop(dropTarget, (fs) => void uploadFiles(fs), !inMemos && !picking);
 
   // Internal drag and drop. The dragged item is kept in a ref because dragover cannot read dataTransfer data.
   const [drag, setDrag] = useState<FileItem | null>(null);
@@ -211,7 +283,7 @@ export function StorageView({
                     {last ? (
                       <span className="crumb crumb-current" aria-current="page">{c.label}</span>
                     ) : (
-                      <button type="button" className="crumb" onClick={() => setLoc(c.to)}>{c.label}</button>
+                      <button type="button" className="crumb" onClick={() => goTo(c.to)}>{c.label}</button>
                     )}
                   </li>
                 </Fragment>
@@ -219,8 +291,17 @@ export function StorageView({
             })}
           </ol>
         </nav>
+        {picking ? (
+          <div className="storage-actions" role="toolbar" aria-label={t('storage.select')}>
+            <span className="storage-picked small" role="status">{t('storage.selectedCount', { count: chosen.length })}</span>
+            <Button size="sm" onClick={() => setPicked(allPicked ? new Set() : new Set(pickable.map((p) => p.key)))}>{allPicked ? t('storage.selectNone') : t('storage.selectAll')}</Button>
+            <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0} onClick={() => setDialog({ kind: 'deleteSelected', items: chosen })}>{t('common.delete')}</Button>
+            <Button size="sm" variant="ghost" onClick={stopPicking}>{t('common.cancel')}</Button>
+          </div>
+        ) : (
         <div className="storage-actions">
           <IconButton icon="help" size={16} className="storage-help" label={t('storage.help')} onClick={() => setDialog({ kind: 'help' })} />
+          {pickable.length > 0 && <Button size="sm" icon="check" onClick={() => setPicking(true)}>{t('storage.select')}</Button>}
           {!inMemos && (
             <>
               <span title={tooDeep ? t('storage.folderTooDeep') : undefined}>
@@ -231,6 +312,7 @@ export function StorageView({
             </>
           )}
         </div>
+        )}
       </div>
 
       {uploads.length > 0 && (
@@ -261,12 +343,12 @@ export function StorageView({
             />
           ) : (
             <ul className="storage-grid" aria-label={t('storage.list')}>
-              {showMemoFolder && <FolderTile folder={{ id: MEMOS, name: t('storage.fromMemos') }} count={memoItems.length} onOpen={() => setLoc(MEMOS)} />}
+              {showMemoFolder && <FolderTile folder={{ id: MEMOS, name: t('storage.fromMemos') }} count={memoItems.length} onOpen={() => goTo(MEMOS)} pick={pickOf(MEMOS)} />}
               {subfolders.map((f) => (
-                <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => setLoc(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} />
+                <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => goTo(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} pick={pickOf(`d:${f.id}`)} />
               ))}
               {items.map((it) => (
-                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} onExpired={it.entry ? () => askRestore(it.entry!) : undefined} />
+                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} onExpired={it.entry ? () => askRestore(it.entry!) : undefined} pick={pickOf(it.key)} />
               ))}
             </ul>
           )}
@@ -363,6 +445,24 @@ export function StorageView({
           if (d?.kind !== 'deleteMemoFile' || !d.item.messageId || !onDeleteMemoFile) return;
           await onDeleteMemoFile(d.item.messageId, d.item.ref);
           toast.show(t('storage.deleted', { name: d.item.name }));
+        }}
+      />
+      <ConfirmDialog
+        open={d?.kind === 'deleteSelected'}
+        title={t('storage.selectDeleteTitle', { count: d?.kind === 'deleteSelected' ? d.items.length : 0 })}
+        message={
+          d?.kind === 'deleteSelected' ? (
+            <>
+              {d.items.some((p) => p.kind === 'file') && <span className="storage-confirm-line">{t('storage.selectDeleteFiles')}</span>}
+              {d.items.some((p) => p.kind === 'folder') && <span className="storage-confirm-line">{t('storage.selectDeleteFolders')}</span>}
+              {d.items.some((p) => p.kind === 'memo') && <span className="storage-confirm-line">{t('storage.selectDeleteMemo')}</span>}
+            </>
+          ) : null
+        }
+        confirmLabel={t('common.delete')}
+        onClose={closeDialog}
+        onConfirm={async () => {
+          if (d?.kind === 'deleteSelected') await deleteChosen(d.items);
         }}
       />
       <ConfirmDialog
