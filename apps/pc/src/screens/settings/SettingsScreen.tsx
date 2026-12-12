@@ -340,7 +340,6 @@ function SupportSection() {
     <div className="setting-row">
       <div className="grow">
         <strong>{t('settings.support.hintFree')}</strong>
-        <p className="muted small">{t('settings.support.hintOpens')}</p>
       </div>
       <Button variant="primary" icon="coffee" onClick={() => void native.openExternal(SUPPORT_URL).catch((e) => toast.show(errMessage(e), 'danger'))}>
         {t('settings.support.button')}

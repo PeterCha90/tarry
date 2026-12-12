@@ -673,7 +673,6 @@ export const en: Messages = {
       button: 'Buy me a coffee',
       desc: 'If you like Tarry',
       hintFree: 'Tarry is free. If you like it, buy the developer a coffee.',
-      hintOpens: 'The Buy Me a Coffee page opens in your browser.',
       title: 'Support the developer',
     },
     version: {
