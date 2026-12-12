@@ -50,4 +50,15 @@ describe('FloatingAgent', () => {
     expect(screen.getByTestId('agent-prop')).toHaveAttribute('data-kind', 'think');
     expect(screen.getByRole('status')).toHaveTextContent('생각 중이에요');
   });
+
+  it('where the turned face cannot be drawn (no WebGL here) the still picture stays in view', () => {
+    const { container } = render(<FloatingAgent name="초코" presetId={DEFAULT_DOG_ID} />);
+    expect(container.querySelector('canvas.fa-warp')).toHaveAttribute('hidden');
+    expect(container.querySelector('.fa-photo img')).toBeInTheDocument();
+  });
+
+  it('a photo avatar has no face to turn', () => {
+    const { container } = render(<FloatingAgent name="초코" imageUrl="https://example.com/a.png" />);
+    expect(container.querySelector('canvas.fa-warp')).toBeNull();
+  });
 });

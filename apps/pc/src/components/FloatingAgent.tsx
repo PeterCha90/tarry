@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_DOG_ID, dogById } from '../assets/dogs';
 import type { AgentActivity } from '../lib/agentActivity';
 import { blinkScale, easeToward, nextBlinkDelay, pupilBox, pupilShiftPx, tiltToward, type Point } from '../lib/agentEyes';
+import { FACE_MAX_SHIFT, FACE_RIGS, FACE_VERTICAL, headDirection, movedPoint, stepSpring } from '../lib/faceRig';
+import { createFaceWarp, type FaceWarp } from '../lib/faceWarp';
 import { AgentProp } from './AgentProps';
 
 interface Props {
@@ -19,14 +21,18 @@ const EASE_MS = 90;
 
 /**
  * The agent's face, floating at the top centre of the chat pane. Pupils are drawn on top of the
- * eye-less portrait and follow the pointer (no React re-render per frame: the loop writes styles).
+ * eye-less portrait and follow the pointer at once; the head turns after them, slower and less (see faceRig.ts).
+ * No React re-render per frame: the loop writes styles and redraws one small canvas.
  */
 export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = null }: Props) {
   const dog = dogById(presetId) ?? dogById(DEFAULT_DOG_ID);
   const eyes = !imageUrl && dog?.baseSrc && dog.eyes ? dog.eyes : null;
   const src = imageUrl || (eyes ? dog!.baseSrc : dog?.src) || '';
+  const rig = (eyes && dog && FACE_RIGS[dog.id]) || null;
   const bodyRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const pupilRefs = useRef<(HTMLSpanElement | null)[]>([null, null]);
   const [bouncing, setBouncing] = useState(false);
   // while a script owns the pupils the pointer is ignored; the loop reads this and is nudged when it flips
@@ -50,6 +56,14 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = 
     let blinkTimer = 0;
     const pupils = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
     const tilt = { rotX: 0, rotY: 0, tx: 0, ty: 0 };
+    // the turned face: drawn on a canvas over the picture; without it (no WebGL) the picture simply stays as it is
+    const canvas = canvasRef.current;
+    const img = imgRef.current;
+    let warp: FaceWarp | null = null;
+    const headX = { x: 0, v: 0 };
+    const headY = { x: 0, v: 0 };
+    const drawn = { x: 0, y: 0 };
+    const pixels = () => (body.offsetWidth || size) * (window.devicePixelRatio || 1);
 
     const frame = (now: number) => {
       raf = 0;
@@ -68,6 +82,27 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = 
       if (eyes) {
         const blink = reduce() ? 1 : blinkScale(now - blinkStart);
         if (blink !== 1) moving = true;
+        // how far the muzzle is pushed, in picture widths
+        let sx = 0;
+        let sy = 0;
+        if (warp && rig) {
+          const [mx, top, bottom] = rig.muzzle;
+          const dir = headDirection({ x: rect.left + mx * rect.width, y: rect.top + ((top + bottom) / 2) * rect.height }, reduce() ? null : target);
+          if (reduce()) {
+            headX.x = headX.v = headY.x = headY.v = 0;
+          } else {
+            const restX = stepSpring(headX, dir.x, dt);
+            const restY = stepSpring(headY, dir.y, dt);
+            if (!restX || !restY) moving = true;
+          }
+          sx = headX.x * FACE_MAX_SHIFT;
+          sy = headY.x * FACE_MAX_SHIFT * FACE_VERTICAL;
+          if (sx !== drawn.x || sy !== drawn.y) {
+            warp.draw(sx, sy);
+            drawn.x = sx;
+            drawn.y = sy;
+          }
+        }
         eyes.forEach((eye, i) => {
           const el = pupilRefs.current[i];
           if (!el) return;
@@ -79,7 +114,11 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = 
           if (nx !== t.x || ny !== t.y) moving = true;
           c.x = nx;
           c.y = ny;
-          el.style.transform = `translate3d(${nx.toFixed(2)}px, ${ny.toFixed(2)}px, 0) scaleY(${blink.toFixed(3)})`;
+          // the pupil rides on the face: it goes where the picture under it went, plus its own glance
+          const at = warp && rig ? movedPoint(eye.cx, eye.cy, sx, sy, rig) : { x: eye.cx, y: eye.cy };
+          const px = nx + (at.x - eye.cx) * local;
+          const py = ny + (at.y - eye.cy) * local;
+          el.style.transform = `translate3d(${px.toFixed(2)}px, ${py.toFixed(2)}px, 0) scaleY(${blink.toFixed(3)})`;
         });
       } else if (photoRef.current) {
         const t = reduce() ? tiltToward(rect, null) : tiltToward({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, target);
@@ -100,6 +139,37 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = 
     };
 
     kickRef.current = kick;
+
+    const stopWarp = () => {
+      warp?.dispose();
+      warp = null;
+      if (canvas) canvas.hidden = true;
+      kick();
+    };
+    const startWarp = () => {
+      if (warp || !rig || !canvas || !img?.naturalWidth) return;
+      warp = createFaceWarp(canvas, img, rig, pixels());
+      if (!warp) return;
+      warp.draw(drawn.x, drawn.y);
+      canvas.hidden = false;
+      kick();
+    };
+    // a zoomed window or a move to another screen changes how many pixels the picture covers
+    const onResize = () => {
+      if (!warp) return;
+      try {
+        warp.resize(pixels());
+        warp.draw(drawn.x, drawn.y);
+      } catch {
+        stopWarp();
+      }
+    };
+    if (rig && canvas && img) {
+      img.addEventListener('load', startWarp);
+      canvas.addEventListener('webglcontextlost', stopWarp);
+      window.addEventListener('resize', onResize);
+      startWarp();
+    }
 
     const onMove = (e: PointerEvent) => {
       pointer = { x: e.clientX, y: e.clientY };
@@ -140,10 +210,16 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = 
       window.removeEventListener('blur', onLeave);
       document.removeEventListener('visibilitychange', onVisibility);
       kickRef.current = () => {};
+      img?.removeEventListener('load', startWarp);
+      canvas?.removeEventListener('webglcontextlost', stopWarp);
+      window.removeEventListener('resize', onResize);
+      warp?.dispose();
+      warp = null;
+      if (canvas) canvas.hidden = true;
       window.clearTimeout(blinkTimer);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [eyes, size]);
+  }, [eyes, rig, size]);
 
   return (
     <div className="floating-agent">
@@ -158,7 +234,8 @@ export function FloatingAgent({ name, presetId, imageUrl, size = 76, activity = 
           }}
         >
           <div ref={photoRef} className="fa-photo">
-            <img src={src} alt="" aria-hidden="true" draggable={false} width={size} height={size} />
+            <img ref={imgRef} src={src} alt="" aria-hidden="true" draggable={false} width={size} height={size} />
+            {rig ? <canvas ref={canvasRef} className="fa-warp" aria-hidden="true" hidden /> : null}
             {eyes?.map((eye, i) => {
               const b = pupilBox(eye);
               // outer: where the eye is, plus the scripted gaze (CSS); inner: pointer following and blinking (rAF)
