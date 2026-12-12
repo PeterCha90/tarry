@@ -19,7 +19,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransferTracker"] }],
 
-  // Hourly TTL sweep (FILE-4): deletes relay objects older than 72 h.
+  // Hourly TTL sweep (FILE-4): deletes relay objects older than 48 h.
   "triggers": { "crons": ["0 * * * *"] },
 
   // Secrets are NOT set here. Local: copy .dev.vars.example to .dev.vars.

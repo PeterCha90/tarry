@@ -276,6 +276,17 @@ describe('mock adapter: storage (저장소)', () => {
     expect(snap(ports).folders.find((f) => f.id === docs.id)?.name).toBe('서류');
   });
 
+  it('records a restore request on the row and rejects an unknown file', async () => {
+    const { ports } = make();
+    const file = snap(ports).files[0]!;
+    const res = await ports.storage.requestRestore(file.id);
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.restore_requested_at).toEqual(expect.any(String));
+    expect(res.value.transfer_id).toBe(file.transfer_id);
+    expect(snap(ports).files.find((f) => f.id === file.id)?.restore_requested_at).toBe(res.value.restore_requested_at);
+    expect((await ports.storage.requestRestore('nope')).ok).toBe(false);
+  });
+
   it('uploads into a folder, moves, renames and deletes files', async () => {
     const { ports } = make();
     const travel = snap(ports).folders.find((f) => f.name === '여행')!;

@@ -309,6 +309,11 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       await wait();
       storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
     },
+    async requestRestore(id) {
+      await wait();
+      // nothing answers in sample mode: the request just stays on the entry
+      patchFile(id, { restore_requested_at: ts() });
+    },
   };
 
   // ---- 메모장 (notepad) ---------------------------------------------------------------
@@ -883,7 +888,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         const st = chatStore(conversationId);
         const um = baseMessage(conversationId, 'user', text, input.engine);
         if (input.replyToId) { um.reply_to_id = input.replyToId; um.replyToId = input.replyToId; }
-        const expiresAt = new Date(Date.now() + 72 * 3600_000).toISOString();
+        const expiresAt = new Date(Date.now() + 48 * 3600_000).toISOString();
         um.attachments = [
           ...(input.uploaded ?? []).map((a) => ({ ...a, expiresAt })),
           ...(input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null, expiresAt })),

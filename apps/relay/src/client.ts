@@ -74,7 +74,7 @@ export interface UploadFileOptions {
   mimeType?: string;
   /** Only honoured by a relay running without Supabase (local dev); otherwise resolved server-side. */
   targetDeviceIds?: string[];
-  /** Keep the file on the relay until the 72 h TTL even after every device downloaded it (보관소). */
+  /** Keep the file on the relay until the 48 h TTL even after every device downloaded it (보관소). */
   retain?: boolean;
   onProgress?: ProgressCallback;
   signal?: AbortSignal;

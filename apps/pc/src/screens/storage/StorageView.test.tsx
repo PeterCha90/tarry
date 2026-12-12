@@ -156,9 +156,33 @@ describe('저장소 content', () => {
     fetchAttachment.mockClear();
     await enter(user, '여행', '도쿄 2026');
     await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
-    expect(await screen.findByText('파일이 만료되었거나 이미 지워졌어요')).toBeInTheDocument();
+    // this PC is the Core PC and has no copy: nobody can bring the file back
+    expect(await screen.findByText('이 PC에 사본이 없어서 다시 받을 수 없어요')).toBeInTheDocument();
     expect(fetchAttachment).not.toHaveBeenCalled();
     expect(tile('항공권.pdf')).toHaveTextContent('만료됨');
+  });
+
+  it('on a PC that is not the Core PC, an expired file is asked back from the Core PC, once', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'elsewhere' });
+    const requestRestore = vi.spyOn(client.storage, 'requestRestore');
+    const { user } = await openStorage({ client });
+    await enter(user, '여행', '도쿄 2026');
+    await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
+    expect(await screen.findByText(/Core PC에서 파일을 다시 가져오고 있어요/)).toBeInTheDocument();
+    expect(requestRestore).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(client.storage.getSnapshot().files.find((f) => f.file_name === '항공권.pdf')?.restore_requested_at).toBeTruthy());
+    // already asked: a second click only says so again
+    await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
+    expect(requestRestore).toHaveBeenCalledTimes(1);
+  });
+
+  it('the help button explains how files come back after 48 hours', async () => {
+    const { user } = await openStorage();
+    await user.click(screen.getByRole('button', { name: '저장소 안내' }));
+    const dialog = await screen.findByRole('dialog', { name: '저장소는 이렇게 동작해요' });
+    expect(within(dialog).getByText(/Core PC에 파일이 남아 있는 한 언제든 다시 받을 수 있어요/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('empty storage and an empty folder have their own messages', async () => {

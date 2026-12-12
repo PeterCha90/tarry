@@ -117,7 +117,7 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
 - Buckets: `tarry-relay` (file transfers) and `tarry-memory-backups` (never auto-deleted
   by relay rules; keep last 7 per user).
 - Durable Object per transfer tracks target device ids captured at upload time and
-  acked ids; deletes object when all acked; Cron Trigger hourly deletes > 72 h.
+  acked ids; deletes object when all acked; Cron Trigger hourly deletes > 48 h.
 - Worker mirrors state to Supabase `file_transfers` via service role key.
 
 ## Clients

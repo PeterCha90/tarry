@@ -43,7 +43,7 @@ export function FolderTile({ folder, count, onOpen, menu, drop, over }: { folder
  * Clicking shows a picture, PDF, Markdown or text file in place first; anything else is saved to Downloads and
  * revealed, like a chat attachment. A click opens the viewer; saving is the viewer's button or the menu's 다운로드.
  */
-export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?: (open: () => void, download: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean }) {
+export function FileTile({ item, menu, drag, dragging, onExpired }: { item: FileItem; menu?: (open: () => void, download: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean; /** What a click on a file whose bytes are gone does, in place of the "download period over" toast. */ onExpired?: (() => void) | undefined }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { busy, download } = useAttachmentDownload();
@@ -54,12 +54,13 @@ export function FileTile({ item, menu, drag, dragging }: { item: FileItem; menu?
   const relayExpired = Number.isFinite(expMs) && expMs <= Date.now();
   const image = isThumbImage(item.name, item.mime);
   const { entry } = useLocalEntry(ref, relayExpired, true);
-  // the copy this PC kept still opens after the relay's 72 hours
+  // the copy this PC kept still opens after the relay's 48 hours
   const expired = relayExpired && !entry?.local;
   const save = () => {
     if (busy) return;
     if (expired) {
-      toast.show(t('chat.fileGone'), 'danger');
+      if (onExpired) onExpired();
+      else toast.show(t('chat.downloadExpired'), 'danger');
       return;
     }
     void download(ref);

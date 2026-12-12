@@ -1060,7 +1060,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           const signal = opts?.signal;
           const bytes = await readLocalFile(file.uri);
-          // retain: the relay keeps the blob for the full 72 hours even after another device has fetched it
+          // retain: the relay keeps the blob for the full 48 hours even after another device has fetched it
           const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) });
           // cancelled while the last bytes landed: nothing is filed and the relay copy goes
           if (signal?.aborted) {
@@ -1071,7 +1071,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           try {
             writeReceivedFile(transferId, file.name, bytes);
           } catch {
-            // the upload itself worked; only opening it here after 72 hours is affected
+            // the upload itself worked; only opening it here after 48 hours is affected
           }
           const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
           if (signal?.aborted) {
@@ -1108,6 +1108,12 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.storage.deleteFile(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      requestRestore: (id) =>
+        attempt(async () => {
+          const row = await client.storage.requestRestore(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
         }),
     },
 

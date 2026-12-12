@@ -102,7 +102,8 @@ type DeleteFile = (messageId: string, a: AttachmentRef) => Promise<void>;
 
 /**
  * A file: click to look at it in the viewer, which holds the download button. Images become a thumbnail, everything else a chip.
- * Files stay on the relay for 72 h after upload, then the chip reads "만료됨", unless this PC kept its own copy.
+ * Files stay on the relay for 48 h after upload, then the chip reads "만료됨" and a click says the download period
+ * is over, unless this PC kept its own copy.
  * With `onDelete` (보관소) a small × removes the file after a confirmation; with `onHide` a second small button
  * takes it out of the note at once and leaves it in 저장소.
  */
@@ -121,13 +122,14 @@ function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: 
   const name = generic && entry ? entry.name : a.name;
   const expired = relayExpired && !entry?.local;
   const hours = Number.isFinite(expMs) ? Math.max(1, Math.ceil((expMs - Date.now()) / HOUR_MS)) : null;
+  const sayExpired = () => toast.show(t('chat.downloadExpired'), 'danger');
   const download = () => {
-    if (busy || expired) return;
-    void fetchAndSave(a);
+    if (busy) return;
+    if (expired) sayExpired();
+    else void fetchAndSave(a);
   };
-  const open = () => {
-    if (!expired) setPreviewing(true);
-  };
+  // nothing to look at once the bytes are gone: the click says so
+  const open = () => (expired ? sayExpired() : setPreviewing(true));
   const chip = imageLike && loading ? (
     <span className="attach-thumb attach-thumb-loading" aria-hidden="true" />
   ) : entry?.url ? (
@@ -144,7 +146,6 @@ function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: 
     <button
       type="button"
       className={`attach-chip attach-chip-btn${expired ? ' is-expired' : ''}`}
-      disabled={expired}
       aria-label={t('storage.openFile', { name })}
       title={expired ? t('chat.fileExpired') : hours !== null && !entry?.local ? t('chat.fileAvailable', { hours }) : undefined}
       onClick={open}

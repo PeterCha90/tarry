@@ -72,3 +72,50 @@ describe('toChatMessages', () => {
     expect(m?.attachments[1]).toMatchObject({ id: 'x', size: 0 });
   });
 });
+
+describe('answering restore requests (저장소)', () => {
+  const T2 = '22222222-2222-4222-8222-222222222222';
+  const row = (over: Record<string, unknown> = {}) => ({ id: 'f1', transfer_id: T1, file_name: 'plan.pdf', mime_type: 'application/pdf', size: 3, created_at: '2026-12-01T00:00:00Z', restore_requested_at: '2026-12-10T00:00:00Z', ...over });
+  const setup = (files: unknown[]) => {
+    const native = createBrowserNative();
+    const send = vi.fn(async () => ({ transferId: T2 }));
+    const completeRestore = vi.fn(async () => ({}));
+    const onRestored = vi.fn();
+    const services = createServices({
+      sdk: { storage: { listFiles: async () => files, completeRestore }, files: { send } },
+      native,
+      settings: { patch: vi.fn(), getSnapshot: () => ({ receivedTransferIds: [] }) },
+      getDeviceId: () => 'dev',
+      relay: {},
+      onRestored,
+    } as never);
+    return { services, native, send, completeRestore, onRestored };
+  };
+
+  it('uploads the copy this PC kept, keeps it under the new id too and points the entry at it', async () => {
+    const { services, native, send, completeRestore, onRestored } = setup([row()]);
+    await native.saveAttachment(T1, 'plan.pdf', new Uint8Array([1, 2, 3]));
+    expect(await services.answerRestoreRequests()).toBe(1);
+    expect(send).toHaveBeenCalledWith({ data: new Uint8Array([1, 2, 3]), fileName: 'plan.pdf', mimeType: 'application/pdf', retain: true });
+    expect(Array.from((await native.readAttachment(T2))?.bytes ?? [])).toEqual([1, 2, 3]);
+    expect(completeRestore).toHaveBeenCalledWith('f1', T2);
+    expect(onRestored).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a request alone when this PC has no copy, and entries nobody asked for', async () => {
+    const { services, native, send, completeRestore, onRestored } = setup([row(), row({ id: 'f2', transfer_id: T2, restore_requested_at: null })]);
+    await native.saveAttachment(T2, 'other.pdf', new Uint8Array([7]));
+    expect(await services.answerRestoreRequests()).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+    expect(completeRestore).not.toHaveBeenCalled();
+    expect(onRestored).not.toHaveBeenCalled();
+  });
+
+  it('does not point the entry anywhere when the upload fails', async () => {
+    const { services, native, send, completeRestore } = setup([row()]);
+    await native.saveAttachment(T1, 'plan.pdf', new Uint8Array([1]));
+    send.mockRejectedValueOnce(new Error('offline'));
+    expect(await services.answerRestoreRequests()).toBe(0);
+    expect(completeRestore).not.toHaveBeenCalled();
+  });
+});

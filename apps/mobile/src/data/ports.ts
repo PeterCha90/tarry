@@ -356,7 +356,7 @@ export interface StoragePort {
   /** Subfolders go too; files inside move to the top level. */
   deleteFolder(id: string): Promise<Result>;
   /**
-   * Sends the file to the relay (kept 72 hours, like notes) and files it under `folderId` (null = top level).
+   * Sends the file to the relay (kept 48 hours, like notes) and files it under `folderId` (null = top level).
    * Aborting `opts.signal` stops it: nothing is filed, the relay copy is deleted (best effort) and the result is a failure.
    */
   upload(file: OutgoingAttachment, folderId: string | null, opts?: { signal?: AbortSignal }): Promise<Result<StorageFile>>;
@@ -368,6 +368,11 @@ export interface StoragePort {
   moveFile(id: string, folderId: string | null): Promise<Result>;
   renameFile(id: string, fileName: string): Promise<Result>;
   deleteFile(id: string): Promise<Result>;
+  /**
+   * Asks the Core PC to upload the file again after the relay dropped it. The PC answers by pointing the row at a new
+   * transfer, which reaches `state` by itself; this only records the request.
+   */
+  requestRestore(id: string): Promise<Result<StorageFile>>;
 }
 
 // ---- notepad (메모장 tab of 보관소) --------------------------------------------------
@@ -491,7 +496,7 @@ export interface ProfileState {
 
 export interface UpdateAgentInput {
   name?: string;
-  /** `dog-01`..`dog-10`. */
+  /** `dog-01`..`dog-11`. */
   presetId?: string;
 }
 

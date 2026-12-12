@@ -40,8 +40,8 @@ const fileNamed = (ports: TarryPorts, name: string) => snap(ports).files.find((f
 const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
 
 /** The notes conversation with the 저장소 tab open. */
-async function openStorage() {
-  const view = await renderScreen(<ChatTab />);
+async function openStorage(prepare?: (ports: TarryPorts) => void) {
+  const view = await renderScreen(<ChatTab />, {}, prepare);
   await act(async () => setActiveConversation(notesIdOf(view.ports)));
   await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
   await screen.findByTestId('storage-view');
@@ -166,6 +166,17 @@ describe('storage view: browsing', () => {
   });
 });
 
+describe('storage view: help', () => {
+  it('opens the explanation from the ? button', async () => {
+    await openStorage();
+    const help = screen.getByTestId('storage-help');
+    expect(help.props.accessibilityLabel).toBe('저장소 안내');
+    await fireEvent.press(help);
+    expect(await screen.findByText('저장소는 이렇게 동작해요')).toBeTruthy();
+    expect(screen.getByText('Core PC는 주고받은 파일의 사본을 계속 보관해요.')).toBeTruthy();
+  });
+});
+
 describe('storage view: adding', () => {
   it('creates a folder inside the current folder and shows a rejected name', async () => {
     const { ports } = await openStorage();
@@ -286,7 +297,7 @@ describe('storage view: file actions', () => {
     const { ports } = await openStorage();
     const file = fileNamed(ports, 'IMG_0412.jpg');
     await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
-    expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: file.transfer_id, name: 'IMG_0412.jpg', kind: 'image' }));
+    expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: file.transfer_id, name: 'IMG_0412.jpg', kind: 'image' }), expect.anything());
     await fireEvent.press(await screen.findByTestId('image-viewer-close'));
 
     // from the menu the file waits for the menu to leave: iOS shows nothing over a sheet that is still closing
@@ -294,7 +305,7 @@ describe('storage view: file actions', () => {
     await fireEvent.press(screen.getByTestId('storage-file-open'));
     expect(mockLocate.fn).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledTimes(2));
-    expect(mockLocate.fn).toHaveBeenLastCalledWith(expect.objectContaining({ id: file.transfer_id }));
+    expect(mockLocate.fn).toHaveBeenLastCalledWith(expect.objectContaining({ id: file.transfer_id }), expect.anything());
     expect(mockOpen).not.toHaveBeenCalled();
   });
 
@@ -304,7 +315,7 @@ describe('storage view: file actions', () => {
     const pdf = fileNamed(ports, '여행 일정.pdf');
     await fireEvent.press(screen.getByTestId(`storage-file-${pdf.id}`));
     expect(await screen.findByTestId('file-preview-pdf')).toBeTruthy();
-    expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: pdf.transfer_id }));
+    expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: pdf.transfer_id }), expect.anything());
     expect(webViewMock.props).toMatchObject({ source: { uri: 'file:///doc/Tarry/abcd1234-여행 일정.pdf' }, javaScriptEnabled: false });
     expect(within(screen.getByTestId('file-preview')).getByText('여행 일정.pdf')).toBeTruthy();
     expect(mockOpen).not.toHaveBeenCalled();
@@ -336,6 +347,53 @@ describe('storage view: file actions', () => {
     mockReadFile.mockRejectedValueOnce(new Error('gone'));
     await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
     expect(await screen.findByTestId('file-preview-error')).toBeTruthy();
+  });
+
+  it('asks the Core PC for an expired file once, then opens it when the row gets a new transfer', async () => {
+    // the phone reads where files are when the screen renders, so this is set first: the old transfer is gone, the new one is there
+    mockLocate.fn = jest.fn(async (a: { id: string; name: string }, opts?: { onExpired?: () => void }) => {
+      if (a.id !== 'new-transfer-id') {
+        opts?.onExpired?.();
+        return null;
+      }
+      return `file:///doc/Tarry/abcd1234-${a.name}`;
+    });
+    let requestRestore!: jest.SpyInstance;
+    const { ports } = await openStorage((p) => {
+      requestRestore = jest.spyOn(p.storage, 'requestRestore');
+    });
+    const file = fileNamed(ports, '여행 일정.pdf');
+    const row = `storage-file-${file.id}`;
+    await fireEvent.press(screen.getByTestId(row));
+    expect(await screen.findByText('Core PC에서 파일을 다시 가져오고 있어요')).toBeTruthy();
+    await waitFor(() => expect(requestRestore).toHaveBeenCalledWith(file.id));
+    // a second tap while waiting does not ask again
+    await fireEvent.press(screen.getByTestId(row));
+    expect(requestRestore).toHaveBeenCalledTimes(1);
+    expect(mockLocate.fn).toHaveBeenCalledTimes(1);
+
+    // the Core PC answers: the row points at a new transfer
+    await act(async () => {
+      const s = ports.storage.state;
+      (s as unknown as { update: (fn: (v: ReturnType<typeof s.getSnapshot>) => ReturnType<typeof s.getSnapshot>) => void }).update((v) => ({ ...v, files: v.files.map((f) => (f.id === file.id ? { ...f, transfer_id: 'new-transfer-id' } : f)) }));
+    });
+    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledTimes(2));
+    expect(mockLocate.fn).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'new-transfer-id' }), expect.anything());
+    expect(await screen.findByTestId('file-preview')).toBeTruthy();
+  });
+
+  it('shows the error when the restore request fails', async () => {
+    mockLocate.fn = jest.fn(async (_a: unknown, opts?: { onExpired?: () => void }) => {
+      opts?.onExpired?.();
+      return null;
+    });
+    const { ports } = await openStorage((p) => {
+      jest.spyOn(p.storage, 'requestRestore').mockResolvedValue({ ok: false, error: '요청에 실패했어요' });
+    });
+    const file = fileNamed(ports, '여행 일정.pdf');
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    expect(await screen.findByText('요청에 실패했어요')).toBeTruthy();
+    expect(screen.queryByText('Core PC에서 파일을 다시 가져오고 있어요')).toBeNull();
   });
 
   it('only points to the PC for a file it cannot show, and opens nothing for a file that is not available', async () => {

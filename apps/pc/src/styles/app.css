@@ -913,6 +913,10 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-tile[draggable='true'] { -webkit-user-drag: element; -webkit-user-select: none; user-select: none; }
 .storage-actions { display: flex; align-items: center; gap: 8px; }
 .storage-actions > span { display: inline-flex; }
+.storage-help.icon-btn { width: 26px; height: 26px; min-width: 0; padding: 0; border-radius: 50%; color: var(--c-text-muted); }
+.storage-help.icon-btn:hover { color: var(--c-text); }
+.storage-help-text p { margin: 0 0 10px; line-height: 1.6; }
+.storage-help-text p:last-child { margin-bottom: 0; }
 .storage-uploads { padding: 0 28px 8px; }
 .storage-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .storage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 28px 24px; scrollbar-width: none; }
