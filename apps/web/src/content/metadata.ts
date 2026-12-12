@@ -7,7 +7,7 @@ export function landingMetadata(copy: Copy): Metadata {
   return {
     title: { absolute: copy.meta.title },
     description: copy.meta.description,
-    alternates: { canonical: path, languages: { ko: '/', en: '/en' } },
+    alternates: { canonical: path, languages: { ko: '/', en: '/en', 'x-default': '/' } },
     openGraph: {
       type: 'website',
       url: path,
@@ -15,7 +15,8 @@ export function landingMetadata(copy: Copy): Metadata {
       title: copy.meta.title,
       description: copy.meta.description,
       locale: copy.locale === 'ko' ? 'ko_KR' : 'en_US',
-      images: [{ url: '/og.png', width: 1200, height: 630 }],
+      alternateLocale: copy.locale === 'ko' ? 'en_US' : 'ko_KR',
+      images: [{ url: '/og.png', width: 1200, height: 630, type: 'image/png', alt: copy.meta.title }],
     },
     twitter: { card: 'summary_large_image' },
   };

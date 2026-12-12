@@ -4,8 +4,8 @@ import type { Copy } from './types';
 export const ko: Copy = {
   locale: 'ko',
   meta: {
-    title: '태리 Tarry. 일하는 게 다 보이는 강아지 비서',
-    description: '할 일, 북마크, 일정을 맡아 주는 강아지 비서 태리. 찾고, 읽고, 쓰는 모습을 실시간으로 보여 줘요. 무료예요.',
+    title: '태리 Tarry. 일하는 게 다 보이는 AI 강아지 비서 앱',
+    description: '할 일, 북마크, 일정을 맡아 주는 무료 AI 강아지 비서 앱 태리. 내 PC의 Claude Code, Codex, Ollama로 일하고, 그 모습을 실시간으로 보여 줘요.',
   },
   brand: '태리',
   nav: {
@@ -51,27 +51,27 @@ export const ko: Copy = {
       {
         because: '폰으로 말해 두면 PC가 꺼져 있어도 요청이 쌓였다가 켜지면 처리돼서',
         benefit: '생각난 그 자리에서 말해 둘 수 있어요.',
-        meaning: '즉, 집에 가서 다시 정리할 일이 없어요.',
+        meaning: '집에 가서 다시 정리할 일이 없어요.',
       },
       {
         tag: 'Todo',
         because: '“금요일까지 보고서 쓰기” 한마디가 마감과 알림이 붙은 할 일이 돼서',
         benefit: '적으려고 앱을 열 필요가 없어요.',
-        meaning: '즉, 마감 전날 밤에 혼자 떠올리고 놀랄 일이 없어요.',
+        meaning: '마감 전날 밤에 혼자 떠올리고 놀랄 일이 없어요.',
         sample: { name: '보고서 쓰기', detail: '12월 11일 (금) 오후 6:00' },
       },
       {
         tag: 'Bookmark',
         because: '링크에 “저장해 줘”만 붙이면 제목, 썸네일, 분류까지 알아서 정리돼서',
         benefit: '나중에 볼 글을 다시 찾을 수 있어요.',
-        meaning: '즉, ‘나에게 보내기’에 쌓아 두고 잊어버리는 일이 끝나요.',
+        meaning: '‘나에게 보내기’에 쌓아 두고 잊어버리는 일이 끝나요.',
         sample: { name: 'React 공식 문서', detail: 'react.dev', badge: '개발 > React' },
       },
       {
         tag: 'Calendar',
         because: '말로 잡은 일정이 Calendar 탭과 연결한 Google 캘린더에 같이 들어가서',
         benefit: '잡혔는지 바로 확인돼요.',
-        meaning: '즉, 약속 당일에 ‘그거 넣었나?’ 하고 불안할 일이 없어요.',
+        meaning: '약속 당일에 ‘그거 넣었나?’ 하고 불안할 일이 없어요.',
         sample: { name: '치과', detail: '오후 3:00 - 오후 4:00', badge: 'Google 캘린더' },
       },
     ],
@@ -89,6 +89,10 @@ export const ko: Copy = {
   faq: {
     title: '자주 묻는 질문',
     items: [
+      {
+        q: '태리는 어떤 앱인가요?',
+        a: '태리(Tarry)는 할 일, 북마크, 일정을 채팅으로 맡기는 무료 AI 비서 앱이에요. macOS와 Windows용 PC 앱, iPhone과 Android용 앱으로 준비하고 있어요. 일은 내 PC에 설치된 Claude Code, Codex, Ollama 중 하나가 하고, 태리는 찾고 읽고 쓰는 모습과 저장된 결과를 Todo, Bookmark, Calendar 탭에서 그대로 보여 줘요. 비서의 얼굴은 강아지 열 마리 중에서 고르고, 이름도 직접 지어요.',
+      },
       {
         q: '정말 무료인가요?',
         a: '네. 태리 앱은 무료예요. 태리가 부리는 Claude Code나 Codex는 쓰던 요금제 그대로 쓰면 되고, Ollama를 쓰면 그것도 무료예요.',
@@ -116,11 +120,11 @@ export const ko: Copy = {
     ],
   },
   start: {
-    title: '오늘부터 맡겨 보세요',
-    body: 'PC 앱을 먼저 설치하고, 폰에서도 같은 계정으로 로그인하면 돼요.',
+    title: '곧 출시해요',
+    body: 'macOS, Windows, iPhone, Android 앱을 준비하고 있어요. 출시하면 이 자리에서 바로 받을 수 있어요.',
     platforms: { mac: 'macOS', windows: 'Windows', ios: 'iPhone', android: 'Android' },
     get: '받기',
-    soon: '준비 중',
+    soon: '곧 출시',
   },
   footer: {
     contact: '문의',
@@ -129,7 +133,7 @@ export const ko: Copy = {
     mailOrderNumber: '통신판매업 신고번호',
     privacy: '개인정보처리방침',
     terms: '이용약관',
-    font: '제목 글꼴은 배달의민족 주아체예요 (SIL 오픈 폰트 라이선스)',
+    font: '제목 글꼴은 눈누 기초고딕이에요',
   },
   notFound: {
     title: '여기는 아무것도 없어요',
