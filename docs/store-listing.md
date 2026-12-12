@@ -62,7 +62,7 @@ AI비서,할일,투두,북마크,일정,캘린더,강아지,비서,에이전트,
 태리가 나에 대해 기억하는 내용은 내 PC에만 저장돼요. 채팅, 할 일, 북마크, 일정은 기기끼리 맞추려고 서울에 있는 서버에 저장돼요. 기기 사이로 보낸 파일은 서버에 길어도 48시간만 머물러요.
 
 ■ 가격
-태리 앱은 무료예요. 마음에 드셨다면 앱 안에서 개발자를 응원할 수 있어요. 응원해도 열리는 기능은 없어요.
+태리 앱은 무료예요.
 
 태리라는 이름은 비서를 뜻하는 영어 단어 secretary의 마지막 네 글자 tary에서 왔어요.
 ```
@@ -109,7 +109,7 @@ For the AI work, Tarry needs a PC with Claude Code or Codex installed, and the T
 What Tarry remembers about you stays on your PC only. Chats, to-dos, bookmarks and events are stored on a server in Seoul so your devices stay in sync. Files sent between devices stay on the server for 48 hours at most.
 
 ■ Price
-Tarry is free. If you like it, you can support the developer inside the app. Supporting unlocks nothing.
+Tarry is free.
 
 The name comes from the last four letters of "secretary": tary.
 ```
