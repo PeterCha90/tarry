@@ -9,7 +9,7 @@ export const AVATAR_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as co
 /** Korean default agent name; use `defaultAgentName(lang)` / `displayAgentName(name, lang)` from @tarry/shared for display. */
 export const DEFAULT_AGENT_NAME = '태리';
 
-/** PROF-1: the 10 preset dogs. Artwork is bundled by the apps, keyed by these ids. */
+/** PROF-1: the 11 preset dogs. Artwork is bundled by the apps, keyed by these ids. */
 export const DOG_PRESET_IDS = [
   'dog-01',
   'dog-02',
@@ -21,6 +21,7 @@ export const DOG_PRESET_IDS = [
   'dog-08',
   'dog-09',
   'dog-10',
+  'dog-11',
 ] as const;
 export type DogPresetId = (typeof DOG_PRESET_IDS)[number];
 

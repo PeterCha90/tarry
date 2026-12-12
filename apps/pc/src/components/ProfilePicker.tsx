@@ -5,7 +5,7 @@ import { dogLabel } from '../i18n/sharedText';
 import { Icon } from './Icon';
 import { Avatar } from './ui';
 
-/** The 10 dog presets (PROF-1). Used by onboarding and settings. */
+/** The dog presets (PROF-1). Used by onboarding and settings. */
 export function ProfilePicker() {
   const { t } = useTranslation();
   const { profile, setPreset } = useProfile();

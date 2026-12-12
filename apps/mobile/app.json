@@ -141,6 +141,14 @@
               "foregroundImage": "./assets/app-icons/adaptive/dog-10-fg.png",
               "backgroundColor": "#B8997F"
             }
+          },
+          {
+            "name": "Dog11",
+            "ios": "./assets/app-icons/dog-11.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-11-fg.png",
+              "backgroundColor": "#8BB5CF"
+            }
           }
         ]
       ],

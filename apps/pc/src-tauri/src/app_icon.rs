@@ -28,7 +28,8 @@ macro_rules! dock {
 }
 
 const PRESETS: &[(&str, &[u8])] = dock!(
-    "dog-01", "dog-02", "dog-03", "dog-04", "dog-05", "dog-06", "dog-07", "dog-08", "dog-09", "dog-10"
+    "dog-01", "dog-02", "dog-03", "dog-04", "dog-05", "dog-06", "dog-07", "dog-08", "dog-09", "dog-10",
+    "dog-11"
 );
 
 /// PNG bytes of a preset's prepared dock icon.
@@ -216,13 +217,13 @@ mod tests {
 
     #[test]
     fn presets_resolve_and_are_valid_pngs() {
-        for i in 1..=10 {
+        for i in 1..=11 {
             let id = format!("dog-{i:02}");
             let png = preset_png(&id).unwrap();
             let img = image::load_from_memory(png).unwrap();
             assert_eq!((img.width(), img.height()), (512, 512));
         }
-        assert!(preset_png("dog-11").is_err());
+        assert!(preset_png("dog-12").is_err());
         assert!(preset_png("../etc").is_err());
     }
 }
