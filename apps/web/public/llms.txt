@@ -1,6 +1,6 @@
 # Tarry (태리)
 
-> Tarry (Korean: 태리) is a free AI assistant app with a dog as its face, for macOS, Windows, iPhone and Android. You ask it in a chat to keep to-dos, bookmarks and calendar events; it saves them in its Todo, Bookmark and Calendar tabs and shows the saved result and each step of its work as it happens. The work is done on your own PC by Claude Code, Codex or Ollama. Made by Peter's Place. The apps are not released yet (coming soon).
+> Tarry (Korean: 태리) is a free AI assistant app with a dog as its face, for macOS, Windows, iPhone and Android. You ask it in a chat to keep to-dos, bookmarks and calendar events; it saves them in its Todo, Bookmark and Calendar tabs and shows the saved result and each step of its work as it happens. The work is done on your own PC by Claude Code or Codex; Ollama support is coming soon. Made by Peter's Place. The apps are not released yet (coming soon).
 
 ## Pages
 
@@ -9,9 +9,9 @@
 
 ## Key facts
 
-- Price: the Tarry apps are free. Claude Code and Codex stay on the user's existing plan; Ollama is free.
+- Price: the Tarry apps are free. Claude Code and Codex stay on the user's existing plan. Ollama support is coming soon.
 - Platforms: macOS and Windows (PC app), iPhone and Android (phone app). The PC app is installed first, then the phone signs in with the same account.
-- Requirements: a PC with Claude Code, Codex or Ollama installed. After installing the Tarry PC app and signing in, that PC is where Tarry works.
+- Requirements: a PC with Claude Code or Codex installed (Ollama support is coming soon). After installing the Tarry PC app and signing in, that PC is where Tarry works.
 - What it does: saves to-dos (with due dates and reminders), bookmarks (with title, picture and topic) and calendar events from chat. Events are also added to a connected Google Calendar.
 - Shows its work: the saved item is shown in the app's tab, so the user can see at once whether it was saved correctly.
 - Phone: requests made on the phone are done by the PC; the conversation is the same on every device.

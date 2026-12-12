@@ -5,7 +5,7 @@ export const ko: Copy = {
   locale: 'ko',
   meta: {
     title: '태리 Tarry. 일하는 게 다 보이는 AI 강아지 비서 앱',
-    description: '할 일, 북마크, 일정을 맡아 주는 무료 AI 강아지 비서 앱 태리. 내 PC의 Claude Code, Codex, Ollama로 일하고, 그 모습을 실시간으로 보여 줘요.',
+    description: '할 일, 북마크, 일정을 맡아 주는 무료 AI 강아지 비서 앱 태리. 내 PC의 Claude Code나 Codex로 일하고(Ollama는 준비 중), 그 모습을 실시간으로 보여 줘요.',
   },
   brand: '태리',
   nav: {
@@ -91,15 +91,15 @@ export const ko: Copy = {
     items: [
       {
         q: '태리는 어떤 앱인가요?',
-        a: '태리(Tarry)는 할 일, 북마크, 일정을 채팅으로 맡기는 무료 AI 비서 앱이에요. macOS와 Windows용 PC 앱, iPhone과 Android용 앱으로 준비하고 있어요. 일은 내 PC에 설치된 Claude Code, Codex, Ollama 중 하나가 하고, 태리는 찾고 읽고 쓰는 모습과 저장된 결과를 Todo, Bookmark, Calendar 탭에서 그대로 보여 줘요. 비서의 얼굴은 강아지 열 마리 중에서 고르고, 이름도 직접 지어요.',
+        a: '태리(Tarry)는 할 일, 북마크, 일정을 채팅으로 맡기는 무료 AI 비서 앱이에요. macOS와 Windows용 PC 앱, iPhone과 Android용 앱으로 준비하고 있어요. 일은 내 PC에 설치된 Claude Code나 Codex가 하고(Ollama 지원은 준비 중이에요), 태리는 찾고 읽고 쓰는 모습과 저장된 결과를 Todo, Bookmark, Calendar 탭에서 그대로 보여 줘요. 비서의 얼굴은 강아지 열 마리 중에서 고르고, 이름도 직접 지어요.',
       },
       {
         q: '정말 무료인가요?',
-        a: '네. 태리 앱은 무료예요. 태리가 부리는 Claude Code나 Codex는 쓰던 요금제 그대로 쓰면 되고, Ollama를 쓰면 그것도 무료예요.',
+        a: '네. 태리 앱은 무료예요. 태리가 부리는 Claude Code나 Codex는 쓰던 요금제 그대로 쓰면 돼요. 무료로 쓸 수 있는 Ollama 지원은 준비 중이에요.',
       },
       {
         q: '쓰려면 뭐가 필요한가요?',
-        a: 'PC에 Claude Code, Codex, Ollama 중 하나가 깔려 있으면 돼요. 태리 PC 앱을 설치하고 로그인하면 그 PC가 태리가 일하는 곳이 돼요.',
+        a: 'PC에 Claude Code나 Codex가 깔려 있으면 돼요. Ollama 지원은 준비 중이에요. 태리 PC 앱을 설치하고 로그인하면 그 PC가 태리가 일하는 곳이 돼요.',
       },
       {
         q: '에이전트 하나로 정말 충분한가요?',
