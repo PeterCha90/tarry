@@ -24,6 +24,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show_main_window(app);
         }));
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     builder
@@ -104,6 +105,7 @@ pub fn run() {
             commands::attachment_name,
             commands::attachment_read,
             commands::open_external,
+            commands::restart_app,
             commands::set_app_icon_preset,
             commands::set_app_icon_image,
             commands::reset_app_icon,

@@ -22,8 +22,40 @@ export interface DragHandlers {
   onDragEnd: () => void;
 }
 
-export function FolderTile({ folder, count, onOpen, menu, drop, over }: { folder: Pick<StorageFolder, 'id' | 'name'>; count: number; onOpen: () => void; menu?: MenuItem[]; drop?: DropHandlers; over?: boolean }) {
+/**
+ * Selection mode for one tile: a click picks the tile instead of opening it. `selected` undefined means the tile
+ * cannot be picked (the built-in folder, a memo file that cannot be deleted): it is shown dimmed and does nothing.
+ */
+export interface TilePick {
+  selected: boolean | undefined;
+  onToggle: () => void;
+}
+
+function PickMark({ selected }: { selected: boolean }) {
+  return (
+    <span className={`storage-check${selected ? ' is-on' : ''}`} aria-hidden="true">
+      {selected && <Icon name="check" size={13} />}
+    </span>
+  );
+}
+
+export function FolderTile({ folder, count, onOpen, menu, drop, over, pick }: { folder: Pick<StorageFolder, 'id' | 'name'>; count: number; onOpen: () => void; menu?: MenuItem[]; drop?: DropHandlers; over?: boolean; pick?: TilePick | undefined }) {
   const { t } = useTranslation();
+  if (pick) {
+    const can = pick.selected !== undefined;
+    return (
+      <li className={`storage-tile is-picking${pick.selected ? ' is-picked' : ''}`}>
+        <button type="button" className="storage-main" aria-label={t('storage.selectItem', { name: folder.name })} aria-pressed={can ? pick.selected : undefined} disabled={!can} onClick={pick.onToggle}>
+          <span className="storage-thumb storage-thumb-folder" aria-hidden="true">
+            <Icon name="folder" size={34} />
+          </span>
+          <span className="storage-name" title={folder.name}>{folder.name}</span>
+          <span className="storage-meta muted">{t('storage.folderItems', { count })}</span>
+        </button>
+        {can && <PickMark selected={!!pick.selected} />}
+      </li>
+    );
+  }
   return (
     <li className={`storage-tile${over ? ' is-drop-over' : ''}`} {...drop}>
       <button type="button" className="storage-main" aria-label={t('storage.openFolder', { name: folder.name })} onClick={onOpen}>
@@ -43,7 +75,7 @@ export function FolderTile({ folder, count, onOpen, menu, drop, over }: { folder
  * Clicking shows a picture, PDF, Markdown or text file in place first; anything else is saved to Downloads and
  * revealed, like a chat attachment. A click opens the viewer; saving is the viewer's button or the menu's 다운로드.
  */
-export function FileTile({ item, menu, drag, dragging, onExpired }: { item: FileItem; menu?: (open: () => void, download: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean; /** What a click on a file whose bytes are gone does, in place of the "download period over" toast. */ onExpired?: (() => void) | undefined }) {
+export function FileTile({ item, menu, drag, dragging, onExpired, pick }: { item: FileItem; menu?: (open: () => void, download: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean; /** What a click on a file whose bytes are gone does, in place of the "download period over" toast. */ onExpired?: (() => void) | undefined; pick?: TilePick | undefined }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { busy, download } = useAttachmentDownload();
@@ -67,16 +99,32 @@ export function FileTile({ item, menu, drag, dragging, onExpired }: { item: File
   };
   // nothing to look at once the bytes are gone: the click says so, like a download would
   const open = () => (expired ? save() : setPreviewing(true));
+  const face = (
+    <>
+      <span className="storage-thumb" aria-hidden="true">
+        {entry?.url && !expired ? <img src={entry.url} alt="" draggable={false} /> : <Icon name={image ? 'image' : 'file'} size={30} />}
+      </span>
+      <span className="storage-name" title={item.name}>{item.name}</span>
+      <span className="storage-meta muted">
+        {expired ? t('chat.fileExpired') : formatBytes(item.size)} · {formatDate(new Date(item.createdAt), false)}
+      </span>
+    </>
+  );
+  if (pick) {
+    const can = pick.selected !== undefined;
+    return (
+      <li className={`storage-tile is-picking${pick.selected ? ' is-picked' : ''}`}>
+        <button type="button" className={`storage-main${expired ? ' is-expired' : ''}`} aria-label={t('storage.selectItem', { name: item.name })} aria-pressed={can ? pick.selected : undefined} disabled={!can} onClick={pick.onToggle}>
+          {face}
+        </button>
+        {can && <PickMark selected={!!pick.selected} />}
+      </li>
+    );
+  }
   return (
     <li className={`storage-tile${dragging ? ' is-dragging' : ''}`} draggable={drag ? true : undefined} {...drag}>
       <button type="button" className={`storage-main${expired ? ' is-expired' : ''}`} aria-label={t('storage.openFile', { name: item.name })} aria-busy={busy || undefined} onClick={open}>
-        <span className="storage-thumb" aria-hidden="true">
-          {entry?.url && !expired ? <img src={entry.url} alt="" draggable={false} /> : <Icon name={image ? 'image' : 'file'} size={30} />}
-        </span>
-        <span className="storage-name" title={item.name}>{item.name}</span>
-        <span className="storage-meta muted">
-          {expired ? t('chat.fileExpired') : formatBytes(item.size)} · {formatDate(new Date(item.createdAt), false)}
-        </span>
+        {face}
       </button>
       {menu && <MenuButton className="storage-more" label={t('storage.fileMenu', { name: item.name })} items={menu(open, save)} />}
       {previewing && <FilePreview name={item.name} mime={item.mime} file={ref} kind={kind} downloading={busy} onDownload={save} onClose={() => setPreviewing(false)} />}

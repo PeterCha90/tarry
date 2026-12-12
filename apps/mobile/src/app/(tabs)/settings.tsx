@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
-import Constants from 'expo-constants';
 import { agentName, useTr } from '@/i18n';
 import { useAuth, useCoreStatus, useProfile, useReminders } from '@/data/hooks';
 import { useTheme } from '@/theme';
@@ -20,6 +19,7 @@ import { reminderOffsetLabel } from '@/i18n/sharedText';
 import { useLanguage } from '@/i18n/language';
 import type { Language } from '@/i18n';
 import { useThemePref, type ThemePref } from '@/theme';
+import { appUpdate, openStore, useUpdateState } from '@/features/update/appUpdate';
 
 const THEME_OPTIONS = [
   { pref: 'system', labelKey: 'settings.themeSystem' },
@@ -42,6 +42,7 @@ export default function SettingsTab() {
   const { agent, deleteAccount } = useProfile();
   const core = useCoreStatus();
   const reminders = useReminders();
+  const update = useUpdateState();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
   const [password, setPassword] = useState('');
@@ -60,6 +61,13 @@ export default function SettingsTab() {
         },
       },
     ]);
+
+  // an update that is known opens the store; otherwise a tap asks the store again
+  const onVersionPress = async () => {
+    const found = update.available ?? (await appUpdate.check(true)).available;
+    if (!found) return toast.show({ message: tr(appUpdate.state.getSnapshot().status === 'ok' ? 'settings.versionLatest' : 'settings.versionCheckFailed') });
+    if (!(await openStore(found))) toast.show({ message: tr('update.storeFailed'), tone: 'warning' });
+  };
 
   const doDelete = async () => {
     setBusy(true);
@@ -153,9 +161,21 @@ export default function SettingsTab() {
           <ListRow icon="trash-outline" title={tr('settings.deleteAccount')} subtitle={tr('settings.deleteAccountHint')} tone="danger" onPress={() => setDeleteOpen(true)} testID="delete-account" />
         </Card>
 
-        <AppText variant="caption" tone="muted" style={{ textAlign: 'center', marginTop: t.spacing.xl }}>
-          Tarry {Constants.expoConfig?.version ?? ''}
-        </AppText>
+        <View style={{ marginTop: t.spacing.xl }}>
+          <Card padded={false}>
+            <ListRow
+              icon="arrow-up-circle-outline"
+              title={tr('settings.version', { version: update.current })}
+              subtitle={
+                update.available ? tr('settings.versionAvailable', { version: update.available.version })
+                : update.status === 'ok' ? tr('settings.versionLatest')
+                : tr('settings.versionCheck')
+              }
+              onPress={onVersionPress}
+              testID="app-version"
+            />
+          </Card>
+        </View>
       </ScrollView>
 
       <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} />

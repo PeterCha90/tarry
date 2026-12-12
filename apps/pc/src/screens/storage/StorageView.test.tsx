@@ -417,6 +417,96 @@ describe('저장소 files', () => {
   });
 });
 
+describe('저장소 selection mode', () => {
+  const pickButton = (name: string) => screen.getByRole('button', { name: `${name} 선택` });
+
+  it('picks tiles instead of opening them, and deletes what is picked in one go', async () => {
+    const { user } = await openStorage();
+    await user.click(screen.getByRole('button', { name: '선택' }));
+    // tiles no longer open, and the per-tile menus are away
+    expect(fileNames()).toEqual([]);
+    expect(screen.queryByRole('button', { name: /메뉴/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('0개 선택됨');
+    expect(screen.getByRole('button', { name: '삭제' })).toBeDisabled();
+
+    await user.click(pickButton('가계부.xlsx'));
+    await user.click(pickButton('사진'));
+    expect(pickButton('가계부.xlsx')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent('2개 선택됨');
+    // a second click takes it out again
+    await user.click(pickButton('사진'));
+    await user.click(pickButton('사진'));
+    expect(screen.getByRole('status')).toHaveTextContent('2개 선택됨');
+
+    await user.click(screen.getByRole('button', { name: '삭제' }));
+    const dialog = await screen.findByRole('dialog', { name: '2개 항목을 삭제할까요?' });
+    expect(dialog).toHaveTextContent('파일은 저장소에서 삭제돼요');
+    expect(dialog).toHaveTextContent('안의 파일은 저장소 맨 위로 옮겨져요');
+    await user.click(within(dialog).getByRole('button', { name: '삭제' }));
+    expect(await screen.findByText('2개 삭제됨')).toBeInTheDocument();
+    // the mode is over: tiles open again, and only what was picked is gone
+    await waitFor(() => expect(folderNames()).toEqual(['문서', '여행']));
+    expect(fileNames()).not.toContain('가계부.xlsx');
+    expect(fileNames()).toContain('계약서 초안.pdf');
+    expect(screen.getByRole('button', { name: '선택' })).toBeInTheDocument();
+  });
+
+  it('전체 선택 picks everything on this level and turns into 선택 해제', async () => {
+    const { user } = await openStorage();
+    await user.click(screen.getByRole('button', { name: '선택' }));
+    await user.click(screen.getByRole('button', { name: '전체 선택' }));
+    expect(screen.getByRole('status')).toHaveTextContent('5개 선택됨');
+    expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(5);
+    await user.click(screen.getByRole('button', { name: '선택 해제' }));
+    expect(screen.getByRole('status')).toHaveTextContent('0개 선택됨');
+    expect(screen.getByRole('button', { name: '전체 선택' })).toBeInTheDocument();
+  });
+
+  it('취소 and Escape leave the mode with nothing deleted', async () => {
+    const { user } = await openStorage();
+    await user.click(screen.getByRole('button', { name: '선택' }));
+    await user.click(pickButton('문서'));
+    await user.click(screen.getByRole('button', { name: '취소' }));
+    expect(folderNames()).toEqual(['문서', '사진', '여행']);
+    await user.click(screen.getByRole('button', { name: '선택' }));
+    // the earlier pick is forgotten
+    expect(screen.getByRole('status')).toHaveTextContent('0개 선택됨');
+    await user.keyboard('{Escape}');
+    expect(folderNames()).toEqual(['문서', '사진', '여행']);
+  });
+
+  it('says how many could not be deleted, and keeps those', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const real = client.storage.deleteFolder;
+    vi.spyOn(client.storage, 'deleteFolder').mockImplementation(async (id) => {
+      const name = client.storage.getSnapshot().folders.find((f) => f.id === id)?.name;
+      if (name === '여행') throw new Error('offline');
+      return real(id);
+    });
+    const { user } = await openStorage({ client });
+    await user.click(screen.getByRole('button', { name: '선택' }));
+    await user.click(pickButton('여행'));
+    await user.click(pickButton('사진'));
+    await user.click(screen.getByRole('button', { name: '삭제' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
+    expect(await screen.findByText('1개 삭제됨, 1개는 삭제하지 못했어요')).toBeInTheDocument();
+    await waitFor(() => expect(folderNames()).toEqual(['문서', '여행']));
+  });
+
+  it('the built-in memo folder cannot be picked, and going to another folder ends the mode', async () => {
+    const { user, client } = await openStorage();
+    await client.chat.send(notesId(client), { text: '첨부', engine: null, attachments: [new File(['x'], '메모첨부.txt', { type: 'text/plain' })] });
+    await screen.findByRole('button', { name: '메모에 올린 파일 폴더 열기' });
+    await user.click(screen.getByRole('button', { name: '선택' }));
+    expect(pickButton('메모에 올린 파일')).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '전체 선택' }));
+    expect(screen.getByRole('status')).toHaveTextContent('5개 선택됨');
+    await user.click(screen.getByRole('button', { name: '취소' }));
+    await enter(user, '문서');
+    expect(screen.queryByRole('status', { name: /선택됨/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('메모에 올린 파일', () => {
   it('is hidden while the memo tab has no attachments', async () => {
     await openStorage();

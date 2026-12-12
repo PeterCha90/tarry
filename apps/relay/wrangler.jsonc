@@ -11,7 +11,9 @@
 
   "r2_buckets": [
     { "binding": "RELAY_BUCKET", "bucket_name": "tarry-relay" },
-    { "binding": "BACKUP_BUCKET", "bucket_name": "tarry-memory-backups" }
+    { "binding": "BACKUP_BUCKET", "bucket_name": "tarry-memory-backups" },
+    // Desktop installers and the update manifest (public downloads under /releases/). Never swept.
+    { "binding": "RELEASES_BUCKET", "bucket_name": "tarry-releases" }
   ],
 
   "durable_objects": {

@@ -504,6 +504,103 @@ describe('storage view: folder actions', () => {
   });
 });
 
+describe('storage view: selecting', () => {
+  const countText = () => [screen.getByTestId('storage-select-count').props.children].flat().join('');
+  const topFiles = (ports: TarryPorts) => snap(ports).files.filter((f) => f.folder_id === null);
+
+  it('enters from 선택, toggles rows by tapping, and opens or enters nothing', async () => {
+    mockLocate.fn = jest.fn(async () => null);
+    const { ports } = await openStorage();
+    const file = topFiles(ports)[0]!;
+    const folder = folderNamed(ports, '여행');
+    await fireEvent.press(screen.getByTestId('storage-select'));
+    expect(screen.getByTestId('storage-select-cancel')).toBeTruthy();
+    expect(screen.queryByTestId('storage-help')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folder.id}`));
+    expect(countText()).toBe('2개 선택됨');
+    expect(screen.getByTestId(`storage-file-${file.id}`).props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
+    expect(mockLocate.fn).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('storage-up')).toBeNull();
+    expect(screen.queryByTestId(`storage-file-${file.id}-menu`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    expect(countText()).toBe('1개 선택됨');
+  });
+
+  it('선택 all picks every selectable row (not the built-in folder) and then clears them', async () => {
+    const { ports } = await openStorage();
+    await fireEvent.press(screen.getByTestId('storage-select'));
+    await fireEvent.press(screen.getByTestId('storage-select-all'));
+    const expected = snap(ports).folders.filter((f) => f.parent_id === null).length + topFiles(ports).length;
+    expect(countText()).toBe(`${expected}개 선택됨`);
+    expect(within(screen.getByTestId('storage-select-all')).getByText('선택 해제')).toBeTruthy();
+    expect(screen.getByTestId('storage-memo-folder').props.accessibilityState).toEqual(expect.objectContaining({ selected: false, disabled: true }));
+    await fireEvent.press(screen.getByTestId('storage-select-all'));
+    expect(countText()).toBe('0개 선택됨');
+    expect(within(screen.getByTestId('storage-select-all')).getByText('전체 선택')).toBeTruthy();
+    expect(screen.getByTestId('storage-select-delete').props.accessibilityState).toEqual({ disabled: true });
+  });
+
+  it('deletes the selected file and folder after one confirm, then leaves selecting', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await openStorage();
+    const files = topFiles(ports);
+    const file = files[0]!;
+    const folder = folderNamed(ports, '여행');
+    await fireEvent.press(screen.getByTestId('storage-select'));
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folder.id}`));
+    await fireEvent.press(screen.getByTestId('storage-select-delete'));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0]![0]).toBe('2개 항목을 삭제할까요?');
+    expect(alert.mock.calls[0]![1]).toContain('파일은 저장소에서 삭제돼요.');
+    expect(alert.mock.calls[0]![1]).toContain('폴더는 하위 폴더와 함께');
+    expect(snap(ports).files.some((f) => f.id === file.id)).toBe(true);
+    await confirmDestructive(alert);
+    await waitFor(() => expect(snap(ports).files.some((f) => f.id === file.id)).toBe(false));
+    expect(snap(ports).folders.some((f) => f.id === folder.id)).toBe(false);
+    expect(snap(ports).folders.some((f) => f.name === '문서')).toBe(true);
+    expect(await screen.findByText('2개 삭제됨')).toBeTruthy();
+    expect(screen.queryByTestId('storage-select-cancel')).toBeNull();
+    expect(screen.queryByTestId(`storage-file-${file.id}`)).toBeNull();
+    for (const other of files.slice(1)) expect(screen.getByTestId(`storage-file-${other.id}`)).toBeTruthy();
+    alert.mockRestore();
+  });
+
+  it('취소 leaves selecting and deletes nothing', async () => {
+    const { ports } = await openStorage();
+    const before = snap(ports);
+    await fireEvent.press(screen.getByTestId('storage-select'));
+    await fireEvent.press(screen.getByTestId('storage-select-all'));
+    await fireEvent.press(screen.getByTestId('storage-select-cancel'));
+    expect(screen.queryByTestId('storage-select-cancel')).toBeNull();
+    expect(screen.getByTestId('storage-select')).toBeTruthy();
+    expect(snap(ports).files).toEqual(before.files);
+    expect(snap(ports).folders).toEqual(before.folders);
+    await fireEvent.press(screen.getByTestId('storage-select'));
+    expect(countText()).toBe('0개 선택됨');
+  });
+
+  it('says so when one delete fails and the others worked', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await openStorage();
+    const file = topFiles(ports)[0]!;
+    const folder = folderNamed(ports, '여행');
+    const real = ports.storage.deleteFolder;
+    ports.storage.deleteFolder = jest.fn(async () => ({ ok: false as const, error: '지우지 못했어요' }));
+    await fireEvent.press(screen.getByTestId('storage-select'));
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    await fireEvent.press(screen.getByTestId(`storage-folder-${folder.id}`));
+    await fireEvent.press(screen.getByTestId('storage-select-delete'));
+    await confirmDestructive(alert);
+    expect(await screen.findByText('1개 삭제됨, 1개는 삭제하지 못했어요')).toBeTruthy();
+    expect(snap(ports).files.some((f) => f.id === file.id)).toBe(false);
+    expect(snap(ports).folders.some((f) => f.id === folder.id)).toBe(true);
+    ports.storage.deleteFolder = real;
+    alert.mockRestore();
+  });
+});
+
 describe('built-in folder 메모에 올린 파일', () => {
   const memoAtts = (ports: TarryPorts) => ports.chat.messages(notesIdOf(ports)).getSnapshot().flatMap((m) => m.attachments);
 

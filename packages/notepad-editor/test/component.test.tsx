@@ -88,3 +88,68 @@ describe('NotepadEditor value semantics', () => {
     expect(container.querySelector('.np-root.mine')).not.toBeNull();
   });
 });
+
+describe('NotepadEditor pictures', () => {
+  const png = () => new File(['x'], 'shot.png', { type: 'image/png' });
+  const fakeEvent = (key: 'clipboardData' | 'dataTransfer', files: File[]) => ({ [key]: { files }, preventDefault: vi.fn(), clientX: 0, clientY: 0 }) as unknown as ClipboardEvent & DragEvent;
+
+  it('stores a pasted picture through the host and writes its reference into the note', async () => {
+    const onChange = vi.fn();
+    const uploadImage = vi.fn(async (f: File) => ({ src: 'tarry-file:abc', alt: f.name }));
+    const { container } = render(<NotepadEditor value="hello" onChange={onChange} uploadImage={uploadImage} resolveImage={async () => 'blob:x'} />);
+    const editor = editorOf(container);
+    const event = fakeEvent('clipboardData', [png()]);
+    let handled: unknown;
+    await act(async () => {
+      handled = editor.view.someProp('handlePaste', (f) => f(editor.view, event, editor.state.doc.slice(0, 0)));
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+    });
+    expect(handled).toBe(true);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(uploadImage).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.lastCall?.[0]).toContain('![shot.png](tarry-file:abc)');
+  });
+
+  it('a dropped picture is stored too; a move inside the note is left alone and another kind of file is refused', async () => {
+    const onChange = vi.fn();
+    const uploadImage = vi.fn(async () => ({ src: 'tarry-file:d1' }));
+    const onRejectedFiles = vi.fn();
+    const { container } = render(<NotepadEditor value="hello" onChange={onChange} uploadImage={uploadImage} onRejectedFiles={onRejectedFiles} />);
+    const editor = editorOf(container);
+    const drop = (event: DragEvent, moved: boolean) => editor.view.someProp('handleDrop', (f) => f(editor.view, event, editor.state.doc.slice(0, 0), moved));
+    expect(drop(fakeEvent('dataTransfer', [png()]), true)).toBeFalsy();
+    // taken, so the webview does not open the file in place of the app, but nothing is stored
+    const pdf = new File(['x'], 'a.pdf', { type: 'application/pdf' });
+    expect(drop(fakeEvent('dataTransfer', [pdf]), false)).toBe(true);
+    expect(onRejectedFiles).toHaveBeenCalledWith([pdf]);
+    expect(uploadImage).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(drop(fakeEvent('dataTransfer', [png()]), false)).toBe(true);
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+    });
+    // on a line of its own under the text it was dropped on, never inside that text
+    expect(onChange.mock.lastCall?.[0]).toBe('hello\n\n![shot.png](tarry-file:d1)');
+  });
+
+  it('reports a picture that could not be stored and inserts nothing', async () => {
+    const onChange = vi.fn();
+    const onImageError = vi.fn();
+    const { container } = render(<NotepadEditor value="hello" onChange={onChange} uploadImage={async () => Promise.reject(new Error('offline'))} onImageError={onImageError} />);
+    const editor = editorOf(container);
+    await act(async () => {
+      editor.view.someProp('handlePaste', (f) => f(editor.view, fakeEvent('clipboardData', [png()]), editor.state.doc.slice(0, 0)));
+      await vi.waitFor(() => expect(onImageError).toHaveBeenCalled());
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('without a host that stores pictures, a paste is not taken over', () => {
+    const { container } = render(<NotepadEditor value="hello" onChange={() => {}} />);
+    const editor = editorOf(container);
+    const event = fakeEvent('clipboardData', [png()]);
+    // only our own handler is asked: ProseMirror's default paste is not what is under test
+    const ours = editor.view.props.handlePaste?.(editor.view, event, editor.state.doc.slice(0, 0));
+    expect(ours).toBeFalsy();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+});

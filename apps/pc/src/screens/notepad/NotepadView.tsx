@@ -23,7 +23,25 @@ const shortDate = (iso: string, now: Date = new Date()): string => {
  * is open is remembered per device; the editor and its saving live in `NotePane`. The list folds away to give the
  * note the whole width (remembered per device too); the note's bar then carries the way back and 새 기록.
  */
+/** A file dragged from the OS. */
+const isFileDrag = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
 export function NotepadView() {
+  // Only the note text takes a dropped file (a picture). Anywhere else on this tab the drop is refused,
+  // otherwise the webview would open the dropped file in place of the app.
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (!isFileDrag(e) || (e.target instanceof Element && e.target.closest('.ProseMirror'))) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', guard);
+    window.addEventListener('drop', guard);
+    return () => {
+      window.removeEventListener('dragover', guard);
+      window.removeEventListener('drop', guard);
+    };
+  }, []);
   const { t } = useTranslation();
   const toast = useToast();
   const { notes, loading, create } = useNotepad();

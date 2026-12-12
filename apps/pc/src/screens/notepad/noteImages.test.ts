@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMockClient } from '../../data/mock/client';
+import { solidPng } from '../../data/mock/png';
+import { createNoteImages } from './noteImages';
+
+const mk = () => createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', demo: false });
+const images = (c: ReturnType<typeof mk>, maxBytes = 1_000_000) =>
+  createNoteImages(c, { folderName: () => '기록 사진', tooLarge: (name) => `${name} 너무 큼`, maxBytes, restoreMs: 20 });
+const png = (name = 'cat.png') => new File([solidPng(4, 3, [200, 120, 40]) as BlobPart], name, { type: 'image/png' });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('note pictures on the PC', () => {
+  it('stores a dropped picture as a 저장소 file in one top-level folder and answers with its reference', async () => {
+    const c = mk();
+    const im = images(c);
+    const a = await im.upload(png('cat.png'));
+    const b = await im.upload(png('dog.png'));
+    const { folders, files } = c.storage.getSnapshot();
+    expect(folders.filter((f) => f.name === '기록 사진' && f.parent_id === null)).toHaveLength(1);
+    expect(files.map((f) => f.folder_id)).toEqual([folders[0]!.id, folders[0]!.id]);
+    const cat = files.find((f) => f.file_name === 'cat.png')!;
+    expect(a).toEqual({ src: `tarry-file:${cat.id}`, alt: 'cat.png' });
+    expect(b.src).not.toBe(a.src);
+  });
+
+  it('refuses a picture over the upload limit and stores nothing', async () => {
+    const c = mk();
+    await expect(images(c, 10).upload(png('big.png'))).rejects.toThrow('big.png 너무 큼');
+    expect(c.storage.getSnapshot().files).toHaveLength(0);
+  });
+
+  it('gives the editor a local address for a stored picture and nothing for anything else', async () => {
+    const made = vi.fn(() => 'blob:tarry/1');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: made }));
+    const c = mk();
+    const { src } = await images(c).upload(png());
+    // a second instance has nothing in hand: it reads the file back
+    const other = images(c);
+    expect(await other.resolve(src)).toBe('blob:tarry/1');
+    expect(await other.resolve(src)).toBe('blob:tarry/1');
+    expect(await other.resolve('https://example.com/a.png')).toBeNull();
+    expect(await other.resolve('tarry-file:00000000-0000-4000-8000-000000000000')).toBeNull();
+  });
+
+  it('exports a note that stands on its own: pictures written in, missing ones counted, named after the first line', async () => {
+    const c = mk();
+    const im = images(c);
+    const { src } = await im.upload(png());
+    const gone = 'tarry-file:00000000-0000-4000-8000-000000000000';
+    const out = await im.exportFile(`# 여행: 계획/초안\n\n![cat](${src})\n\n![x](${gone})`, '기록');
+    const text = new TextDecoder().decode(out.bytes);
+    expect(out.name).toBe('여행 계획 초안.md');
+    expect(out.missing).toBe(1);
+    expect(text).toMatch(/!\[cat\]\(data:image\/png;base64,[A-Za-z0-9+/=]+\)/);
+    expect(text).toContain(`![x](${gone})`);
+    expect(text.endsWith('\n')).toBe(true);
+    expect((await im.exportFile('', '기록')).name).toBe('기록.md');
+  });
+});

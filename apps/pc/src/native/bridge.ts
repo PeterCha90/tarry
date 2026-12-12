@@ -124,6 +124,23 @@ export interface NativeApi {
   resetAppIcon(): Promise<void>;
   /** Tray menu language ('ko' | 'en'); remembered by Rust so the tray is right at the next start. */
   setTrayLanguage(lang: 'ko' | 'en'): Promise<void>;
+
+  // app updates
+  /** This app's version (tauri.conf.json). */
+  appVersion(): Promise<string>;
+  /** Asks the release server for a newer version: null when there is none. Rejects when it cannot be asked. */
+  checkUpdate(): Promise<AppUpdateInfo | null>;
+  /**
+   * Downloads and installs what the last `checkUpdate` found, then starts the app again (the promise then never
+   * resolves). `onProgress` gets the downloaded share, 0..1, or null while the size is not known.
+   */
+  installUpdate(onProgress: (fraction: number | null) => void): Promise<void>;
+}
+
+export interface AppUpdateInfo {
+  version: string;
+  /** What changed, as written in the release manifest. */
+  notes: string | null;
 }
 
 /** Map ai-memory snapshot to the shared MemoryStatus enum. */
@@ -142,6 +159,8 @@ export async function createTauriNative(): Promise<NativeApi> {
   const { listen } = await import('@tauri-apps/api/event');
 
   const slot = (e: Engine) => `engine-key:${e}`;
+  // the update the last check found: installing needs the same object
+  let foundUpdate: import('@tauri-apps/plugin-updater').Update | null = null;
 
   return {
     kind: 'tauri',
@@ -224,6 +243,27 @@ export async function createTauriNative(): Promise<NativeApi> {
         : invoke('set_app_icon_image', spec.imageBytes),
     resetAppIcon: () => invoke('reset_app_icon'),
     setTrayLanguage: (lang) => invoke('set_tray_language', { lang }),
+    appVersion: async () => (await import('@tauri-apps/api/app')).getVersion(),
+    checkUpdate: async () => {
+      const { check } = await import('@tauri-apps/plugin-updater');
+      foundUpdate = await check();
+      return foundUpdate ? { version: foundUpdate.version, notes: foundUpdate.body?.trim() || null } : null;
+    },
+    installUpdate: async (onProgress) => {
+      if (!foundUpdate) throw new Error('no update to install');
+      let total: number | null = null;
+      let done = 0;
+      await foundUpdate.downloadAndInstall((e) => {
+        if (e.event === 'Started') {
+          total = e.data.contentLength ?? null;
+          onProgress(total ? 0 : null);
+        } else if (e.event === 'Progress') {
+          done += e.data.chunkLength;
+          onProgress(total ? Math.min(1, done / total) : null);
+        } else onProgress(1);
+      });
+      await invoke('restart_app');
+    },
   };
 }
 
@@ -283,6 +323,12 @@ export interface BrowserNativeOptions {
   onOpenExternal?: (url: string) => void;
   onAppIcon?: (icon: AppIconSpec | null) => void;
   onZoom?: (factor: number) => void;
+  /** App version the stand-in reports. */
+  version?: string;
+  /** A newer version the stand-in "finds" (design work, tests). */
+  update?: AppUpdateInfo | null;
+  /** Called in place of the restart that ends a real install. */
+  onRestart?: () => void;
 }
 
 let browserKeyPair: { secretKey: string; publicKey: string } | null = null;
@@ -426,6 +472,12 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       opts.onAppIcon?.(null);
     },
     setTrayLanguage: async () => {},
+    appVersion: async () => opts.version ?? '0.1.0',
+    checkUpdate: async () => opts.update ?? null,
+    installUpdate: async (onProgress) => {
+      for (const f of [0, 0.5, 1]) onProgress(f);
+      opts.onRestart?.();
+    },
   };
 }
 
@@ -443,5 +495,7 @@ export async function createNative(): Promise<NativeApi> {
   if (isTauri()) return createTauriNative();
   const hook = typeof window === 'undefined' ? undefined : window.__TARRY_NATIVE__;
   const { browserOptions, ...overrides } = hook ?? {};
-  return { ...createBrowserNative(browserOptions), ...overrides };
+  // design preview: `?update=0.2.0` makes the stand-in find that version
+  const preview = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('update');
+  return { ...createBrowserNative({ ...(preview ? { update: { version: preview, notes: null } } : {}), ...browserOptions }), ...overrides };
 }

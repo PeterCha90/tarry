@@ -13,6 +13,15 @@
 :root[data-theme='dark'] .nav-active, :root[data-theme='dark'] .nav-active:hover { color: var(--c-primary); }
 .sidebar-foot { display: flex; flex-direction: column; gap: 10px; }
 .user-row { display: flex; align-items: center; gap: 2px; padding: 0 4px; }
+.update-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 12px; background: var(--c-surface); }
+.update-card-head { display: flex; align-items: center; gap: 6px; }
+.update-card-head strong { flex: 1; min-width: 0; font-size: 13px; }
+.update-card-head .icon-btn { width: 22px; height: 22px; margin: -2px -4px -2px 0; }
+.update-card p { margin: 0; }
+.update-card .upload-bar { width: 100%; }
+.update-card-go { align-self: stretch; justify-content: center; }
+.update-dot { align-self: center; color: var(--c-primary); }
+.update-notes { white-space: pre-line; margin-top: 4px; }
 .main { min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--c-bg); }
 
 /* ---- auth ---- */
@@ -917,6 +926,14 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-help.icon-btn:hover { color: var(--c-text); }
 .storage-help-text p { margin: 0 0 10px; line-height: 1.6; }
 .storage-help-text p:last-child { margin-bottom: 0; }
+.storage-picked { color: var(--c-text-muted); margin-right: 4px; white-space: nowrap; }
+.storage-confirm-line { display: block; margin-bottom: 6px; }
+.storage-confirm-line:last-child { margin-bottom: 0; }
+.storage-check { position: absolute; top: 14px; left: 14px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--c-border-strong, var(--c-border)); background: var(--c-surface); color: #fff; pointer-events: none; }
+.storage-check.is-on { background: var(--c-primary); border-color: var(--c-primary); }
+.storage-tile.is-picked .storage-main { border-color: var(--c-primary); background: var(--c-primary-subtle); }
+.storage-tile.is-picking .storage-main:disabled { opacity: 0.45; cursor: default; }
+.storage-tile.is-picking .storage-main:disabled:hover { border-color: transparent; background: none; }
 .storage-uploads { padding: 0 28px 8px; }
 .storage-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .storage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 28px 24px; scrollbar-width: none; }

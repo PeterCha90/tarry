@@ -72,10 +72,29 @@ function start(): void {
   const element = document.getElementById('editor');
   if (!element) throw new Error('#editor is missing');
 
+  // Pictures: the page holds no bytes, so it asks the app once per reference and keeps what it gets.
+  const imageUrls = new Map<string, string>();
+  const imageWaiters = new Map<string, ((url: string | null) => void)[]>();
+  const resolveImage = (src: string): Promise<string | null> => {
+    const known = imageUrls.get(src);
+    if (known) return Promise.resolve(known);
+    // outside a WebView nobody can answer
+    if (!window.ReactNativeWebView) return Promise.resolve(null);
+    return new Promise((done) => {
+      const waiting = imageWaiters.get(src);
+      if (waiting) {
+        waiting.push(done);
+        return;
+      }
+      imageWaiters.set(src, [done]);
+      post({ type: 'image', src });
+    });
+  };
+
   let placeholder = '';
   const editor = new Editor({
     element,
-    extensions: createExtensions({ placeholder: () => placeholder }),
+    extensions: createExtensions({ placeholder: () => placeholder, resolveImage }),
     content: '',
     contentType: 'markdown',
     // keep the line being typed clear of the keyboard's edge instead of flush against it
@@ -154,6 +173,13 @@ function start(): void {
       case 'theme':
         applyTheme(msg.theme);
         break;
+      case 'image': {
+        if (msg.url) imageUrls.set(msg.src, msg.url);
+        const waiting = imageWaiters.get(msg.src) ?? [];
+        imageWaiters.delete(msg.src);
+        for (const done of waiting) done(msg.url);
+        break;
+      }
       case 'focus':
         editor.commands.focus('end');
         break;

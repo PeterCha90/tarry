@@ -6,6 +6,7 @@ import { useColumnWidth } from '../lib/useColumnWidth';
 import { ResizeHandle } from '../components/ResizeHandle';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, IconButton } from '../components/ui';
+import { UpdateCard } from '../components/UpdateCard';
 import { useAuth, useProfile } from '../data/hooks';
 import { defaultAgentName } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
@@ -59,6 +60,7 @@ export function AppShell() {
           ))}
         </nav>
         <div className="sidebar-foot">
+          <UpdateCard collapsed={collapsed} />
           <div className="user-row">
             <div className="grow truncate small muted" title={email}>{email}</div>
             <button type="button" className="icon-btn" aria-label={theme === 'dark' ? t('shell.toLight') : t('shell.toDark')} title={t('shell.themeToggle')} onClick={() => setPref(theme === 'dark' ? 'light' : 'dark')}>

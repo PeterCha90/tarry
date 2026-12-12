@@ -5,6 +5,8 @@ export interface Env {
   RELAY_BUCKET: R2Bucket;
   /** R2 bucket `tarry-memory-backups`: encrypted memory backups, keys `{user_id}/{backup_id}`. */
   BACKUP_BUCKET: R2Bucket;
+  /** R2 bucket `tarry-releases`: desktop installers and the update manifest, keys `{folder}/{file}`. Read by anyone. */
+  RELEASES_BUCKET: R2Bucket;
   /** One SQLite-backed Durable Object per transfer, named `{user_id}:{transfer_id}`. */
   TRANSFER_TRACKER: DurableObjectNamespace<TransferTracker>;
 

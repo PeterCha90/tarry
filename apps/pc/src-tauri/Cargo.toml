@@ -1,6 +1,6 @@
 [package]
 name = "tarry-pc"
-version = "0.0.0"
+version = "0.1.0"
 description = "Tarry desktop app (Core Device host)"
 edition = "2021"
 rust-version = "1.77"
@@ -32,6 +32,8 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "=2.5.5", features = ["deep-link"] }
+# In-app updates: reads the manifest at relay.tarry.here/releases/pc/latest.json (see tauri.conf.json).
+tauri-plugin-updater = "=2.14.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
