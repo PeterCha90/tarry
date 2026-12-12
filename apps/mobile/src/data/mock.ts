@@ -166,7 +166,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     hasCore: true,
     coreName: coreDevice.name,
     engine: 'claude-code',
-    availableEngines: ['claude-code', 'codex', 'ollama'],
+    availableEngines: ['claude-code', 'codex'],
     queueLength: 0,
     memoryStatus: 'ready',
     agentCatalog: opts.agentCatalog === undefined ? SAMPLE_CATALOG : opts.agentCatalog,

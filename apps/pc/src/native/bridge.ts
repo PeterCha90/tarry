@@ -5,7 +5,7 @@
  *   plain browser. It never persists secrets.
  */
 import { t as tr } from '../i18n';
-import { generateKeyPair, publicKeyFromSecret, type Engine, type MemoryStatus } from '@tarry/shared';
+import { generateKeyPair, isOfferedEngine, publicKeyFromSecret, type Engine, type MemoryStatus } from '@tarry/shared';
 
 export interface EngineInfo {
   id: Engine;
@@ -170,7 +170,8 @@ export async function createTauriNative(): Promise<NativeApi> {
       }
     },
 
-    detectEngines: () => invoke('engines_detect'),
+    // Rust still reports Ollama; Tarry does not offer it
+    detectEngines: async () => (await invoke<EngineInfo[]>('engines_detect')).filter((e) => isOfferedEngine(e.id)),
 
     runtimeStart: (config) => invoke('runtime_start', { config }),
     runtimeStop: () => invoke('runtime_stop'),
@@ -310,7 +311,6 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
   const engines: EngineInfo[] = opts.engines ?? [
     { id: 'claude-code', installed: true, path: '/usr/local/bin/claude', version: '2.1.0 (Claude Code)', reachable: null },
     { id: 'codex', installed: true, path: '/opt/homebrew/bin/codex', version: 'codex-cli 0.9.0', reachable: null },
-    { id: 'ollama', installed: false, path: null, version: null, reachable: false },
   ];
 
   return {

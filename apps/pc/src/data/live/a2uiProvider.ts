@@ -9,7 +9,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { createTarryDataProvider, qk, type DataProviderDeps, type TarryDataProvider as SdkDataProvider } from '@tarry/client/react';
 import type { TarryDataProvider as A2uiProvider } from '@tarry/a2ui-react';
-import type { Bookmark, BookmarkCategory, CalendarEvent, Device, Todo, TodoCategory } from '@tarry/shared';
+import { OFFERED_ENGINES, type Bookmark, type BookmarkCategory, type CalendarEvent, type Device, type Todo, type TodoCategory } from '@tarry/shared';
 import type { Store } from '../ports';
 import { queryStore, type QueryState } from './stores';
 
@@ -24,7 +24,6 @@ export interface A2uiBridge {
 }
 
 const EMPTY: readonly never[] = [];
-const ENGINES = ['claude-code', 'codex', 'ollama'] as const;
 
 export function createA2uiBridge(deps: DataProviderDeps): A2uiBridge {
   const { client: sdk, queryClient: qc } = deps;
@@ -92,7 +91,7 @@ export function createA2uiBridge(deps: DataProviderDeps): A2uiBridge {
       const view = watch(sdkProvider.core() as Handle<unknown>).getSnapshot() as { online: boolean; shared: { availableEngines: readonly string[] } };
       return {
         coreOnline: view.online,
-        engines: ENGINES.map((id) => ({ id, available: view.shared.availableEngines.includes(id) })),
+        engines: OFFERED_ENGINES.map((id) => ({ id, available: view.shared.availableEngines.includes(id) })),
       };
     },
     listReminders: (type, id) => watch(sdkProvider.reminders(type, id)).getSnapshot().data ?? (EMPTY as never),

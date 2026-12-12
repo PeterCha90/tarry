@@ -159,7 +159,9 @@ describe('engine setting', () => {
       (s.availableEngines as string[]).splice(0, s.availableEngines.length, 'claude-code');
     });
     await fireEvent.press(screen.getByTestId('open-engine'));
-    expect((await screen.findByTestId('engine-ollama')).props.accessibilityState.disabled).toBe(true);
+    expect((await screen.findByTestId('engine-codex')).props.accessibilityState.disabled).toBe(true);
+    // Ollama is not offered at all
+    expect(screen.queryByTestId('engine-ollama')).toBeNull();
   });
 });
 
