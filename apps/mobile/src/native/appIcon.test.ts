@@ -12,9 +12,10 @@ describe('iconNameForPreset', () => {
   it('maps dog-XX to PascalCase DogXX', () => {
     expect(iconNameForPreset('dog-01')).toBe('Dog01');
     expect(iconNameForPreset('dog-10')).toBe('Dog10');
+    expect(iconNameForPreset('dog-11')).toBe('Dog11');
   });
   it('rejects unknown ids', () => {
-    expect(iconNameForPreset('dog-11')).toBeNull();
+    expect(iconNameForPreset('dog-12')).toBeNull();
     expect(iconNameForPreset('cat-01')).toBeNull();
     expect(iconNameForPreset(null)).toBeNull();
   });

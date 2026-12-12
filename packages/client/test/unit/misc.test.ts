@@ -79,11 +79,11 @@ describe('util', () => {
 describe('profile api', () => {
   const upsertEcho = (c: Call) => ({ data: { ...(op(c, 'upsert')?.[0] as object) } });
 
-  it('exposes 10 dog presets dog-01..dog-10', () => {
-    expect(DOG_PRESET_IDS).toHaveLength(10);
+  it('exposes 11 dog presets dog-01..dog-11', () => {
+    expect(DOG_PRESET_IDS).toHaveLength(11);
     expect(DOG_PRESET_IDS[0]).toBe('dog-01');
-    expect(DOG_PRESET_IDS[9]).toBe('dog-10');
-    expect(isDogPresetId('dog-11')).toBe(false);
+    expect(DOG_PRESET_IDS[10]).toBe('dog-11');
+    expect(isDogPresetId('dog-12')).toBe(false);
   });
 
   it('setPreset clears a custom image; rejects unknown presets', async () => {

@@ -37,6 +37,8 @@ export const FACE_RIGS: Readonly<Record<string, FaceRig>> = {
   'dog-08': { head: [0.5, 0.39, 0.25, 0.28], muzzle: [0.508, 0.43, 0.6, 0.085], ears: [[0.23, 0.46, 0.1, 0.21], [0.77, 0.46, 0.1, 0.21]], earsUp: false },
   'dog-09': { head: [0.49, 0.4, 0.27, 0.24], muzzle: [0.497, 0.465, 0.6, 0.085], ears: [[0.21, 0.26, 0.09, 0.1], [0.77, 0.25, 0.09, 0.1]], earsUp: false },
   'dog-10': { head: [0.5, 0.42, 0.24, 0.27], muzzle: [0.505, 0.485, 0.645, 0.085], ears: [[0.15, 0.5, 0.09, 0.24], [0.82, 0.5, 0.11, 0.24]], earsUp: false },
+  // same drawing as dog-03 in another coat
+  'dog-11': { head: [0.5, 0.39, 0.25, 0.28], muzzle: [0.503, 0.455, 0.62, 0.085], ears: [[0.22, 0.43, 0.09, 0.19], [0.79, 0.43, 0.09, 0.19]], earsUp: false },
 };
 
 /** The furthest the muzzle travels sideways, in picture widths (4 px on the 76 px avatar). */

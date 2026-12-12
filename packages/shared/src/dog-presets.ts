@@ -41,6 +41,8 @@ export const DOG_PRESET_META: readonly DogPresetMeta[] = [
   { id: 'dog-08', label: '비글', labelEn: 'Beagle', bg: '#A3B272', eyeColor: '#1E1A17', eyes: [{ cx: 0.3855, cy: 0.3781, r: 0.0167 }, { cx: 0.6222, cy: 0.3734, r: 0.0165 }] },
   { id: 'dog-09', label: '보더 콜리', labelEn: 'Border Collie', bg: '#EFA736', eyeColor: '#1E1A17', eyes: [{ cx: 0.4, cy: 0.3978, r: 0.0154 }, { cx: 0.5975, cy: 0.4029, r: 0.0149 }] },
   { id: 'dog-10', label: '닥스훈트', labelEn: 'Dachshund', bg: '#C3A78D', eyeColor: '#1E1A17', eyes: [{ cx: 0.3794, cy: 0.4045, r: 0.0159 }, { cx: 0.6305, cy: 0.3998, r: 0.0156 }] },
+  // the goldendoodle's picture in a grey coat, so the eyes sit where dog-03's do
+  { id: 'dog-11', label: '회색 골든두들', labelEn: 'Gray Goldendoodle', bg: '#8BB5CF', eyeColor: '#1E1A17', eyes: [{ cx: 0.4033, cy: 0.3645, r: 0.0176 }, { cx: 0.5984, cy: 0.3628, r: 0.0171 }] },
 ];
 
 /** Breed name of a preset in the given language. */

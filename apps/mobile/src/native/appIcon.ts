@@ -20,7 +20,7 @@ export interface AlternateIconsApi {
   setAlternateAppIcon(name: string | null): Promise<string | null>;
 }
 
-const PRESET_RE = /^dog-(0[1-9]|10)$/;
+const PRESET_RE = /^dog-(0[1-9]|1[01])$/;
 
 /** `dog-03` -> `Dog03` (PascalCase, as registered by the config plugin in app.json). */
 export function iconNameForPreset(presetId: string | null | undefined): string | null {
@@ -71,7 +71,7 @@ function loadApi(): AlternateIconsApi | null {
 
 /** The preset behind the launcher icon this phone shows right now (`Dog03` -> `dog-03`), or null for the default icon. */
 export function presetForIconName(name: string | null | undefined): string | null {
-  const m = name ? /^Dog(0[1-9]|10)$/.exec(name) : null;
+  const m = name ? /^Dog(0[1-9]|1[01])$/.exec(name) : null;
   return m ? `dog-${m[1]}` : null;
 }
 

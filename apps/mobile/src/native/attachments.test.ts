@@ -53,6 +53,8 @@ describe('presetForIconName', () => {
   it('maps the alternate icon name back to its dog preset', () => {
     expect(presetForIconName('Dog03')).toBe('dog-03');
     expect(presetForIconName('Dog10')).toBe('dog-10');
+    expect(presetForIconName('Dog11')).toBe('dog-11');
+    expect(presetForIconName('Dog12')).toBeNull();
     expect(presetForIconName(null)).toBeNull();
     expect(presetForIconName('Other')).toBeNull();
   });
