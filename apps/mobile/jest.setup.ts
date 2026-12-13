@@ -173,16 +173,15 @@ jest.mock('react-native-safe-area-context', () => {
 jest.mock('expo-file-system', () => ({ File: class {}, Directory: class {}, Paths: { document: '' } }));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }));
 
-// expo-iap needs its native module at import time; the store is never reached in tests (ports replace it).
-jest.mock('expo-iap', () => ({
-  initConnection: jest.fn(async () => false),
-  endConnection: jest.fn(async () => true),
-  fetchProducts: jest.fn(async () => []),
-  getAvailablePurchases: jest.fn(async () => []),
-  requestPurchase: jest.fn(async () => undefined),
-  finishTransaction: jest.fn(async () => undefined),
-  purchaseUpdatedListener: jest.fn(() => ({ remove: jest.fn() })),
-  purchaseErrorListener: jest.fn(() => ({ remove: jest.fn() })),
+// react-native-purchases needs its native module at import time; the store is never reached in tests (ports replace it).
+jest.mock('react-native-purchases', () => ({
+  __esModule: true,
+  default: {
+    configure: jest.fn(),
+    getProducts: jest.fn(async () => []),
+    purchaseStoreProduct: jest.fn(async () => ({})),
+  },
+  PRODUCT_CATEGORY: { NON_SUBSCRIPTION: 'NON_SUBSCRIPTION' },
 }));
 
 // react-native-webview: a host view that keeps the latest props (so a test can call `onMessage`) and records what
