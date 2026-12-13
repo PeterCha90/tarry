@@ -27,12 +27,14 @@ import type {
   TarryPorts,
   TodosState,
   PlanSummary,
+  WikiState,
 } from './ports';
 import { cleanMemo, NOTEPAD_MAX_CHARS, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
 import { MOCK_PICTURE_URI } from './mockImage';
+import { seedWiki, type MockWiki } from './mockWiki';
 import { currentLanguage, t } from '@/i18n';
 
 export interface MockOptions {
@@ -169,6 +171,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     availableEngines: ['claude-code', 'codex'],
     queueLength: 0,
     memoryStatus: 'ready',
+    memoryEnabled: true,
     agentCatalog: opts.agentCatalog === undefined ? SAMPLE_CATALOG : opts.agentCatalog,
     lastSeenAt: iso(now()),
   });
@@ -437,6 +440,25 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const memoryStore = createStore<MemoryState>({ status: 'idle', items: [], query: '', error: null });
   const memoryUnavailable = () => ['unavailable', 'off', 'error'].includes(coreStore.getSnapshot().memoryStatus);
 
+  // ---- wiki ------------------------------------------------------------------
+  const wiki: MockWiki = seed ? seedWiki(t0) : { nodes: [], edges: [], bodies: {} };
+  const wikiStore = createStore<WikiState>({ status: 'idle', nodes: [], edges: [], stats: null, error: null });
+  const wikiStats = () => {
+    const topics = wiki.nodes.filter((n) => n.kind === 'topic').length;
+    return { sources: wiki.nodes.length - topics, topics, pending: 0, syncing: false, lastSyncAt: iso(now()) };
+  };
+  const wikiPage = (id: string) => {
+    const node = wiki.nodes.find((n) => n.id === id);
+    if (!node) return null;
+    const byId = (ids: string[]) => ids.map((x) => wiki.nodes.find((n) => n.id === x)).filter((n): n is NonNullable<typeof n> => !!n);
+    return {
+      ...node,
+      body: wiki.bodies[id] ?? '',
+      links: byId(wiki.edges.filter((e) => e.from === id).map((e) => e.to)),
+      backlinks: byId(wiki.edges.filter((e) => e.to === id).map((e) => e.from)),
+    };
+  };
+
   // ---- chat ------------------------------------------------------------------
   const conv: Conversation = { id: uid(), user_id: userId, title: '새 대화', kind: 'chat', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
   const notesConv: Conversation = { id: uid(), user_id: userId, title: '보관소', kind: 'notes', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
@@ -647,7 +669,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
         }));
         coreOnline = false;
-        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable', agentCatalog: null });
+        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable', memoryEnabled: false, agentCatalog: null });
         return okVoid();
       },
     },
@@ -1132,6 +1154,44 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         const idx = memoryItems.findIndex((m) => m.path === path);
         if (idx >= 0) memoryItems.splice(idx, 1);
         memoryStore.update((s) => ({ ...s, items: s.items.filter((m) => m.path !== path) }));
+        return okVoid();
+      },
+    },
+
+    wiki: {
+      state: wikiStore,
+      async load() {
+        const prev = wikiStore.getSnapshot();
+        if (!coreOnline) {
+          wikiStore.set({ ...prev, status: 'offline', error: null });
+          return;
+        }
+        if (!coreStore.getSnapshot().memoryEnabled) {
+          wikiStore.set({ status: 'unavailable', nodes: [], edges: [], stats: null, error: null });
+          return;
+        }
+        wikiStore.set({ ...prev, status: 'loading', error: null });
+        await wait();
+        wikiStore.set({ status: 'ready', nodes: [...wiki.nodes], edges: [...wiki.edges], stats: wikiStats(), error: null });
+      },
+      async page(id) {
+        if (!coreOnline) return fail(t('memory.offlineTitle'));
+        await wait();
+        const page = wikiPage(id);
+        return page ? ok(page) : fail(t('memory.pageError'));
+      },
+      async search(query) {
+        if (!coreOnline) return fail(t('memory.offlineTitle'));
+        await wait();
+        const q = query.trim().toLowerCase();
+        return ok(wiki.nodes.filter((n) => `${n.title} ${n.summary ?? ''} ${wiki.bodies[n.id] ?? ''}`.toLowerCase().includes(q)));
+      },
+      async forget(id) {
+        if (!coreOnline) return fail(t('errors.pcOfflineNoDelete'));
+        await wait();
+        wiki.nodes = wiki.nodes.filter((n) => n.id !== id);
+        wiki.edges = wiki.edges.filter((e) => e.from !== id && e.to !== id);
+        wikiStore.update((s) => ({ ...s, nodes: [...wiki.nodes], edges: [...wiki.edges], stats: wikiStats() }));
         return okVoid();
       },
     },

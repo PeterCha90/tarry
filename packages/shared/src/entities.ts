@@ -50,7 +50,7 @@ export type Engine = z.infer<typeof EngineSchema>;
 export const JobStatusSchema = z.enum(['queued', 'running', 'done', 'failed']);
 export type JobStatus = z.infer<typeof JobStatusSchema>;
 
-export const JobKindSchema = z.enum(['chat', 'memory_list', 'memory_search', 'memory_delete', 'handoff']);
+export const JobKindSchema = z.enum(['chat', 'memory_list', 'memory_search', 'memory_delete', 'handoff', 'wiki_graph', 'wiki_page', 'wiki_search', 'wiki_delete']);
 export type JobKind = z.infer<typeof JobKindSchema>;
 
 export const ReminderTargetTypeSchema = z.enum(['todo', 'event']);

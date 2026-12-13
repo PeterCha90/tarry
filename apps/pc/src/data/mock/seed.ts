@@ -11,7 +11,6 @@ import type {
   Todo,
 } from '@tarry/shared';
 import type { NotepadNote } from '@tarry/client';
-import type { MemoryItem } from '../ports';
 import { allDayRange, ymdLocal } from '@tarry/shared';
 
 /** Demo content follows the UI language (Korean stays the default for tests). */
@@ -162,26 +161,6 @@ export function seedDevices(now: Date, coreIsThis: boolean): Device[] {
     { ...base, id: THIS_DEVICE_ID, type: 'pc', name: L('MacBook Pro (이 PC)', 'MacBook Pro (this PC)'), is_core: coreIsThis, last_seen_at: t, public_key: 'PUBKEY-THIS', platform: 'macos' },
     { ...base, id: MOBILE_DEVICE_ID, type: 'mobile', name: 'iPhone 16', is_core: false, last_seen_at: iso(addH(now, -3)), public_key: 'PUBKEY-IOS', platform: 'ios', memory_enabled: false, memory_status: 'off' },
     { ...base, id: '00000000-0000-4000-8000-0000000000c1', type: 'pc', name: L('사무실 Windows PC', 'Office Windows PC'), is_core: !coreIsThis, last_seen_at: iso(addH(now, -52)), public_key: 'PUBKEY-WIN', platform: 'windows', memory_enabled: false, memory_status: 'off' },
-  ];
-}
-
-export function seedMemories(now: Date): MemoryItem[] {
-  const mk = (n: number, title: string, content: string, project: string, trust: MemoryItem['trust'], hAgo: number, kind: MemoryItem['kind'] = 'note'): MemoryItem => ({
-    id: `m-${n}`,
-    title,
-    content,
-    project,
-    kind,
-    trust,
-    updatedAt: iso(addH(now, -hAgo)),
-  });
-  return [
-    mk(1, L('아침 회의는 싫어해요', 'Dislikes morning meetings'), L('사용자는 오전 10시 이전 회의를 선호하지 않는다. 일정을 잡을 때 오후를 우선 제안한다.', 'The user prefers no meetings before 10 AM. When scheduling, suggest afternoons first.'), 'tarry/assistant', 'operator_authored', 30),
-    mk(2, L('응답은 간결하게', 'Keep replies concise'), L('긴 설명보다 핵심 요약을 먼저 보여주고 필요하면 더 풀어서 설명한다.', 'Show a short summary first rather than a long explanation, and elaborate only if needed.'), 'tarry/assistant', 'operator_authored', 72),
-    mk(3, L('tarry 저장소 작업 메모', 'Notes on working in the tarry repo'), L('pnpm 워크스페이스. 테스트는 vitest, Rust는 cargo test. 커밋 메시지는 한글 가능.', 'pnpm workspace. Tests use vitest, Rust uses cargo test. Commit messages may be in Korean.'), 'tarry/tarry', 'tool_result', 8),
-    mk(4, L('북마크 분류 습관', 'Bookmark sorting habit'), L('"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'Links about "React" are grouped under Development > Frontend.'), 'tarry/assistant', 'model_generated', 120),
-    mk(5, L('선호하는 엔진', 'Preferred engines'), L('코드 리뷰는 Claude Code, 빠른 질문은 Codex를 즐겨 쓴다.', 'Uses Claude Code for code review and Codex for quick questions.'), 'tarry/assistant', 'model_generated', 200),
-    mk(6, L('내일 오전 일정 알려줘', 'What is on tomorrow morning?'), L('내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'You have a team meeting at 10 tomorrow morning. Finish sorting the materials before it.'), 'assistant', 'operator_authored', 2, 'conversation'),
   ];
 }
 

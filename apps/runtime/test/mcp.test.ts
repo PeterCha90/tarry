@@ -39,10 +39,14 @@ describe('McpGateway (Streamable HTTP, loopback, per-run bearer)', () => {
         'list_capabilities',
         'list_events',
         'list_todos',
+        'read_archive_item',
+        'read_wiki_page',
         'remove_mcp_server',
         'remove_skill',
         'render_ui',
         'save_bookmark',
+        'search_archive',
+        'search_wiki',
       ].sort(),
     );
     const todo = tools.find((t) => t.name === 'create_todo')!;

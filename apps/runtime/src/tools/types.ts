@@ -4,6 +4,7 @@ import type { OgMetadata } from '../net/og.js';
 import type { ConfirmBroker, RenderSession } from './render.js';
 import type { Language } from '@tarry/shared';
 import type { Catalog } from '../catalog/registry.js';
+import type { WikiService } from '../wiki/service.js';
 
 export interface ToolResult {
   text: string;
@@ -29,6 +30,12 @@ export interface ToolContext {
   catalog: Catalog;
   /** The user's language: user-visible tool text and new category names follow it. Default Korean. */
   lang?: Language;
+  /** The wiki on this PC (search_wiki, read_wiki_page). Missing or off: those tools say so. */
+  wiki?: WikiService;
+  /** Where the PC keeps files that came with messages (a stored file's text is read from here). */
+  attachmentsDir?: string;
+  /** Where the PC app saves stored files (default `~/Downloads/Tarry`). */
+  downloadsDir?: string;
 }
 
 export interface ToolDef<S extends z.ZodType = z.ZodType> {

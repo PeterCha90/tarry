@@ -179,6 +179,11 @@ export class MemoryService {
     return this.d.getConfig().memory.enabled && this.deviceEnabled;
   }
 
+  /** The device's own `memory_enabled` switch alone (the wiki follows it; it does not need ai-memory to be running). */
+  get deviceMemoryEnabled(): boolean {
+    return this.deviceEnabled;
+  }
+
   private startedOnce = false;
 
   /** Apply the device's own `memory_enabled`; (re)starts when it changed or nothing has started yet. */

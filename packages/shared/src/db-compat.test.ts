@@ -32,7 +32,9 @@ describe('database.types compatibility (compile-time)', () => {
     ok<Same<Tables<'bookmark_categories'>, E.BookmarkCategory>>();
     ok<Same<Tables<'bookmarks'>, E.Bookmark>>();
     ok<Same<Tables<'storage_folders'>, E.StorageFolder>>();
-    ok<Same<Tables<'storage_files'>, E.StorageFile>>();
+    // restore_* are optional in the entity: a database without migration 20261212000002 returns rows without them
+    ok<Same<Omit<Tables<'storage_files'>, 'restore_requested_at' | 'restored_at'>, Omit<E.StorageFile, 'restore_requested_at' | 'restored_at'>>>();
+    ok<Same<Pick<Tables<'storage_files'>, 'restore_requested_at' | 'restored_at'>, { restore_requested_at: NonNullable<E.StorageFile['restore_requested_at']> | null; restored_at: NonNullable<E.StorageFile['restored_at']> | null }>>();
     ok<Same<Tables<'calendar_events'>, E.CalendarEvent>>();
     ok<Same<Tables<'reminders'>, E.Reminder>>();
     ok<Same<Tables<'reminder_defaults'>, E.ReminderDefaults>>();

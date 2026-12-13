@@ -184,19 +184,32 @@ describe('devices', () => {
   });
 });
 
-describe('memory', () => {
+describe('wiki', () => {
   it('is unreadable while the Core is offline', async () => {
     const c = mk({ core: 'offline' });
-    await expect(c.memory.list()).rejects.toThrow('오프라인');
+    await expect(c.wiki.graph()).rejects.toThrow('오프라인');
   });
 
-  it('lists, searches and deletes when online', async () => {
+  it('serves a linked graph, pages with backlinks, search and forget', async () => {
     const c = mk();
-    const all = await c.memory.list();
-    expect(all.length).toBeGreaterThan(2);
-    expect((await c.memory.search('아침')).map((m) => m.title)).toEqual(['아침 회의는 싫어해요']);
-    await c.memory.remove(all[0]!.id);
-    expect((await c.memory.list()).length).toBe(all.length - 1);
+    const g = await c.wiki.graph();
+    expect(g.nodes.length).toBeGreaterThanOrEqual(24);
+    expect(new Set(g.nodes.map((n) => n.kind))).toEqual(new Set(['topic', 'memo', 'journal', 'file', 'chat']));
+    const ids = new Set(g.nodes.map((n) => n.id));
+    expect(g.edges.every((e) => ids.has(e.from) && ids.has(e.to))).toBe(true);
+    const page = await c.wiki.page('topics/tokyo-trip');
+    expect(page.backlinks.length).toBeGreaterThan(3);
+    expect((await c.wiki.search('도쿄')).length).toBeGreaterThan(1);
+    await c.wiki.forget('topics/tokyo-trip');
+    const after = await c.wiki.graph();
+    expect(after.nodes.some((n) => n.id === 'topics/tokyo-trip')).toBe(false);
+    expect(after.edges.some((e) => e.to === 'topics/tokyo-trip')).toBe(false);
+  });
+
+  it('starts empty without demo data', async () => {
+    const g = await mk({ demo: false }).wiki.graph();
+    expect(g.nodes).toEqual([]);
+    expect(g.stats.lastSyncAt).toBeNull();
   });
 });
 

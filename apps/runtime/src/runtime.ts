@@ -18,6 +18,10 @@ import { errMessage, type Logger } from './log.js';
 import { McpGateway } from './mcp/server.js';
 import { MemoryBackfill } from './memory/backfill.js';
 import { MemoryService } from './memory/service.js';
+import { listSources } from './wiki/sources.js';
+import { WikiService } from './wiki/service.js';
+import { WikiStore } from './wiki/store.js';
+import { WikiSync } from './wiki/sync.js';
 import { BookmarkEnricher } from './bookmarks/enricher.js';
 import { fetchOgMetadata, type OgMetadata } from './net/og.js';
 import { SessionStore } from './sessions.js';
@@ -55,6 +59,7 @@ export class Runtime {
   private state!: SharedStateManager;
   private engines!: EngineManager;
   private memory!: MemoryService;
+  private wikiSync: WikiSync | null = null;
   private mcp!: McpGateway;
   private http!: LocalHttpServer;
   private broadcaster: RealtimeBroadcaster | null = null;
@@ -176,6 +181,20 @@ export class Runtime {
       },
     });
     this.mcp = new McpGateway(log, RUNTIME_VERSION);
+    // the wiki of 보관소 and remembered conversations: markdown on this PC, read through jobs, the prompt and tools
+    const wikiStore = new WikiStore(join(stateDir, 'wiki'), log);
+    this.wikiSync = new WikiSync({
+      store: wikiStore,
+      engines: this.engines,
+      sources: () =>
+        listSources({ sb: this.sb, userId: this.userId, memory: this.memory, attachmentsDir: resolveAttachmentsDir(this.config), log }),
+      language: () => this.language(),
+      enabled: () => this.memory.deviceMemoryEnabled,
+      isBusy: () => this.processor.busy,
+      log,
+      cwd: join(stateDir, 'assistant'),
+    });
+    const wiki = new WikiService({ store: wikiStore, sync: this.wikiSync, memory: this.memory, log });
     const confirm = new ConfirmBroker();
     const sessions = SessionStore.at(stateDir);
     await sessions.load();
@@ -191,6 +210,7 @@ export class Runtime {
       engines: this.engines,
       mcp: this.mcp,
       memory: this.memory,
+      wiki,
       sessions,
       confirm,
       catalog: this.catalog,
@@ -291,6 +311,8 @@ export class Runtime {
         .run(this.abort.signal)
         .then((r) => log.debug('memory summaries backfill', r))
         .catch((e) => log.warn('memory summaries backfill failed', errMessage(e)));
+      // the wiki reads 보관소 and what was remembered, a source at a time, while no job is running
+      this.wikiSync?.start(this.abort.signal);
       return true;
     } catch (e) {
       this.fatal('boot', errMessage(e), EXIT.FATAL);
@@ -375,6 +397,7 @@ export class Runtime {
     }
     await this.queue?.stop().catch(() => undefined);
     await this.bookmarkEnricher?.stop().catch(() => undefined);
+    await this.wikiSync?.stop().catch(() => undefined);
     await this.http?.close().catch(() => undefined);
     await this.mcp?.close().catch(() => undefined);
     await this.memory?.stop().catch(() => undefined);

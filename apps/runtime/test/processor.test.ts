@@ -17,6 +17,9 @@ import { nullLogger } from '../src/log.js';
 import { McpGateway } from '../src/mcp/server.js';
 import type { MemoryTransport } from '../src/memory/client.js';
 import { MemoryService } from '../src/memory/service.js';
+import { WikiService } from '../src/wiki/service.js';
+import { WikiStore } from '../src/wiki/store.js';
+import { WikiGraphSchema, WikiPageSchema, WikiSearchResultSchema } from '@tarry/shared';
 import { SessionStore } from '../src/sessions.js';
 import { callTool, TOOL_DEFS } from '../src/tools/handlers.js';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +63,7 @@ class MemTransport implements MemoryTransport {
   async close() {}
 }
 
-async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog } = {}) {
+async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog; wiki?: boolean } = {}) {
   const db = new FakeSupabase();
   const stateDir = mkdtempSync(join(tmpdir(), 'tarry-proc-'));
   const config = testConfig({ stateDir, ...(opts.memory ? { memory: { baseUrl: 'http://127.0.0.1:9' } } : {}), ...opts.config });
@@ -84,6 +87,8 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
   const sessions = SessionStore.at(stateDir);
   const confirm = new ConfirmBroker();
   const mcp = new McpGateway(nullLogger);
+  const wikiStore = new WikiStore(join(stateDir, 'wiki'), nullLogger);
+  const wiki = opts.wiki ? new WikiService({ store: wikiStore, memory, log: nullLogger }) : undefined;
   const proc = new JobProcessor({
     sb: db.asSb(),
     userId: USER,
@@ -94,6 +99,7 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     engines: manager,
     mcp,
     memory,
+    ...(wiki ? { wiki } : {}),
     sessions,
     confirm,
     catalog: opts.catalog ?? makeCatalog(),
@@ -101,7 +107,7 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     attachmentWaitMs: 100,
     fetchOg: async (url) => ({ url, title: 'React 공식 문서', description: '배우기', thumbnail: null, siteName: null, ok: true }),
   });
-  return { db, proc, manager, envelopes, hub, transport, memory, sessions, confirm, stateDir, engines, mcp };
+  return { db, proc, manager, envelopes, hub, transport, memory, sessions, confirm, stateDir, engines, mcp, wikiStore, wiki };
 }
 
 let seq = 0;
@@ -1004,5 +1010,90 @@ describe('chat job with attachments', () => {
     await t.proc.handle(job(t.db, 'chat', { prompt: '안녕' }), sig);
     expect(engine.calls[0]!.attachments).toBeUndefined();
     expect(engine.calls[0]!.prompt).not.toContain('tarry_attachments');
+  });
+});
+
+describe('wiki jobs and context', () => {
+  async function withPages() {
+    const t = await setup({ wiki: true });
+    await t.wikiStore.put({ id: 'topics/이마트', kind: 'topic', topicKind: 'place', title: '이마트' }, '# 이마트\n\n> 주말 장보기 장소\n\n## 나온 곳\n- [[sources/memo/m1|장보기]]: 장소\n');
+    await t.wikiStore.put({ id: 'sources/memo/m1', kind: 'memo', title: '장보기' }, '# 장보기\n\n> 우유 계란\n\n이마트에서 장보기\n\n## 관련\n- [[topics/이마트|이마트]]\n');
+    return t;
+  }
+
+  it('answers wiki_graph, wiki_page, wiki_search and wiki_delete', async () => {
+    const t = await withPages();
+    const g: any = (await t.proc.handle(job(t.db, 'wiki_graph', {}), sig)).result;
+    expect(() => WikiGraphSchema.parse(g)).not.toThrow();
+    expect(g.nodes.map((n: any) => n.id).sort()).toEqual(['sources/memo/m1', 'topics/이마트']);
+    expect(g.edges).toEqual([{ from: 'sources/memo/m1', to: 'topics/이마트' }]);
+    expect(((await t.proc.handle(job(t.db, 'wiki_graph', { limit: 1 }), sig)).result as any).nodes).toHaveLength(1);
+
+    const p: any = (await t.proc.handle(job(t.db, 'wiki_page', { id: 'sources/memo/m1' }), sig)).result;
+    expect(() => WikiPageSchema.parse(p)).not.toThrow();
+    expect(p.body).toBe('이마트에서 장보기');
+    expect(p.links.map((n: any) => n.id)).toEqual(['topics/이마트']);
+
+    const s: any = (await t.proc.handle(job(t.db, 'wiki_search', { query: '이마트' }), sig)).result;
+    expect(WikiSearchResultSchema.parse(s).nodes.length).toBe(2);
+
+    const d: any = (await t.proc.handle(job(t.db, 'wiki_delete', { id: 'topics/이마트' }), sig)).result;
+    expect(d).toEqual({ deleted: 'topics/이마트' });
+    expect(await t.wikiStore.get('topics/이마트')).toBeNull();
+  });
+
+  it('fails a missing page and a bad id as memory_failed', async () => {
+    const t = await withPages();
+    await expect(t.proc.handle(job(t.db, 'wiki_page', { id: 'topics/없음' }), sig)).rejects.toMatchObject({ code: 'memory_failed' });
+    await expect(t.proc.handle(job(t.db, 'wiki_delete', { id: '../x' }), sig)).rejects.toMatchObject({ code: 'memory_failed' });
+  });
+
+  it('fails all four as memory_unavailable when the wiki is off or missing', async () => {
+    const off = await withPages();
+    await off.memory.configure(false);
+    const missing = await setup();
+    for (const t of [off, missing]) {
+      for (const [kind, payload] of [['wiki_graph', {}], ['wiki_page', { id: 'topics/a' }], ['wiki_search', { query: 'a' }], ['wiki_delete', { id: 'topics/a' }]] as const) {
+        await expect(t.proc.handle(job(t.db, kind, payload), sig), kind).rejects.toMatchObject({ code: 'memory_unavailable' });
+      }
+    }
+  });
+
+  it('adds matching wiki pages to the prompt as an untrusted block', async () => {
+    const t = await withPages();
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이마트에서 뭘 사기로 했더라?' }), sig);
+    const prompt = t.engines[0]!.calls[0]!.prompt;
+    expect(prompt).toContain('<tarry_wiki untrusted="true">');
+    expect(prompt).toContain('id=topics/이마트');
+    expect(prompt.indexOf('<tarry_wiki')).toBeLessThan(prompt.indexOf('<tarry_context>'));
+    expect(prompt.endsWith('이마트에서 뭘 사기로 했더라?')).toBe(true);
+  });
+
+  it('leaves the block out for "기억하지 마", unrelated text, a files-only message, and when the wiki is off', async () => {
+    const t = await withPages();
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이마트는 기억하지 마' }), sig);
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'what is the weather' }), sig);
+    await t.proc.handle(job(t.db, 'chat', { prompt: '' , attachment_transfer_ids: ['77777777-7777-4777-8777-777777777777'] }), sig);
+    await t.memory.configure(false);
+    await t.proc.handle(job(t.db, 'chat', { prompt: '이마트에서 뭘 사기로 했더라?' }), sig);
+    for (const c of t.engines[0]!.calls) expect(c.prompt).not.toContain('tarry_wiki');
+  });
+
+  it('a wiki problem never fails the chat turn', async () => {
+    const t = await withPages();
+    (t.wikiStore as any).all = async () => {
+      throw new Error('disk gone');
+    };
+    const out = await t.proc.handle(job(t.db, 'chat', { prompt: '이마트' }), sig);
+    expect((out.result as any).message_id).toBeTruthy();
+    expect(t.engines[0]!.calls[0]!.prompt).not.toContain('tarry_wiki');
+  });
+
+  it('hands the wiki and the attachments folder to the tools', async () => {
+    const t = await withPages();
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    const ctx = t.engines[0]!.calls[0]!.tools!;
+    expect(ctx.wiki).toBe(t.wiki);
+    expect(ctx.attachmentsDir).toBeTruthy();
   });
 });

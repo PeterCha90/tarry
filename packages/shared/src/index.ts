@@ -2,6 +2,7 @@ export * from './entities.js';
 export * from './agui.js';
 export * from './realtime.js';
 export * from './jobs.js';
+export * from './wiki.js';
 export * from './encoding.js';
 export * from './signing.js';
 export * from './language.js';

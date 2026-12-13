@@ -453,19 +453,58 @@
 .tevent .small { color: var(--c-text-muted); font-size: 11px; line-height: 14px; }
 .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--tone-danger-solid); z-index: 3; pointer-events: none; }
 
-/* ---- memory ---- */
-/* One centered column for the search box and everything under it; same width as the Todo paper sheet */
-.memory-page { --memory-col: 640px; }
-.memory-page .toolbar > .grow,
-.memory-page .page-scroll > * { width: 100%; max-width: var(--memory-col); margin-left: auto; margin-right: auto; }
-.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.mem { display: flex; align-items: flex-start; gap: 14px; padding: 16px 12px 16px 18px; }
-.mem-icon { flex: none; width: 30px; height: 30px; margin-top: 1px; border-radius: 10px; display: grid; place-items: center; color: var(--c-primary); background: var(--c-surface-sunken); }
-.mem-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.mem-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mem-content { margin: 0; color: var(--c-text-muted); line-height: 1.55; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
-.mem-meta time { margin-left: 2px; }
+/* ---- memory (the wiki graph) ---- */
+.memory-page .toolbar .search { min-width: 220px; max-width: 420px; }
+.wiki-count { white-space: nowrap; }
+.wiki-sync { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--c-primary-subtle); color: var(--c-primary-text); white-space: nowrap; }
+.wiki-body { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 0 32px 24px; }
+.wiki-stage { position: relative; flex: 1; min-width: 0; border: 1px solid var(--c-border); border-radius: var(--r-lg, 16px); background: var(--c-surface-sunken); overflow: hidden; }
+.wg { position: absolute; inset: 0; }
+.wg-svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
+.wg-svg:active { cursor: grabbing; }
+.wg-edge { stroke: var(--c-border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; transition: opacity 0.15s; }
+.wg-edge.is-hot { stroke: var(--c-primary); stroke-width: 1.6; }
+.wg-edge.is-dim { opacity: 0.12; }
+.wg-node { cursor: pointer; outline: none; transition: opacity 0.15s; }
+.wg-node.is-dim { opacity: 0.18; }
+.wg-dot { stroke: var(--c-surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.wg-hit { fill: transparent; stroke: none; }
+.wg-legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 6px 10px; list-style: none; border-radius: 12px; background: var(--c-surface); border: 1px solid var(--c-border); box-shadow: var(--shadow-sm); font-size: 12px; }
+.wg-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.wiki-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.wiki-row-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-ring { fill: none; stroke: var(--c-primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.wg-node:focus-visible .wg-dot, .wg-node:hover .wg-dot { stroke: var(--c-focus-ring); stroke-width: 3; }
+.wg-label { font-size: 11px; font-weight: 600; fill: var(--c-text); paint-order: stroke; stroke: var(--c-surface-sunken); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.wg-controls { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 12px; background: var(--c-surface); border: 1px solid var(--c-border); box-shadow: var(--shadow-sm); }
+.wg-results { position: absolute; top: 12px; left: 12px; width: min(300px, calc(100% - 24px)); max-height: 60%; overflow: auto; padding: 8px; }
+.wg-results ul, .wiki-rows ul, .wiki-items { list-style: none; margin: 0; padding: 0; }
+.wg-results-head { padding: 2px 8px 6px; }
+.wiki-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.wiki-row:hover { background: var(--c-surface-sunken); }
+.wiki-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.wiki-list-scroll { position: absolute; inset: 0; overflow: auto; padding: 16px 20px 24px; }
+.wiki-list { display: flex; flex-direction: column; gap: 20px; max-width: 760px; margin: 0 auto; }
+.wiki-group { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+.wiki-items { display: flex; flex-direction: column; gap: 8px; }
+.wiki-item { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 14px; text-align: left; }
+.wiki-item:hover, .wiki-item[aria-current='true'] { border-color: var(--c-primary); }
+.wiki-item-title { font-weight: 600; overflow-wrap: anywhere; }
+.wiki-item-sum { line-height: 1.5; overflow-wrap: anywhere; }
+.wiki-panel { flex: none; width: 360px; max-width: 45%; display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; overflow: auto; }
+.wiki-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.wiki-panel-head h3 { margin: 0; overflow-wrap: anywhere; }
+.wiki-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wiki-summary { margin: 0; color: var(--c-text-muted); line-height: 1.55; overflow-wrap: anywhere; }
+.wiki-body-md { overflow-wrap: anywhere; }
+.wiki-rows h4 { margin: 0 0 4px; font-size: 13px; color: var(--c-text-muted); }
+.wiki-panel-foot { margin-top: auto; padding-top: 8px; }
+@media (max-width: 860px) {
+  .wiki-body { flex-direction: column; padding: 0 16px 16px; }
+  .wiki-panel { width: auto; max-width: none; max-height: 45%; }
+}
+@media (prefers-reduced-motion: reduce) { .wg-edge, .wg-node { transition: none; } }
 .locked { max-width: 560px; margin: 24px auto; }
 
 /* ---- settings ---- */

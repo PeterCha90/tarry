@@ -34,6 +34,10 @@ import type {
   Todo,
   TodoCategory,
   Conversation,
+  WikiEdge,
+  WikiNode,
+  WikiPage,
+  WikiStats,
 } from '@tarry/shared';
 
 export type Unsubscribe = () => void;
@@ -121,6 +125,8 @@ export interface CoreStatus {
   /** Number of queued jobs waiting for the Core. */
   queueLength: number;
   memoryStatus: MemoryStatus;
+  /** The Core device's `memory_enabled` switch. The wiki needs only this, not the ai-memory process. */
+  memoryEnabled: boolean;
   /** Secret-free skills and MCP summary the PC publishes on the core device row; null when missing or invalid. */
   agentCatalog: AgentCatalog | null;
   lastSeenAt: string | null;
@@ -486,6 +492,30 @@ export interface MemoryPort {
   remove(path: string): Promise<Result>;
 }
 
+// ---- wiki (the 기억 screen's knowledge graph) ------------------------------
+
+export interface WikiState {
+  /** Same meaning as `MemoryState.status`; `unavailable` also covers a Core whose wiki could not start. */
+  status: 'idle' | 'loading' | 'ready' | 'offline' | 'unavailable' | 'error';
+  nodes: WikiNode[];
+  edges: WikiEdge[];
+  /** null until the first graph arrives. */
+  stats: WikiStats | null;
+  error: string | null;
+}
+
+export interface WikiPort {
+  state: Store<WikiState>;
+  /** wiki_graph job; a stale wiki starts catching up on the Core and `stats` says how far it is. */
+  load(): Promise<void>;
+  /** wiki_page job: the page as markdown plus its links and backlinks. */
+  page(id: string): Promise<Result<WikiPage>>;
+  /** wiki_search job. */
+  search(query: string): Promise<Result<WikiNode[]>>;
+  /** wiki_delete job ("잊기"); the node leaves the graph on success. */
+  forget(id: string): Promise<Result>;
+}
+
 // ---- profile, subscription -------------------------------------------------
 
 export interface ProfileState {
@@ -547,6 +577,7 @@ export interface TarryPorts {
   notepad: NotepadPort;
   calendar: CalendarPort;
   memory: MemoryPort;
+  wiki: WikiPort;
   profile: ProfilePort;
   subscription: SubscriptionPort;
   support: SupportPort;
