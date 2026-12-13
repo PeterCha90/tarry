@@ -246,3 +246,12 @@ describe('the version row in Settings', () => {
     expect(openURL).toHaveBeenCalledWith('itms-apps://apps.apple.com/app/id6700000001');
   });
 });
+
+describe('the privacy policy row in Settings', () => {
+  it('opens the policy on the homepage in the app language', async () => {
+    const { openBrowserAsync } = jest.requireMock('expo-web-browser') as { openBrowserAsync: jest.Mock };
+    await renderScreen(<SettingsTab />);
+    await act(async () => fireEvent.press(screen.getByTestId('open-privacy')));
+    expect(openBrowserAsync).toHaveBeenCalledWith('https://tarry.here/privacy', expect.any(Object));
+  });
+});
