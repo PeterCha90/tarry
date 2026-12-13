@@ -14,7 +14,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleLocalizations": ["ko", "en"]
       },
-      "buildNumber": "3",
+      "buildNumber": "5",
       "privacyManifests": {
         "NSPrivacyTracking": false,
         "NSPrivacyAccessedAPITypes": [

@@ -120,6 +120,12 @@ export function useMemory() {
   return { ...state, load: memory.load, remove: memory.remove };
 }
 
+export function useWiki() {
+  const { wiki } = usePorts();
+  const state = useStore(wiki.state);
+  return { ...state, load: wiki.load, page: wiki.page, search: wiki.search, forget: wiki.forget };
+}
+
 export function useProfile() {
   const { profile } = usePorts();
   const state = useStore(profile.state);

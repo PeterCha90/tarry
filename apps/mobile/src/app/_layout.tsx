@@ -6,7 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Platform, StyleSheet } from 'react-native';
+import { LogBox, Platform, StyleSheet } from 'react-native';
 import { TarryDataProvider, useAuth } from '@/data/hooks';
 import { bootstrapCalendarView } from '@/features/calendar/viewPref';
 import { bootstrapListPrefs } from '@/features/listPrefs';
@@ -31,6 +31,8 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 void bootstrapLanguage();
 configureNotifications();
 clearStaleLaunchSnapshot();
+// Dev only (screenshots): with EXPO_PUBLIC_DEV_ROUTE set, keep dev warnings off the captured screens
+if (DEV_ROUTE) LogBox.ignoreAllLogs(true);
 
 function RootNavigator() {
   const t = useTheme();

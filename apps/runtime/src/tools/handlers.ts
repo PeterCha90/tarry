@@ -8,6 +8,7 @@ import { defineTool, fail, ok, type ToolContext, type ToolDef } from './types.js
 import { rt } from '../i18n.js';
 import { catalogTools } from './catalogTools.js';
 import { askApproval } from './approval.js';
+import { archiveTools } from './archive.js';
 
 // ---- shared arg helpers ---------------------------------------------------
 
@@ -419,6 +420,7 @@ export const TOOL_DEFS: ReadonlyArray<ToolDef<z.ZodType>> = [
   listBookmarks,
   confirmAction,
   ...catalogTools,
+  ...archiveTools,
 ] as unknown as ReadonlyArray<ToolDef<z.ZodType>>;
 
 export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);

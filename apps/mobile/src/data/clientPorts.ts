@@ -14,6 +14,7 @@ import {
   type ToolCallView,
 } from '@tarry/client';
 import { catalogFromDevice } from './agentCatalog';
+import { trimGraph } from '@/features/wiki/graphMath';
 import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
 import type { SurfaceStore } from '@tarry/a2ui';
 import {
@@ -69,6 +70,7 @@ import {
   type TarryPorts,
   type TodosState,
   type ToolCallSummary,
+  type WikiState,
 } from './ports';
 import { derive, fromExternal, queryStore, type Snap } from './queryStore';
 import { createStore, type MutableStore } from './store';
@@ -99,7 +101,15 @@ const isoNow = () => new Date().toISOString();
 
 const GOOGLE_REDIRECT_PATH = 'google-callback';
 
-const KNOWN_TOOLS = ['render_ui', 'create_todo', 'update_todo', 'create_event', 'update_event', 'save_bookmark', 'list_todos', 'list_events', 'list_bookmarks', 'memory_search', 'memory_list', 'memory_delete', 'memory_add'] as const;
+/** The phone draws at most this many pages: a bigger picture would not fit in one bitmap. */
+const WIKI_PHONE_NODES = 200;
+
+function trimWikiGraph<G extends { nodes: { id: string }[]; edges: { from: string; to: string }[] }>(g: G, max: number): G {
+  const t = trimGraph(g.nodes, g.edges, max);
+  return t.nodes === g.nodes ? g : { ...g, ...t };
+}
+
+const KNOWN_TOOLS = ['render_ui', 'create_todo', 'update_todo', 'create_event', 'update_event', 'save_bookmark', 'list_todos', 'list_events', 'list_bookmarks', 'memory_search', 'memory_list', 'memory_delete', 'memory_add', 'search_archive', 'read_archive_item', 'search_wiki', 'read_wiki_page'] as const;
 function isKnownTool(name: string): name is (typeof KNOWN_TOOLS)[number] {
   return (KNOWN_TOOLS as readonly string[]).includes(name);
 }
@@ -324,6 +334,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       availableEngines: shared.availableEngines,
       queueLength: Math.max(shared.queueLength, queued),
       memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
+      memoryEnabled: core.core?.memory_enabled ?? false,
       agentCatalog: catalogFromDevice(core.core),
       lastSeenAt: core.lastSeenAt,
     };
@@ -523,6 +534,25 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     kind: p.kind,
     updatedAt: p.updatedAt ?? null,
   });
+
+  // ---- wiki ----------------------------------------------------------------------------------------------------------
+
+  const wikiEmpty = (status: WikiState['status'], error: string | null = null): WikiState => ({ status, nodes: [], edges: [], stats: null, error });
+  const wikiStore = createStore<WikiState>(wikiEmpty('idle'));
+  let wikiRequest = 0;
+  accountResets.push(() => {
+    wikiRequest += 1;
+    wikiStore.set(wikiEmpty('idle'));
+  });
+  /** Job failures that are a state, not an error: `core_offline` (not reachable) and `memory_unavailable` (wiki cannot run). */
+  const wikiFailure = (e: unknown): WikiState['status'] | null => {
+    if (!(e instanceof TarryError)) return null;
+    if (e.code === 'core_offline') return 'offline';
+    // the Core fails the job with `memory_unavailable` (message `memory_<state>`) when ai-memory is off or not installed
+    // (`memory_unavailable`, or `memory_off` for the wiki's own switch)
+    if (e.code === 'job_failed' && /memory_(unavailable|off)/.test(e.message)) return 'unavailable';
+    return null;
+  };
 
   // ---- profile ---------------------------------------------------------------------------------------------------------
 
@@ -1233,6 +1263,46 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.memory.delete(path);
           memoryStore.update((s) => ({ ...s, items: s.items.filter((i) => i.path !== path) }));
+        }),
+    },
+
+    wiki: {
+      state: wikiStore,
+      async load() {
+        const core = coreState.getSnapshot();
+        const request = ++wikiRequest;
+        const set = (next: WikiState) => {
+          if (request === wikiRequest) wikiStore.set(next);
+        };
+        const prev = wikiStore.getSnapshot();
+        if (!core.hasCore || !core.online) return set({ ...prev, status: 'offline', error: null });
+        // the wiki does not need ai-memory: only the device's own switch gates it (the Core answers `memory_off` too)
+        if (!core.memoryEnabled) return set(wikiEmpty('unavailable'));
+        set({ ...prev, status: 'loading', error: null });
+        try {
+          const g = trimWikiGraph(await client.wiki.graph({ limit: WIKI_PHONE_NODES }), WIKI_PHONE_NODES);
+          set({ status: 'ready', nodes: g.nodes, edges: g.edges, stats: g.stats, error: null });
+        } catch (e) {
+          const status = wikiFailure(e);
+          if (status === 'offline') return set({ ...prev, status, error: null });
+          if (status) return set(wikiEmpty(status));
+          set({ ...prev, status: 'error', error: describeError(e) });
+        }
+      },
+      page: (id) => attempt(() => client.wiki.page(id)),
+      search: (query) => attempt(() => client.wiki.search(query)),
+      forget: (id) =>
+        attempt(async () => {
+          await client.wiki.forget(id);
+          wikiStore.update((s) => {
+            const gone = s.nodes.find((n) => n.id === id);
+            return {
+              ...s,
+              nodes: s.nodes.filter((n) => n.id !== id),
+              edges: s.edges.filter((e) => e.from !== id && e.to !== id),
+              stats: s.stats && gone ? (gone.kind === 'topic' ? { ...s.stats, topics: Math.max(0, s.stats.topics - 1) } : { ...s.stats, sources: Math.max(0, s.stats.sources - 1) }) : s.stats,
+            };
+          });
         }),
     },
 

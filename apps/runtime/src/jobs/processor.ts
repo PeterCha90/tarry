@@ -6,7 +6,7 @@ import type { RuntimeConfig } from '../config.js';
 import { resolveAttachmentsDir, resolveStateDir } from '../config.js';
 import { attachmentsBlock, resolveAttachments } from '../attachments.js';
 import { EventHub, RunEmitter } from '../agui/hub.js';
-import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, replyBlock, turnContextBlock } from '../engines/prompt.js';
+import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, replyBlock, turnContextBlock, wikiBlock } from '../engines/prompt.js';
 import { EngineManager } from '../engines/manager.js';
 import { EngineError, type HistoryMessage } from '../engines/types.js';
 import { categorizePrompt, handleLinkDrop, sanitizeForPrompt, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
@@ -17,6 +17,7 @@ import { isNoMemoryRequest, MemoryService, type MemoryScope } from '../memory/se
 import { summarizeWith } from '../memory/summary.js';
 import { extractUrls, isLinkDrop, type OgMetadata } from '../net/og.js';
 import { SessionStore } from '../sessions.js';
+import type { WikiService } from '../wiki/service.js';
 import type { Sb } from '../supabase.js';
 import { systemTimezone } from '../time.js';
 import { TOOL_DEFS } from '../tools/handlers.js';
@@ -40,6 +41,8 @@ export interface ProcessorDeps {
   engines: EngineManager;
   mcp: McpGateway;
   memory: MemoryService;
+  /** The wiki (기억 screen jobs, per-turn context, tools). Missing: the wiki jobs fail as unavailable. */
+  wiki?: WikiService;
   sessions: SessionStore;
   confirm: ConfirmBroker;
   catalog: Catalog;
@@ -125,6 +128,25 @@ export class JobProcessor {
           await this.d.memory.deletePage(p.page_path);
           return { deleted: p.page_path };
         });
+      case 'wiki_graph':
+        return this.wikiJob(async (w) => (await w.graph((v.payload as JobPayloadMap['wiki_graph']).limit)) as unknown as Json);
+      case 'wiki_page':
+        return this.wikiJob(async (w) => {
+          const page = await w.page((v.payload as JobPayloadMap['wiki_page']).id);
+          if (!page) throw new Error('page_not_found');
+          return page as unknown as Json;
+        });
+      case 'wiki_search':
+        return this.wikiJob(async (w) => {
+          const p = v.payload as JobPayloadMap['wiki_search'];
+          return { nodes: await w.search(p.query, p.limit ?? 20) } as unknown as Json;
+        });
+      case 'wiki_delete':
+        return this.wikiJob(async (w) => {
+          const p = v.payload as JobPayloadMap['wiki_delete'];
+          await w.forget(p.id);
+          return { deleted: p.id };
+        });
       case 'handoff':
         await this.assertNotNotes(v.job.conversation_id);
         return this.handoffJob(v);
@@ -150,6 +172,16 @@ export class JobProcessor {
     if (!this.d.memory.ready) throw new JobFailure(`memory_${this.d.memory.current}`, 'memory_unavailable');
     try {
       return { result: await fn() };
+    } catch (e) {
+      throw new JobFailure(errMessage(e), 'memory_failed');
+    }
+  }
+
+  private async wikiJob(fn: (w: WikiService) => Promise<Json>): Promise<JobHandlerResult> {
+    const w = this.d.wiki;
+    if (!w?.enabled) throw new JobFailure('memory_off', 'memory_unavailable');
+    try {
+      return { result: await fn(w) };
     } catch (e) {
       throw new JobFailure(errMessage(e), 'memory_failed');
     }
@@ -399,6 +431,8 @@ export class JobProcessor {
       fetchOg: this.d.fetchOg,
       confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
       lang,
+      attachmentsDir: resolveAttachmentsDir(config),
+      ...(this.d.wiki ? { wiki: this.d.wiki } : {}),
     };
     const mcpHandle = !linkDrop && engine && engine !== 'ollama' ? this.d.mcp.register(toolCtx) : null;
 
@@ -544,6 +578,9 @@ export class JobProcessor {
     // MEM-3: relevant memories, labelled as untrusted. A message that is only files has no text to search with.
     const hits = useMemory && a.userText.trim() !== '' ? await this.d.memory.query(a.userText, scope) : [];
     const memory = memoryBlock(hits.map((h) => ({ path: h.path, text: h.text, trust: h.trust })), a.lang);
+    // the wiki (보관소 and what was remembered): not for "don't remember" requests, files-only messages or when it is off
+    const wikiItems = this.d.wiki?.enabled && !noMemory && a.userText.trim() !== '' ? await this.d.wiki.context(a.userText) : [];
+    const wiki = wikiBlock(wikiItems, a.lang);
 
     const history = convId ? await this.loadHistory(convId, job) : [];
 
@@ -587,7 +624,7 @@ export class JobProcessor {
     // like files, the quoted bubble rides with the prompt only: history and memory keep what the user typed
     const target = await this.loadReplyTarget(a.p.reply_to_message_id, job);
     const reply = target ? replyBlock(target.text, a.lang, target.by) : '';
-    const prompt = composePrompt({ handoff, memory, context, attachments, reply, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
+    const prompt = composePrompt({ handoff, memory, wiki, context, attachments, reply, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
 
     const res = await this.d.engines.run(
       a.engine,
@@ -617,6 +654,8 @@ export class JobProcessor {
   ): Promise<void> {
     const fallbackTitle = m.userText.trim().split('\n')[0]!.slice(0, 80);
     const wrote = await this.d.memory.writePage(scope, { path: m.path, kind: 'conversation', title: fallbackTitle, abstract: m.userText.slice(0, 120), body: m.rest });
+    // a remembered exchange is a new source for the wiki
+    if (wrote && this.d.wiki?.enabled) this.d.wiki.requestSync();
     if (!wrote || !this.d.engines.isAvailable(m.engine)) return;
     try {
       const text = `${rt(m.lang, 'memoryUser')}: ${sanitizeForPrompt(m.userText, 600)}\n${rt(m.lang, 'memoryAssistant')}: ${sanitizeForPrompt(m.answer, 1200)}`;

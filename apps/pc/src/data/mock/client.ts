@@ -28,6 +28,7 @@ import {
 } from '@tarry/shared';
 import { NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { solidPng } from './png';
+import { createMockWiki } from './wiki';
 import { cleanMemo } from '../../screens/todo/todoLogic';
 import type {
   AuthState,
@@ -39,7 +40,6 @@ import type {
   SearchHit,
   CoreStatus,
   DevicesState,
-  MemoryItem,
   ProfileState,
   RemindersState,
   SettingsState,
@@ -58,7 +58,6 @@ import {
   seedDevices,
   seedCalendars,
   seedEvents,
-  seedMemories,
   seedNotepadNotes,
   seedStorageFiles,
   seedStorageFolders,
@@ -103,6 +102,8 @@ export interface MockOptions {
   /** Code accepted for email OTP / re-auth (default 123456). */
   otpCode?: string;
   password?: string;
+  /** Sources the mock Core still has to read for the wiki (shows the "organizing" indicator). */
+  wikiPending?: number;
 }
 
 const iso = (d: Date) => d.toISOString();
@@ -146,6 +147,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     availableEngines: coreMode === 'none' ? [] : ['claude-code', 'codex'],
     queueLength: 0,
     memoryStatus: coreMode === 'none' ? 'off' : 'ready',
+    memoryEnabled: coreMode !== 'none',
     coreDeviceName: coreMode === 'none' ? null : coreMode === 'elsewhere' ? tr('mock.officePc') : tr('mock.thisPc'),
     lastSeenAt: coreMode === 'none' ? null : ts(),
     agentCatalog: coreMode === 'none' ? null : SAMPLE_AGENT_CATALOG,
@@ -396,13 +398,13 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   });
   const publishCalendar = () => calendarStore.update((s) => ({ ...s, events: visibleEvents(), calendars: s.googleConnected ? visibleCalendars() : [] }));
 
-  // ---- memory -------------------------------------------------------------------------
-  let memories: MemoryItem[] = demo ? seedMemories(now()) : [];
+  // ---- wiki (기억) ----------------------------------------------------------------------
   const requireCore = () => {
     const c = coreStore.getSnapshot();
     if (!c.coreOnline) throw new Error(tr('mock.pcOffline'));
-    if (c.memoryStatus !== 'ready') throw new Error(tr('mock.memoryOff'));
+    if (!c.memoryEnabled) throw new Error(tr('mock.memoryOff'));
   };
+  const wikiPort = createMockWiki({ demo, now, wait, requireCore, pending: opts.wikiPending });
 
   // ---- subscription / settings --------------------------------------------------------
   const subscriptionStore = createStore<Subscription | null>({
@@ -788,7 +790,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           memory_enabled: true, memory_status: 'ready', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
         };
         deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [me, ...s.devices.filter((d) => d.id !== THIS_DEVICE_ID)] }));
-        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, thisDeviceLinked: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off' }));
+        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, thisDeviceLinked: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off', memoryEnabled: false }));
       },
       async linkThisDevice({ code, name }) {
         await wait();
@@ -809,7 +811,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         coreStore.update((c) => ({ ...c, engine }));
       },
       async setMemoryEnabled(enabled) {
-        coreStore.update((c) => ({ ...c, memoryStatus: enabled ? 'ready' : 'off' }));
+        coreStore.update((c) => ({ ...c, memoryStatus: enabled ? 'ready' : 'off', memoryEnabled: enabled }));
       },
       async createPairingCode() {
         await wait();
@@ -1009,24 +1011,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     storage: storageApi,
     notepad: notepadApi,
     calendar: calendarApi,
-    memory: {
-      async list() {
-        await wait();
-        requireCore();
-        return [...memories].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
-      },
-      async search(q) {
-        await wait();
-        requireCore();
-        const needle = q.trim().toLowerCase();
-        return memories.filter((m) => !needle || `${m.title} ${m.content} ${m.project}`.toLowerCase().includes(needle));
-      },
-      async remove(id) {
-        await wait();
-        requireCore();
-        memories = memories.filter((m) => m.id !== id);
-      },
-    },
+    wiki: wikiPort,
     subscription: subscriptionStore,
     language: {
       async get() {

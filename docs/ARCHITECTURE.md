@@ -29,7 +29,7 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
     `surface_ids text[]`.
   - `conversations`: id, user_id, title, created_at (CHAT-8 deletes per conversation).
   - `agent_jobs`: `conversation_id`, `requested_by_device_id`, `signature text`,
-    `kind text` (chat/memory_list/memory_search/memory_delete/handoff), `payload jsonb`,
+    `kind text` (chat/memory_list/memory_search/memory_delete/handoff/wiki_graph/wiki_page/wiki_search/wiki_delete), `payload jsonb`,
     `result jsonb`, `error text`, `started_at`, `finished_at`.
   - `pairing_codes`: code (6 digits), user_id, core_device_id, expires_at (5 min), used_at.
 - Realtime: private broadcast channel `user:{user_id}` (RLS on `realtime.messages`
@@ -81,8 +81,9 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
 - Codex: spawn `codex exec --json` with `OPENAI_API_KEY` from keychain.
 - Ollama: HTTP `http://127.0.0.1:11434/api/chat` with tools (function calling).
 - Each adapter maps its stream to AG-UI events. Tools exposed to engines through
-  a local MCP server (`render_ui`, `create_todo`, `create_event`, `save_bookmark`,
-  `list_*`, `memory_*`); Ollama gets the same tools as function definitions.
+  a local MCP server (`render_ui`, `create_todo`, `create_event`, `save_bookmark`, `list_*`, `confirm_action`,
+  `search_archive`, `read_archive_item`, `search_wiki`, `read_wiki_page`, plus catalog tools); Ollama gets the same
+  tools as function definitions. There is no `memory_*` tool: memory reaches the engine as a per-turn block.
 - Engine detection: look up binaries on PATH and `ollama` HTTP ping.
 - ai-memory: sidecar binary, `127.0.0.1` only, bearer token; runtime calls its MCP HTTP
   endpoint `/mcp`. Missing binary => memory features report `unavailable`, app still works.
@@ -92,6 +93,14 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
   start of the body, so the `¶`-terminated quote is how the description is read back. `MemoryBackfill` does the same
   once for older pages (newest first, only while no job runs; ledger `memory-summaries.json` in the state dir).
   Details: `docs/notes/memory-summaries-report.md`.
+- Wiki (the 기억 screen, `apps/runtime/src/wiki/`): Karpathy-style LLM wiki on the Core PC under
+  `<stateDir>/wiki/` (`index.md`, `log.md`, `SCHEMA.md`, `manifest.json`, `sources/<kind>/<key>.md`,
+  `topics/<slug>.md`). Raw sources are 보관소 (notes-conversation messages, `notepad_notes`, `storage_files`) and
+  ai-memory conversation pages; `WikiSync` reads new or changed ones with the user's engine (`oneShot`, one JSON
+  answer: title, summary, topics) while no job runs, at most 25 per pass, and writes source pages linked to topic
+  pages. Links are the knowledge graph's edges. Each chat turn gets the best matching pages as
+  `<tarry_wiki untrusted="true">`. Follows `devices.memory_enabled`. Design:
+  `docs/superpowers/specs/2026-12-12-wiki-knowledge-graph-design.md`.
 
 ## A2UI
 

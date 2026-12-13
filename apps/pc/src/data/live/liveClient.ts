@@ -25,7 +25,7 @@ import {
   type SharedState,
   type Subscription,
 } from '@tarry/shared';
-import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type MemoryPage, type NotepadNoteHead, type OAuthProvider } from '@tarry/client';
+import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type NotepadNoteHead, type OAuthProvider } from '@tarry/client';
 import { parseAgentCatalog } from './agentCatalog';
 import { OAuthTimeoutError, createProviderSignIn } from './oauthCallback';
 import { currentLanguage, defaultAgentName, t as tr } from '../../i18n';
@@ -41,7 +41,6 @@ import type {
   CoreStatus,
   SearchHit,
   DevicesState,
-  MemoryItem,
   NotepadNoteState,
   NotepadState,
   ProfileState,
@@ -136,6 +135,10 @@ const TOOL_LABEL_KEY = {
   confirm_action: 'tool.confirmAction',
   memory_search: 'tool.memorySearch',
   memory_list: 'tool.memoryList',
+  search_archive: 'tool.searchArchive',
+  read_archive_item: 'tool.readArchiveItem',
+  search_wiki: 'tool.searchWiki',
+  read_wiki_page: 'tool.readWikiPage',
 } as const;
 
 export function toolSummary(name: string, detail?: string): string {
@@ -357,6 +360,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       engine,
       availableEngines: available,
       queueLength: shared.queueLength,
+      memoryEnabled: !!core?.memory_enabled,
       memoryStatus: memoryStatusOf(core, live.shared, status.online || localReady),
       loading: d.loading,
       coreDeviceName: core?.name ?? null,
@@ -983,18 +987,12 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return { user_id: uid, plan: 'monthly', status: 'active', store: null, expires_at: null, created_at: t, updated_at: t } as Subscription;
   });
 
-  // ---- memory -------------------------------------------------------------------------
-  const memory: TarryClient['memory'] = {
-    async list() {
-      const res = await sdk.memory.list({ limit: 100 });
-      return res.pages.map(pageToItem);
-    },
-    async search(query) {
-      return (await sdk.memory.search(query, { limit: 50 })).map(pageToItem);
-    },
-    async remove(id) {
-      await sdk.memory.delete(id);
-    },
+  // ---- wiki (기억) ----------------------------------------------------------------------
+  const wiki: TarryClient['wiki'] = {
+    graph: () => sdk.wiki.graph(),
+    page: (id) => sdk.wiki.page(id),
+    search: (query) => sdk.wiki.search(query, { limit: 50 }),
+    forget: (id) => sdk.wiki.forget(id),
   };
 
   // ---- settings -----------------------------------------------------------------------
@@ -1223,7 +1221,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     storage: storageApi,
     notepad: notepadApi,
     calendar,
-    memory,
+    wiki,
     subscription,
     settings: settingsPort,
     catalog: catalogPort,
@@ -1281,19 +1279,6 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   };
 
   return { client, sdk, queryClient: qc, runtime: runtimeControllerWithIntent, native, settings, dispose: client.dispose };
-}
-
-function pageToItem(p: MemoryPage): MemoryItem {
-  return {
-    id: p.pagePath,
-    // the client already turned run-id titles into the first sentence; a page with no text at all keeps its file name
-    title: p.title ?? (p.pagePath.split('/').pop() ?? p.pagePath).replace(/\.md$/i, ''),
-    content: p.excerpt ?? '',
-    project: p.project ?? '',
-    kind: p.kind,
-    trust: p.trust ?? null,
-    updatedAt: p.updatedAt ?? null,
-  };
 }
 
 export type { RuntimeView };

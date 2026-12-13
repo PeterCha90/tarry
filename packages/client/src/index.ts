@@ -16,6 +16,7 @@ export * from './calendar.js';
 export * from './reminders.js';
 export * from './profile.js';
 export * from './memory.js';
+export * from './wiki.js';
 export * from './subscription.js';
 export * from './files.js';
 export * from './realtime.js';

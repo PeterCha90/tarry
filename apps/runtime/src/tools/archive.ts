@@ -1,0 +1,204 @@
+// Tools over the user's 보관소 (메모, 기록, 저장소) and the wiki built from it. Read only; everything is filtered by user_id.
+import { z } from 'zod';
+import { attachmentKind } from '../attachments.js';
+import { attachmentNames, findLocalCopy, isTextLike, readTextHead } from '../wiki/sources.js';
+import { defineTool, fail, ok, type ToolContext } from './types.js';
+
+/** Most of one item returned to the model (a journal entry can be 200k characters). */
+export const ARCHIVE_TEXT_CHARS = 20_000;
+const SNIPPET_CHARS = 200;
+const MAX_TOKENS = 5;
+
+const kindArg = z.enum(['memo', 'journal', 'file']);
+type ArchiveKind = z.infer<typeof kindArg>;
+
+const json = (v: unknown) => JSON.stringify(v);
+const en = (ctx: ToolContext) => ctx.lang === 'en';
+
+function cap(text: string): { text: string; truncated: boolean; total_chars: number } {
+  return text.length > ARCHIVE_TEXT_CHARS
+    ? { text: text.slice(0, ARCHIVE_TEXT_CHARS), truncated: true, total_chars: text.length }
+    : { text, truncated: false, total_chars: text.length };
+}
+
+const oneLine = (s: string, max: number): string => {
+  const t = s.replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
+
+/** The start of the text, or the stretch around the first matching word. */
+function snippet(text: string, tokens: string[]): string {
+  const lower = text.toLowerCase();
+  const at = tokens.map((t) => lower.indexOf(t.toLowerCase())).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
+  const from = Math.max(0, at - 40);
+  return `${from > 0 ? '…' : ''}${oneLine(text.slice(from, from + SNIPPET_CHARS + 40), SNIPPET_CHARS)}`;
+}
+
+const firstLine = (text: string): string => oneLine(text.split('\n').find((l) => l.trim()) ?? '', 60);
+
+/** `%`, `_` and `\` are LIKE wildcards: a word is searched as the text it is. */
+const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+function queryTokens(q: string | undefined): string[] {
+  return [...new Set((q ?? '').split(/\s+/).map((t) => t.trim()).filter(Boolean))].slice(0, MAX_TOKENS);
+}
+
+async function notesConversationId(ctx: ToolContext): Promise<string | null> {
+  const { data } = await ctx.sb.from('conversations').select('id').eq('user_id', ctx.userId).eq('kind', 'notes').maybeSingle();
+  return (data?.id as string | undefined) ?? null;
+}
+
+interface Item {
+  id: string;
+  kind: ArchiveKind;
+  title: string;
+  snippet: string;
+  date: string;
+}
+
+type Q = {
+  ilike(col: string, pattern: string): Q;
+  [k: string]: any;
+};
+
+/** AND of all words; with no match for the whole question, the longest word alone (Korean words carry particles). */
+async function withWords<T>(run: (words: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, words: string[]): Promise<T[]> {
+  const first = await run(words);
+  if (first.error) throw new Error(first.error.message);
+  if ((first.data ?? []).length > 0 || words.length < 2) return first.data ?? [];
+  const longest = [...words].sort((a, b) => b.length - a.length)[0]!;
+  const second = await run([longest]);
+  if (second.error) throw new Error(second.error.message);
+  return second.data ?? [];
+}
+
+async function searchMemos(ctx: ToolContext, words: string[], limit: number): Promise<Item[]> {
+  const convId = await notesConversationId(ctx);
+  if (!convId) return [];
+  const rows = await withWords<Record<string, any>>((w) => {
+    let q: Q = ctx.sb.from('messages').select('id,content,created_at,attachment_transfer_ids').eq('user_id', ctx.userId).eq('conversation_id', convId).eq('role', 'user') as never;
+    for (const t of w) q = q.ilike('content', `%${likeEscape(t)}%`);
+    return q.order('created_at', { ascending: false }).limit(limit) as never;
+  }, words);
+  return rows.map((r) => ({ id: r.id, kind: 'memo', title: firstLine(r.content ?? '') || (en(ctx) ? '(files only)' : '(파일만)'), snippet: snippet(r.content ?? '', words), date: String(r.created_at ?? '') }));
+}
+
+async function searchJournal(ctx: ToolContext, words: string[], limit: number): Promise<Item[]> {
+  const rows = await withWords<Record<string, any>>((w) => {
+    let q: Q = ctx.sb.from('notepad_notes').select('id,content,updated_at').eq('user_id', ctx.userId) as never;
+    for (const t of w) q = q.ilike('content', `%${likeEscape(t)}%`);
+    return q.order('updated_at', { ascending: false }).limit(limit) as never;
+  }, words);
+  return rows.map((r) => ({ id: r.id, kind: 'journal', title: firstLine(r.content ?? ''), snippet: snippet(r.content ?? '', words), date: String(r.updated_at ?? '') }));
+}
+
+async function searchFiles(ctx: ToolContext, words: string[], limit: number): Promise<Item[]> {
+  const rows = await withWords<Record<string, any>>((w) => {
+    let q: Q = ctx.sb.from('storage_files').select('id,file_name,mime_type,size,folder_id,updated_at').eq('user_id', ctx.userId) as never;
+    for (const t of w) q = q.ilike('file_name', `%${likeEscape(t)}%`);
+    return q.order('updated_at', { ascending: false }).limit(limit) as never;
+  }, words);
+  const folderIds = [...new Set(rows.map((r) => r.folder_id).filter((x): x is string => typeof x === 'string'))];
+  const names = new Map<string, string>();
+  if (folderIds.length) {
+    const { data } = await ctx.sb.from('storage_folders').select('id,name').eq('user_id', ctx.userId).in('id', folderIds);
+    for (const f of data ?? []) names.set(f.id, f.name);
+  }
+  return rows.map((r) => ({
+    id: r.id,
+    kind: 'file',
+    title: String(r.file_name),
+    snippet: [names.get(r.folder_id) ? `${names.get(r.folder_id)}/` : '', r.mime_type ?? attachmentKind(String(r.file_name)), `${r.size ?? 0} bytes`].filter(Boolean).join(' · '),
+    date: String(r.updated_at ?? ''),
+  }));
+}
+
+const searchArchive = defineTool({
+  name: 'search_archive',
+  description:
+    '사용자의 보관소(메모, 기록(일지), 저장소의 파일)에서 찾는다. query가 없으면 최근 항목을 새것부터 돌려준다. 각 항목은 id, kind(memo/journal/file), title, snippet, date. 전체 내용은 read_archive_item으로 읽는다.',
+  schema: z.object({
+    query: z.string().trim().min(1).max(200).optional().describe('찾을 말 (공백으로 나눈 단어가 모두 들어간 항목, 파일은 이름)'),
+    kind: kindArg.optional().describe('memo=메모, journal=기록, file=저장소 파일. 없으면 전부'),
+    limit: z.number().int().min(1).max(50).default(20),
+  }),
+  async handler(ctx, a) {
+    const words = queryTokens(a.query);
+    const kinds: ArchiveKind[] = a.kind ? [a.kind] : ['memo', 'journal', 'file'];
+    const lists = await Promise.all(
+      kinds.map((k) => (k === 'memo' ? searchMemos(ctx, words, a.limit) : k === 'journal' ? searchJournal(ctx, words, a.limit) : searchFiles(ctx, words, a.limit))),
+    );
+    const items = lists.flat().sort((x, y) => y.date.localeCompare(x.date)).slice(0, a.limit);
+    return ok(json({ items, count: items.length }));
+  },
+});
+
+const readArchiveItem = defineTool({
+  name: 'read_archive_item',
+  description: '보관소 항목 하나를 통째로 읽는다 (search_archive가 준 kind와 id). 메모와 기록은 전체 글, 파일은 정보와 (읽을 수 있으면) 텍스트. 아주 긴 글은 앞부분만 오고 truncated가 true다.',
+  schema: z.object({ kind: kindArg, id: z.string().trim().min(1).max(64) }),
+  async handler(ctx, a) {
+    const notFound = fail(en(ctx) ? 'No such item in the archive.' : '보관소에 그런 항목이 없어요.');
+    if (a.kind === 'memo') {
+      const convId = await notesConversationId(ctx);
+      if (!convId) return notFound;
+      const { data } = await ctx.sb
+        .from('messages')
+        .select('id,content,created_at,edited_at,attachment_transfer_ids')
+        .eq('id', a.id)
+        .eq('user_id', ctx.userId)
+        .eq('conversation_id', convId)
+        .maybeSingle();
+      if (!data) return notFound;
+      const attachments = ctx.attachmentsDir ? await attachmentNames({ sb: ctx.sb, userId: ctx.userId, attachmentsDir: ctx.attachmentsDir }, data.attachment_transfer_ids ?? []) : [];
+      return ok(json({ id: data.id, kind: 'memo', date: data.created_at, ...(data.edited_at ? { edited_at: data.edited_at } : {}), ...cap(String(data.content ?? '')), attachments }));
+    }
+    if (a.kind === 'journal') {
+      const { data } = await ctx.sb.from('notepad_notes').select('id,content,created_at,updated_at').eq('id', a.id).eq('user_id', ctx.userId).maybeSingle();
+      if (!data) return notFound;
+      return ok(json({ id: data.id, kind: 'journal', created_at: data.created_at, date: data.updated_at, ...cap(String(data.content ?? '')) }));
+    }
+    const { data } = await ctx.sb.from('storage_files').select('id,folder_id,transfer_id,file_name,mime_type,size,created_at,updated_at').eq('id', a.id).eq('user_id', ctx.userId).maybeSingle();
+    if (!data) return notFound;
+    let folder: string | null = null;
+    if (data.folder_id) {
+      const f = await ctx.sb.from('storage_folders').select('name').eq('id', data.folder_id).eq('user_id', ctx.userId).maybeSingle();
+      folder = (f.data?.name as string | undefined) ?? null;
+    }
+    const base = { id: data.id, kind: 'file', name: data.file_name, mime_type: data.mime_type, size: data.size, folder, date: data.updated_at };
+    let content: string | null = null;
+    if (ctx.attachmentsDir && isTextLike(String(data.file_name), data.mime_type)) {
+      const local = await findLocalCopy({ attachmentsDir: ctx.attachmentsDir, ...(ctx.downloadsDir ? { downloadsDir: ctx.downloadsDir } : {}) }, data.transfer_id, String(data.file_name));
+      if (local) content = await readTextHead(local.path);
+    }
+    return ok(json(content === null ? { ...base, text_available: false } : { ...base, text_available: true, ...cap(content) }));
+  },
+});
+
+const wikiOff = (ctx: ToolContext) => fail(en(ctx) ? 'The wiki is turned off (memory is off on this PC).' : '위키를 쓸 수 없어요 (이 PC의 기억 기능이 꺼져 있어요).');
+
+const searchWiki = defineTool({
+  name: 'search_wiki',
+  description: '사용자의 지식 위키(보관소의 메모, 기록, 파일과 지난 대화를 정리한 사람, 장소, 프로젝트, 개념 페이지와 원본 요약)에서 찾는다. 각 결과는 id, title, kind, summary. 자세히는 read_wiki_page.',
+  schema: z.object({ query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(50).default(10) }),
+  async handler(ctx, a) {
+    if (!ctx.wiki?.enabled) return wikiOff(ctx);
+    const nodes = await ctx.wiki.search(a.query, a.limit);
+    return ok(json({ nodes, count: nodes.length }));
+  },
+});
+
+const readWikiPage = defineTool({
+  name: 'read_wiki_page',
+  description: '위키 페이지 하나를 읽는다 (search_wiki가 준 id, 예: topics/이마트). 본문과 연결된 페이지(links)와 이 페이지를 가리키는 페이지(backlinks)를 돌려준다.',
+  schema: z.object({ id: z.string().trim().min(1).max(300) }),
+  async handler(ctx, a) {
+    if (!ctx.wiki?.enabled) return wikiOff(ctx);
+    const page = await ctx.wiki.page(a.id, { full: true });
+    if (!page) return fail(en(ctx) ? 'No such wiki page.' : '그런 위키 페이지가 없어요.');
+    const c = cap(page.body);
+    return ok(json({ ...page, body: c.text, truncated: c.truncated }));
+  },
+});
+
+export const archiveTools = [searchArchive, readArchiveItem, searchWiki, readWikiPage];

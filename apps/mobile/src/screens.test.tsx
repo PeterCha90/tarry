@@ -11,7 +11,6 @@ import { DEFAULT_LIST_PREFS, LIST_PREFS_KEY, bootstrapListPrefs, parseListPrefs,
 import { rangeLabel } from '@/features/calendar/calendarLogic';
 import { addDays, startOfDay } from '@/lib/format';
 import SettingsTab from '@/app/(tabs)/settings';
-import MemoryScreen from '@/app/memory';
 import ForceRelease from '@/app/force-release';
 import PairScreen from '@/app/pair';
 import TodoEdit from '@/app/todo-edit';
@@ -648,36 +647,6 @@ describe('google calendars (multi-calendar)', () => {
     await fireEvent.press(screen.getByTestId('reconnect-google'));
     await waitFor(() => expect(ports.calendar.state.getSnapshot().canListCalendars).toBe(true));
     await waitFor(() => expect(screen.queryByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).toBeNull());
-  });
-});
-
-describe('memory', () => {
-  it('lists, searches and deletes memories', async () => {
-    const { ports } = await renderScreen(<MemoryScreen />);
-    expect(await screen.findByText('선호하는 응답 스타일')).toBeTruthy();
-    // a real date, not "NaN월" or a file name; the chat's own `assistant` project is not shown as a badge
-    expect(screen.getByTestId('memory-when-tarry/assistant/preferences').props.children).toMatch(/^(\d+년 )?\d+월 \d+일 \(.\)( 오[전후] \d+:\d\d)?$/);
-    expect(screen.getByText('대화')).toBeTruthy();
-    expect(screen.getByText('tarry-app')).toBeTruthy();
-    expect(screen.queryByText('assistant')).toBeNull();
-    await fireEvent.changeText(screen.getByTestId('memory-search'), '치과');
-    await waitFor(() => expect(screen.queryByText('선호하는 응답 스타일')).toBeNull());
-    expect(screen.getByText('치과 정보')).toBeTruthy();
-    expect(ports.memory.state.getSnapshot().items).toHaveLength(1);
-  });
-
-  it('shows the offline state when the Core is offline', async () => {
-    await renderScreen(<MemoryScreen />, { coreOnline: false });
-    expect(await screen.findByText('PC가 오프라인이에요')).toBeTruthy();
-  });
-
-  it('shows the unavailable state when memory is off on the Core', async () => {
-    const { ports } = await renderScreen(<MemoryScreen />, { coreOnline: true });
-    await act(async () => {
-      ports.core.state.getSnapshot().memoryStatus = 'unavailable';
-    });
-    await act(async () => ports.memory.load());
-    expect(await screen.findByText('기억 기능을 쓸 수 없어요')).toBeTruthy();
   });
 });
 

@@ -13,6 +13,7 @@ import { createFetchRelayClient, createFilesApi, type FilesApi } from './files.j
 import { createJobsApi, type JobsApi } from './jobs.js';
 import { LiveChatStore, createRowRefResolver } from './live/live-store.js';
 import { createMemoryApi, type MemoryApi } from './memory.js';
+import { createWikiApi, type WikiApi } from './wiki.js';
 import { createProfileApi, type ProfileApi } from './profile.js';
 import { createRealtimeHub, type RealtimeHub } from './realtime.js';
 import { createRemindersApi, type RemindersApi } from './reminders.js';
@@ -71,6 +72,8 @@ export interface TarryClient {
    */
   readonly language: LanguageStore;
   readonly memory: MemoryApi;
+  /** The 기억 screen: the Core PC's wiki as a knowledge graph. */
+  readonly wiki: WikiApi;
   readonly subscription: SubscriptionApi;
   readonly files: FilesApi;
   /** Private broadcast + Postgres Changes channels of the signed-in user. */
@@ -194,6 +197,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
   const calendar = createCalendarApi(ctx, reminders);
   const profile = createProfileApi(ctx);
   const memory = createMemoryApi(ctx, jobs);
+  const wiki = createWikiApi(ctx, jobs);
   const subscription = createSubscriptionApi(ctx);
   const files = createFilesApi(ctx);
 
@@ -230,6 +234,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     profile,
     language: languageStore,
     memory,
+    wiki,
     subscription,
     files,
     realtime,

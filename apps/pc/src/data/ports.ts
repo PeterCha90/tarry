@@ -5,7 +5,7 @@
  *
  *   createTarryClient, TarryDataProvider,
  *   useTodos, useChat(conversationId), useCoreStatus, useDevices, useBookmarks, useStorage,
- *   useCalendar, useMemory, useProfile, useReminders, useSubscription
+ *   useCalendar, useWiki, useProfile, useReminders, useSubscription
  *
  * Every port exposes an external store (`subscribe` + `getSnapshot`) read through
  * `useSyncExternalStore`, plus async mutations. Row types are the `@tarry/shared` entities.
@@ -33,6 +33,9 @@ import type {
   Subscription,
   Todo,
   TodoCategory,
+  WikiGraph,
+  WikiNode,
+  WikiPage,
 } from '@tarry/shared';
 
 // ---- store primitive --------------------------------------------------------------------
@@ -92,6 +95,8 @@ export interface CoreStatus {
   availableEngines: Engine[];
   queueLength: number;
   memoryStatus: MemoryStatus;
+  /** The Core device's own memory switch (`memory_enabled`). The wiki needs only this, not ai-memory being ready. */
+  memoryEnabled: boolean;
   coreDeviceName: string | null;
   lastSeenAt: string | null;
   /** Secret-free skills/MCP summary the core PC publishes on its device row; null when absent or unreadable. */
@@ -429,26 +434,15 @@ export interface CalendarPort extends Store<CalendarState> {
   remove(id: string): Promise<void>;
 }
 
-// ---- memory -----------------------------------------------------------------------------
+// ---- wiki (the 기억 screen) -------------------------------------------------------------
 
-export interface MemoryItem {
-  id: string;
-  title: string;
-  content: string;
-  /** ai-memory project: `assistant` (chat) or a workspace folder slug; '' when unknown */
-  project: string;
-  kind: 'conversation' | 'handoff' | 'note';
-  /** null when ai-memory did not report it */
-  trust: 'operator_authored' | 'tool_result' | 'model_generated' | null;
-  /** null when unknown (search hits older than the recent list) */
-  updatedAt: string | null;
-}
-
-export interface MemoryPort {
-  /** Whether the memory screen can read (Core online and memory ready). */
-  list(): Promise<MemoryItem[]>;
-  search(query: string): Promise<MemoryItem[]>;
-  remove(id: string): Promise<void>;
+/** The Core PC's wiki as a knowledge graph. Like memory, it lives only on the Core: every call needs it online. */
+export interface WikiPort {
+  graph(): Promise<WikiGraph>;
+  page(id: string): Promise<WikiPage>;
+  search(query: string): Promise<WikiNode[]>;
+  /** 잊기: a remembered conversation is deleted, a 보관소 item stays there and is only left out, a topic is removed. */
+  forget(id: string): Promise<void>;
 }
 
 // ---- subscription / settings ------------------------------------------------------------
@@ -517,7 +511,7 @@ export interface TarryClient {
   storage: StoragePort;
   notepad: NotepadPort;
   calendar: CalendarPort;
-  memory: MemoryPort;
+  wiki: WikiPort;
   subscription: SubscriptionPort;
   settings: SettingsPort;
   catalog: CatalogPort;

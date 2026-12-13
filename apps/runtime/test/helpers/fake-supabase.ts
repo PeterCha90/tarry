@@ -11,6 +11,7 @@ class Query implements PromiseLike<{ data: any; error: PgError }> {
   private payload: Row | Row[] | null = null;
   private orders: Array<{ col: string; asc: boolean }> = [];
   private max = Infinity;
+  private from = 0;
   private returning = false;
   private one: 'single' | 'maybe' | null = null;
   private onConflict: string[] | null = null;
@@ -86,6 +87,25 @@ class Query implements PromiseLike<{ data: any; error: PgError }> {
     this.filters.push((r) => cols.some((c) => (r[c] ?? null) === null));
     return this;
   }
+  /** Case-insensitive LIKE with `%` wildcards and `\\` escapes. */
+  ilike(col: string, pattern: string) {
+    let re = '';
+    for (let i = 0; i < pattern.length; i++) {
+      const c = pattern[i]!;
+      if (c === '\\' && i + 1 < pattern.length) re += pattern[++i]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      else if (c === '%') re += '[\\s\\S]*';
+      else if (c === '_') re += '[\\s\\S]';
+      else re += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    const rx = new RegExp(`^${re}$`, 'i');
+    this.filters.push((r) => typeof r[col] === 'string' && rx.test(r[col]));
+    return this;
+  }
+  range(from: number, to: number) {
+    this.from = from;
+    this.max = to - from + 1;
+    return this;
+  }
   order(col: string, opts?: { ascending?: boolean }) {
     this.orders.push({ col, asc: opts?.ascending ?? true });
     return this;
@@ -138,7 +158,7 @@ class Query implements PromiseLike<{ data: any; error: PgError }> {
     for (const { col, asc } of [...this.orders].reverse()) {
       out = [...out].sort((a, b) => (a[col] === b[col] ? 0 : a[col] == null ? 1 : b[col] == null ? -1 : (a[col] < b[col] ? -1 : 1) * (asc ? 1 : -1)));
     }
-    out = out.slice(0, this.max);
+    out = out.slice(this.from, this.from + this.max);
     const returnsRows = this.mode === 'select' || this.returning;
     if (this.one) {
       if (this.one === 'single' && out.length !== 1) return { data: null, error: { message: 'no rows', code: 'PGRST116' } };
