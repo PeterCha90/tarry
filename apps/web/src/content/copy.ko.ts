@@ -120,8 +120,8 @@ export const ko: Copy = {
     ],
   },
   start: {
-    title: '곧 출시해요',
-    body: 'macOS, Windows, iPhone, Android 앱을 준비하고 있어요. 출시하면 이 자리에서 바로 받을 수 있어요.',
+    title: 'macOS 앱부터 받을 수 있어요',
+    body: 'Apple 실리콘(M1 이후) Mac에서 쓸 수 있어요. Windows, iPhone, Android 앱은 준비하고 있어요. 나오면 이 자리에서 바로 받을 수 있어요.',
     platforms: { mac: 'macOS', windows: 'Windows', ios: 'iPhone', android: 'Android' },
     get: '받기',
     soon: '곧 출시',
