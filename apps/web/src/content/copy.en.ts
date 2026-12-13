@@ -120,8 +120,8 @@ export const en: Copy = {
     ],
   },
   start: {
-    title: 'Coming soon',
-    body: 'The macOS, Windows, iPhone and Android apps are on the way. Once they are out, you can get them right here.',
+    title: 'Start with the macOS app',
+    body: 'It runs on Apple silicon Macs (M1 and later). The Windows, iPhone and Android apps are on the way, and you can get them right here once they are out.',
     platforms: { mac: 'macOS', windows: 'Windows', ios: 'iPhone', android: 'Android' },
     get: 'Get',
     soon: 'Coming soon',

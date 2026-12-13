@@ -8,7 +8,7 @@ const APP = `${site.url}/#app`;
 /**
  * What the page says, in the form search and answer engines read (schema.org JSON-LD).
  * Everything comes from the copy and site files, so it cannot say something the visible page does not.
- * The apps are not out yet: there is on purpose no price offer, rating, download link, version or release date.
+ * Only the Mac app is out, as a direct download; there is on purpose no price offer, rating, version or release date.
  */
 export function landingJsonLd(copy: Copy) {
   const ko = copy.locale === 'ko';

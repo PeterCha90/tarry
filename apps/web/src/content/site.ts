@@ -17,7 +17,7 @@ export const site = {
   },
   /** Store or download links. `null` shows the platform as "coming soon". */
   downloads: {
-    mac: null as string | null,
+    mac: 'https://relay.tarry.here/releases/pc/Tarry_0.1.2_aarch64.dmg' as string | null,
     windows: null as string | null,
     ios: null as string | null,
     android: null as string | null,
@@ -30,7 +30,7 @@ export const site = {
    */
   verification: { google: null as string | null, naver: null as string | null, bing: null as string | null },
   /** The day the page last changed in a way search engines should notice (sitemap lastmod, demo film date). */
-  updated: '2026-12-12',
+  updated: '2026-12-13',
 } as const;
 
 export type Platform = keyof typeof site.downloads;
