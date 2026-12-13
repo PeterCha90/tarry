@@ -24,19 +24,6 @@ describe('chat screen brings a searched message into view', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it('opens 보관소 on its memo tab for a hit there', async () => {
-    jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => undefined);
-    const { ports } = await renderScreen(<ChatTab />);
-    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await act(async () => setActiveConversation(notes.id));
-    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
-    expect(screen.queryByTestId('composer-input')).toBeNull();
-    const msg = ports.chat.messages(notes.id).getSnapshot()[0]!;
-    await act(async () => setFocusMessage({ conversationId: notes.id, messageId: msg.id, createdAt: msg.createdAt }));
-    expect(await screen.findByTestId('composer-input')).toBeTruthy();
-    await waitFor(() => expect(appStateStore.getSnapshot().focusMessage).toBeNull());
-  });
-
   it('asks for an older message to be loaded, then gives up politely when it is not there', async () => {
     const reveal = jest.fn(async () => ({ ok: true as const, value: undefined }));
     const { ports } = await renderScreen(<ChatTab />, {}, (p) => {

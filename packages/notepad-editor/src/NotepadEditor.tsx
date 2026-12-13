@@ -2,6 +2,7 @@ import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { createExtensions, refreshPlaceholder, type ResolveImage } from './extensions.js';
 import { getMarkdown, setMarkdown } from './markdown.js';
+import { addPlaceholder, pictureSpot, removePlaceholder, UploadPlaceholders } from './uploadPlaceholders.js';
 
 export interface NotepadEditorProps {
   /**
@@ -24,6 +25,8 @@ export interface NotepadEditorProps {
   uploadImage?: (file: File) => Promise<{ src: string; alt?: string }>;
   /** A picture could not be stored. */
   onImageError?: (error: unknown, file: File) => void;
+  /** Spoken label of the spinner shown on a picture that is still being stored. */
+  uploadingLabel?: string;
   /** Dropped files that are not pictures. They are ignored; the host may say so. */
   onRejectedFiles?: (files: File[]) => void;
 }
@@ -37,7 +40,7 @@ const imageFiles = (dt: DataTransfer | null): File[] => Array.from(dt?.files ?? 
  */
 const ECHO_MEMORY = 16;
 
-export function NotepadEditor({ value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles }: NotepadEditorProps) {
+export function NotepadEditor({ value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles, uploadingLabel }: NotepadEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const images = useRef({ resolveImage, uploadImage, onImageError, onRejectedFiles });
@@ -45,38 +48,47 @@ export function NotepadEditor({ value, onChange, placeholder, autoFocus, editabl
   const editorRef = useRef<Editor | null>(null);
 
   /**
-   * A picture gets a line of its own: the empty line the caret is on, else a new line under the block the caret is
-   * in. Dropped into a heading or the middle of a sentence it would otherwise split that text.
+   * Each picture shows at once, blurred under a spinner, at the spot it will get (see `pictureSpot`), then is stored
+   * one after another and swapped for the real picture. A failed one just disappears.
    */
-  const insertImage = (ed: Editor, attrs: { src: string; alt: string }) => {
-    const node = { type: 'image', attrs };
-    const { $from } = ed.state.selection;
-    const emptyLine = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0;
-    if (emptyLine || $from.depth === 0) ed.chain().focus().insertContent(node).run();
-    else ed.chain().focus().insertContentAt($from.after(), { type: 'paragraph', content: [node] }).run();
-  };
-
-  /** Stores the pictures one after another and puts each under where the caret is by then. */
   const addImages = async (files: File[]) => {
     const upload = images.current.uploadImage;
-    if (!upload) return;
-    for (const file of files) {
+    const first = editorRef.current;
+    if (!upload || !first || first.isDestroyed) return;
+    const pending = files.map((file) => {
+      const id = {};
+      const url = URL.createObjectURL(file);
+      addPlaceholder(first, id, pictureSpot(first.state), url);
+      return { file, id, url };
+    });
+    for (const { file, id, url } of pending) {
       try {
         const { src, alt } = await upload(file);
         const ed = editorRef.current;
-        if (!ed || ed.isDestroyed) return;
-        insertImage(ed, { src, alt: alt ?? file.name });
+        if (ed && !ed.isDestroyed) {
+          removePlaceholder(ed, id, { src, alt: alt ?? file.name });
+          ed.commands.focus();
+        }
       } catch (e) {
+        const ed = editorRef.current;
+        if (ed && !ed.isDestroyed) removePlaceholder(ed, id);
         images.current.onImageError?.(e, file);
+      } finally {
+        URL.revokeObjectURL(url);
       }
     }
   };
   const echoes = useRef<string[]>([value]);
+  const labelRef = useRef(uploadingLabel ?? 'Uploading picture');
+  labelRef.current = uploadingLabel ?? 'Uploading picture';
   const placeholderRef = useRef(placeholder ?? '');
   placeholderRef.current = placeholder ?? '';
   // Created once, so a new placeholder never rebuilds the editor (and never interrupts typing).
   const extensions = useMemo(
-    () => createExtensions({ placeholder: () => placeholderRef.current, resolveImage: (src) => images.current.resolveImage?.(src) ?? Promise.resolve(null) }),
+    () => [
+      ...createExtensions({ placeholder: () => placeholderRef.current, resolveImage: (src) => images.current.resolveImage?.(src) ?? Promise.resolve(null) }),
+      UploadPlaceholders.configure({ label: () => labelRef.current }),
+    ],
     [],
   );
 

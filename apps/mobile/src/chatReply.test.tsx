@@ -98,14 +98,6 @@ describe('comments (댓글) on an agent bubble', () => {
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
-
-  it('has no comment button in 보관소', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    const notesId = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
-    await act(async () => setActiveConversation(notesId));
-    await screen.findByTestId('composer-input');
-    expect(screen.queryByTestId('reply-button')).toBeNull();
-  });
 });
 
 describe('comments (댓글) on the user\'s own bubble', () => {

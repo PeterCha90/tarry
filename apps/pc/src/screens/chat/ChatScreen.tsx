@@ -17,7 +17,7 @@ import type { SearchHit } from '../../data/ports';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
 import { clearSearchTarget, setSearchTarget, useSearchTarget } from './searchTarget';
-import { NOTES_TABS, NOTES_TAB_KEY, NotesTabs, notesPanelId, notesTabId } from './NotesTabs';
+import { NOTES_TABS, NOTES_TAB_KEY, NotesTabs, type NotesTab, notesPanelId, notesTabId } from './NotesTabs';
 import { NotepadView } from '../notepad/NotepadView';
 import { StorageView } from '../storage/StorageView';
 
@@ -120,25 +120,16 @@ function ChatPane({ conversationId }: { conversationId: string }) {
       },
     );
   const paneRef = useRef<HTMLElement>(null);
-  // remembered per device; only the notes conversation has tabs
-  const [notesTab, setNotesTab] = usePersistentString(NOTES_TAB_KEY, 'memo', NOTES_TABS);
+  // remembered per device; only the notes conversation has tabs. An old stored 'memo' is not allowed any more, so it falls back to the notepad.
+  const [notesTab, setNotesTab] = usePersistentString<NotesTab>(NOTES_TAB_KEY, 'notepad', NOTES_TABS);
   const showStorage = isNotes && notesTab === 'storage';
   const showNotepad = isNotes && notesTab === 'notepad';
-  // a search result in 보관소 is in the memo view
   const searchTarget = useSearchTarget(conversationId);
-  useEffect(() => {
-    if (searchTarget && isNotes) setNotesTab('memo');
-  }, [searchTarget, isNotes, setNotesTab]);
 
   const chatBody = (
     <>
       <div className="chat-stage">
-        {chat.messages.length === 0 && isNotes ? (
-          <div className="chat-empty">
-            <p className="chat-empty-title">{t('chat.notesTitle')}</p>
-            <p className="muted">{t('chat.notesBody')}</p>
-          </div>
-        ) : chat.messages.length === 0 ? (
+        {chat.messages.length === 0 ? (
           <div className="chat-empty">
             <p className="chat-empty-title">{t('chat.emptyTitle')}</p>
             <div className="suggestions">
@@ -148,12 +139,10 @@ function ChatPane({ conversationId }: { conversationId: string }) {
             </div>
           </div>
         ) : (
-          <MessageList messages={chat.messages} agentName={agentName} target={searchTarget?.messageId ?? null} onTargetHandled={clearSearchTarget} onEdit={chat.editMessage} {...(isNotes ? { onDeleteNote: chat.deleteMessage, onDeleteFile: (id, a) => client.chat.deleteAttachment(id, a), onHideFile: (id, a) => client.chat.hideAttachment(id, a) } : {})} />
+          <MessageList messages={chat.messages} agentName={agentName} target={searchTarget?.messageId ?? null} onTargetHandled={clearSearchTarget} onEdit={chat.editMessage} />
         )}
         <div className="chat-fade" aria-hidden="true" />
-        {!isNotes && profile && (
-          <FloatingAgent name={agentName} presetId={profile.agent.preset_id} activity={activity} />
-        )}
+        {profile && <FloatingAgent name={agentName} presetId={profile.agent.preset_id} activity={activity} />}
       </div>
 
       <Composer
@@ -162,14 +151,11 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         offline={offline}
         streaming={chat.streaming}
         onCancel={() => void chat.cancel()}
-        placeholder={isNotes ? t('chat.notesPlaceholder') : undefined}
-        hint={isNotes ? t('chat.notesHint', { name: agentName }) : undefined}
         dropTarget={paneRef}
-        dropActive={!showStorage && !showNotepad}
-        slashCatalog={isNotes ? undefined : core.agentCatalog}
+        slashCatalog={core.agentCatalog}
         onUpload={conversationId ? (file, onProgress, signal) => client.chat.uploadAttachment(conversationId, file, onProgress, signal) : undefined}
         onDiscard={(a) => void client.chat.discardAttachment(a)}
-        onSend={(text, files, onUploadProgress, uploaded) => send({ text, engine: isNotes ? null : core.engine, attachments: files, onUploadProgress, ...(uploaded?.length ? { uploaded } : {}) })}
+        onSend={(text, files, onUploadProgress, uploaded) => send({ text, engine: core.engine, attachments: files, onUploadProgress, ...(uploaded?.length ? { uploaded } : {}) })}
       />
     </>
   );
@@ -186,22 +172,21 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         </div>
       )}
 
-      {isNotes && <NotesTabs value={notesTab} onChange={setNotesTab} />}
-      {showStorage && (
-        <div className="notes-panel" role="tabpanel" id={notesPanelId('storage')} aria-labelledby={notesTabId('storage')}>
-          <StorageView messages={chat.messages} dropTarget={paneRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} />
-        </div>
-      )}
-      {showNotepad && (
-        <div className="notes-panel" role="tabpanel" id={notesPanelId('notepad')} aria-labelledby={notesTabId('notepad')}>
-          <NotepadView />
-        </div>
-      )}
       {isNotes ? (
-        // The memo view stays mounted behind the other tabs: its scroll position and an upload in progress survive a switch.
-        <div className="notes-panel" role="tabpanel" id={notesPanelId('memo')} aria-labelledby={notesTabId('memo')} hidden={showStorage || showNotepad}>
-          {chatBody}
-        </div>
+        <>
+          <NotesTabs value={notesTab} onChange={setNotesTab} />
+          {showStorage && (
+            // The storage tab still lists files from old memos, so the notes messages stay loaded for it.
+            <div className="notes-panel" role="tabpanel" id={notesPanelId('storage')} aria-labelledby={notesTabId('storage')}>
+              <StorageView messages={chat.messages} dropTarget={paneRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} />
+            </div>
+          )}
+          {showNotepad && (
+            <div className="notes-panel" role="tabpanel" id={notesPanelId('notepad')} aria-labelledby={notesTabId('notepad')}>
+              <NotepadView />
+            </div>
+          )}
+        </>
       ) : (
         chatBody
       )}

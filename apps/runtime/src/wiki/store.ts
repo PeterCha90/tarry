@@ -345,8 +345,8 @@ export class WikiStore {
     const all = await this.all();
     const groups: Array<[string, WikiNodeKind]> = [
       ['주제 (topics)', 'topic'],
-      ['메모 (memo)', 'memo'],
-      ['기록 (journal)', 'journal'],
+      ['예전 메모 (memo)', 'memo'],
+      ['메모장 (journal)', 'journal'],
       ['저장소 (file)', 'file'],
       ['대화 (chat)', 'chat'],
     ];

@@ -96,7 +96,9 @@ export function SearchResults({ query, onPick, listRef }: { query: string; onPic
     () => new Map(conversations.map((c) => [c.id, c.kind === 'notes' ? t('chat.notes') : c.title || t('chat.newConversation')])),
     [conversations, t],
   );
-  const hits = state.status === 'done' ? state.hits : [];
+  // 보관소 has no message view any more, so a hit inside it would lead nowhere
+  const notesIds = useMemo(() => new Set(conversations.filter((c) => c.kind === 'notes').map((c) => c.id)), [conversations]);
+  const hits = state.status === 'done' ? state.hits.filter((h) => !notesIds.has(h.conversationId)) : [];
   return (
     <div className="conv-results">
       <p className="sr-only" role="status" aria-live="polite">

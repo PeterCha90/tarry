@@ -55,39 +55,41 @@ function confirmDestructive(spy: jest.SpyInstance) {
 }
 
 describe('tabs of the notes screen', () => {
-  it('shows them only in 보관소, memo first, and switches the views', async () => {
+  it('shows them only in 보관소, notepad first, and switches the views', async () => {
     const { ports } = await renderScreen(<ChatTab />);
     // the default conversation is a normal chat: no tabs, no storage
     expect(await screen.findByTestId('composer-input')).toBeTruthy();
-    expect(screen.queryByTestId('notes-tab-memo')).toBeNull();
+    expect(screen.queryByTestId('notes-tab-notepad')).toBeNull();
     expect(screen.queryByTestId('notes-tab-storage')).toBeNull();
 
     await act(async () => setActiveConversation(notesIdOf(ports)));
-    const memo = await screen.findByTestId('notes-tab-memo');
+    const notepad = await screen.findByTestId('notes-tab-notepad');
     const storageTab = screen.getByTestId('notes-tab-storage');
-    expect(memo.props.accessibilityRole).toBe('tab');
-    expect(memo.props.accessibilityState).toEqual({ selected: true });
+    expect(screen.queryByTestId('notes-tab-memo')).toBeNull();
+    expect(notepad.props.accessibilityRole).toBe('tab');
+    expect(notepad.props.accessibilityState).toEqual({ selected: true });
     expect(storageTab.props.accessibilityState).toEqual({ selected: false });
-    expect(screen.getByTestId('composer-input')).toBeTruthy();
+    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
+    expect(screen.queryByTestId('composer-input')).toBeNull();
     expect(screen.queryByTestId('storage-view')).toBeNull();
 
     await fireEvent.press(storageTab);
     expect(await screen.findByTestId('storage-view')).toBeTruthy();
-    expect(screen.queryByTestId('composer-input')).toBeNull();
+    expect(screen.queryByTestId('notepad-view')).toBeNull();
     expect(screen.queryByTestId('message-list')).toBeNull();
     expect(screen.getByTestId('notes-tab-storage').props.accessibilityState).toEqual({ selected: true });
 
-    await fireEvent.press(screen.getByTestId('notes-tab-memo'));
-    expect(await screen.findByTestId('composer-input')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('notes-tab-notepad'));
+    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
     expect(screen.queryByTestId('storage-view')).toBeNull();
   });
 
-  it('starts on the memo tab again when the notes conversation is reopened', async () => {
+  it('starts on the notepad tab again when the notes conversation is reopened', async () => {
     const { ports } = await openStorage();
     const chatId = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!.id;
     await act(async () => setActiveConversation(chatId));
     await act(async () => setActiveConversation(notesIdOf(ports)));
-    expect(await screen.findByTestId('composer-input')).toBeTruthy();
+    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
     expect(screen.queryByTestId('storage-view')).toBeNull();
   });
 });
@@ -694,7 +696,7 @@ describe('built-in folder 메모에 올린 파일', () => {
 
     // no add button; the hint line explains the folder
     expect(screen.queryByTestId('storage-add')).toBeNull();
-    expect(screen.getByText('메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeTruthy();
+    expect(screen.getByText('예전에 메모로 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeTruthy();
     expect(screen.queryByTestId('storage-folder-menu')).toBeNull();
     expect(within(screen.getByTestId('storage-view')).queryByText('폴더는 3단계까지 만들 수 있어요')).toBeNull();
 

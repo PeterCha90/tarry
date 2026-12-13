@@ -127,3 +127,18 @@ describe('search_wiki and read_wiki_page', () => {
     expect((await callTool({ ...ctx, wiki: undefined }, 'read_wiki_page', { id: 'topics/x' })).isError).toBe(true);
   });
 });
+
+describe('archive wording', () => {
+  it('calls the journal kind 메모장 and the memo kind earlier memos in what the agent reads', async () => {
+    const { archiveTools } = await import('../src/tools/archive.js');
+    const { buildSystemPrompt } = await import('../src/engines/prompt.js');
+    const text = archiveTools.map((t) => t.description).join('\n');
+    expect(text).toContain('메모장');
+    expect(text).toContain('예전에 남긴 메모');
+    expect(text).not.toContain('기록(일지)');
+    const prompt = buildSystemPrompt({ agentName: '태리', now: new Date(), timezone: 'Asia/Seoul' } as never);
+    expect(prompt).toContain('메모장');
+    expect(prompt).toContain('예전에 남긴 메모');
+    expect(prompt).not.toContain('기록(일지)');
+  });
+});

@@ -26,7 +26,7 @@ describe('기억 screen: states', () => {
     expect(screen.getByTestId('wiki-zoom-out')).toBeTruthy();
     expect(screen.getByTestId('wiki-zoom-fit')).toBeTruthy();
     const legend = within(screen.getByTestId('wiki-legend'));
-    for (const k of ['주제', '메모', '기록', '파일', '대화']) expect(legend.getByText(k)).toBeTruthy();
+    for (const k of ['주제', '메모', '메모장', '파일', '대화']) expect(legend.getByText(k)).toBeTruthy();
     // the privacy banner stays
     expect(screen.getByText('기억은 Core PC에만 저장되고 서버로 올라가지 않아요')).toBeTruthy();
   });
@@ -169,7 +169,7 @@ describe('기억 screen: list and pages', () => {
     expect(await screen.findByText('장보기 목록')).toBeTruthy();
     expect(screen.getByText('주제 10')).toBeTruthy();
     expect(screen.getByText('메모 5')).toBeTruthy();
-    expect(screen.getByText('기록 4')).toBeTruthy();
+    expect(screen.getByText('메모장 4')).toBeTruthy();
     expect(screen.getByText('파일 3')).toBeTruthy();
     expect(screen.getByText('대화 3')).toBeTruthy();
     expect(screen.getByTestId(`wiki-row-${jeju}`).props.accessibilityLabel).toBe('제주도, 주제 · 장소');

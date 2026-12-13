@@ -74,11 +74,16 @@ describe('chat', () => {
 
 describe('보관소 (notes-to-self)', () => {
   it('is pinned at the top of the list, has no delete button and no engine picker, and the agent does not answer', async () => {
-    const { user, client } = renderApp({ route: '/chat' });
+    const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     const list = screen.getByRole('complementary', { name: '대화 목록' });
     const items = within(list).getAllByRole('listitem');
     expect(items[0]).toHaveTextContent('보관소');
+    // the 🗄️ is decoration only: the row is still named 보관소
+    const emoji = items[0]!.querySelector('.conv-emoji')!;
+    expect(emoji).toHaveTextContent('🗄️');
+    expect(emoji).toHaveAttribute('aria-hidden', 'true');
+    expect(within(items[0]!).getByRole('button', { name: /^보관소/ })).toBeInTheDocument();
     expect(within(items[0]!).queryByRole('button', { name: /삭제/ })).not.toBeInTheDocument();
     expect(within(items[1]!).getByRole('button', { name: /삭제/ })).toBeInTheDocument();
 
@@ -87,12 +92,9 @@ describe('보관소 (notes-to-self)', () => {
     expect(screen.queryByLabelText('엔진 선택')).not.toBeInTheDocument();
     expect(screen.queryByText('무엇을 도와드릴까요?')).not.toBeInTheDocument();
 
-    const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await user.type(screen.getByLabelText('메시지 입력'), '우유 사기{Enter}');
-    expect(await screen.findByText('우유 사기')).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 50));
-    const msgs = client.chat.messages(notes.id).getSnapshot().messages;
-    expect(msgs.map((m) => m.role)).toEqual(['user']);
+    // no memo composer any more, and no agent answer area
+    expect(screen.queryByLabelText('메시지 입력')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('shows no offline banner in 보관소 even when the Core is offline', async () => {
@@ -126,43 +128,13 @@ describe('message editing', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: '메시지 수정' })[0]).toHaveFocus());
   });
 
-  it('edits a note in 보관소', async () => {
+  it('offers no note delete button in an agent chat or in 보관소', async () => {
     const { user } = renderApp({ route: '/chat' });
-    await screen.findByText('이번 주 계획 세우기');
-    await user.click(screen.getByRole('button', { name: /보관소/ }));
-    await screen.findByRole('region', { name: '보관소' });
-    await user.type(screen.getByLabelText('메시지 입력'), '우유 사기{Enter}');
-    await screen.findByText('우유 사기');
-    await user.click(screen.getByRole('button', { name: '메시지 수정' }));
-    const box = screen.getByLabelText('메시지 수정', { selector: 'textarea' });
-    await user.clear(box);
-    await user.type(box, '우유와 계란 사기');
-    await user.click(screen.getByRole('button', { name: '저장' }));
-    expect(await screen.findByText('우유와 계란 사기')).toBeInTheDocument();
-    expect(screen.queryByText('우유 사기')).not.toBeInTheDocument();
-    expect(screen.getByText(/수정됨/)).toBeInTheDocument();
-  });
-
-  it('deletes a note after a confirmation, and offers no delete button in an agent chat', async () => {
-    const { user, client } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주에 해야 할 일 정리해줘');
     expect(screen.queryByRole('button', { name: '메모 삭제' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /보관소/ }));
     await screen.findByRole('region', { name: '보관소' });
-    await user.type(screen.getByLabelText('메시지 입력'), '우유 사기{Enter}');
-    await screen.findByText('우유 사기');
-    await user.click(screen.getByRole('button', { name: '메모 삭제' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('메모를 지울까요?')).toBeInTheDocument();
-    // cancelling keeps the note
-    await user.click(within(dialog).getByRole('button', { name: '취소' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByText('우유 사기')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '메모 삭제' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
-    await waitFor(() => expect(screen.queryByText('우유 사기')).not.toBeInTheDocument());
-    const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    expect(client.chat.messages(notes.id).getSnapshot().messages.some((m) => m.content === '우유 사기')).toBe(false);
+    expect(screen.queryByRole('button', { name: '메모 삭제' })).not.toBeInTheDocument();
   });
 
   it('Esc cancels, empty text cannot be saved, Enter in IME composition does not save', async () => {

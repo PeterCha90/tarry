@@ -1,18 +1,18 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-export const NOTES_TABS = ['memo', 'notepad', 'storage'] as const;
+export const NOTES_TABS = ['notepad', 'storage'] as const;
 export type NotesTab = (typeof NOTES_TABS)[number];
 export const NOTES_TAB_KEY = 'tarry.pc.notesTab';
 
 export const notesTabId = (tab: NotesTab) => `notes-tab-${tab}`;
 export const notesPanelId = (tab: NotesTab) => `notes-panel-${tab}`;
 
-/** 메모 / 메모장 / 저장소 switch at the top of the 보관소 pane. Arrow keys, Home and End move between the tabs. */
+/** 메모장 / 저장소 switch at the top of the 보관소 pane. Arrow keys, Home and End move between the tabs. */
 export function NotesTabs({ value, onChange }: { value: NotesTab; onChange: (tab: NotesTab) => void }) {
   const { t } = useTranslation();
   const refs = useRef<Partial<Record<NotesTab, HTMLButtonElement | null>>>({});
-  const label: Record<NotesTab, string> = { memo: t('storage.tabMemo'), notepad: t('storage.tabNotepad'), storage: t('storage.tabStorage') };
+  const label: Record<NotesTab, string> = { notepad: t('storage.tabNotepad'), storage: t('storage.tabStorage') };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = NOTES_TABS.indexOf(value);

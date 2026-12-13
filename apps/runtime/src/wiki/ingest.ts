@@ -31,8 +31,8 @@ export interface IngestResult {
 }
 
 const KIND_LABEL: Record<WikiSourceKind, { ko: string; en: string }> = {
-  memo: { ko: '메모', en: 'memo' },
-  journal: { ko: '기록(일지)', en: 'journal entry' },
+  memo: { ko: '예전에 남긴 메모', en: 'memo' },
+  journal: { ko: '메모장 글', en: 'journal entry' },
   file: { ko: '저장된 파일', en: 'stored file' },
   chat: { ko: '지난 대화', en: 'past conversation' },
 };

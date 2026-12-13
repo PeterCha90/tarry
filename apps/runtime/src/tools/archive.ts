@@ -1,4 +1,4 @@
-// Tools over the user's 보관소 (메모, 기록, 저장소) and the wiki built from it. Read only; everything is filtered by user_id.
+// Tools over the user's 보관소 (메모장, 저장소, 예전에 남긴 메모) and the wiki built from it. Read only; everything is filtered by user_id.
 import { z } from 'zod';
 import { attachmentKind } from '../attachments.js';
 import { attachmentNames, findLocalCopy, isTextLike, readTextHead } from '../wiki/sources.js';
@@ -116,10 +116,10 @@ async function searchFiles(ctx: ToolContext, words: string[], limit: number): Pr
 const searchArchive = defineTool({
   name: 'search_archive',
   description:
-    '사용자의 보관소(메모, 기록(일지), 저장소의 파일)에서 찾는다. query가 없으면 최근 항목을 새것부터 돌려준다. 각 항목은 id, kind(memo/journal/file), title, snippet, date. 전체 내용은 read_archive_item으로 읽는다.',
+    '사용자의 보관소(메모장, 저장소의 파일, 예전에 남긴 메모)에서 찾는다. query가 없으면 최근 항목을 새것부터 돌려준다. 각 항목은 id, kind(memo/journal/file), title, snippet, date. 전체 내용은 read_archive_item으로 읽는다.',
   schema: z.object({
     query: z.string().trim().min(1).max(200).optional().describe('찾을 말 (공백으로 나눈 단어가 모두 들어간 항목, 파일은 이름)'),
-    kind: kindArg.optional().describe('memo=메모, journal=기록, file=저장소 파일. 없으면 전부'),
+    kind: kindArg.optional().describe('memo=예전에 남긴 메모, journal=메모장, file=저장소 파일. 없으면 전부'),
     limit: z.number().int().min(1).max(50).default(20),
   }),
   async handler(ctx, a) {
@@ -135,7 +135,7 @@ const searchArchive = defineTool({
 
 const readArchiveItem = defineTool({
   name: 'read_archive_item',
-  description: '보관소 항목 하나를 통째로 읽는다 (search_archive가 준 kind와 id). 메모와 기록은 전체 글, 파일은 정보와 (읽을 수 있으면) 텍스트. 아주 긴 글은 앞부분만 오고 truncated가 true다.',
+  description: '보관소 항목 하나를 통째로 읽는다 (search_archive가 준 kind와 id). 메모장과 예전 메모는 전체 글, 파일은 정보와 (읽을 수 있으면) 텍스트. 아주 긴 글은 앞부분만 오고 truncated가 true다.',
   schema: z.object({ kind: kindArg, id: z.string().trim().min(1).max(64) }),
   async handler(ctx, a) {
     const notFound = fail(en(ctx) ? 'No such item in the archive.' : '보관소에 그런 항목이 없어요.');
@@ -179,7 +179,7 @@ const wikiOff = (ctx: ToolContext) => fail(en(ctx) ? 'The wiki is turned off (me
 
 const searchWiki = defineTool({
   name: 'search_wiki',
-  description: '사용자의 지식 위키(보관소의 메모, 기록, 파일과 지난 대화를 정리한 사람, 장소, 프로젝트, 개념 페이지와 원본 요약)에서 찾는다. 각 결과는 id, title, kind, summary. 자세히는 read_wiki_page.',
+  description: '사용자의 지식 위키(보관소의 메모장, 예전 메모, 파일과 지난 대화를 정리한 사람, 장소, 프로젝트, 개념 페이지와 원본 요약)에서 찾는다. 각 결과는 id, title, kind, summary. 자세히는 read_wiki_page.',
   schema: z.object({ query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(50).default(10) }),
   async handler(ctx, a) {
     if (!ctx.wiki?.enabled) return wikiOff(ctx);

@@ -82,7 +82,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
     },
     [conversationId],
   );
-  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, isNotes ? undefined : startReply, isNotes ? chat.hideAttachment : undefined, isNotes ? chat.deleteMessage : undefined);
+  const editing = useMessageEditing(chat.editMessage, chat.deleteAttachment, startReply);
   // an edit belongs to the conversation it was started in
   const cancelEdit = editing.cancelEdit;
   useEffect(() => cancelEdit(), [conversationId, cancelEdit]);
@@ -104,11 +104,11 @@ function ChatView({ conversationId }: { conversationId: string }) {
     [data],
   );
   const offline = !core.online && !isNotes;
-  // 보관소 only: the memo view (this screen as it always was), the notepad or the file drawer. Memo each time the screen opens.
-  const [notesTab, setNotesTab] = useState<'memo' | 'notepad' | 'storage'>('memo');
+  // 보관소 only: the notepad or the file drawer. Notepad each time the screen opens.
+  const [notesTab, setNotesTab] = useState<'notepad' | 'storage'>('notepad');
   const showStorage = isNotes && notesTab === 'storage';
   const showNotepad = isNotes && notesTab === 'notepad';
-  useEffect(() => setNotesTab('memo'), [conversationId]);
+  useEffect(() => setNotesTab('notepad'), [conversationId]);
 
   // A message picked in the search: bring it to the middle of the list and tint it for a moment. A hit older than what
   // is loaded is fetched first (once per target); if it is still not there after that, we give up and say so.
@@ -118,11 +118,6 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const revealing = useRef<string | null>(null);
   useEffect(() => {
     if (!target) return;
-    // 보관소 hits live in the memo view, not in the notepad or the file drawer
-    if (isNotes && notesTab !== 'memo') {
-      setNotesTab('memo');
-      return;
-    }
     if (data.some((m) => m.id === target.messageId)) {
       // handled: clear the target first so a re-render never jumps again
       setFocusMessage(null);
@@ -145,7 +140,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
       setRevealedId(null);
       toast.show({ message: tr('conversations.searchGone') });
     }
-  }, [target, data, isNotes, notesTab, revealedId, conversationId, revealMessage, jumpToMessage, toast, tr]);
+  }, [target, data, revealedId, conversationId, revealMessage, jumpToMessage, toast, tr]);
   useEffect(() => {
     if (!highlightId) return;
     const timer = setTimeout(() => setHighlightId(null), HIGHLIGHT_MS + 100);
@@ -286,7 +281,6 @@ function ChatView({ conversationId }: { conversationId: string }) {
             value={notesTab}
             onChange={setNotesTab}
             items={[
-              { id: 'memo', label: tr('storage.tabMemo'), testID: 'notes-tab-memo' },
               { id: 'notepad', label: tr('storage.tabNotepad'), testID: 'notes-tab-notepad' },
               { id: 'storage', label: tr('storage.tabStorage'), testID: 'notes-tab-storage' },
             ]}
@@ -331,7 +325,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
             onEdit={editing.onEdit}
             onFileMenu={editing.onFileMenu}
             onCancelUpload={(m) => chat.cancelSend(m.id)}
-            {...(isNotes ? {} : { onReply: startReply, onAgentMenu: editing.onAgentMenu, onQuotePress: jumpToMessage })}
+            onReply={startReply}
+            onAgentMenu={editing.onAgentMenu}
+            onQuotePress={jumpToMessage}
             replyOriginal={item.replyToId ? byId.get(item.replyToId) : undefined}
             highlighted={item.id === highlightId}
           />
@@ -348,24 +344,12 @@ function ChatView({ conversationId }: { conversationId: string }) {
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           <View style={{ transform: [{ scaleY: -1 }], flex: 1, alignItems: 'center', justifyContent: 'center', padding: t.spacing.xl, gap: t.spacing.md }}>
-            {isNotes ? (
-              <>
-                <Icon name="pin" size={48} color={t.colors.primary} />
-                <AppText variant="h3">{tr('chat.notesEmptyTitle')}</AppText>
-                <AppText tone="muted" style={{ textAlign: 'center' }}>
-                  {tr('chat.notesEmptyBody')}
-                </AppText>
-              </>
-            ) : (
-              <>
-                <AppText variant="h3">{tr('chat.emptyTitle')}</AppText>
-                <View style={{ gap: t.spacing.sm, alignItems: 'center' }}>
-                  {suggestions.map((s) => (
-                    <Chip key={s} label={s} onPress={() => void chat.send(s)} />
-                  ))}
-                </View>
-              </>
-            )}
+            <AppText variant="h3">{tr('chat.emptyTitle')}</AppText>
+            <View style={{ gap: t.spacing.sm, alignItems: 'center' }}>
+              {suggestions.map((s) => (
+                <Chip key={s} label={s} onPress={() => void chat.send(s)} />
+              ))}
+            </View>
           </View>
         }
       />
@@ -373,19 +357,18 @@ function ChatView({ conversationId }: { conversationId: string }) {
       <JumpToLatestButton visible={showJump} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
       </View>
       {/* over the header and the list, so it straddles the name row */}
-      {isNotes ? null : <FloatingAgent name={agentLabel} presetId={agent.preset_id} gaze={gaze} activity={activity} top={headerHeight - AGENT_FULL / 2 + AGENT_DROP} />}
+      <FloatingAgent name={agentLabel} presetId={agent.preset_id} gaze={gaze} activity={activity} top={headerHeight - AGENT_FULL / 2 + AGENT_DROP} />
 
       <Composer
         key={conversationId}
         draftKey={conversationId}
-        replyTo={!isNotes && replyToId ? { id: replyToId, name: replyOriginal?.role === 'user' ? null : agentLabel, text: replyOriginal?.content ?? null } : null}
-        slashCatalog={isNotes ? undefined : core.agentCatalog}
-        editing={editing.editTarget ? { id: editing.editTarget.id, text: editing.editTarget.content, note: isNotes ? null : tr('chat.editNote', { name: agentLabel }) } : null}
+        replyTo={replyToId ? { id: replyToId, name: replyOriginal?.role === 'user' ? null : agentLabel, text: replyOriginal?.content ?? null } : null}
+        slashCatalog={core.agentCatalog}
+        editing={editing.editTarget ? { id: editing.editTarget.id, text: editing.editTarget.content, note: tr('chat.editNote', { name: agentLabel }) } : null}
         onSaveEdit={editing.saveEdit}
         onCancelEdit={editing.cancelEdit}
-        {...(isNotes ? { placeholder: tr('chat.notesPlaceholder') } : {})}
         onSend={async (text, attachments, replyTo) => {
-          const res = await chat.send(text, { attachments, ...(replyTo ? { replyToId: replyTo } : {}), ...(isNotes ? {} : { engine: core.engine ?? undefined }) });
+          const res = await chat.send(text, { attachments, ...(replyTo ? { replyToId: replyTo } : {}), engine: core.engine ?? undefined });
           // a cancelled upload is the user's own choice: no toast (the typed text is not put back, like after a failure)
           if (!res.ok && !res.cancelled) toast.show({ message: res.error, tone: 'danger' });
         }}

@@ -242,3 +242,47 @@
   outline: 2px solid var(--np-accent, #c96f3b);
   outline-offset: 2px;
 }
+
+/* A picture that is still being stored: shown blurred under a spinner (not part of the note's text). */
+.np-root .np-upload {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.5em 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.np-root .np-upload-img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  height: auto;
+  filter: blur(10px);
+  transform: scale(1.04);
+}
+.np-root .np-upload-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+  animation: np-upload-spin 0.8s linear infinite;
+}
+@keyframes np-upload-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-root .np-upload-spinner {
+    animation: none;
+    border-top-color: rgba(255, 255, 255, 0.45);
+    border-right-color: #fff;
+  }
+}

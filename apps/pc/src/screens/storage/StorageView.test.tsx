@@ -37,45 +37,57 @@ async function enter(user: ReturnType<typeof renderApp>['user'], ...names: strin
 const notesId = (c: TarryClient) => c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!.id;
 
 describe('보관소 tabs', () => {
-  it('shows 메모 and 저장소 tabs only in the notes conversation', async () => {
+  it('shows 메모장 and 저장소 tabs only in the notes conversation, with 메모장 first', async () => {
     const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /보관소/ }));
     await screen.findByRole('region', { name: '보관소' });
     const tabs = within(screen.getByRole('tablist', { name: '보관소 보기' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['메모', '기록', '저장소']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['메모장', '저장소']);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     // back to a normal chat: no tabs, the composer is the chat's
     await user.click(screen.getByText('이번 주 계획 세우기', { selector: '.conv-title' }));
     await waitFor(() => expect(screen.queryByRole('tablist')).not.toBeInTheDocument());
   });
 
-  it('the memo tab is the composer and the message list; the storage tab swaps them for the file drawer', async () => {
+  it('the notes pane has no memo composer or message list; the storage tab shows the file drawer', async () => {
     const { user } = await openNotes();
-    expect(screen.getByRole('textbox', { name: '메시지 입력' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '메모' })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: '폴더 경로' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: '저장소' }));
     expect(await screen.findByRole('navigation', { name: '폴더 경로' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: '메모' }));
-    expect(screen.getByRole('textbox', { name: '메시지 입력' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: '메모장' }));
     expect(screen.queryByRole('navigation', { name: '폴더 경로' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
+  });
+
+  it('an old stored memo tab falls back to the notepad', async () => {
+    localStorage.setItem('tarry.pc.notesTab', 'memo');
+    await openNotes({ keepStorage: true });
+    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
+    localStorage.removeItem('tarry.pc.notesTab');
   });
 
   it('arrow keys, Home and End switch tabs, and the choice is remembered', async () => {
     const { user, unmount } = await openNotes();
-    const memo = screen.getByRole('tab', { name: '메모' });
-    memo.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: '기록' })).toHaveAttribute('aria-selected', 'true');
-    await user.keyboard('{ArrowRight}');
+    const notepad = screen.getByRole('tab', { name: '메모장' });
+    notepad.focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: '저장소' })).toHaveFocus();
-    await user.keyboard('{Home}');
-    expect(screen.getByRole('tab', { name: '메모' })).toHaveAttribute('aria-selected', 'true');
-    await user.keyboard('{End}');
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
+    // the notepad may take focus for its editor, so put it back on the tab before the next key
+    screen.getByRole('tab', { name: '메모장' }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
+    screen.getByRole('tab', { name: '메모장' }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
     expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
     unmount();
     // a restart on the same device opens the notes on the storage tab
@@ -508,7 +520,7 @@ describe('저장소 selection mode', () => {
 });
 
 describe('메모에 올린 파일', () => {
-  it('is hidden while the memo tab has no attachments', async () => {
+  it('is hidden while the notes have no memo attachments', async () => {
     await openStorage();
     expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument();
   });
@@ -563,7 +575,7 @@ describe('메모에 올린 파일 → 폴더로 이동', () => {
     const client = await clientWithMemoFiles();
     const { user } = await openStorage({ client });
     await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
-    expect(screen.getByText('메모 탭에 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeInTheDocument();
+    expect(screen.getByText('예전에 메모로 올린 파일이에요. 폴더로 옮겨 정리할 수 있어요.')).toBeInTheDocument();
     await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['열기', '다운로드', '폴더로 이동', '삭제']);
   });
