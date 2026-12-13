@@ -13,9 +13,9 @@ export interface SupportTier {
 }
 
 export const SUPPORT_TIERS: readonly SupportTier[] = [
-  { id: 'coffee', emoji: '☕', productId: 'tarry.tip.coffee', labelKey: 'support.coffee', fallback: { ko: '₩2,800', en: '$3' } },
-  { id: 'meal', emoji: '🍚', productId: 'tarry.tip.meal', labelKey: 'support.meal', fallback: { ko: '₩10,000', en: '$8' } },
-  { id: 'chicken', emoji: '🍗', productId: 'tarry.tip.chicken', labelKey: 'support.chicken', fallback: { ko: '₩25,000', en: '$20' } },
+  { id: 'coffee', emoji: '☕', productId: 'tarry.tip.coffee', labelKey: 'support.coffee', fallback: { ko: '₩3,300', en: '$1.99' } },
+  { id: 'meal', emoji: '🍚', productId: 'tarry.tip.meal', labelKey: 'support.meal', fallback: { ko: '₩9,900', en: '$5.99' } },
+  { id: 'chicken', emoji: '🍗', productId: 'tarry.tip.chicken', labelKey: 'support.chicken', fallback: { ko: '₩22,000', en: '$12.99' } },
 ];
 
 export const SUPPORT_PRODUCT_IDS: readonly string[] = SUPPORT_TIERS.map((x) => x.productId);
