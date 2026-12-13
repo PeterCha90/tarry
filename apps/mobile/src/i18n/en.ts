@@ -534,6 +534,7 @@ const en: typeof ko = {
     versionAvailable: 'Version {{version}} is available',
     versionCheck: 'Check for a new version',
     versionCheckFailed: 'Could not check for a new version',
+    privacyPolicy: 'Privacy Policy',
   },
   update: {
     title: 'A new version is out',

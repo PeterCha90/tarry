@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { agentName, useTr } from '@/i18n';
 import { useAuth, useCoreStatus, useProfile, useReminders } from '@/data/hooks';
 import { useTheme } from '@/theme';
@@ -26,6 +27,9 @@ const THEME_OPTIONS = [
   { pref: 'light', labelKey: 'settings.themeLight' },
   { pref: 'dark', labelKey: 'settings.themeDark' },
 ] as const satisfies readonly { pref: ThemePref; labelKey: string }[];
+
+/** The policy on the homepage, in the app's language (Apple 5.1.1 wants it reachable inside the app). */
+const PRIVACY_URL: Record<Language, string> = { ko: 'https://tarry.here/privacy', en: 'https://tarry.here/en/privacy' };
 
 const LANGUAGE_OPTIONS = [
   { lang: 'ko', labelKey: 'settings.languageKo' },
@@ -173,6 +177,13 @@ export default function SettingsTab() {
               }
               onPress={onVersionPress}
               testID="app-version"
+            />
+            <Separator />
+            <ListRow
+              icon="shield-checkmark-outline"
+              title={tr('settings.privacyPolicy')}
+              onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL[language], { controlsColor: t.colors.primary })}
+              testID="open-privacy"
             />
           </Card>
         </View>

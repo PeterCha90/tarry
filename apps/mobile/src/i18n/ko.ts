@@ -532,6 +532,7 @@ const ko = {
     versionAvailable: '{{version}} 버전으로 업데이트할 수 있어요',
     versionCheck: '새 버전 확인하기',
     versionCheckFailed: '새 버전을 확인하지 못했어요',
+    privacyPolicy: '개인정보처리방침',
   },
   update: {
     title: '새 버전이 나왔어요',
