@@ -98,7 +98,9 @@ export default function Conversations() {
   const titleOf = (id: string): string | null => {
     const c = conversations.find((x) => x.id === id);
     if (!c) return null;
-    return c.kind === 'notes' ? tr('chat.notes') : c.title || tr('conversations.newConversation');
+    // 보관소 has no message view any more, so a hit there would lead nowhere: its messages are left out of the results
+    if (c.kind === 'notes') return null;
+    return c.title || tr('conversations.newConversation');
   };
   const openHit = (hit: SearchHit) => {
     Keyboard.dismiss();
@@ -181,6 +183,10 @@ export default function Conversations() {
               }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: t.spacing.lg }}
             >
+              {/* decorative: the row's label already says 보관소 */}
+              <View testID="notes-emoji" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <AppText style={{ fontSize: 22, lineHeight: 28 }}>🗄️</AppText>
+              </View>
               <View style={{ flex: 1 }}>
                 <AppText weight="semibold">{tr('chat.notes')}</AppText>
                 <AppText variant="caption" tone="muted">

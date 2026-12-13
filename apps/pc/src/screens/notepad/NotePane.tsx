@@ -241,6 +241,7 @@ export function NotePane({
             editable
             resolveImage={images.resolve}
             uploadImage={images.upload}
+            uploadingLabel={t('notepad.uploadingImage')}
             onRejectedFiles={() => toast.show(t('notepad.imageOnly'), 'danger')}
             onImageError={(e, file) => toast.show(t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger')}
           />

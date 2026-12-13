@@ -84,19 +84,19 @@ describe('conversation search', () => {
     expect(screen.getByText(/answer/)).toHaveTextContent('the abc answer');
   });
 
-  it('opens the conversation of a result and puts the message on screen with a highlight', async () => {
+  it('leaves out hits inside 보관소, which has no message view to show them in', async () => {
     const client = mock();
     const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
     await client.chat.send(notes.id, { text: '정리할 영수증 메모', engine: null });
+    const chat = client.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
+    await client.chat.send(chat.id, { text: '영수증 사진 보냈어요', engine: null });
     const { user } = renderApp({ route: '/chat', client });
     await screen.findByText('이번 주에 해야 할 일 정리해줘');
     await user.type(field(), '영수증');
-    const row = await screen.findByRole('button', { name: /보관소/ });
-    await user.click(row);
-    const bubble = await screen.findByText('정리할 영수증 메모', { selector: '.bubble' });
-    await waitFor(() => expect(bubble.closest('.msg')).toHaveClass('msg-hit'));
-    // the search text stays for the next click
-    expect(field()).toHaveValue('영수증');
+    const results = await screen.findByRole('list', { name: '대화 내용 검색' });
+    expect(within(results).getAllByRole('button')).toHaveLength(2);
+    expect(within(results).queryByText(/정리할 영수증 메모/)).not.toBeInTheDocument();
+    expect(within(results).queryByRole('button', { name: /^보관소/ })).not.toBeInTheDocument();
   });
 
   it('works for a result in the conversation that is already open', async () => {

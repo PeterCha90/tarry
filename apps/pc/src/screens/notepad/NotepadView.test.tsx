@@ -19,32 +19,33 @@ async function openNotepad(opts: RenderAppOptions = {}, list = true) {
   const r = renderApp({ route: '/chat', ...opts });
   await r.user.click(await screen.findByRole('button', { name: /보관소/ }));
   await screen.findByRole('region', { name: '보관소' });
-  await r.user.click(screen.getByRole('tab', { name: '기록' }));
-  if (list) await screen.findByRole('list', { name: '기록 목록' });
+  await r.user.click(screen.getByRole('tab', { name: '메모장' }));
+  if (list) await screen.findByRole('list', { name: '메모 목록' });
   return r;
 }
 
-const rows = () => within(screen.getByRole('list', { name: '기록 목록' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+const rows = () => within(screen.getByRole('list', { name: '메모 목록' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
 const editor = () => screen.findByRole('textbox', { name: '메모 편집기' }) as Promise<HTMLTextAreaElement>;
 const type = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const heads = (c: ReturnType<typeof renderApp>['client']) => c.notepad.getSnapshot().notes;
 
-describe('기록 tab', () => {
-  it('appears between 메모 and 저장소 in 보관소 only, and is remembered across a restart', async () => {
+describe('메모장 tab', () => {
+  it('is the first tab in 보관소 only and opens by default; the chosen tab is remembered across a restart', async () => {
     const { user, unmount } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /보관소/ }));
     const tabs = within(await screen.findByRole('tablist', { name: '보관소 보기' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['메모', '기록', '저장소']);
-    await user.click(tabs[1]!);
-    expect(await screen.findByRole('list', { name: '기록 목록' })).toBeInTheDocument();
+    expect(tabs.map((t) => t.textContent)).toEqual(['메모장', '저장소']);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('list', { name: '메모 목록' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
+    await user.click(tabs[1]!);
     unmount();
     renderApp({ route: '/chat', keepStorage: true });
     await screen.findByText('이번 주 계획 세우기');
     await user.click(screen.getByRole('button', { name: /보관소/ }));
-    expect(await screen.findByRole('list', { name: '기록 목록' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('lists the seeded notes with title and preview and opens the newest one', async () => {
@@ -72,21 +73,21 @@ describe('기록 tab', () => {
     expect(await screen.findByRole('button', { name: '이번 주 계획' })).toHaveAttribute('aria-current', 'true');
   });
 
-  it('shows an empty state without notes; 새 기록 creates one, opens it and focuses the editor', async () => {
+  it('shows an empty state without notes; 새 메모 creates one, opens it and focuses the editor', async () => {
     const { user, client } = await openNotepad({ mock: { demo: false } }, false);
-    expect(await screen.findByText('아직 기록이 없어요')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '새 기록' }));
+    expect(await screen.findByText('아직 메모가 없어요')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '새 메모' }));
     const ed = await editor();
     expect(ed.value).toBe('');
     await waitFor(() => expect(ed).toHaveFocus());
-    expect(rows()).toEqual(['제목 없는 기록']);
+    expect(rows()).toEqual(['제목 없는 메모']);
     expect(heads(client)).toHaveLength(1);
   });
 
   it('new note while a note is open adds it at the top', async () => {
     const { user, client } = await openNotepad();
-    await user.click(screen.getByRole('button', { name: '새 기록' }));
-    await waitFor(() => expect(rows()[0]).toBe('제목 없는 기록'));
+    await user.click(screen.getByRole('button', { name: '새 메모' }));
+    await waitFor(() => expect(rows()[0]).toBe('제목 없는 메모'));
     expect(heads(client)).toHaveLength(4);
     expect(((await editor()).value)).toBe('');
   });
@@ -176,62 +177,62 @@ describe('기록 tab', () => {
 
   it('drops an empty note when you switch to another note', async () => {
     const { user, client } = await openNotepad();
-    await user.click(screen.getByRole('button', { name: '새 기록' }));
+    await user.click(screen.getByRole('button', { name: '새 메모' }));
     await waitFor(() => expect(heads(client)).toHaveLength(4));
     await editor();
     await user.click(screen.getByRole('button', { name: '장 볼 것' }));
     await waitFor(() => expect(heads(client)).toHaveLength(3));
-    expect(rows()).not.toContain('제목 없는 기록');
+    expect(rows()).not.toContain('제목 없는 메모');
   });
 
   it('drops an empty note when you switch tabs, but keeps one with text', async () => {
     const { user, client } = await openNotepad();
-    await user.click(screen.getByRole('button', { name: '새 기록' }));
+    await user.click(screen.getByRole('button', { name: '새 메모' }));
     await waitFor(() => expect(heads(client)).toHaveLength(4));
-    await user.click(screen.getByRole('tab', { name: '메모' }));
+    await user.click(screen.getByRole('tab', { name: '저장소' }));
     await waitFor(() => expect(heads(client)).toHaveLength(3));
-    await user.click(screen.getByRole('tab', { name: '기록' }));
-    await user.click(await screen.findByRole('button', { name: '새 기록' }));
+    await user.click(screen.getByRole('tab', { name: '메모장' }));
+    await user.click(await screen.findByRole('button', { name: '새 메모' }));
     type(await editor(), '남길 글');
-    await user.click(screen.getByRole('tab', { name: '메모' }));
+    await user.click(screen.getByRole('tab', { name: '저장소' }));
     await waitFor(() => expect(heads(client)[0]!.head).toBe('남길 글'));
     expect(heads(client)).toHaveLength(4);
   });
 
-  it('folds the list away and brings it back; the folded note still offers 새 기록, and the choice is remembered', async () => {
+  it('folds the list away and brings it back; the folded note still offers 새 메모, and the choice is remembered', async () => {
     const { user, client, unmount } = await openNotepad();
     await editor();
-    await user.click(screen.getByRole('button', { name: '기록 목록 접기' }));
-    expect(screen.queryByRole('list', { name: '기록 목록' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '메모 목록 접기' }));
+    expect(screen.queryByRole('list', { name: '메모 목록' })).not.toBeInTheDocument();
     expect(await editor()).toBeInTheDocument();
-    // one 새 기록 button, now in the note's bar
-    await user.click(screen.getByRole('button', { name: '새 기록' }));
+    // one 새 메모 button, now in the note's bar
+    await user.click(screen.getByRole('button', { name: '새 메모' }));
     await waitFor(() => expect(heads(client)).toHaveLength(4));
     unmount();
 
     const again = await openNotepad({ keepStorage: true }, false);
     await editor();
-    expect(screen.queryByRole('list', { name: '기록 목록' })).not.toBeInTheDocument();
-    await again.user.click(screen.getByRole('button', { name: '기록 목록 펼치기' }));
-    expect(screen.getByRole('list', { name: '기록 목록' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: '새 기록' })).toHaveLength(1);
+    expect(screen.queryByRole('list', { name: '메모 목록' })).not.toBeInTheDocument();
+    await again.user.click(screen.getByRole('button', { name: '메모 목록 펼치기' }));
+    expect(screen.getByRole('list', { name: '메모 목록' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '새 메모' })).toHaveLength(1);
   });
 
-  it('does not pile up a second empty note when 새 기록 is pressed on an empty one', async () => {
+  it('does not pile up a second empty note when 새 메모 is pressed on an empty one', async () => {
     const { user, client } = await openNotepad();
-    await user.click(screen.getByRole('button', { name: '새 기록' }));
+    await user.click(screen.getByRole('button', { name: '새 메모' }));
     await waitFor(() => expect(heads(client)).toHaveLength(4));
     await editor();
-    await user.click(screen.getByRole('button', { name: '새 기록' }));
+    await user.click(screen.getByRole('button', { name: '새 메모' }));
     expect(heads(client)).toHaveLength(4);
   });
 
   it('deletes the open note after a confirm and opens the next one', async () => {
     const { user, client } = await openNotepad();
-    await user.click(screen.getByRole('button', { name: '기록 지우기' }));
-    expect(await screen.findByText('이 기록을 지울까요?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '메모 지우기' }));
+    expect(await screen.findByText('이 메모를 지울까요?')).toBeInTheDocument();
     expect(screen.getByText('지우면 되돌릴 수 없어요.')).toBeInTheDocument();
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '기록 지우기' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '메모 지우기' }));
     await waitFor(() => expect(heads(client)).toHaveLength(2));
     expect(rows()).toEqual(['장 볼 것', '오늘 읽은 글에서 기억하고 싶은 문장']);
     expect(await screen.findByRole('button', { name: '장 볼 것' })).toHaveAttribute('aria-current', 'true');
@@ -242,7 +243,7 @@ describe('기록 tab', () => {
     const id = heads(client)[0]!.id;
     await editor();
     act(() => client.mockControls!.deleteNotepadElsewhere(id));
-    expect(await screen.findByText('다른 기기에서 지운 기록이에요')).toBeInTheDocument();
+    expect(await screen.findByText('다른 기기에서 지운 메모예요')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: '장 볼 것' })).toHaveAttribute('aria-current', 'true');
     expect(rows()).not.toContain('이번 주 계획');
   });
@@ -256,7 +257,7 @@ describe('기록 tab', () => {
     vi.spyOn(client.notepad, 'update').mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'note_not_found' }));
     type(ed, '쓰는 중');
     await act(async () => void vi.advanceTimersByTime(AUTOSAVE_MS));
-    expect(screen.getByText('다른 기기에서 지운 기록이에요')).toBeInTheDocument();
+    expect(screen.getByText('다른 기기에서 지운 메모예요')).toBeInTheDocument();
     void id;
   });
 
@@ -284,7 +285,7 @@ describe('기록 tab', () => {
   });
 });
 
-describe('기록 as a file', () => {
+describe('메모장 as a file', () => {
   it('saves the open note, unsaved typing included, as a .md file in Downloads and says so', async () => {
     const saveDownload = vi.fn(async (_name: string, _bytes: Uint8Array) => '/Users/me/Downloads/Tarry/x.md');
     const revealDownload = vi.fn(async () => undefined);

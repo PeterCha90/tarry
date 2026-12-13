@@ -19,11 +19,10 @@ const stored = async (ports: TarryPorts, id: string): Promise<NotepadNote> => {
   return res.value;
 };
 
-/** The notes conversation with the 기록 tab open. */
+/** The notes conversation with the 메모장 tab open (it is the default one). */
 async function openNotepad(prepare?: (ports: TarryPorts) => void) {
   const view = await renderScreen(<ChatTab />, {}, prepare);
   await act(async () => setActiveConversation(notesIdOf(view.ports)));
-  await fireEvent.press(await screen.findByTestId('notes-tab-notepad'));
   await screen.findByTestId('notepad-view');
   return view;
 }
@@ -52,7 +51,7 @@ afterEach(() => {
 });
 
 describe('the notepad tab', () => {
-  it('shows up in 보관소 only, between memo and storage', async () => {
+  it('is the first and default tab of 보관소, which has no memo tab', async () => {
     const { ports } = await renderScreen(<ChatTab />);
     expect(await screen.findByTestId('composer-input')).toBeTruthy();
     expect(screen.queryByTestId('notes-tab-notepad')).toBeNull();
@@ -60,19 +59,22 @@ describe('the notepad tab', () => {
     await act(async () => setActiveConversation(notesIdOf(ports)));
     const tab = await screen.findByTestId('notes-tab-notepad');
     expect(tab.props.accessibilityRole).toBe('tab');
-    // the tabs render in the order of their items: memo, notepad, storage
+    // the tabs render in the order of their items
     const order = screen.getAllByRole('tab').map((n) => n.props.testID);
-    expect(order).toEqual(['notes-tab-memo', 'notes-tab-notepad', 'notes-tab-storage']);
+    expect(order).toEqual(['notes-tab-notepad', 'notes-tab-storage']);
+    expect(screen.getByText('메모장')).toBeTruthy();
 
-    await fireEvent.press(tab);
+    // selected without a tap
     expect(await screen.findByTestId('notepad-view')).toBeTruthy();
     expect(screen.queryByTestId('composer-input')).toBeNull();
     expect(screen.queryByTestId('message-list')).toBeNull();
-    expect(screen.getByTestId('notes-tab-notepad').props.accessibilityState).toEqual({ selected: true });
+    expect(tab.props.accessibilityState).toEqual({ selected: true });
 
-    await fireEvent.press(screen.getByTestId('notes-tab-memo'));
-    expect(await screen.findByTestId('composer-input')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('notes-tab-storage'));
+    expect(await screen.findByTestId('storage-view')).toBeTruthy();
     expect(screen.queryByTestId('notepad-view')).toBeNull();
+    await fireEvent.press(screen.getByTestId('notes-tab-notepad'));
+    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
   });
 });
 
@@ -93,19 +95,19 @@ describe('the note list', () => {
   it('shows an empty state when there are no notes, and still offers a new one', async () => {
     const { ports } = await openNotepad();
     for (const n of list(ports)) await act(async () => void (await ports.notepad.remove(n.id)));
-    expect(await screen.findByText('아직 기록이 없어요')).toBeTruthy();
+    expect(await screen.findByText('아직 메모가 없어요')).toBeTruthy();
     expect(screen.getByTestId('notepad-new')).toBeTruthy();
   });
 
-  it('a note with no text is called 제목 없는 기록', async () => {
+  it('a note with no text is called 제목 없는 메모', async () => {
     const { ports } = await openNotepad();
     await act(async () => void (await ports.notepad.create('')));
-    expect(await screen.findByText('제목 없는 기록')).toBeTruthy();
+    expect(await screen.findByText('제목 없는 메모')).toBeTruthy();
   });
 });
 
 describe('opening a note', () => {
-  it('새 기록 creates a note and opens it in place of the list', async () => {
+  it('새 메모 creates a note and opens it in place of the list', async () => {
     const { ports } = await openNotepad();
     expect(list(ports)).toHaveLength(3);
     await fireEvent.press(screen.getByTestId('notepad-new'));
@@ -219,7 +221,7 @@ describe('saving', () => {
     const { ports } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('탭 바꾸기 전에 쓴 글');
-    await fireEvent.press(screen.getByTestId('notes-tab-memo'));
+    await fireEvent.press(screen.getByTestId('notes-tab-storage'));
     await waitFor(async () => expect((await stored(ports, note.id)).content).toBe('탭 바꾸기 전에 쓴 글'));
   });
 
@@ -343,7 +345,7 @@ describe('leaving and deleting', () => {
     const { ports } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('');
-    await fireEvent.press(screen.getByTestId('notes-tab-memo'));
+    await fireEvent.press(screen.getByTestId('notes-tab-storage'));
     await waitFor(() => expect(list(ports).some((n) => n.id === note.id)).toBe(false));
   });
 
@@ -352,7 +354,7 @@ describe('leaving and deleting', () => {
     const note = await openNote(ports, '제주');
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await fireEvent.press(screen.getByTestId('notepad-delete'));
-    expect(alert).toHaveBeenCalledWith('이 기록을 지울까요?', '지우면 되돌릴 수 없어요.', expect.any(Array));
+    expect(alert).toHaveBeenCalledWith('이 메모를 지울까요?', '지우면 되돌릴 수 없어요.', expect.any(Array));
     // cancelled: nothing happens
     expect(list(ports).some((n) => n.id === note.id)).toBe(true);
     const buttons = alert.mock.calls[0]![2] as { style?: string; onPress?: () => void }[];
@@ -368,7 +370,7 @@ describe('other devices', () => {
     const note = await openNote(ports, '회의');
     await act(async () => void (await ports.notepad.remove(note.id)));
     expect(await screen.findByTestId('notepad-list')).toBeTruthy();
-    expect(await screen.findByText('다른 기기에서 지운 기록이에요')).toBeTruthy();
+    expect(await screen.findByText('다른 기기에서 지운 메모예요')).toBeTruthy();
   });
 
   it('saving a note deleted elsewhere does the same', async () => {
@@ -381,7 +383,7 @@ describe('other devices', () => {
     await type('삭제된 메모에 쓴 글');
     await wait(AUTOSAVE_MS);
     expect(screen.getByTestId('notepad-list')).toBeTruthy();
-    expect(screen.getByText('다른 기기에서 지운 기록이에요')).toBeTruthy();
+    expect(screen.getByText('다른 기기에서 지운 메모예요')).toBeTruthy();
     expect(list(ports).some((n) => n.id === note.id)).toBe(true);
   });
 

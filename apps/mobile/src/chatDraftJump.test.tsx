@@ -12,14 +12,12 @@ describe('composer drafts belong to their conversation', () => {
     const notesId = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
     await fireEvent.changeText(screen.getByTestId('composer-input'), '채팅 초안');
 
+    // 보관소 has no composer, so the chat draft just has to survive a visit there
     await act(async () => setActiveConversation(notesId));
-    expect(screen.getByTestId('composer-input').props.value).toBe('');
-    await fireEvent.changeText(screen.getByTestId('composer-input'), '메모 초안');
+    expect(screen.queryByTestId('composer-input')).toBeNull();
 
     await act(async () => setActiveConversation(chatId));
     expect(screen.getByTestId('composer-input').props.value).toBe('채팅 초안');
-    await act(async () => setActiveConversation(notesId));
-    expect(screen.getByTestId('composer-input').props.value).toBe('메모 초안');
   });
 
   it('sending clears that conversation draft for good', async () => {

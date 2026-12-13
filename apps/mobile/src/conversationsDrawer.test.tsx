@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import Conversations from '@/app/conversations';
 import { getMockRouter, renderScreen } from '@/test/utils';
 import { appStateStore } from '@/state/app';
@@ -8,6 +8,17 @@ beforeEach(() => {
 });
 
 describe('conversation drawer', () => {
+  it('puts a 🗄️ before the 보관소 title, hidden from screen readers, with the label unchanged', async () => {
+    await renderScreen(<Conversations />);
+    const row = await screen.findByTestId('notes-conversation');
+    expect(row.props.accessibilityLabel).toBe('보관소, 나만 보는 공간');
+    const emoji = within(row).getByTestId('notes-emoji', { includeHiddenElements: true });
+    expect(within(emoji).getByText('🗄️', { includeHiddenElements: true })).toBeTruthy();
+    expect(emoji.props.accessibilityElementsHidden).toBe(true);
+    expect(emoji.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(within(row).getByText('보관소')).toBeTruthy();
+  });
+
   it('takes 90% of the width and closes from the blurred strip', async () => {
     await renderScreen(<Conversations />);
     const drawer = screen.getByTestId('conversations-drawer');

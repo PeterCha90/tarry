@@ -14,7 +14,7 @@ describe('기억 screen', () => {
     // a small graph labels every node
     expect(container.querySelectorAll('.wg-label').length).toBe(container.querySelectorAll('[data-node]').length);
     const legend = screen.getByRole('list', { name: '범례' });
-    for (const k of ['주제', '메모', '기록', '파일', '대화']) expect(within(legend).getByText(k)).toBeInTheDocument();
+    for (const k of ['주제', '메모', '메모장', '파일', '대화']) expect(within(legend).getByText(k)).toBeInTheDocument();
   });
 
   it('opens a page with its body, links and backlinks, and moves the selection along a link', async () => {
@@ -94,7 +94,7 @@ describe('기억 screen', () => {
     const { user } = renderApp({ route: '/memory' });
     await node('도쿄 여행');
     await user.click(screen.getByRole('radio', { name: '목록' }));
-    for (const g of ['주제', '메모', '기록', '파일', '대화']) expect(screen.getByRole('region', { name: g })).toBeInTheDocument();
+    for (const g of ['주제', '메모', '메모장', '파일', '대화']) expect(screen.getByRole('region', { name: g })).toBeInTheDocument();
     await user.click(within(screen.getByRole('region', { name: '파일' })).getByRole('button', { name: /타리 기획서/ }));
     expect(within(await screen.findByTestId('wiki-panel')).getByRole('heading', { name: '타리 기획서.md' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('기억 검색'), '달리기');

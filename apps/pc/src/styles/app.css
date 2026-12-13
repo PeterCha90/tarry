@@ -127,6 +127,9 @@
 .conv-active, .conv-active:hover { background: var(--c-primary-subtle); }
 .conv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; border: 0; background: none; padding: 8px 10px; text-align: left; border-radius: 10px; }
 .conv-title { max-width: 100%; font-weight: 600; }
+.conv-main-notes { flex-direction: row; align-items: center; gap: 8px; }
+.conv-emoji { flex: none; font-size: 18px; line-height: 1; }
+.conv-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .conv-del { opacity: 0; border: 0; background: none; color: var(--c-text-muted); width: 28px; height: 28px; margin-right: 4px; border-radius: 8px; display: grid; place-items: center; }
 .conv:hover .conv-del, .conv-del:focus-visible { opacity: 1; }
 .conv-del:hover { color: var(--tone-danger-solid); background: var(--tone-danger-bg); }
@@ -148,7 +151,7 @@
 /* 보관소: the pin sits at the right end of the row (where other rows show delete), not on its own line */
 .conv-pin { width: 28px; height: 28px; margin-right: 4px; display: grid; place-items: center; color: var(--c-primary); flex: none; }
 .chat-pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-/* 보관소 tabs (메모 / 저장소). The pane has no floating avatar, so the tab bar takes the top and the message list
+/* 보관소 tabs (메모장 / 저장소). The pane has no floating avatar, so the tab bar takes the top and the message list
    starts right under it instead of leaving the avatar's 88px, with a short fade instead of the tall one. */
 .notes-tabs { padding: 12px 28px 4px; display: flex; justify-content: flex-start; }
 .notes-panel { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; position: relative; }

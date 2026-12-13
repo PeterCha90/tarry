@@ -1,7 +1,6 @@
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen } from '@testing-library/react-native';
 import ChatTab from '@/app/(tabs)/index';
 import SettingsTab from '@/app/(tabs)/settings';
-import { setActiveConversation } from '@/state/app';
 import { renderScreen } from '@/test/utils';
 
 describe('slash menu', () => {
@@ -25,14 +24,6 @@ describe('slash menu', () => {
     expect(screen.queryByLabelText(/^\/docx/)).toBeNull();
     expect(screen.getByLabelText(/^\/pdf/)).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('composer-input'), '/pdf summarize');
-    expect(screen.queryByTestId('slash-menu')).toBeNull();
-  });
-
-  it('stays closed in notes', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await act(async () => setActiveConversation(notes.id));
-    await fireEvent.changeText(await screen.findByTestId('composer-input'), '/');
     expect(screen.queryByTestId('slash-menu')).toBeNull();
   });
 

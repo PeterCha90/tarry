@@ -1,7 +1,5 @@
-import { Alert } from 'react-native';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import ChatTab from '@/app/(tabs)/index';
-import { setActiveConversation } from '@/state/app';
 import { renderScreen } from '@/test/utils';
 
 async function sendAndOpenMenu(text: string) {
@@ -97,86 +95,5 @@ describe('editing own messages', () => {
     expect(agent.props.accessibilityHint).toBeUndefined();
     await fireEvent(agent, 'longPress');
     expect(screen.queryByTestId('message-menu-edit')).toBeNull();
-  });
-
-  it('edits a note in 보관소', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await act(async () => setActiveConversation(notes.id));
-    const bubble = await sendAndOpenMenu('우유 사기');
-    await fireEvent(bubble, 'longPress');
-    await fireEvent.press(await screen.findByTestId('message-menu-edit'));
-    await screen.findByTestId('edit-banner');
-    // 보관소 has no agent, so the banner says nothing about a reply
-    expect(screen.queryByText(/답변은 그대로예요/)).toBeNull();
-    await fireEvent.changeText(screen.getByTestId('composer-input'), '우유와 계란 사기');
-    await fireEvent.press(screen.getByTestId('message-edit-save'));
-    expect(await screen.findByText('수정됨')).toBeTruthy();
-    expect(within(screen.getAllByTestId('bubble-user')[0]!).getByText('우유와 계란 사기')).toBeTruthy();
-  });
-  it('보관소: the menu offers Delete, and confirming removes the note', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    const { ports } = await renderScreen(<ChatTab />);
-    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await act(async () => setActiveConversation(notes.id));
-    const bubble = await sendAndOpenMenu('우유 사기');
-    await fireEvent(bubble, 'longPress');
-    await fireEvent.press(await screen.findByTestId('message-menu-delete'));
-    expect(alert).toHaveBeenCalledTimes(1);
-    const [title, , buttons] = alert.mock.calls[0]!;
-    expect(title).toBe('메모를 지울까요?');
-    // cancelling keeps the note
-    expect(buttons!.find((b) => b.style === 'cancel')).toBeTruthy();
-    expect(ports.chat.messages(notes.id).getSnapshot().some((m) => m.content === '우유 사기')).toBe(true);
-    await act(async () => {
-      await buttons!.find((b) => b.style === 'destructive')!.onPress!();
-    });
-    expect(ports.chat.messages(notes.id).getSnapshot().some((m) => m.content === '우유 사기')).toBe(false);
-    await waitFor(() => expect(screen.queryByText('우유 사기')).toBeNull());
-    alert.mockRestore();
-  });
-
-  it('a normal chat offers no delete for a message', async () => {
-    await renderScreen(<ChatTab />);
-    const bubble = await sendAndOpenMenu('지우면 안 돼요');
-    await fireEvent(bubble, 'longPress');
-    await screen.findByTestId('message-menu-edit');
-    expect(screen.queryByTestId('message-menu-delete')).toBeNull();
-  });
-
-  it('보관소: a file-only note has no bubble, and long press deletes the file', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await act(async () => setActiveConversation(notes.id));
-    const fileOnly = await screen.findByTestId('files-only');
-    const card = within(fileOnly).getByLabelText(/3대 천사견/);
-    await fireEvent(card, 'longPress');
-    await fireEvent.press(await screen.findByTestId('file-menu-delete'));
-    expect(await screen.findByText('파일을 삭제했어요')).toBeTruthy();
-    expect(screen.queryByTestId('files-only')).toBeNull();
-    // a note with text keeps its bubble when its file is deleted
-    expect(ports.chat.messages(notes.id).getSnapshot().some((m) => m.content === '견적서 받아둔 거' && m.attachments.length === 1)).toBe(true);
-  });
-
-  it('보관소: hiding a file takes it out of the note and keeps it in 저장소', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    const notes = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await act(async () => setActiveConversation(notes.id));
-    const before = ports.chat.messages(notes.id).getSnapshot().find((m) => m.attachments.some((a) => /3대 천사견/.test(a.name)))!;
-    const file = before.attachments.find((a) => /3대 천사견/.test(a.name))!;
-    expect(ports.storage.state.getSnapshot().files.some((f) => f.transfer_id === file.id)).toBe(false);
-    const card = within(await screen.findByTestId('files-only')).getByLabelText(/3대 천사견/);
-    await fireEvent(card, 'longPress');
-    await fireEvent.press(await screen.findByTestId('file-menu-hide'));
-    expect(await screen.findByText(/채팅방에서 숨겼어요/)).toBeTruthy();
-    // the file-only note is gone from the notes, and the file sits at the top of the storage
-    expect(ports.chat.messages(notes.id).getSnapshot().some((m) => m.id === before.id)).toBe(false);
-    const stored = ports.storage.state.getSnapshot().files.find((f) => f.transfer_id === file.id);
-    expect(stored).toMatchObject({ file_name: file.name, folder_id: null });
-  });
-
-  it('a normal chat offers no hide for its files', async () => {
-    await renderScreen(<ChatTab />);
-    expect(screen.queryByTestId('file-menu-hide')).toBeNull();
   });
 });

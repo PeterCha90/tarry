@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/core';
 import { act, render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotepadEditor } from '../src/index.js';
 import { getMarkdown, type } from './helpers.js';
 
@@ -141,6 +141,80 @@ describe('NotepadEditor pictures', () => {
       await vi.waitFor(() => expect(onImageError).toHaveBeenCalled());
     });
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe('while a picture is being stored', () => {
+    beforeEach(() => {
+      URL.createObjectURL = vi.fn(() => 'blob:preview') as never;
+      URL.revokeObjectURL = vi.fn() as never;
+    });
+    const paste = (editor: ReturnType<typeof editorOf>, files: File[]) =>
+      editor.view.someProp('handlePaste', (f) => f(editor.view, fakeEvent('clipboardData', files), editor.state.doc.slice(0, 0)));
+
+    it('shows the picture blurred at once, keeps it out of the Markdown, then swaps in the real one', async () => {
+      const onChange = vi.fn();
+      let finish!: (v: { src: string; alt: string }) => void;
+      const uploadImage = vi.fn(() => new Promise<{ src: string; alt: string }>((r) => (finish = r)));
+      const { container } = render(<NotepadEditor value="hello" onChange={onChange} uploadImage={uploadImage} uploadingLabel="Uploading" />);
+      const editor = editorOf(container);
+      await act(async () => {
+        paste(editor, [png()]);
+      });
+      const box = container.querySelector('.np-upload');
+      expect(box?.getAttribute('role')).toBe('status');
+      expect(box?.getAttribute('aria-label')).toBe('Uploading');
+      expect(container.querySelector<HTMLImageElement>('.np-upload-img')?.src).toBe('blob:preview');
+      expect(container.querySelector('.np-upload-spinner')).not.toBeNull();
+      expect(getMarkdown(editor)).toBe('hello');
+      expect(onChange).not.toHaveBeenCalled();
+      await act(async () => finish({ src: 'tarry-file:abc', alt: 'shot.png' }));
+      expect(container.querySelector('.np-upload')).toBeNull();
+      expect(getMarkdown(editor)).toBe('hello\n\n![shot.png](tarry-file:abc)');
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+    });
+
+    it('gives every picture its own placeholder before the first is stored', async () => {
+      const done: Array<(v: { src: string }) => void> = [];
+      const uploadImage = vi.fn(() => new Promise<{ src: string }>((r) => done.push(r)));
+      const { container } = render(<NotepadEditor value="hello" onChange={() => {}} uploadImage={uploadImage} />);
+      const editor = editorOf(container);
+      await act(async () => {
+        paste(editor, [png(), png()]);
+      });
+      expect(container.querySelectorAll('.np-upload')).toHaveLength(2);
+      await act(async () => done[0]?.({ src: 'tarry-file:1' }));
+      await vi.waitFor(() => expect(done).toHaveLength(2));
+      await act(async () => done[1]?.({ src: 'tarry-file:2' }));
+      expect(container.querySelectorAll('.np-upload')).toHaveLength(0);
+      expect(getMarkdown(editor)).toBe('hello\n\n![shot.png](tarry-file:1)\n\n![shot.png](tarry-file:2)');
+    });
+
+    it('removes the placeholder and reports the error when the upload fails', async () => {
+      const onImageError = vi.fn();
+      const err = new Error('offline');
+      const { container } = render(<NotepadEditor value="hello" onChange={() => {}} uploadImage={() => Promise.reject(err)} onImageError={onImageError} />);
+      const editor = editorOf(container);
+      await act(async () => {
+        paste(editor, [png()]);
+        await vi.waitFor(() => expect(onImageError).toHaveBeenCalledWith(err, expect.any(File)));
+      });
+      expect(container.querySelector('.np-upload')).toBeNull();
+      expect(getMarkdown(editor)).toBe('hello');
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+    });
+
+    it('does not throw when the editor is gone before the upload ends', async () => {
+      let finish!: (v: { src: string }) => void;
+      const uploadImage = () => new Promise<{ src: string }>((r) => (finish = r));
+      const { container, unmount } = render(<NotepadEditor value="hello" onChange={() => {}} uploadImage={uploadImage} />);
+      const editor = editorOf(container);
+      await act(async () => {
+        paste(editor, [png()]);
+      });
+      unmount();
+      await act(async () => finish({ src: 'tarry-file:x' }));
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+    });
   });
 
   it('without a host that stores pictures, a paste is not taken over', () => {
