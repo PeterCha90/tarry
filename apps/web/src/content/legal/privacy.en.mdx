@@ -1,0 +1,143 @@
+{/* Keep in step with privacy.ko.mdx. Review with a lawyer when the service changes. */}
+
+# Tarry Privacy Policy
+
+Effective: December 13, 2026
+
+Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the website tarry.here (the "Service"). This policy explains what personal information we process, why, and the choices you have.
+
+## At a glance
+
+| Topic | Summary |
+| --- | --- |
+| What we collect | Account details (email), what you put into the Service (chats, to-dos, events, notes, bookmarks, archive files), device details |
+| Why | To run the Service (sync between your phone and PC, notifications) and manage your account |
+| Ads and selling | We do not show ads, track you across apps, or sell personal information |
+| AI work | Runs on your own PC, with your own AI account |
+| Retention | Deleted right away when you delete your account. Files on our servers are deleted automatically after 48 hours |
+| Contact | me@peters.place |
+
+## 1. Why we process personal information
+
+1. **Accounts**: verifying who you are, keeping you signed in, preventing abuse, deleting your account
+2. **The Service**: syncing chats, to-dos, events, reminders, notes, bookmarks and the archive between your phone and your PC. Passing requests from your phone to the PC you chose (your "Core PC") and returning the results. Pairing and authenticating devices
+3. **Google Calendar (optional)**: if you connect it, reading, creating, updating and deleting events and reminding you of them
+4. **Notifications**: reminders and task updates
+5. **Support and notices**: answering your messages, telling you about changes and outages
+
+## 2. What we collect
+
+| Kind | Data | When |
+| --- | --- | --- |
+| Required | Email address, account identifiers for Google or Apple sign-in, password (email sign-up only, stored as a one-way hash) | Sign-up, sign-in |
+| Required | Display name, language, the profile picture you picked | Sign-up, settings |
+| Required | Device name, device type and operating system, last seen time, a public key used to authenticate the device | Pairing a device |
+| Optional | Push notification token | If you allow notifications |
+| Your content | Chats and Tarry's replies, to-dos, events, reminders, notes, bookmarks, archive file names, sizes and types | When you enter them or ask Tarry |
+| Optional | Google email address, calendar list, events, Google access token (stored encrypted) | If you connect Google Calendar |
+| Automatic | IP address, time of access, request logs | Created in our infrastructure providers' logs when you use our servers |
+
+If you write sensitive information (such as health or religion) into a chat or note, it is stored like any other content. We never ask for it, so please leave it out unless you need it there.
+
+**Tips** are processed as in-app purchases by the app store. Payment details stay with the app store and are not sent to us, and we do not keep a record of your tips.
+
+## 3. What stays on your PC
+
+Tarry's AI work runs on the Core PC you chose.
+
+- **Memory (wiki) and AI memory** are stored only on your Core PC and are not uploaded to our servers.
+- **Memory backup**, if you turn it on, stores a copy encrypted on your Core PC. The key is derived from your recovery key and exists only on your devices, so we cannot read your backup.
+- **AI engines** (Claude Code, Codex) run on your Core PC with your own account or API key. Your requests and the information a task needs (including archive content) go to the engine provider you chose (Anthropic, OpenAI) under your own account, and are governed by that provider's privacy policy and your terms with them. We do not give personal information to engine providers.
+
+## 4. How long we keep it
+
+| Data | Kept until |
+| --- | --- |
+| Account, profile and your content | You delete your account. Items you delete in the app are deleted right away |
+| Files on our servers (archive, phone and PC transfers) | 48 hours after upload, removed by an hourly cleanup |
+| Encrypted memory backups | You delete the backup or your account |
+| Google connection | You disconnect Google or delete your account |
+| Push token and device details | You unpair the device or delete your account |
+| Access logs | Our infrastructure providers' log retention period |
+
+We do not currently keep any personal information for other legal reasons. Payments are handled by the app store.
+
+## 5. How we delete it
+
+- **Account deletion**: "Delete account" in the app's settings deletes your account and content right away, disconnects Google (revoking the Google token), and deletes your files and memory backups on our servers.
+- **Method**: electronic files are deleted so they cannot be restored. We do not print or keep personal information on paper.
+- **Backups**: copies in our providers' automatic backups are removed when those backups expire.
+- **Your devices**: data stored on your phone or PC is removed when you uninstall the app or delete its data folder.
+
+## 6. Sharing
+
+We do not sell or give your personal information to third parties, except where the law requires it or a public authority asks through a lawful procedure.
+
+## 7. Service providers and international transfers
+
+We use the providers below to run the Service. Your information may be transferred to other countries when you use the Service, always over encrypted connections, and kept for the periods in section 4 or until our contract with the provider ends.
+
+| Provider (country) | What they do for us | Data |
+| --- | --- | --- |
+| Supabase, Inc. (USA) | Sign-in, database, server functions | Account, profile, devices, your content. Stored in the Seoul (South Korea) region, may be accessed from the USA for support |
+| Cloudflare, Inc. (USA) | Relay between your phone and PC, temporary file storage, encrypted memory backups, the website | Transferred files (encrypted), encrypted backups, access logs |
+| Google LLC (USA) | Google sign-in, Google Calendar (optional), Android notifications | Google account details, events, push token and notification text |
+| Apple Inc. (USA) | Sign in with Apple, iPhone notifications | Apple account identifier, push token and notification text |
+| 650 Industries, Inc. (Expo, USA) | Delivering notifications | Push token and notification text |
+
+Their privacy policies, with contact details: [Supabase](https://supabase.com/privacy), [Cloudflare](https://www.cloudflare.com/privacypolicy/), [Google](https://policies.google.com/privacy), [Apple](https://www.apple.com/legal/privacy/), [Expo](https://expo.dev/privacy).
+
+These transfers are needed to provide the Service. To stop them, stop using the Service and delete your account. Google Calendar and notifications are optional: turning them off stops those transfers.
+
+## 8. Google user data
+
+If you connect Google Calendar, Tarry asks only for `calendar.events` (view and edit events) and `calendar.calendarlist.readonly` (view your calendar list). Tarry uses this access only to read, create, update and delete the events you ask for and to remind you of them.
+
+Tarry's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. We do not use Google user data for advertising, sell it, or use it to train AI models. When you ask Tarry about your schedule, the events needed for the answer may be sent to your AI engine (section 3) under your own account. You can disconnect at any time in the app's settings or on your [Google Account permissions page](https://myaccount.google.com/permissions).
+
+## 9. Cookies and tracking
+
+The website and the apps use no cookies, no advertising identifiers (IDFA, Advertising ID), and no analytics or advertising tools. The apps store your sign-in session on your device to keep you signed in.
+
+## 10. Automated decisions
+
+Tarry uses AI to carry out what you ask (adding an event, sorting your to-dos), but it makes no automated decisions that have legal or similarly significant effects on you. AI answers can be wrong, so check anything important.
+
+## 11. Your rights
+
+You can ask to access, correct, delete, restrict or export your personal information, or withdraw a consent, at any time.
+
+- **In the app**: you can view, edit and delete your chats, to-dos, events, notes, bookmarks and archive directly, and delete your account in settings.
+- **By email**: write to me@peters.place. We answer within 10 days after confirming it is you. Exports are given in a common format such as JSON.
+- **Someone acting for you**: a legal guardian or someone you authorize can make a request with proof of authority.
+- **Limits**: the law sometimes limits a request. If we refuse one, we tell you why.
+
+**If you are in the EU, the EEA or the UK**, we rely on these legal bases: performing our contract with you (running the Service), your consent (Google Calendar, notifications, memory backup), and our legitimate interests (keeping the Service secure). You may also object to processing and complain to your local data protection authority.
+
+**If you are in California**, you have the right to know, delete and correct your personal information, and we will not discriminate against you for using these rights. We do not sell or share personal information for cross-context behavioral advertising.
+
+## 12. Children
+
+The Service is not meant for children under 14 (or the higher age of digital consent where you live), and we do not knowingly collect their personal information. If we learn that a child has signed up, we delete their information without delay. Parents or guardians can contact me@peters.place.
+
+## 13. Security
+
+- **People**: only those who need it to run the Service can access personal information.
+- **Technology**: all traffic is encrypted (HTTPS/TLS). Row-level access control lets you reach only your own data. Passwords are hashed, Google tokens are stored encrypted, memory backups are encrypted on your device, devices are authenticated with public-key signatures, and files on our servers are deleted after 48 hours.
+- **Facilities**: we run no servers of our own. Data is stored in the secured facilities of the providers in section 7.
+
+If we learn of a breach, or that one may have happened, we notify you and the authorities without delay as the law requires.
+
+## 14. Contact
+
+Privacy officer: the representative of Peter's Place, me@peters.place. Requests and complaints about personal information go to the same address.
+
+In South Korea you can also contact the Personal Information Dispute Mediation Committee (1833-6972, [www.kopico.go.kr](https://www.kopico.go.kr)) or the Personal Information Infringement Report Center (118, [privacy.kisa.or.kr](https://privacy.kisa.or.kr)).
+
+## 15. Changes
+
+We post changes on this page at least 7 days before they take effect, and at least 30 days before for changes that matter to your rights, with a notice in the app where needed.
+
+- December 13, 2026: first version
+
+This English version is a translation. If it differs from the [Korean version](/privacy), the Korean version applies to users in South Korea.

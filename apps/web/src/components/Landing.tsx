@@ -306,7 +306,7 @@ export function Landing({ copy }: { copy: Copy }) {
           </div>
           <div className="flex flex-col gap-1.5 md:items-end">
             {site.legal.privacy ? (
-              <a href="/privacy" className="hover:text-ink">
+              <a href={copy.locale === 'en' ? '/en/privacy' : '/privacy'} className="hover:text-ink">
                 {copy.footer.privacy}
               </a>
             ) : null}
