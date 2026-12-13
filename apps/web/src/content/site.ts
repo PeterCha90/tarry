@@ -23,7 +23,7 @@ export const site = {
     android: null as string | null,
   },
   /** Footer links to the legal pages appear only once the pages exist. */
-  legal: { privacy: false, terms: false },
+  legal: { privacy: true, terms: false },
   /**
    * Ownership codes from the search consoles (Google Search Console, Naver Search Advisor, Bing Webmaster Tools).
    * Paste the `content` value of the meta tag each console gives; `null` leaves the tag out.
