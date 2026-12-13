@@ -1,4 +1,4 @@
-import { shortLabel, bodyWithoutTitle, graphKey, nodeSetKey, renderScaleFor, trimGraph, clampScale, clampTranslation, degrees, fitTransform, hitTest, MIN_HIT_RADIUS, neighbourSet, nodeRadius, toLocal, zoomAbout, zoomLimits } from './graphMath';
+import { shortLabel, placeLabels, labelWidth, bodyWithoutTitle, graphKey, nodeSetKey, renderScaleFor, trimGraph, clampScale, clampTranslation, degrees, fitTransform, hitTest, MIN_HIT_RADIUS, neighbourSet, nodeRadius, toLocal, zoomAbout, zoomLimits } from './graphMath';
 
 const edges = [
   { from: 'a', to: 't' },
@@ -125,5 +125,36 @@ describe('graph math', () => {
     expect(shortLabel('짧은 제목')).toBe('짧은 제목');
     expect(shortLabel('아주아주아주아주 긴 제목입니다')).toBe('아주아주아주아주 긴 …');
     expect(Array.from(shortLabel('아주아주아주아주 긴 제목입니다')).length).toBe(12);
+  });
+});
+
+describe('placeLabels', () => {
+  const size = { w: 400, h: 400 };
+  it('drops the lower-priority label when two would overlap', () => {
+    const got = placeLabels(
+      [
+        { id: 'a', x: 100, y: 100, r: 5, text: '장보기 목록', priority: 1 },
+        { id: 'b', x: 120, y: 102, r: 5, text: '이마트', priority: 9 },
+      ],
+      11,
+      size,
+    );
+    expect([...got.keys()]).toEqual(['b']);
+  });
+  it('keeps both when they are far apart', () => {
+    const got = placeLabels(
+      [
+        { id: 'a', x: 100, y: 100, r: 5, text: '장보기 목록', priority: 1 },
+        { id: 'b', x: 300, y: 300, r: 5, text: '이마트', priority: 9 },
+      ],
+      11,
+      size,
+    );
+    expect(got.size).toBe(2);
+  });
+  it('slides a label inside the picture instead of cutting it off at the edge', () => {
+    const got = placeLabels([{ id: 'a', x: 3, y: 100, r: 5, text: '제주도 렌터카 추천', priority: 1 }], 11, size);
+    const w = labelWidth('제주도 렌터카 추천', 11);
+    expect(got.get('a')!.x - w / 2).toBeGreaterThanOrEqual(0);
   });
 });

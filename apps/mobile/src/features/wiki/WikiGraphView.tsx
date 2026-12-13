@@ -9,7 +9,7 @@ import { sans } from '@tarry/a2ui-native';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText, Icon, PressableScale, type IconName } from '@/ui/primitives';
-import { shortLabel, clampScale, clampTranslation, degrees, fitTransform, graphKey, hitTest, nodeSetKey, renderScaleFor, MIN_HIT_RADIUS, neighbourSet, nodeRadius, toLocal, zoomAbout, zoomLimits, type HitPoint, type Size } from './graphMath';
+import { shortLabel, placeLabels, type LabelCandidate, clampScale, clampTranslation, degrees, fitTransform, graphKey, hitTest, nodeSetKey, renderScaleFor, MIN_HIT_RADIUS, neighbourSet, nodeRadius, toLocal, zoomAbout, zoomLimits, type HitPoint, type Size } from './graphMath';
 import { KIND_ORDER, kindColor, NODE_KIND_LABEL } from './kinds';
 
 const PAD = 40;
@@ -190,6 +190,20 @@ export function WikiGraphView({ nodes, edges, selectedId, highlightIds, onSelect
   // text keeps one on-screen size: it is sized for the zoom the last gesture ended on
   const fontSize = LABEL_PX / Math.max(labelZoom, 0.05);
   const dimmed = (id: string) => (focus ? !focus.has(id) : false);
+  // small graphs may name every node, bigger ones the topics and the selected page's neighbours; of those, only the
+  // labels that fit without overlapping are drawn (more appear as the user zooms in)
+  const labels = useMemo(() => {
+    const cands: LabelCandidate[] = [];
+    for (const n of nodes) {
+      const off = focus ? !focus.has(n.id) : false;
+      const named = nodes.length <= LABEL_ALL_MAX || (n.kind === 'topic' && !off) || !!(near && near.has(n.id));
+      if (!named) continue;
+      const p = local.points[n.id]!;
+      const priority = (n.id === selectedId ? 1e6 : 0) + (near?.has(n.id) ? 1e5 : 0) + (off ? 0 : 1e4) + (n.kind === 'topic' ? 1e3 : 0) + (degree.get(n.id) ?? 0);
+      cands.push({ id: n.id, x: p.x, y: p.y, r: radius(n), text: shortLabel(n.title), priority });
+    }
+    return placeLabels(cands, fontSize, local.size);
+  }, [nodes, local, fontSize, focus, near, selectedId, degree, radius]);
 
   return (
     <View style={{ flex: 1, overflow: 'hidden', backgroundColor: t.colors.surfaceSunken }} onLayout={onLayout} testID="wiki-graph" accessibilityLabel={tr('memory.graphLabel')}>
@@ -209,12 +223,10 @@ export function WikiGraphView({ nodes, edges, selectedId, highlightIds, onSelect
                   );
                 })}
                 {nodes.map((n) => {
-                  // small graphs name every node; bigger ones the topics, and the selected page and what it touches
-                  const named = nodes.length <= LABEL_ALL_MAX || (n.kind === 'topic' && !dimmed(n.id)) || !!(near && near.has(n.id));
-                  if (!named) return null;
-                  const p = local.points[n.id]!;
+                  const at = labels.get(n.id);
+                  if (!at) return null;
                   return (
-                    <SvgText key={`l-${n.id}`} x={p.x} y={p.y + radius(n) + fontSize * 1.05} fontSize={fontSize} fontFamily={sans.medium} fill={t.colors.text} textAnchor="middle" opacity={dimmed(n.id) ? 0.3 : 1}>
+                    <SvgText key={`l-${n.id}`} x={at.x} y={at.y} fontSize={fontSize} fontFamily={sans.medium} fill={t.colors.text} textAnchor="middle" opacity={dimmed(n.id) ? 0.3 : 1}>
                       {shortLabel(n.title)}
                     </SvgText>
                   );

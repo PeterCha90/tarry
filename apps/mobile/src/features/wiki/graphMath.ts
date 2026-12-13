@@ -154,3 +154,44 @@ export const MAX_RENDER_SCALE = 2;
 export function renderScaleFor(size: { w: number; h: number }): number {
   return Math.min(MAX_RENDER_SCALE, MAX_RENDER_PX / Math.max(size.w, size.h, 1));
 }
+
+/** Rough on-screen width of a label: Hangul and other wide scripts take about a full em, Latin about 0.6. */
+export function labelWidth(text: string, fontSize: number): number {
+  let w = 0;
+  for (const ch of Array.from(text)) w += (ch.codePointAt(0) ?? 0) >= 0x1100 ? fontSize : fontSize * 0.6;
+  return w;
+}
+
+export interface LabelCandidate {
+  id: string;
+  x: number;
+  y: number;
+  /** Node radius: the label sits just under the circle. */
+  r: number;
+  text: string;
+  /** Higher keeps its label when two would overlap. */
+  priority: number;
+}
+
+/**
+ * Which labels to draw, and where, so none overlap at this font size (picture units). Greedy by priority, so the
+ * selected page and well connected topics keep their names and the rest come back as the user zooms in. A label
+ * that would run past the picture's edge is slid inwards instead of being cut off.
+ */
+export function placeLabels(cands: LabelCandidate[], fontSize: number, size: { w: number; h: number }): Map<string, { x: number; y: number }> {
+  const gap = fontSize * 0.25;
+  const h = fontSize * 1.3;
+  const placed: Array<{ l: number; r: number; t: number; b: number }> = [];
+  const out = new Map<string, { x: number; y: number }>();
+  const order = [...cands].sort((a, b) => b.priority - a.priority);
+  for (const c of order) {
+    const w = labelWidth(c.text, fontSize);
+    const x = Math.min(Math.max(c.x, w / 2 + 2), Math.max(w / 2 + 2, size.w - w / 2 - 2));
+    const top = c.y + c.r;
+    const box = { l: x - w / 2 - gap, r: x + w / 2 + gap, t: top - gap, b: top + h + gap };
+    if (placed.some((p) => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t)) continue;
+    placed.push(box);
+    out.set(c.id, { x, y: top + fontSize * 1.05 });
+  }
+  return out;
+}
