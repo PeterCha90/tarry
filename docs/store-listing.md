@@ -1,6 +1,6 @@
 # 스토어 등록 문구 (App Store, Google Play)
 
-홈페이지 문구(`apps/web/src/content/copy.ko.ts`, `copy.en.ts`)에서 가져왔다. 문구를 바꾸면 홈페이지와 같이 바꾼다.
+카피라이팅 스킬로 쓴 문구다 (`copywriting/tarry/04-copy.md`의 "스토어 1라운드" A안, 2026-12-13 컨펌). 공식 1(문제 / 동요 / 해결), 경고 헤드라인. 두 스토어에 같은 문장을 쓴다. 문구를 바꾸면 04-copy.md에도 기록한다.
 
 지킨 규칙:
 
@@ -24,11 +24,13 @@
 
 **이름** (30자): 태리 Tarry
 
-**부제** (30자): 일하는 게 다 보이는 AI 강아지 비서
+**부제** (30자, App Store): 저장한 결과가 바로 보이는 AI 강아지 비서
+
+**짧은 설명** (80자, Google Play): 말로 맡긴 할 일, 일정, 북마크가 탭에 바로 들어가요. 저장됐는지 다시 열어 볼 필요가 없어요.
 
 **프로모션 텍스트** (170자):
 
-채팅으로 부탁하면 할 일은 Todo 탭에, 일정은 Calendar 탭에, 링크는 Bookmark 탭에 바로 들어가요. 저장된 결과를 그 자리에서 확인하세요.
+'저장했어요' 한마디만 믿고 넘어간 적 있나요? 태리는 할 일은 Todo 탭에, 일정은 Calendar 탭에, 링크는 Bookmark 탭에 넣고 바로 보여 줘요. 틀렸으면 그 자리에서 고치면 돼요.
 
 **키워드** (100자, 쉼표로 구분):
 
@@ -37,23 +39,26 @@ AI비서,할일,투두,북마크,일정,캘린더,강아지,비서,에이전트,
 **설명**:
 
 ```
-비서는 하나면 충분해요. 일하는 게 다 보인다면요.
+AI 비서를 쓴다면 꼭 알아야 할 것. "저장했어요"는 결과가 아니에요.
 
-태리(Tarry)는 할 일, 북마크, 일정을 채팅으로 맡기는 AI 강아지 비서예요. 찾고, 읽고, 쓰는 모습을 전부 보여 주고, 저장한 결과는 Todo, Bookmark, Calendar 탭에 그대로 들어가요.
+AI 비서에게 일정을 부탁하면 "저장했어요"라는 답이 돌아와요. 정말 들어갔는지는 캘린더 앱을 따로 열어 봐야 알죠.
 
-■ 저장했다는 말 대신 저장된 결과
-보통의 AI 비서는 "저장했어요" 한마디로 끝나요. 정말 들어갔는지는 그 앱을 열어 봐야 알 수 있죠. 태리는 일정을 Calendar 탭에, 할 일을 Todo 탭에 넣고 바로 보여 줘요. 틀렸다면 그 자리에서 알 수 있어요.
+안 들어가 있으면 그때부터는 내 일이 돼요. 약속 당일 아침에 '그거 넣었나?' 하고 다시 확인하게 되고요. 맡긴 게 아니라 확인할 일이 하나 더 생긴 거예요.
 
-■ 말 한마디면 돼요
-· "금요일까지 보고서 쓰기" 한마디가 마감과 알림이 붙은 할 일이 돼요.
-· 링크에 "저장해 줘"만 붙이면 제목, 썸네일, 분류까지 정리된 북마크가 돼요.
-· 말로 잡은 일정이 Calendar 탭과 연결한 Google 캘린더에 같이 들어가요.
+태리(Tarry)는 말 대신 결과를 보여 주는 AI 강아지 비서예요. 부탁한 할 일, 일정, 북마크가 Todo, Calendar, Bookmark 탭에 들어가는 걸 그 자리에서 볼 수 있어요.
+
+■ 맡기면 이렇게 달라져요
+· 채팅으로 부탁한 할 일이 Todo 탭에 바로 생겨서 제대로 적혔는지 눈으로 확인할 수 있어요. "저장했어요"라는 말만 믿고 넘어갈 일이 없어요.
+· "금요일까지 보고서 쓰기" 한마디에 마감과 알림이 붙어서 적으려고 앱을 열 필요가 없어요. 마감 전날 밤에 혼자 떠올리고 놀랄 일이 없어요.
+· 말로 잡은 일정이 Calendar 탭과 연결한 Google 캘린더에 같이 들어가서 쓰던 캘린더를 그대로 쓸 수 있어요. 옮겨 적는 수고도, 넣었는지 헷갈리는 불안도 없어요.
+· 링크에 "저장해 줘"만 붙이면 제목, 썸네일, 분류까지 정리돼서 나중에 읽을 글을 다시 찾을 수 있어요. '나에게 보내기'에 쌓아 두고 잊어버리는 일이 끝나요.
+· 일하는 동안 찾는 중, 읽는 중, 쓰는 중이 그대로 보여서 기다리는 시간이 답답하지 않아요. 맡긴 일은 마음 놓고 잊어도 돼요.
 
 ■ 생각난 그 자리에서
 폰으로 말해 두면 PC가 꺼져 있어도 요청이 쌓였다가, PC가 켜지면 차례대로 처리돼요. 할 일, 북마크, 일정을 직접 추가하고 고치는 건 PC가 꺼져 있어도 돼요.
 
 ■ 얼굴도 이름도 직접 골라요
-시바부터 닥스훈트까지 강아지 열 마리가 기다려요. 이름은 마음대로 지어 주세요.
+시바부터 닥스훈트까지 강아지 열 마리가 기다려요. 이름은 마음대로 지어 주세요. 태리라는 이름은 비서를 뜻하는 영어 단어 secretary의 마지막 네 글자 tary에서 왔어요.
 
 ■ 쓰려면 필요한 것
 태리가 AI로 일하려면 Claude Code나 Codex가 설치된 PC와 태리 PC 앱이 필요해요. Ollama 지원은 준비 중이에요. PC 앱에 같은 계정으로 로그인하면 그 PC가 태리가 일하는 곳이 되고, 폰에서 부탁하면 PC가 일하는 모습이 폰에도 그대로 보여요.
@@ -64,18 +69,20 @@ AI비서,할일,투두,북마크,일정,캘린더,강아지,비서,에이전트,
 ■ 가격
 태리 앱은 무료예요.
 
-태리라는 이름은 비서를 뜻하는 영어 단어 secretary의 마지막 네 글자 tary에서 왔어요.
+첫 부탁을 해 보세요. 결과가 어디에 들어가는지 바로 보여요.
 ```
 
 ## English
 
 **Name** (30): Tarry
 
-**Subtitle** (30): The AI dog assistant you watch
+**Subtitle** (30, App Store): See what your AI really saved
+
+**Short description** (80, Google Play): To-dos, events and bookmarks you ask for land in their tabs. No double-checking.
 
 **Promotional text** (170):
 
-Ask in chat and the to-do lands in the Todo tab, the event in the Calendar tab, the link in the Bookmark tab. Check the saved result right there.
+Ever taken "Saved" at its word? Tarry puts the to-do in the Todo tab, the event in the Calendar tab, the link in the Bookmark tab, and shows you. Wrong? Fix it there.
 
 **Keywords** (100, comma separated):
 
@@ -84,23 +91,26 @@ AI assistant,to-do,todo,bookmark,calendar,schedule,dog,agent,reminder,productivi
 **Description**:
 
 ```
-One assistant is enough, when you can watch it work.
+If you use an AI assistant, know this: "Saved" is not a result.
 
-Tarry is an AI dog assistant for your to-dos, bookmarks and calendar. You ask in chat, it shows you the searching, reading and writing as it happens, and the result lands in the Todo, Bookmark and Calendar tabs.
+Ask an AI assistant to add an event and it answers "Saved." Whether it is really there, you only find out by opening your calendar app.
 
-■ The saved result, not just "saved"
-Most AI assistants answer "Saved." and you have to open another app to see whether it is really there. Tarry puts the event in the Calendar tab and the to-do in the Todo tab and shows it to you. If it got something wrong, you see it right away.
+If it isn't, it's on you again. On the morning of the meeting you find yourself checking: did that go in? You didn't hand off a task. You got one more thing to check.
 
-■ One sentence is enough
-· "Write the report by Friday" becomes a to-do with a due date and a reminder.
-· Add "save this" to a link and it becomes a bookmark with a title, a thumbnail and a category.
-· An event you ask for goes into the Calendar tab and the Google Calendar you connected.
+Tarry is an AI dog assistant that shows you the result instead of telling you about it. Watch the to-dos, events and bookmarks you ask for land in the Todo, Calendar and Bookmark tabs.
+
+■ What changes when you hand it off
+· A to-do you ask for in chat shows up in the Todo tab right away, so you can see it was written down correctly. No more taking "Saved" on faith.
+· "Write the report by Friday" gets a due date and a reminder, so you never open an app just to write it down. No sudden panic the night before it's due.
+· An event you ask for goes into the Calendar tab and the Google Calendar you connected, so you keep the calendar you already use. No copying it over, no wondering whether it went in.
+· Add "save this" to a link and it gets a title, a thumbnail and a category, so you can find that article again later. No more links sent to yourself and forgotten.
+· While it works you see it searching, reading and writing, so the wait never feels blind. Once you hand something off, you can let it go.
 
 ■ Say it when you think of it
 Ask from your phone even when your PC is off. Requests wait and are handled in order once the PC is on. Adding and editing to-dos, bookmarks and events yourself works with the PC off.
 
 ■ Pick the face and the name
-Ten dogs are waiting, from a Shiba to a Dachshund. Name yours whatever you like.
+Ten dogs are waiting, from a Shiba to a Dachshund. Name yours whatever you like. The name Tarry comes from the last four letters of "secretary": tary.
 
 ■ What you need
 For the AI work, Tarry needs a PC with Claude Code or Codex installed, and the Tarry PC app. Ollama support is coming soon. Sign in to the PC app with the same account and that PC becomes where Tarry works. Ask from your phone and you see the PC's work on the phone too.
@@ -111,7 +121,7 @@ What Tarry remembers about you stays on your PC only. Chats, to-dos, bookmarks a
 ■ Price
 Tarry is free.
 
-The name comes from the last four letters of "secretary": tary.
+Make your first request. You'll see exactly where the result lands.
 ```
 
 ## 심사 메모에 넣을 것 (App Review notes / Play 테스트 안내)
