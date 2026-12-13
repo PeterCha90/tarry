@@ -24,10 +24,10 @@ describe('support the developer', () => {
     await renderScreen(<SupportScreen />);
     await ready();
     expect(screen.getAllByText('개발자 응원하기').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('개발자에게 커피 사주기, ₩2,800')).toBeTruthy();
-    expect(screen.getByLabelText('개발자에게 밥 사주기, ₩10,000')).toBeTruthy();
-    expect(screen.getByLabelText('개발자에게 치킨 사주기, ₩25,000')).toBeTruthy();
-    expect(screen.getByText('₩25,000')).toBeTruthy();
+    expect(screen.getByLabelText('개발자에게 커피 사주기, ₩3,300')).toBeTruthy();
+    expect(screen.getByLabelText('개발자에게 밥 사주기, ₩9,900')).toBeTruthy();
+    expect(screen.getByLabelText('개발자에게 치킨 사주기, ₩22,000')).toBeTruthy();
+    expect(screen.getByText('₩22,000')).toBeTruthy();
     expect(screen.getByText('태리는 무료예요. 마음에 드셨다면 개발자에게 한 끼 사 주세요.')).toBeTruthy();
     expect(screen.getByText('결제는 Apple 또는 Google을 통해 처리되고, 환불은 각 스토어 정책을 따라요.')).toBeTruthy();
   });
@@ -36,8 +36,8 @@ describe('support the developer', () => {
     await act(() => i18n.changeLanguage('en'));
     await renderScreen(<SupportScreen />);
     await ready();
-    expect(screen.getByLabelText('Buy the developer a coffee, $3')).toBeTruthy();
-    expect(screen.getByText('$20')).toBeTruthy();
+    expect(screen.getByLabelText('Buy the developer a coffee, $1.99')).toBeTruthy();
+    expect(screen.getByText('$12.99')).toBeTruthy();
   });
 
   it('buys the tapped tier, shows a spinner and disables the others meanwhile, then says thanks', async () => {
@@ -107,6 +107,6 @@ describe('support the developer', () => {
     });
     expect(screen.getByText('지금은 스토어에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.')).toBeTruthy();
     for (const id of ['coffee', 'meal', 'chicken']) expect(screen.getByTestId(`support-${id}`).props.accessibilityState.disabled).toBe(true);
-    expect(screen.getByLabelText('개발자에게 커피 사주기, ₩2,800')).toBeTruthy();
+    expect(screen.getByLabelText('개발자에게 커피 사주기, ₩3,300')).toBeTruthy();
   });
 });

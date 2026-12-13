@@ -1,22 +1,18 @@
-import { outcomeFromErrorCode, outcomeFromPurchaseState, pricesBySku } from './iapMapping';
+import { outcomeFromError, pricesByIdentifier } from './iapMapping';
 
 describe('store answers to outcomes', () => {
-  it('reads user-cancelled as cancelled, never as an error', () => {
-    expect(outcomeFromErrorCode('user-cancelled')).toBe('cancelled');
+  it('reads a cancelled purchase as cancelled, never as an error', () => {
+    expect(outcomeFromError({ code: '1' })).toBe('cancelled');
+    expect(outcomeFromError({ code: 1 })).toBe('cancelled');
+    expect(outcomeFromError({ userCancelled: true })).toBe('cancelled');
   });
-  it('reads Ask to Buy / deferred payment as pending', () => {
-    expect(outcomeFromErrorCode('deferred-payment')).toBe('pending');
-    expect(outcomeFromErrorCode('pending')).toBe('pending');
+  it('reads Ask to Buy / pending payment as pending', () => {
+    expect(outcomeFromError({ code: '20' })).toBe('pending');
   });
   it('leaves everything else a failure', () => {
-    for (const code of ['network-error', 'item-unavailable', 'already-owned', 'unknown', undefined, null, 42]) expect(outcomeFromErrorCode(code)).toBeNull();
-  });
-  it('only a pending purchase state is not yet paid', () => {
-    expect(outcomeFromPurchaseState('pending')).toBe('pending');
-    expect(outcomeFromPurchaseState('purchased')).toBe('purchased');
-    expect(outcomeFromPurchaseState('unknown')).toBe('purchased');
+    for (const e of [{ code: '2' }, { code: '5' }, { userCancelled: false }, {}, undefined, null, 42]) expect(outcomeFromError(e)).toBeNull();
   });
   it('keeps the localized price per product id and drops unpriced products', () => {
-    expect(pricesBySku([{ id: 'a', displayPrice: '₩2,800' }, { id: 'b', displayPrice: '' }, { id: 'c' }, { displayPrice: '$1' }])).toEqual({ a: '₩2,800' });
+    expect(pricesByIdentifier([{ identifier: 'a', priceString: '₩2,800' }, { identifier: 'b', priceString: '' }, { identifier: 'c' }, { priceString: '$1' }])).toEqual({ a: '₩2,800' });
   });
 });
