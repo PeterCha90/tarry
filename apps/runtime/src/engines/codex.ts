@@ -244,7 +244,7 @@ export class CodexAdapter implements EngineAdapter {
         // Tarry's own Codex home: the user's ~/.codex (plugins, hooks, MCP servers, AGENTS.md) stays out
         // of Tarry runs; auth is the API key above, memory is Tarry's ai-memory.
         CODEX_HOME: home,
-        PATH: caps?.egoBrowser && c.engines.allowWrites ? [basePath, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) : undefined,
+        PATH: (caps?.egoBrowser || caps?.asideInstalled) && c.engines.allowWrites ? [basePath, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) : undefined,
       }),
       stdin,
       signal: input.signal,

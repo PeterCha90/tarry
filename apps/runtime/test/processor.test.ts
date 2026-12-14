@@ -23,6 +23,7 @@ import { WikiGraphSchema, WikiPageSchema, WikiSearchResultSchema } from '@tarry/
 import { SessionStore } from '../src/sessions.js';
 import { callTool, TOOL_DEFS } from '../src/tools/handlers.js';
 import { fileURLToPath } from 'node:url';
+import { SecretVault } from '../src/secrets/vault.js';
 import { ConfirmBroker } from '../src/tools/render.js';
 import { testConfig } from './helpers/config.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
@@ -63,7 +64,7 @@ class MemTransport implements MemoryTransport {
   async close() {}
 }
 
-async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog; wiki?: boolean } = {}) {
+async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog; wiki?: boolean; vault?: SecretVault; probeBrowser?: ConstructorParameters<typeof JobProcessor>[0]['probeBrowser'] } = {}) {
   const db = new FakeSupabase();
   const stateDir = mkdtempSync(join(tmpdir(), 'tarry-proc-'));
   const config = testConfig({ stateDir, ...(opts.memory ? { memory: { baseUrl: 'http://127.0.0.1:9' } } : {}), ...opts.config });
@@ -102,6 +103,8 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     ...(wiki ? { wiki } : {}),
     sessions,
     confirm,
+    vault: opts.vault ?? new SecretVault(),
+    probeBrowser: opts.probeBrowser ?? (async () => ({ browser: null })),
     catalog: opts.catalog ?? makeCatalog(),
     now: () => NOW,
     attachmentWaitMs: 100,

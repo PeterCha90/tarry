@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { createRelayUploader } from '../storage/relay.js';
+import { createRelayUploader, fileKey } from '../storage/relay.js';
+import { openSealedJson } from '@tarry/relay/client';
+import { browserBinary, detectBrowser, type BrowserKind } from '../browser/detect.js';
+import { createBrowserDriver, type BrowserDriver } from '../browser/driver.js';
+import type { SecretVault } from '../secrets/vault.js';
 import { join } from 'node:path';
 import { displayAgentName, EngineSchema, isOfferedEngine, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
 import { LanguageResolver, rt } from '../i18n.js';
@@ -49,6 +53,10 @@ export interface ProcessorDeps {
   gmail?: GmailService;
   sessions: SessionStore;
   confirm: ConfirmBroker;
+  /** Identity values the user sent from the phone or PC; one per runtime. */
+  vault: SecretVault;
+  /** Which browser this PC can drive and the driver for it (default: look on PATH). Never throws into a run. */
+  probeBrowser?: (egoInstalled: boolean) => Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }>;
   catalog: Catalog;
   fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   now?: () => Date;
@@ -64,10 +72,19 @@ const HISTORY_LIMIT = 12;
 const STREAM_COALESCE_MS = 250; // measured: 98 -> 19 broadcasts for a ~470-char reply; 4 updates/s still reads as streaming
 const HISTORY_CHARS = 2000;
 
-function isConfirmAction(job: JobRow): boolean {
+const FAST_LANE_ACTIONS = new Set(['confirm.approve', 'confirm.reject', 'secure.submit', 'secure.cancel']);
+
+function isFastLaneAction(job: JobRow): boolean {
   if (job.kind !== 'chat') return false;
   const a = (job.payload as { action?: { action?: unknown } } | null)?.action?.action;
-  return a === 'confirm.approve' || a === 'confirm.reject';
+  return typeof a === 'string' && FAST_LANE_ACTIONS.has(a);
+}
+
+async function defaultProbeBrowser(egoInstalled: boolean): Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }> {
+  const browser = await detectBrowser({ egoInstalled });
+  if (!browser) return { browser: null };
+  const [egoBin, asideBin] = await Promise.all([browserBinary('ego'), browserBinary('aside')]);
+  return { browser, driver: createBrowserDriver({ egoBin, asideBin }) };
 }
 
 export class JobProcessor {
@@ -88,7 +105,7 @@ export class JobProcessor {
     return this.d.now ? this.d.now() : new Date();
   }
 
-  isFastLane = (job: JobRow): boolean => isConfirmAction(job);
+  isFastLane = (job: JobRow): boolean => isFastLaneAction(job);
 
   private activeJobs = 0;
 
@@ -111,6 +128,7 @@ export class JobProcessor {
       case 'chat': {
         const p = v.payload as ChatPayload;
         if (p.action?.action === 'confirm.approve' || p.action?.action === 'confirm.reject') return this.handleConfirm(p);
+        if (p.action?.action === 'secure.submit' || p.action?.action === 'secure.cancel') return this.handleSecure(p);
         await this.assertNotNotes(v.job.conversation_id);
         return this.runChat(v, p, signal);
       }
@@ -212,6 +230,36 @@ export class JobProcessor {
     const approved = a.action === 'confirm.approve';
     const resolved = this.d.confirm.resolve(a.surfaceId, approved);
     return { result: { surface_id: a.surfaceId, approved, resolved, stale: !resolved } };
+  }
+
+  // ---- sealed identity values (정부24) -------------------------------------
+
+  /** Opens a sealed submission into the vault. The seal is only opened while a tool call waits for it; values never leave the vault. */
+  private async handleSecure(p: ChatPayload): Promise<JobHandlerResult> {
+    const a = p.action!;
+    const id = a.surfaceId;
+    if (a.action === 'secure.cancel') {
+      const resolved = this.d.vault.cancel(id);
+      return { result: { surface_id: id, cancelled: true, resolved, stale: !resolved } };
+    }
+    if (!this.d.vault.isWaiting(id)) return { result: { surface_id: id, resolved: false, stale: true } };
+    const sealed = (a.context as { sealed?: unknown } | null | undefined)?.sealed;
+    let opened: { method?: string | null; values: Record<string, string> } | null = null;
+    try {
+      if (typeof sealed !== 'string') throw new Error('no seal');
+      const v = (await openSealedJson(await fileKey(this.d.sb), sealed)) as { method?: unknown; values?: unknown } | null;
+      if (v && typeof v === 'object' && v.values && typeof v.values === 'object' && !Array.isArray(v.values)) {
+        opened = { method: typeof v.method === 'string' ? v.method : null, values: v.values as Record<string, string> };
+      }
+    } catch {
+      opened = null; // never log: the error may carry nothing, but the seal is not worth a trace
+    }
+    if (!opened) {
+      const resolved = this.d.vault.invalid(id);
+      return { result: { surface_id: id, resolved, invalid: true, ...(resolved ? {} : { stale: true }) } };
+    }
+    const resolved = this.d.vault.submit(id, opened);
+    return { result: { surface_id: id, resolved, stale: !resolved } };
   }
 
   // ---- chat ----------------------------------------------------------------
@@ -431,6 +479,8 @@ export class JobProcessor {
       signal,
       render,
       confirm: this.d.confirm,
+      vault: this.d.vault,
+      stateDir,
       catalog: this.d.catalog,
       fetchOg: this.d.fetchOg,
       confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
@@ -489,6 +539,7 @@ export class JobProcessor {
     } finally {
       mcpHandle?.dispose();
       this.d.confirm.abortAll();
+      this.d.vault.wipeRun(runId);
     }
   }
 
@@ -607,7 +658,16 @@ export class JobProcessor {
     const sessionId = convId ? this.d.sessions.sessionFor(convId, a.engine, a.ws.cwd) : null;
     const agentName = await this.agentName(a.lang);
     const now = this.now();
-    const capabilities = await this.prepareCapabilities();
+    const base = await this.prepareCapabilities();
+    let probe: { browser: BrowserKind | null; driver?: BrowserDriver } = { browser: null };
+    try {
+      probe = await (this.d.probeBrowser ?? defaultProbeBrowser)(base.egoInstalled);
+    } catch (e) {
+      this.d.log.warn('browser detection failed', { error: errMessage(e) });
+    }
+    a.toolCtx.browser = probe.browser;
+    if (probe.driver) a.toolCtx.driver = probe.driver;
+    const capabilities: RunCapabilities = probe.browser === 'aside' ? { ...base, asideInstalled: true } : base;
     const systemPrompt = buildSystemPrompt({
       agentName,
       now,

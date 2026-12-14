@@ -31,6 +31,7 @@ import { EXIT, type StatusEmitter } from './status.js';
 import { enableMemoryByDefault, isFreshMemoryRow } from './memory/default.js';
 import { createBlobStore } from './agui/blobs.js';
 import { AuthError, connectSupabase, RealtimeBroadcaster, replaceSession, type Sb } from './supabase.js';
+import { SecretVault } from './secrets/vault.js';
 import { ConfirmBroker } from './tools/render.js';
 
 export const RUNTIME_VERSION = '0.1.0';
@@ -198,6 +199,7 @@ export class Runtime {
     });
     const wiki = new WikiService({ store: wikiStore, sync: this.wikiSync, memory: this.memory, log });
     const confirm = new ConfirmBroker();
+    const vault = new SecretVault();
     const sessions = SessionStore.at(stateDir);
     await sessions.load();
 
@@ -228,6 +230,7 @@ export class Runtime {
       gmail: this.gmail,
       sessions,
       confirm,
+      vault,
       catalog: this.catalog,
       fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)),
     });

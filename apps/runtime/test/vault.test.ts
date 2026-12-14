@@ -54,6 +54,16 @@ describe('SecretVault', () => {
     expect(storedSize(v)).toBe(0);
   });
 
+  it('isWaiting is true only while a call waits', async () => {
+    const v = new SecretVault();
+    expect(v.isWaiting('s1')).toBe(false);
+    const w = v.wait('s1', 'r', 1000);
+    expect(v.isWaiting('s1')).toBe(true);
+    v.cancel('s1');
+    await w;
+    expect(v.isWaiting('s1')).toBe(false);
+  });
+
   it('cancel and abort resolve the wait', async () => {
     const v = new SecretVault();
     const w = v.wait('s1', 'r1', 5000);

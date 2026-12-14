@@ -12,7 +12,7 @@ export interface StorageUploader {
 const FILE_KEY_FIELD = 'file_key';
 
 /** The account's file key from the user's metadata; created when no device has made one yet (first write wins). */
-async function fileKey(sb: Sb): Promise<Uint8Array> {
+export async function fileKey(sb: Sb): Promise<Uint8Array> {
   const read = async () => {
     const { data, error } = await sb.auth.getUser();
     if (error || !data.user) throw new Error(`user not readable: ${error?.message ?? 'no user'}`);

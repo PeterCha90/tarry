@@ -228,6 +228,17 @@ describe('claudeQueryOptions', () => {
       expect((win.allowedTools ?? []).some((t) => t.startsWith('Bash'))).toBe(false);
     });
 
+    it('lets Aside reach the browser, with ego rules unchanged', () => {
+      const o = q({ allowWrites: true }, caps({ egoBrowser: false, egoInstalled: false, asideInstalled: true }));
+      expect(o.allowedTools).toContain('Bash(aside *)');
+      expect(o.allowedTools).not.toContain('Bash(ego-browser *)');
+      expect(o.sandbox?.excludedCommands).toEqual(['aside *']);
+      expect(o.env?.PATH?.split(delimiter).at(-1)).toBe(`${homedir()}/.local/bin`);
+      const win = qOn('win32', { allowWrites: true }, caps({ egoBrowser: false, egoInstalled: false, asideInstalled: true }));
+      expect(win.allowedTools ?? []).not.toContain('Bash(aside *)');
+      expect(q({ allowWrites: true }).allowedTools ?? []).not.toContain('Bash(aside *)');
+    });
+
     it('lets ego-browser reach the browser', () => {
       const o = q({ allowWrites: true }, caps({ egoBrowser: true, egoInstalled: true }));
       expect(o.sandbox?.excludedCommands).toEqual(['ego-browser *']);

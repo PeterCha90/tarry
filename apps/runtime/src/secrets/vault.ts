@@ -84,6 +84,11 @@ export class SecretVault {
     return true;
   }
 
+  /** True while a call is waiting on this card (nothing is stored or opened for a card nobody waits on). */
+  isWaiting(surfaceId: string): boolean {
+    return this.pending.has(surfaceId);
+  }
+
   invalid(surfaceId: string): boolean {
     const p = this.pending.get(surfaceId);
     if (!p) return false;
