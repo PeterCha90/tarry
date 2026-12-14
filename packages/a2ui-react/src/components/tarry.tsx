@@ -847,7 +847,7 @@ function useSecureSend(componentId: string) {
     setState('sending');
     try {
       const sealed = await sealSecret(payload);
-      fire(act('secure.submit', { sealed }));
+      await fire(act('secure.submit', { sealed })); // a failed send keeps the card (and the typed values) for a retry
       setState('sent');
       return true;
     } catch {
@@ -856,11 +856,13 @@ function useSecureSend(componentId: string) {
       return false;
     }
   };
-  const cancel = () => {
-    if (busy.current) return;
+  /** True when the card was cancelled (the caller then clears what was typed). */
+  const cancel = (): boolean => {
+    if (busy.current) return false;
     busy.current = true;
     setState('cancelled');
-    fire({ event: { name: 'secure.cancel' } });
+    void fire({ event: { name: 'secure.cancel' } });
+    return true;
   };
   return { tx, canSend: Boolean(sealSecret), state, send, cancel };
 }
@@ -895,7 +897,8 @@ export function IdentityRequest({ c }: { c: ComponentOf<'IdentityRequest'> }) {
   const { tx, canSend, state, send, cancel } = useSecureSend(c.id);
   const known = c.recommended !== undefined && c.methods.some((m) => m.id === c.recommended);
   const methods = known ? [...c.methods.filter((m) => m.id === c.recommended), ...c.methods.filter((m) => m.id !== c.recommended)] : c.methods;
-  const [method, setMethod] = useState(methods[0]?.id ?? '');
+  // preselect only a recommended method; otherwise the user picks one before send turns on
+  const [method, setMethod] = useState(known ? (c.recommended as string) : '');
   const [values, setValues] = useState<Partial<Record<SecureField, string>>>({});
   const labels: Record<SecureField, string> = { name: tx.fieldName, birthdate: tx.fieldBirthdate, phone: tx.fieldPhone, carrier: tx.fieldCarrier };
   const cleaned = c.fields.map((f) => [f, cleanGovField(f, values[f] ?? '')] as const);
@@ -968,7 +971,15 @@ export function IdentityRequest({ c }: { c: ComponentOf<'IdentityRequest'> }) {
               </div>
             );
           })}
-          <SecureFooter send={() => void submit()} canSend={canSend} state={state} cancel={cancel} ready={ready} />
+          <SecureFooter
+            send={() => void submit()}
+            canSend={canSend}
+            state={state}
+            cancel={() => {
+              if (cancel()) setValues({});
+            }}
+            ready={ready}
+          />
         </form>
       )}
     </section>
@@ -1013,7 +1024,15 @@ export function CaptchaRequest({ c }: { c: ComponentOf<'CaptchaRequest'> }) {
             </label>
             <input id={inputId} className="a2-input" type="text" autoComplete="off" value={code} disabled={!pngOk} onChange={(e) => setCode(e.target.value)} />
           </div>
-          <SecureFooter send={() => void submit()} canSend={canSend} state={state} cancel={cancel} ready={ready} />
+          <SecureFooter
+            send={() => void submit()}
+            canSend={canSend}
+            state={state}
+            cancel={() => {
+              if (cancel()) setCode('');
+            }}
+            ready={ready}
+          />
         </form>
       )}
     </section>

@@ -449,10 +449,11 @@ export const IdentityRequest = memo(function IdentityRequest({ c }: NodeProps<'I
   const { tx } = useI18n();
   const { t, s } = useStyles();
   const [status, setStatus] = useUiState<SecureStatus>(c.id, 'secure', 'idle');
-  // recommended goes first and is preselected, only if it is one of the methods
+  // recommended goes first and is preselected, only if it is one of the methods; otherwise nothing is
+  // preselected and send stays off until the user picks one
   const rec = c.methods.find((m) => m.id === c.recommended);
   const methods = rec ? [rec, ...c.methods.filter((m) => m !== rec)] : c.methods;
-  const [method, setMethod] = useState<string>(methods[0]?.id ?? '');
+  const [method, setMethod] = useState<string>(rec?.id ?? '');
   const [values, setValues] = useState<Partial<Record<IdentityField, string>>>({});
   const set = (f: IdentityField, v: string) => setValues((cur) => ({ ...cur, [f]: v }));
 

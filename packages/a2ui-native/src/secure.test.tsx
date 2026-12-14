@@ -25,10 +25,27 @@ describe('IdentityRequest (phone)', () => {
     expect(screen.getByText('최근 사용')).toBeTruthy();
   });
 
-  it('ignores an unknown recommended id', async () => {
+  it('ignores an unknown recommended id and preselects nothing', async () => {
     await renderSurface(identity({ recommended: 'nope' }), { sealSecret: async () => 'x' });
     expect(screen.queryByText('최근 사용')).toBeNull();
-    expect(screen.getByLabelText('카카오톡').props.accessibilityState.checked).toBe(true);
+    for (const m of METHODS) expect(screen.getByLabelText(m.label).props.accessibilityState.checked).toBe(false);
+  });
+
+  it('without a recommendation, send stays off until the user picks a method', async () => {
+    const sealSecret = jest.fn(async () => 'S');
+    const h = await renderSurface(identity({ recommended: undefined }), { sealSecret });
+    for (const m of METHODS) expect(screen.getByLabelText(m.label).props.accessibilityState.checked).toBe(false);
+    await fill();
+    expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByLabelText('보내기'));
+    await act(async () => {});
+    expect(sealSecret).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('PASS'));
+    expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(screen.getByLabelText('보내기'));
+    await act(async () => {});
+    expect(sealSecret).toHaveBeenCalledWith(expect.objectContaining({ method: 'pass' }));
+    expect(h.calls).toHaveLength(1);
   });
 
   it('draws the fields in order with the right keyboards', async () => {

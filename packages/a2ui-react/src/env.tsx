@@ -28,7 +28,8 @@ export interface ActionEvent {
   agentPayload?: AgentActionPayload;
 }
 
-export type ActionHandler = (action: Action, event: ActionEvent) => void;
+/** May return a promise; a rejection means the action did not go through (secure cards then show retry). */
+export type ActionHandler = (action: Action, event: ActionEvent) => void | Promise<void>;
 
 export interface RenderEnv {
   store: SurfaceStore;
@@ -115,8 +116,11 @@ export function useDynState<T>(value: T | { path: string }): [T | undefined, (ne
   return [local, setLocal];
 }
 
-/** Returns a function that raises an A2UI action for `componentId`. */
-export function useFireAction(componentId?: string): (action: Action) => void {
+/**
+ * Returns a function that raises an A2UI action for `componentId`. It hands back the handler's promise, so a
+ * caller may await it; callers that do not await never see an unhandled rejection.
+ */
+export function useFireAction(componentId?: string): (action: Action) => void | Promise<void> {
   const env = useEnv();
   const owner = useContext(OwnerContext);
   const id = componentId ?? owner;
@@ -132,7 +136,9 @@ export function useFireAction(componentId?: string): (action: Action) => void {
       if (classification.target === 'agent') {
         event.agentPayload = buildAgentActionPayload(action, surfaceId, dataModel, scope);
       }
-      onAction(action, event);
+      const out = onAction(action, event);
+      if (out && typeof out.catch === 'function') out.catch(() => undefined); // marks it handled; awaiting callers still see the rejection
+      return out;
     },
     [onAction, surfaceId, id, dataModel, scope],
   );

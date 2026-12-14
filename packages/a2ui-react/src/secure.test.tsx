@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import type { ActionHandler } from './env.js';
 import { makeRawStore, renderComponent, renderSurface } from './test/helpers.js';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
@@ -17,6 +18,36 @@ const identity = {
   recommended: 'naver',
   fields: ['name', 'birthdate', 'phone', 'carrier'],
 };
+
+type Fiber = { child: Fiber | null; sibling: Fiber | null; memoizedState: unknown; stateNode: unknown };
+
+/** Every hook value in the committed React tree under `container` (React internals; test-only), to see what a card still holds. */
+function hookState(container: Element): string {
+  const key = Object.keys(container).find((k) => k.startsWith('__reactContainer$'))!;
+  const rootFiber = (container as unknown as Record<string, Fiber>)[key]!;
+  const current = (rootFiber.stateNode as { current: Fiber }).current; // the committed tree, not a stale alternate
+  const out: string[] = [];
+  const visit = (f: Fiber | null) => {
+    for (; f; f = f.sibling) {
+      let hook = f.memoizedState as { memoizedState: unknown; next: unknown } | null;
+      while (hook && typeof hook === 'object' && 'next' in hook) {
+        const v = hook.memoizedState;
+        if (typeof v === 'string') out.push(v);
+        else if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
+          try {
+            out.push(JSON.stringify(v));
+          } catch {
+            // cyclic: not a typed value
+          }
+        }
+        hook = hook.next as typeof hook;
+      }
+      visit(f.child);
+    }
+  };
+  visit(current.child);
+  return out.join('\n');
+}
 
 const seal = () => vi.fn(async (v: unknown) => `sealed:${JSON.stringify(v)}`);
 
@@ -37,12 +68,30 @@ describe('IdentityRequest', () => {
     expect(screen.getByText('서류를 떼는 데만 쓰고 태리는 보관하지 않아요.')).toBeTruthy();
   });
 
-  it('ignores an unknown recommended id and selects the first method', () => {
+  it('ignores an unknown recommended id and preselects nothing', () => {
     renderComponent({ ...identity, recommended: 'nope' }, [], undefined, { sealSecret: seal() });
     const radios = screen.getAllByRole('radio') as HTMLInputElement[];
     expect(radios.map((r) => r.value)).toEqual(['kakao', 'naver', 'pass']);
-    expect(radios[0]!.checked).toBe(true);
+    expect(radios.some((r) => r.checked)).toBe(false);
     expect(screen.queryByText('최근 사용')).toBeNull();
+  });
+
+  it('without a recommendation, send stays off until the user picks a method', async () => {
+    const user = userEvent.setup();
+    const sealSecret = seal();
+    const { recommended: _r, ...noRec } = identity;
+    const { onAction } = renderComponent(noRec, [], undefined, { sealSecret });
+    expect((screen.getAllByRole('radio') as HTMLInputElement[]).some((r) => r.checked)).toBe(false);
+    await fillAll(user);
+    const send = screen.getByRole('button', { name: '보내기' });
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    await user.click(send);
+    expect(sealSecret).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('radio', { name: '패스' }));
+    expect(send.getAttribute('aria-disabled') === 'true').toBe(false);
+    await user.click(send);
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(sealSecret.mock.calls[0]![0]).toMatchObject({ method: 'pass' });
   });
 
   it('draws the fields in order with the right input kinds', () => {
@@ -120,10 +169,46 @@ describe('IdentityRequest', () => {
     const { onAction } = renderComponent(identity, [], undefined, { sealSecret });
     await fillAll(user);
     await user.click(screen.getByRole('button', { name: '보내기' }));
-    expect(await screen.findByText('보내지 못했어요. 다시 시도해 주세요.')).toBeTruthy();
+    expect(await screen.findByText('보내지 못했어요. 다시 눌러 주세요')).toBeTruthy();
     expect(onAction).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: '보내기' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+  });
+
+  it('a failed send keeps the typed values and shows retry, then sends on the next click', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn<ActionHandler>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
+    renderComponent(identity, [], undefined, { sealSecret: seal(), onAction });
+    await fillAll(user);
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    expect(await screen.findByText('보내지 못했어요. 다시 눌러 주세요')).toBeTruthy();
+    expect((screen.getByLabelText('이름') as HTMLInputElement).value).toBe('홍길동');
+    expect((screen.getByLabelText('휴대폰 번호') as HTMLInputElement).value).toBe('01012345678');
+    expect(screen.queryByText('보냈어요')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    expect(await screen.findByText('보냈어요')).toBeTruthy();
+    expect(onAction).toHaveBeenCalledTimes(2);
+    expect(onAction.mock.calls[1]![0].event.name).toBe('secure.submit');
+  });
+
+  it('English retry copy mirrors the phone card', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn<ActionHandler>().mockRejectedValueOnce(new Error('offline'));
+    renderComponent({ ...identity, fields: ['name'] }, [], undefined, { sealSecret: seal(), onAction, language: 'en' });
+    await user.type(screen.getByLabelText('Name'), 'Kim');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText("Couldn't send. Click again to retry")).toBeTruthy();
+  });
+
+  it('cancel clears what was typed', async () => {
+    const user = userEvent.setup();
+    const { container } = renderComponent(identity, [], undefined, { sealSecret: seal() });
+    await fillAll(user);
+    expect(hookState(container)).toContain('홍길동'); // the probe sees component state
+    await user.click(screen.getByRole('button', { name: '취소' }));
+    expect(screen.queryByLabelText('이름')).toBeNull();
+    expect(hookState(container)).not.toContain('홍길동');
+    expect(hookState(container)).not.toContain('01012345678');
   });
 
   it('cannot send without sealSecret', () => {
@@ -177,5 +262,14 @@ describe('CaptchaRequest', () => {
     const { onAction } = renderComponent(captcha, [], undefined, { sealSecret: seal() });
     await user.click(screen.getByRole('button', { name: '취소' }));
     expect(onAction.mock.calls[0]![0].event.name).toBe('secure.cancel');
+  });
+
+  it('cancel clears the typed code', async () => {
+    const user = userEvent.setup();
+    const { container } = renderComponent(captcha, [], undefined, { sealSecret: seal() });
+    await user.type(screen.getByLabelText('보안문자 입력'), 'zq81');
+    expect(hookState(container)).toContain('zq81');
+    await user.click(screen.getByRole('button', { name: '취소' }));
+    expect(hookState(container)).not.toContain('zq81');
   });
 });
