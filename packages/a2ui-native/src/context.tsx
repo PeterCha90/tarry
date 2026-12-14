@@ -72,6 +72,8 @@ export interface RendererValue {
   surfaceId: string;
   provider: TarryDataProvider | undefined;
   pickFile: FilePicker | undefined;
+  /** Seals what the user typed into a secure card (IdentityRequest, CaptchaRequest); undefined when the host cannot. */
+  sealSecret: ((value: unknown) => Promise<string>) | undefined;
   uiState: UiState;
   /** Stable. Resolves bindings, classifies and forwards to the host `onAction`. */
   runAction(action: Action, componentId: string, scope?: unknown): void | Promise<void>;

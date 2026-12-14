@@ -18,7 +18,7 @@ describe('registry', () => {
     for (const name of COMPONENT_NAMES) {
       expect(registry[name]).toBeDefined();
     }
-    expect(COMPONENT_NAMES.length).toBe(93);
+    expect(COMPONENT_NAMES.length).toBe(95);
   });
 
   it('samples are valid catalog JSON', () => {
