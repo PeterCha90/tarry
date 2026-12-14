@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockClient } from '../../data/mock/client';
 import { renderApp } from '../../test/render';
@@ -67,6 +67,26 @@ describe('todo reorder on the PC', () => {
     spy.mockClear();
     await user.keyboard('{ArrowDown}');
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('does not pull focus back to a grip after a move that could not happen', async () => {
+    const { user } = await openTodos();
+    screen.getByRole('button', { name: '세탁기 돌리고 건조대에 널기 순서 바꾸기' }).focus();
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    const quick = screen.getByRole('textbox', { name: '할 일 빠르게 추가' });
+    await user.click(quick);
+    await user.keyboard('abc');
+    expect(quick).toHaveFocus();
+    expect(quick).toHaveValue('abc');
+  });
+
+  it('ends a drag when its task is completed elsewhere', async () => {
+    const { client } = await openTodos();
+    const grip = screen.getByRole('button', { name: '세탁기 돌리고 건조대에 널기 순서 바꾸기' });
+    fireEvent.pointerDown(grip, { button: 0, clientY: 0, pointerId: 1 });
+    await waitFor(() => expect(document.querySelector('.todo-list.sorting')).not.toBeNull());
+    await act(async () => { await client.todos.setDone(ID(3), true); });
+    await waitFor(() => expect(document.querySelector('.todo-list.sorting')).toBeNull());
   });
 
   it('rolls back and shows an error when the reorder fails', async () => {

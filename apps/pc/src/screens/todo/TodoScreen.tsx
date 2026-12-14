@@ -43,6 +43,12 @@ export function TodoScreen() {
   const dragStartY = useRef(0);
   const listRef = useRef<HTMLUListElement>(null);
   const focusGrip = useRef<string | null>(null);
+  // the drag as the latest pointer event left it: state alone lags a fast flick by a render
+  const dragRef = useRef<TodoDrag | null>(null);
+  const putDrag = (d: TodoDrag | null) => {
+    dragRef.current = d;
+    setDrag(d);
+  };
   const selected = useMemo(() => selectTodos(todos.todos, { categoryId: tab, sort, hideDone }), [todos.todos, tab, sort, hideDone]);
   const visible = useMemo(() => {
     if (!pending) return selected;
@@ -66,6 +72,11 @@ export function TodoScreen() {
     focusGrip.current = null;
     listRef.current?.querySelector<HTMLElement>(`[data-grip="${CSS.escape(id)}"]`)?.focus();
   }, [paged.items]);
+
+  // a task completed or deleted elsewhere mid-drag ends the drag
+  useEffect(() => {
+    if (drag && !paged.items.slice(0, openOnPage).some((x) => x.id === drag.id)) putDrag(null);
+  });
 
   async function reorder(pageIds: string[]) {
     const open = visible.filter((x) => !x.done).map((x) => x.id);
@@ -93,14 +104,16 @@ export function TodoScreen() {
       return;
     }
     if (saving.current === mine) setPending(null);
+    focusGrip.current = null;
   }
 
-  function moveTo(from: number, to: number) {
-    if (to === from || to < 0 || to >= openOnPage) return;
+  function moveTo(from: number, to: number): boolean {
+    if (to === from || to < 0 || to >= openOnPage) return false;
     const ids = paged.items.slice(0, openOnPage).map((x) => x.id);
     const [moved] = ids.splice(from, 1);
     ids.splice(to, 0, moved!);
     void reorder(ids);
+    return true;
   }
 
   function gripDown(e: PointerEvent<HTMLButtonElement>, index: number, id: string) {
@@ -111,22 +124,21 @@ export function TodoScreen() {
     if (!(stride > 0)) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     dragStartY.current = e.clientY;
-    setDrag({ id, from: index, to: index, dy: 0, stride });
+    putDrag({ id, from: index, to: index, dy: 0, stride });
   }
 
   function gripMove(e: PointerEvent<HTMLButtonElement>) {
     const y = e.clientY;
     const last = openOnPage - 1;
-    setDrag((d) => {
-      if (!d) return d;
-      const dy = Math.min(Math.max(y - dragStartY.current, -d.from * d.stride), (last - d.from) * d.stride);
-      return { ...d, dy, to: d.from + Math.round(dy / d.stride) };
-    });
+    const d = dragRef.current;
+    if (!d) return;
+    const dy = Math.min(Math.max(y - dragStartY.current, -d.from * d.stride), (last - d.from) * d.stride);
+    putDrag({ ...d, dy, to: d.from + Math.round(dy / d.stride) });
   }
 
   function gripUp() {
-    const d = drag;
-    setDrag(null);
+    const d = dragRef.current;
+    putDrag(null);
     if (d) moveTo(d.from, d.to);
   }
 
@@ -135,8 +147,7 @@ export function TodoScreen() {
     const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     if (!by) return;
     e.preventDefault();
-    focusGrip.current = id;
-    moveTo(index, index + by);
+    if (moveTo(index, index + by)) focusGrip.current = id;
   }
 
   /** While a row is dragged, the rows it passes step aside by one row. */
@@ -225,7 +236,8 @@ export function TodoScreen() {
                           onPointerDown={(e) => gripDown(e, index, item.id)}
                           onPointerMove={gripMove}
                           onPointerUp={gripUp}
-                          onPointerCancel={() => setDrag(null)}
+                          onPointerCancel={() => putDrag(null)}
+                          onLostPointerCapture={() => putDrag(null)}
                           onKeyDown={(e) => gripKey(e, index, item.id)}
                         >
                           <Icon name="grip" size={16} strokeWidth={2.8} />
