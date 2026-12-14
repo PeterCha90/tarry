@@ -479,6 +479,29 @@ export interface CatalogPort {
   importFound(kind: 'skill' | 'mcp', name: string): Promise<void>;
 }
 
+// ---- Gmail ------------------------------------------------------------------------------
+
+/** What the runtime reports about the Gmail connection (`gmail_status`). */
+export interface GmailStatus {
+  /** The app has a Google client id; without one the feature is not ready yet. */
+  configured: boolean;
+  connected: boolean;
+  email?: string;
+  /** Google rejected the stored login: connect again. */
+  needsReconnect?: boolean;
+}
+
+/** Gmail lives in the Core PC runtime; every call is a control command. */
+export interface GmailPort {
+  /** `null` when the runtime is not running or cannot be reached. */
+  status(): Promise<GmailStatus | null>;
+  /** Starts the sign-in and opens the Google page in the browser. Resolves once the page was opened. */
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  /** Status pushed by the runtime when a connect finished or failed. Returns the unsubscribe function. */
+  subscribe(cb: (s: GmailStatus) => void): () => void;
+}
+
 // ---- language ---------------------------------------------------------------------------
 
 /** Account-level UI language (`profiles.locale`). `get()` is `null` when it is unavailable or invalid. */
@@ -515,6 +538,7 @@ export interface TarryClient {
   subscription: SubscriptionPort;
   settings: SettingsPort;
   catalog: CatalogPort;
+  gmail: GmailPort;
   language: LanguagePort;
   /** Live only: the theme follows the account across devices. Without it the theme stays local. */
   theme?: ThemeAccountPort;

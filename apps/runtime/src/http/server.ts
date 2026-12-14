@@ -1,8 +1,8 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
-import { EngineSchema, type AguiEnvelope } from '@tarry/shared';
+import { EngineSchema, EventType, wrapEvent, type AguiEnvelope, type AGUIEvent } from '@tarry/shared';
 import { StateEmitter, EventHub } from '../agui/hub.js';
 import { mcpSpecSchema } from '../catalog/types.js';
 import { errMessage, type Logger } from '../log.js';
@@ -27,6 +27,9 @@ export const ControlCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('mcp_remove'), name: z.string().min(1) }),
   z.object({ action: z.literal('catalog_set_enabled'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1), enabled: z.boolean() }),
   z.object({ action: z.literal('catalog_import'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1) }),
+  z.object({ action: z.literal('gmail_status') }),
+  z.object({ action: z.literal('gmail_connect') }),
+  z.object({ action: z.literal('gmail_disconnect') }),
   z.object({ action: z.literal('shutdown') }),
 ]);
 export type ControlCommand = z.infer<typeof ControlCommandSchema>;
@@ -54,7 +57,7 @@ const MAX_SSE_BUFFER = 8 * 1024 * 1024;
  * Loopback HTTP for the Tauri host / PC webview:
  *  GET  /health   liveness (no secrets)
  *  GET  /events   SSE of AG-UI envelopes (`data: {runId,seq,event}`), bearer via header or `?token=`
- *  POST /control  {action: switch_engine | reload_config | redetect_engines | catalog_* | skill_* | mcp_* | shutdown}, bearer required
+ *  POST /control  {action: switch_engine | reload_config | redetect_engines | catalog_* | skill_* | mcp_* | gmail_* | shutdown}, bearer required
  * Guards: Host must be loopback (DNS-rebinding), browser Origin must be allow-listed.
  */
 export class LocalHttpServer {
@@ -99,6 +102,15 @@ export class LocalHttpServer {
       s.closeAllConnections();
       await new Promise<void>((r) => s.close(() => r()));
     }
+  }
+
+  private localSeq = 0;
+  private readonly localRunId = `local-${randomUUID()}`;
+
+  /** A named event for the local webview only (SSE); it is never broadcast to other devices. */
+  emitLocal(name: string, value: unknown): void {
+    const env = wrapEvent(this.localRunId, this.localSeq++, { type: EventType.CUSTOM, name, value, timestamp: Date.now() } as unknown as AGUIEvent);
+    for (const c of this.sseClients) this.write(c, env);
   }
 
   private send(res: http.ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {

@@ -21,6 +21,7 @@ import type { WikiService } from '../wiki/service.js';
 import type { Sb } from '../supabase.js';
 import { systemTimezone } from '../time.js';
 import { TOOL_DEFS } from '../tools/handlers.js';
+import type { GmailService } from '../gmail/service.js';
 import { ConfirmBroker, RenderSession } from '../tools/render.js';
 import { NO_CAPABILITIES, type RunCapabilities } from '../catalog/active.js';
 import { checkMcpServer, mcpReport, type McpCheck, type McpReportRow } from '../catalog/check.js';
@@ -43,6 +44,8 @@ export interface ProcessorDeps {
   memory: MemoryService;
   /** The wiki (기억 screen jobs, per-turn context, tools). Missing: the wiki jobs fail as unavailable. */
   wiki?: WikiService;
+  /** The Gmail connection (gmail_* tools). */
+  gmail?: GmailService;
   sessions: SessionStore;
   confirm: ConfirmBroker;
   catalog: Catalog;
@@ -433,6 +436,7 @@ export class JobProcessor {
       lang,
       attachmentsDir: resolveAttachmentsDir(config),
       ...(this.d.wiki ? { wiki: this.d.wiki } : {}),
+      ...(this.d.gmail ? { gmail: this.d.gmail } : {}),
     };
     const mcpHandle = !linkDrop && engine && engine !== 'ollama' ? this.d.mcp.register(toolCtx) : null;
 

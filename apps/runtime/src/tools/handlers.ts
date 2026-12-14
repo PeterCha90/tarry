@@ -9,6 +9,7 @@ import { rt } from '../i18n.js';
 import { catalogTools } from './catalogTools.js';
 import { askApproval } from './approval.js';
 import { archiveTools } from './archive.js';
+import { gmailTools } from './gmail.js';
 
 // ---- shared arg helpers ---------------------------------------------------
 
@@ -421,6 +422,7 @@ export const TOOL_DEFS: ReadonlyArray<ToolDef<z.ZodType>> = [
   confirmAction,
   ...catalogTools,
   ...archiveTools,
+  ...gmailTools,
 ] as unknown as ReadonlyArray<ToolDef<z.ZodType>>;
 
 export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);

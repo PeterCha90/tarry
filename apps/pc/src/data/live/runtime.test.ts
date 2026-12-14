@@ -3,10 +3,10 @@ import type { TarryClient as Sdk } from '@tarry/client';
 import { createBrowserNative, type RuntimeEvent } from '../../native/bridge';
 import { createStore } from '../store';
 import { createRuntimeController } from './runtime';
-import { createAllowWritesSetter, createCatalogPort } from './localControls';
+import { createAllowWritesSetter, createCatalogPort, createGmailPort } from './localControls';
 import { DEFAULT_LOCAL_SETTINGS, type LocalSettings } from './platform';
 
-async function readyController(settings: LocalSettings, nativeOver: Record<string, unknown> = {}, fail = false) {
+async function readyController(settings: LocalSettings, nativeOver: Record<string, unknown> = {}, fail = false, extra: Record<string, unknown> = {}) {
   let emit: (e: RuntimeEvent) => void = () => undefined;
   const native = { ...createBrowserNative(), ...nativeOver, onRuntimeEvent: async (cb: (e: RuntimeEvent) => void) => { emit = cb; return () => undefined; } };
   const sdk = {
@@ -31,6 +31,7 @@ async function readyController(settings: LocalSettings, nativeOver: Record<strin
     onRevoked: () => undefined,
     fetchImpl,
     EventSourceImpl: class { close() {} } as never,
+    ...extra,
   });
   await rt.attach();
   emit({ kind: 'status', status: { type: 'ready', port: 1234, controlToken: 'tok' } });
@@ -60,6 +61,50 @@ describe('runtime config', () => {
     store.set({ ...store.getSnapshot(), allowWrites: false });
     await rt.start();
     expect(started).toMatchObject({ engines: { allowWrites: false } });
+  });
+});
+
+describe('gmail', () => {
+  async function startConfig(extra: Record<string, unknown>) {
+    let started: Record<string, unknown> | null = null;
+    const runtimeStart = vi.fn(async (cfg: Record<string, unknown>) => { started = cfg; return undefined as never; });
+    const { rt } = await readyController(DEFAULT_LOCAL_SETTINGS, { runtimeStart }, false, extra);
+    await rt.stop();
+    await rt.start();
+    return started as Record<string, unknown> | null;
+  }
+
+  it('the start config carries google only when both client values are set', async () => {
+    expect(await startConfig({ googleDesktopClientId: 'id', googleDesktopClientSecret: 'sec' })).toMatchObject({ google: { desktopClientId: 'id', desktopClientSecret: 'sec' } });
+    expect(await startConfig({ googleDesktopClientId: 'id' })).not.toHaveProperty('google');
+    expect(await startConfig({ googleDesktopClientId: '', googleDesktopClientSecret: '' })).not.toHaveProperty('google');
+    expect(await startConfig({})).not.toHaveProperty('google');
+  });
+
+  it('the port sends gmail_status / gmail_connect / gmail_disconnect and opens the auth url', async () => {
+    const control = vi.fn(async (cmd: Record<string, unknown>) => {
+      if (cmd.action === 'gmail_status') return { ok: true, configured: true, connected: true, email: 'a@b.c' };
+      if (cmd.action === 'gmail_connect') return { ok: true, authUrl: 'https://accounts.google.com/x' };
+      return { ok: true };
+    });
+    const open = vi.fn(async () => undefined);
+    const port = createGmailPort({ control, onEvent: () => () => undefined }, open);
+    expect(await port.status()).toEqual({ configured: true, connected: true, email: 'a@b.c' });
+    await port.connect();
+    expect(open).toHaveBeenCalledWith('https://accounts.google.com/x');
+    await port.disconnect();
+    expect(control.mock.calls.map((c) => c[0])).toEqual([{ action: 'gmail_status' }, { action: 'gmail_connect' }, { action: 'gmail_disconnect' }]);
+  });
+
+  it('status is null when the runtime is not reachable, and events reach subscribers', async () => {
+    let listener: (p: unknown) => void = () => undefined;
+    const port = createGmailPort({ control: async () => { throw new Error('not running'); }, onEvent: (cb) => { listener = cb; return () => undefined; } }, async () => undefined);
+    expect(await port.status()).toBeNull();
+    const got: unknown[] = [];
+    port.subscribe((s) => got.push(s));
+    listener({ type: 'gmail_status', configured: true, connected: false });
+    listener({ type: 'other' });
+    expect(got).toEqual([{ configured: true, connected: false }]);
   });
 });
 

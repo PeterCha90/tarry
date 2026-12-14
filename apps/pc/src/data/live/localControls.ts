@@ -1,5 +1,5 @@
 import type { CatalogView } from '@tarry/shared';
-import type { CatalogPort } from '../ports';
+import type { CatalogPort, GmailPort, GmailStatus } from '../ports';
 import type { LocalSettings, SettingsStore } from './platform';
 import type { RuntimeController } from './runtime';
 
@@ -44,5 +44,53 @@ export function createAllowWritesSetter(settings: Pick<SettingsStore, 'getSnapsh
       settings.patch({ allowWrites: previous });
       throw e;
     }
+  };
+}
+
+function toGmailStatus(v: unknown): GmailStatus | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.configured !== 'boolean' || typeof o.connected !== 'boolean') return null;
+  return {
+    configured: o.configured,
+    connected: o.connected,
+    ...(typeof o.email === 'string' && o.email ? { email: o.email } : {}),
+    ...(o.needsReconnect === true ? { needsReconnect: true } : {}),
+  };
+}
+
+/** A `gmail_status` SSE event, however the runtime wraps it (bare, inside an AG-UI custom event, or under `status`). */
+export function gmailStatusFromEvent(payload: unknown): GmailStatus | null {
+  const p = payload as Record<string, unknown> | null;
+  if (!p || typeof p !== 'object') return null;
+  const ev = (p.event && typeof p.event === 'object' ? p.event : p) as Record<string, unknown>;
+  if (ev.type !== 'gmail_status' && ev.name !== 'gmail_status') return null;
+  return toGmailStatus(ev.value) ?? toGmailStatus(ev.status) ?? toGmailStatus(ev);
+}
+
+/** Gmail lives in the runtime: status, connect (the runtime returns the Google URL) and disconnect are control commands. */
+export function createGmailPort(runtime: Pick<RuntimeController, 'control' | 'onEvent'>, openExternal: (url: string) => Promise<void>): GmailPort {
+  return {
+    async status() {
+      try {
+        return toGmailStatus(await runtime.control({ action: 'gmail_status' }));
+      } catch {
+        return null;
+      }
+    },
+    async connect() {
+      const res = await runtime.control({ action: 'gmail_connect' });
+      if (typeof res.authUrl !== 'string' || !res.authUrl) throw new Error('gmail_connect returned no authUrl');
+      await openExternal(res.authUrl);
+    },
+    async disconnect() {
+      await runtime.control({ action: 'gmail_disconnect' });
+    },
+    subscribe(cb) {
+      return runtime.onEvent((payload) => {
+        const s = gmailStatusFromEvent(payload);
+        if (s) cb(s);
+      });
+    },
   };
 }

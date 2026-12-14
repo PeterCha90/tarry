@@ -63,7 +63,7 @@ import {
   type KeyValueStorage,
   type SettingsStore,
 } from './platform';
-import { createAllowWritesSetter, createCatalogPort } from './localControls';
+import { createAllowWritesSetter, createCatalogPort, createGmailPort } from './localControls';
 import { createPresenceBeat } from './presence';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
@@ -77,6 +77,8 @@ export interface LiveEnv {
   anonKey: string;
   relayUrl: string;
   ollamaModel?: string;
+  googleDesktopClientId?: string;
+  googleDesktopClientSecret?: string;
 }
 
 export function readLiveEnv(env: Record<string, string | undefined>): LiveEnv | null {
@@ -88,6 +90,9 @@ export function readLiveEnv(env: Record<string, string | undefined>): LiveEnv | 
     anonKey,
     relayUrl: env.VITE_RELAY_URL ?? '',
     ...(env.VITE_TARRY_OLLAMA_MODEL ? { ollamaModel: env.VITE_TARRY_OLLAMA_MODEL } : {}),
+    ...(env.VITE_GOOGLE_DESKTOP_CLIENT_ID?.trim() && env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET?.trim()
+      ? { googleDesktopClientId: env.VITE_GOOGLE_DESKTOP_CLIENT_ID.trim(), googleDesktopClientSecret: env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET.trim() }
+      : {}),
   };
 }
 
@@ -321,6 +326,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     settings,
     getDeviceId: () => deviceId.getSnapshot(),
     ...(env.ollamaModel ? { ollamaModel: env.ollamaModel } : {}),
+    ...(env.googleDesktopClientId && env.googleDesktopClientSecret ? { googleDesktopClientId: env.googleDesktopClientId, googleDesktopClientSecret: env.googleDesktopClientSecret } : {}),
     // read lazily: devicesQ is created below and only consulted when the runtime starts
     memoryWanted: () => {
       const id = deviceId.getSnapshot();
@@ -1018,6 +1024,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
 
   // ---- skills and MCP: the runtime owns the registry, every call is a control command ----
   const catalogPort = createCatalogPort(runtime);
+  const gmailPort = createGmailPort(runtime, (url) => nativeRaw.openExternal(url));
 
   // ---- auth / core / devices ports ----------------------------------------------------
   // only the newest provider sign-in may complete (its PKCE proof lives in memory); an older wait ends as cancelled
@@ -1225,6 +1232,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     subscription,
     settings: settingsPort,
     catalog: catalogPort,
+    gmail: gmailPort,
     language: {
       async get() {
         const { data: s } = await sdk.supabase.auth.getSession();

@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
-import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings } from '../../data/hooks';
+import { useAuth, useCalendar, useCoreStatus, useGmail, useMockControls, useProfile, useReminders, useSettings } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { useAppLanguage } from '../../i18n/LanguageProvider';
@@ -43,6 +43,7 @@ const NAV = [
   { id: 's-core', label: 'settings.nav.core' },
   { id: 's-skills', label: 'settings.nav.skills' },
   { id: 's-gcal', label: 'settings.nav.gcal' },
+  { id: 's-gmail', label: 'settings.nav.gmail' },
   { id: 's-notify', label: 'settings.nav.notify' },
   { id: 's-keys', label: 'settings.nav.keys' },
   { id: 's-folders', label: 'settings.nav.folders' },
@@ -78,6 +79,7 @@ export function SettingsScreen() {
           {core.isThisDeviceCore && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}
           {core.isThisDeviceCore && <Section id="s-skills" icon="sparkle" title={t('settings.skills.title')} desc={t('settings.skills.desc')}><SkillsSection /></Section>}
           <Section id="s-gcal" icon="calendar" title={t('settings.gcal.title')} desc={t('settings.gcal.desc')}><GoogleCalendars /></Section>
+          <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection /></Section>
           <Section id="s-notify" icon="bell" title={t('settings.notify.title')} desc={t('settings.notify.desc')}><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>
           <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>
@@ -149,6 +151,65 @@ function GoogleCalendars() {
           {t('settings.gcal.syncNow')}
         </Button>
       </div>
+    </div>
+  );
+}
+
+function GmailSection() {
+  const { t } = useTranslation();
+  const gmail = useGmail();
+  const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const { status, waiting, timedOut } = gmail;
+  if (status === undefined || status === null) {
+    return <p className="muted small">{status === null ? t('settings.gmail.unavailable') : t('common.loading')}</p>;
+  }
+  if (!status.configured) {
+    return <p className="muted small">{t('settings.gmail.notReady')}</p>;
+  }
+  const start = async () => {
+    try { await gmail.connect(); }
+    catch (e) { toast.show(errMessage(e), 'danger'); }
+  };
+  const waitingRow = (
+    <div className="stack">
+      <p className="muted small" role="status">{t('settings.gmail.waiting')}</p>
+      <div className="row"><Button variant="ghost" onClick={gmail.cancel}>{t('settings.gmail.cancel')}</Button></div>
+    </div>
+  );
+  const privacy = <p className="muted small">{t('settings.gmail.privacy')}</p>;
+  if (status.connected && status.needsReconnect) {
+    return (
+      <div className="stack">
+        <p className="small" role="alert">{t('settings.gmail.reconnectBody', { email: status.email ?? '' })}</p>
+        {waiting ? waitingRow : <div className="row"><Button variant="primary" icon="refresh" onClick={() => void start()}>{t('settings.gmail.reconnect')}</Button></div>}
+        {timedOut && <p className="muted small">{t('settings.gmail.timedOut')}</p>}
+      </div>
+    );
+  }
+  if (status.connected) {
+    return (
+      <div className="stack">
+        <p className="muted small">{t('settings.gmail.connectedAs', { email: status.email ?? '' })}</p>
+        {privacy}
+        <div className="row"><Button variant="danger" onClick={() => setConfirm(true)}>{t('settings.gmail.disconnect')}</Button></div>
+        <ConfirmDialog
+          open={confirm}
+          title={t('settings.gmail.confirmTitle')}
+          message={t('settings.gmail.confirmBody')}
+          confirmLabel={t('settings.gmail.disconnect')}
+          onConfirm={() => gmail.disconnect()}
+          onClose={() => setConfirm(false)}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="stack">
+      <p className="muted small">{t('settings.gmail.explain')}</p>
+      {privacy}
+      {waiting ? waitingRow : <div className="row"><Button variant="primary" icon="send" onClick={() => void start()}>{t('settings.gmail.connect')}</Button></div>}
+      {timedOut && <p className="muted small">{t('settings.gmail.timedOut')}</p>}
     </div>
   );
 }
