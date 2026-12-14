@@ -5,7 +5,7 @@ export const en: Copy = {
   locale: 'en',
   meta: {
     title: 'Tarry. The AI dog assistant app you can watch at work',
-    description: 'Tarry is a free AI dog assistant app for your to-dos, bookmarks and calendar. It works through Claude Code or Codex on your own PC (Ollama coming soon) and shows the work live.',
+    description: 'Tarry is a free AI dog assistant app for your to-dos, bookmarks, calendar and notes. It works through Claude Code or Codex on your own PC (Ollama coming soon) and shows the work live.',
   },
   brand: 'Tarry',
   nav: {
@@ -17,7 +17,7 @@ export const en: Copy = {
   },
   hero: {
     headline: 'One assistant is enough.\nIf you can watch it work.',
-    sub: 'Tarry is a little dog that looks after your to-dos, bookmarks and calendar, and shows you every step as it works. It is cute. It is also free.',
+    sub: 'Tarry is a little dog that looks after your to-dos, bookmarks, calendar and notes, and shows you every step as it works. It is cute. It is also free.',
     secondary: 'Watch it work',
   },
   demo: {
@@ -76,6 +76,35 @@ export const en: Copy = {
       },
     ],
   },
+  more: {
+    title: 'It can look after more than that',
+    items: [
+      {
+        head: 'Drag your to-dos into your own order',
+        body: 'Sort them into categories and set due dates and reminders. Drag them with the mouse on the PC or with your finger on the phone to put them in the order you want.',
+      },
+      {
+        head: 'Notepad and storage, in the archive',
+        body: 'Write text and add pictures in the notepad, and keep files in folders in storage. Ask Tarry and it files what it made in storage too.',
+      },
+      {
+        head: 'Send files between PC and phone',
+        body: 'Attach a picture or a file in the chat and your other devices can get it. It stays on the server for 48 hours at most.',
+      },
+      {
+        head: 'Your memory, drawn as a map',
+        body: 'Tarry reads your archive and chats and links people, places and projects into one map. There is a list and a search too, and if you ask it to forget something, it does. What it remembers is stored on your PC.',
+      },
+      {
+        head: 'Add skills and MCP servers',
+        body: 'Register a skill or an MCP server and Tarry can use it. Press / in the chat and commands and skills come up to pick from.',
+      },
+      {
+        head: 'The PC app tells you about new versions',
+        body: 'When a new version is out, a card appears in the app. Press it and the app downloads, installs and restarts. It never installs by itself, so what Tarry is working on is not cut off.',
+      },
+    ],
+  },
   name: {
     title: 'Where the name comes from',
     body: 'Take the word secretary and keep its last four letters, tary.\nThat is where Tarry got its name.',
@@ -83,7 +112,7 @@ export const en: Copy = {
   },
   dogs: {
     title: 'Pick the face. Pick the name.',
-    body: 'Ten dogs are waiting, from a Shiba to a Dachshund. Call yours whatever you like.',
+    body: 'Ten dogs are waiting, from a Shiba to a Dachshund. Call yours whatever you like, and change it whenever you feel like it.',
     breeds: ['Shiba Inu', 'Golden Retriever', 'Goldendoodle', 'Dalmatian', 'Husky', 'Poodle', 'Corgi', 'Beagle', 'Border Collie', 'Dachshund'],
   },
   faq: {
@@ -91,15 +120,15 @@ export const en: Copy = {
     items: [
       {
         q: 'What kind of app is Tarry?',
-        a: 'Tarry (태리) is a free AI assistant app you hand to-dos, bookmarks and calendar events to in a chat. It is being built as a PC app for macOS and Windows and a phone app for iPhone and Android. The work is done by Claude Code or Codex installed on your own PC (Ollama support is coming soon), and Tarry shows it searching, reading and writing, with the saved result sitting in its Todo, Bookmark and Calendar tabs. You pick its face from ten dogs and give it a name.',
+        a: 'Tarry (태리) is a free AI assistant app you hand to-dos, bookmarks, calendar events and notes to in a chat. The PC app for macOS and Windows is ready to download, and the phone apps for iPhone and Android are on the way. The work is done by Claude Code or Codex installed on your own PC (Ollama support is coming soon), and Tarry shows it searching, reading and writing, with the saved result sitting in its Todo, Bookmark and Calendar tabs. Notes and files gather in the archive, and what it learns from your chats is arranged as a map on the memory screen. You pick its face from ten dogs and give it a name.',
       },
       {
         q: 'Is it really free?',
-        a: 'Yes. The Tarry apps are free. Claude Code and Codex stay on whatever plan you already have. Support for Ollama, which is free, is coming soon.',
+        a: 'Yes. The Tarry apps are free, with no subscription. Tipping is optional and only when you feel like it (in the app on a phone, through Buy Me a Coffee on the PC), and a tip unlocks nothing. Claude Code and Codex, which do the work, run on your own API key, though, so what they use is paid to those companies. Support for Ollama, which is free, is coming soon.',
       },
       {
         q: 'What do I need to use it?',
-        a: 'A PC with Claude Code or Codex installed (Ollama support is coming soon). Install the Tarry PC app, sign in, and that PC becomes the place where Tarry works.',
+        a: 'A PC with Claude Code or Codex installed, and an API key for it. You enter the key once in the Tarry PC app and it is kept only in that PC\'s keychain. Ollama support is coming soon. Install the Tarry PC app, sign in, and that PC becomes the place where Tarry works.',
       },
       {
         q: 'Is one agent really enough?',
@@ -107,15 +136,23 @@ export const en: Copy = {
       },
       {
         q: 'Where do my memory and data live?',
-        a: 'What Tarry remembers about you is stored only on your PC. Chats, to-dos, bookmarks and events are kept on a server in Seoul so your devices stay in sync. A file sent between devices is removed from the server once every device has it.',
+        a: 'What Tarry remembers about you is stored only on your PC. Chats, to-dos, bookmarks and events are kept on a server in Seoul so your devices stay in sync. A file sent between devices is removed from the server once every device has it, and after 48 hours even if one has not.',
       },
       {
         q: 'What if my PC is off?',
         a: 'Requests wait in line and run in order when the PC is back on. Adding and editing to-dos, bookmarks and events by hand works even while it is off.',
       },
       {
+        q: 'What are the archive and memory?',
+        a: 'The archive is where the text and pictures you write in the notepad and the files you keep in storage live. Memory is the screen that shows what Tarry has learned from your archive and chats, as a map and a list. You can look things up by name and have it forget what you want forgotten.',
+      },
+      {
+        q: 'How do I update the PC app?',
+        a: 'When a new version is out, a new-version card appears in the app. Press update and it downloads, installs and restarts. It never installs by itself, so what Tarry is working on is not cut off.',
+      },
+      {
         q: 'Does it work on my phone?',
-        a: 'Yes. Ask from your phone, the PC at home does the work, and you watch it on the phone as it happens. The conversation is the same on every device.',
+        a: 'Yes. Ask from your phone, the PC at home does the work, and you watch it on the phone as it happens. The conversation is the same on every device, and due-date and event reminders reach your phone. The iPhone and Android apps are not out yet.',
       },
     ],
   },

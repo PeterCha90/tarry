@@ -17,13 +17,13 @@ export const site = {
   },
   /** Store or download links. `null` shows the platform as "coming soon". */
   downloads: {
-    mac: 'https://relay.tarry.here/releases/pc/Tarry_0.1.4_aarch64.dmg' as string | null,
-    windows: 'https://relay.tarry.here/releases/pc/Tarry_0.1.4_x64-setup.exe' as string | null,
+    mac: 'https://relay.tarry.here/releases/pc/Tarry_0.1.5_aarch64.dmg' as string | null,
+    windows: 'https://relay.tarry.here/releases/pc/Tarry_0.1.5_x64-setup.exe' as string | null,
     ios: null as string | null,
     android: null as string | null,
   },
   /** The Intel Mac build, offered in one line under the download cards. `null` leaves the line out. */
-  macIntel: 'https://relay.tarry.here/releases/pc/Tarry_0.1.4_x86_64.dmg' as string | null,
+  macIntel: 'https://relay.tarry.here/releases/pc/Tarry_0.1.5_x86_64.dmg' as string | null,
   /** Footer links to the legal pages appear only once the pages exist. */
   legal: { privacy: true, terms: false },
   /**
@@ -32,7 +32,7 @@ export const site = {
    */
   verification: { google: null as string | null, naver: null as string | null, bing: null as string | null },
   /** The day the page last changed in a way search engines should notice (sitemap lastmod, demo film date). */
-  updated: '2026-12-13',
+  updated: '2026-12-14',
 } as const;
 
 export type Platform = keyof typeof site.downloads;

@@ -40,6 +40,8 @@ export interface Copy {
   };
   /** Cards in order: one assistant, from anywhere, then the Todo, Bookmark and Calendar tabs. */
   method: { title: string; bullets: [Bullet, Bullet, Bullet, Bullet, Bullet] };
+  /** What else the app does: small cards after the three tabs. `head` is a card heading in the body font. */
+  more: { title: string; items: { head: string; body: string }[] };
   name: { title: string; body: string; aside: string };
   dogs: { title: string; body: string; breeds: string[] };
   faq: { title: string; items: { q: string; a: string }[] };

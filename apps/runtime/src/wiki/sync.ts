@@ -9,6 +9,21 @@ import { nodeKindOf, WikiStore } from './store.js';
 
 export const MAX_CALLS_PER_PASS = 25;
 
+/**
+ * What the wiki learned from a remembered conversation lives this long, counted from the conversation's own time
+ * (ai-memory's last-updated time, which the chat page keeps as `updated`). It matches ai-memory's own 180-day
+ * `hard_delete_after_days`. Archive sources (memos, journal, files) never expire: the user keeps those on purpose.
+ */
+export const CHAT_TTL_DAYS = 180;
+const CHAT_TTL_MS = CHAT_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+/** True only for a time that parses and is older than the limit. A missing or unreadable time never expires anything. */
+function chatExpired(updatedAt: string | undefined, nowMs: number): boolean {
+  if (!updatedAt) return false;
+  const t = Date.parse(updatedAt);
+  return Number.isFinite(t) && nowMs - t > CHAT_TTL_MS;
+}
+
 export interface WikiSyncDeps {
   store: WikiStore;
   engines: Pick<EngineManager, 'current' | 'available' | 'isAvailable' | 'oneShot'>;
@@ -181,6 +196,28 @@ export class WikiSync {
     }
     const forgotten = new Set(manifest.forgotten);
     const liveIds = new Set(listing.sources.map((s) => s.id));
+    const nowMs = this.now().getTime();
+
+    // remembered conversations past their time lose their page and mentions (a topic left empty goes with lint at the
+    // end of the pass). ai-memory's list is the freshest time; for a conversation it no longer lists, the page's own
+    // `updated` is used. Without a usable time nothing is removed.
+    const listedAt = new Map(listing.sources.filter((s) => s.kind === 'chat').map((s) => [s.id, s.updatedAt]));
+    for (const id of Object.keys(manifest.sources)) {
+      if (nodeKindOf(id) !== 'chat') continue;
+      const at = listedAt.get(id) ?? (await store.get(id))?.meta.updated;
+      if (!chatExpired(at, nowMs)) continue;
+      if (!(await this.waitIdle(signal))) return stop('aborted');
+      await store.exclusive(async () => {
+        const title = manifest.sources[id]?.title ?? id;
+        await removeSourcePage(store, id);
+        delete manifest.sources[id];
+        await store.saveManifest();
+        await store.appendLog('remove', 'chat', title);
+      });
+      r.removed++;
+    }
+    // an expired conversation that ai-memory still lists must not be read back in
+    listing = { ...listing, sources: listing.sources.filter((s) => s.kind !== 'chat' || !chatExpired(s.updatedAt, nowMs)) };
 
     // sources that disappeared lose their page (a kind that could not be listed, and ai-memory pages, are left alone)
     for (const id of Object.keys(manifest.sources)) {
@@ -198,7 +235,6 @@ export class WikiSync {
     }
 
     const engine = this.pickEngine();
-    const nowMs = this.now().getTime();
     const retryMs = this.d.retryPlainMs ?? 30 * 60_000;
     const todo: Array<{ src: RawSource; retry: boolean }> = [];
     for (const src of listing.sources) {

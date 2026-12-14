@@ -5,7 +5,7 @@ import { createNoteImages } from './noteImages';
 
 const mk = () => createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', demo: false });
 const images = (c: ReturnType<typeof mk>, maxBytes = 1_000_000) =>
-  createNoteImages(c, { folderName: () => '기록 사진', tooLarge: (name) => `${name} 너무 큼`, maxBytes, restoreMs: 20 });
+  createNoteImages(c, { folderName: () => '메모장 사진', oldFolderNames: ['기록 사진'], tooLarge: (name) => `${name} 너무 큼`, maxBytes, restoreMs: 20 });
 const png = (name = 'cat.png') => new File([solidPng(4, 3, [200, 120, 40]) as BlobPart], name, { type: 'image/png' });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -17,11 +17,37 @@ describe('note pictures on the PC', () => {
     const a = await im.upload(png('cat.png'));
     const b = await im.upload(png('dog.png'));
     const { folders, files } = c.storage.getSnapshot();
-    expect(folders.filter((f) => f.name === '기록 사진' && f.parent_id === null)).toHaveLength(1);
+    expect(folders.filter((f) => f.name === '메모장 사진' && f.parent_id === null)).toHaveLength(1);
     expect(files.map((f) => f.folder_id)).toEqual([folders[0]!.id, folders[0]!.id]);
     const cat = files.find((f) => f.file_name === 'cat.png')!;
     expect(a).toEqual({ src: `tarry-file:${cat.id}`, alt: 'cat.png' });
     expect(b.src).not.toBe(a.src);
+  });
+
+  it('renames a folder left from the old name instead of making a second one', async () => {
+    const c = mk();
+    const old = await c.storage.createFolder('기록 사진', null);
+    const im = images(c);
+    await im.renameOldFolder();
+    expect(c.storage.getSnapshot().folders.map((f) => [f.id, f.name])).toEqual([[old.id, '메모장 사진']]);
+    await im.upload(png('cat.png'));
+    expect(c.storage.getSnapshot().folders).toHaveLength(1);
+    expect(c.storage.getSnapshot().files[0]!.folder_id).toBe(old.id);
+  });
+
+  it('uploads into the old folder, renamed, when it is the only one', async () => {
+    const c = mk();
+    const old = await c.storage.createFolder('기록 사진', null);
+    await images(c).upload(png('cat.png'));
+    expect(c.storage.getSnapshot().folders.map((f) => [f.id, f.name])).toEqual([[old.id, '메모장 사진']]);
+  });
+
+  it('leaves the old folder alone when one with the new name is already there', async () => {
+    const c = mk();
+    await c.storage.createFolder('기록 사진', null);
+    await c.storage.createFolder('메모장 사진', null);
+    await images(c).renameOldFolder();
+    expect(c.storage.getSnapshot().folders.map((f) => f.name).sort()).toEqual(['기록 사진', '메모장 사진']);
   });
 
   it('refuses a picture over the upload limit and stores nothing', async () => {

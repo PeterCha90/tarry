@@ -185,6 +185,20 @@ export function Landing({ copy }: { copy: Copy }) {
           </ul>
         </section>
 
+        <section id="more" className="bg-sunken py-20 lg:py-28">
+          <div className={WRAP}>
+            <h2 className={`${H2} reveal max-w-3xl`}>{copy.more.title}</h2>
+            <ul className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {copy.more.items.map((item) => (
+                <li key={item.head} className="reveal lift rounded-3xl border border-line bg-surface p-7 sm:p-8">
+                  <p className="text-xl font-semibold leading-snug text-balance">{item.head}</p>
+                  <p className="mt-3 leading-relaxed text-muted">{item.body}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
         <section id="name" className="overflow-hidden border-y border-line py-20 lg:py-28">
           <div className={WRAP}>
             <p className="reveal font-title text-[19vw] leading-none lg:text-[12rem]" aria-hidden="true">
