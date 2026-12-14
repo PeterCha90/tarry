@@ -397,7 +397,7 @@ export function cleanGovField(field: 'name' | 'birthdate' | 'phone' | 'carrier' 
     }
     case 'phone': {
       const digits = v.replace(/\D/g, '');
-      return /^01\d{9}$/.test(digits) ? digits : null;
+      return /^01[016789]\d{8}$/.test(digits) ? digits : null; // same prefixes the runtime's phone formats accept
     }
     case 'carrier':
       return (GOV_CARRIERS as readonly string[]).includes(v) ? v : null;

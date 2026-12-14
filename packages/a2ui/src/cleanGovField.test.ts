@@ -19,8 +19,10 @@ describe('cleanGovField', () => {
     expect(cleanGovField('birthdate', '20000229')).toBe('20000229');
     expect(cleanGovField('birthdate', '19000229')).toBeNull();
   });
-  it('phone: non-digits stripped, 01 + 9 digits', () => {
+  it('phone: non-digits stripped, 010/011/016/017/018/019 + 8 digits (same as the runtime)', () => {
     expect(cleanGovField('phone', '010-1234-5678')).toBe('01012345678');
+    for (const p of ['011', '016', '017', '018', '019']) expect(cleanGovField('phone', `${p}12345678`), p).toBe(`${p}12345678`);
+    for (const p of ['012', '013', '014', '015']) expect(cleanGovField('phone', `${p}12345678`), p).toBeNull();
     expect(cleanGovField('phone', '0101234567')).toBeNull();
     expect(cleanGovField('phone', '02112345678')).toBeNull();
     expect(cleanGovField('phone', '010123456789')).toBeNull();
