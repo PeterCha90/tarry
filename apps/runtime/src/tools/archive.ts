@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { rt } from '../i18n.js';
 import { attachmentKind } from '../attachments.js';
 import { attachmentNames, findLocalCopy, isTextLike, readTextHead } from '../wiki/sources.js';
+import { embedNoteImages, NoteImageError, noteImageIds } from './noteImages.js';
 import { defineTool, fail, ok, type ToolContext } from './types.js';
 
 /** Most of one item returned to the model (a journal entry can be 200k characters). */
@@ -210,18 +211,51 @@ const readWikiPage = defineTool({
 const saveNote = defineTool({
   name: 'save_note',
   description:
-    '보관소 메모장에 새 노트를 만든다 (마크다운 문서, 메모장에서 .md 파일로 내보낼 수 있다). 대화 내용 정리, 회의록, 요약을 메모장에 남겨 달라고 할 때 쓴다. 첫 줄은 "# 제목"으로 쓴다 (목록에 제목으로 보인다). 기존 노트는 고치거나 지우지 않고 늘 새 노트를 만든다.',
+    '보관소 메모장에 새 노트를 만든다 (마크다운 문서, 메모장에서 .md 파일로 내보낼 수 있다). 대화 내용 정리, 회의록, 요약을 메모장에 남겨 달라고 할 때 쓴다. 첫 줄은 "# 제목"으로 쓴다 (목록에 제목으로 보인다). 기존 노트는 고치거나 지우지 않고 늘 새 노트를 만든다. 그림도 넣을 수 있다: 그림마다 따로 한 줄에 ![설명](경로)로 쓰고, 경로는 작업 폴더 안의 그림 파일(상대 경로)이나 사용자가 보낸 첨부 그림의 경로다 (png, jpg, gif, webp, svg, 한 장 10MB까지). 그 그림은 저장소의 "메모장 사진" 폴더에 들어가고 노트에 보인다. 웹 주소(http)의 그림은 노트에 보이지 않으니, 먼저 작업 폴더에 내려받아 그 파일 경로를 쓴다.',
   schema: z.object({
-    content: z.string().trim().min(1).max(NOTE_MAX_CHARS).describe('노트 전체 내용 (마크다운, 첫 줄은 # 제목)'),
+    content: z.string().trim().min(1).max(NOTE_MAX_CHARS).describe('노트 전체 내용 (마크다운, 첫 줄은 # 제목, 그림은 ![설명](작업 폴더 안 경로))'),
   }),
   async handler(ctx, a) {
+    // pictures named by a path on this PC go into 저장소 first; the note then points at them
+    let content = a.content;
+    let pictures = { stored: 0, web: [] as string[] };
+    try {
+      const r = await embedNoteImages(ctx, a.content);
+      content = r.content;
+      pictures = { stored: r.stored, web: r.web };
+    } catch (e) {
+      if (e instanceof NoteImageError) return fail(e.message);
+      throw e;
+    }
+    const undo = async () => {
+      const ids = pictures.stored ? noteImageIds(content).filter((id) => !a.content.includes(id)) : [];
+      if (ids.length) await ctx.sb.from('storage_files').delete().eq('user_id', ctx.userId).in('id', ids);
+    };
+    if (content.length > NOTE_MAX_CHARS) {
+      await undo();
+      return fail(rt(ctx.lang, 'noteSaveFailed', { error: `${content.length} > ${NOTE_MAX_CHARS}` }));
+    }
     const { data, error } = await ctx.sb
       .from('notepad_notes')
-      .insert({ id: randomUUID(), user_id: ctx.userId, content: a.content })
+      .insert({ id: randomUUID(), user_id: ctx.userId, content })
       .select('id,created_at')
       .single();
-    if (error) return fail(rt(ctx.lang, 'noteSaveFailed', { error: error.message }));
-    return ok(json({ id: data.id, kind: 'journal', title: firstLine(a.content).replace(/^#+\s*/, ''), chars: a.content.length, created_at: data.created_at }));
+    if (error) {
+      await undo();
+      return fail(rt(ctx.lang, 'noteSaveFailed', { error: error.message }));
+    }
+    return ok(
+      json({
+        id: data.id,
+        kind: 'journal',
+        title: firstLine(content).replace(/^#+\s*/, ''),
+        chars: content.length,
+        created_at: data.created_at,
+        ...(pictures.stored ? { pictures: pictures.stored } : {}),
+        // told back so the agent can fix it instead of leaving blank boxes in the note
+        ...(pictures.web.length ? { not_shown: pictures.web, hint: en(ctx) ? 'Web pictures do not show in a note. Download them into the working folder and use the file path.' : '웹 주소의 그림은 노트에 보이지 않아요. 작업 폴더에 내려받아 그 파일 경로를 쓰세요.' } : {}),
+      }),
+    );
   },
 });
 

@@ -6,7 +6,7 @@ import { Button, ConfirmDialog, IconButton, errMessage, useToast } from '../../c
 import { useNotepadNote } from '../../data/hooks';
 import { useNative, useTarryClient } from '../../data/provider';
 import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
-import { createNoteImages } from './noteImages';
+import { createNoteImages, OLD_IMAGE_FOLDER_NAMES } from './noteImages';
 
 /** Wait this long after the last keystroke before saving. */
 export const AUTOSAVE_MS = 700;
@@ -49,11 +49,14 @@ export function NotePane({
     () =>
       createNoteImages(client, {
         folderName: () => tRef.current('notepad.imageFolder'),
+        oldFolderNames: OLD_IMAGE_FOLDER_NAMES,
         tooLarge: (name) => tRef.current('composer.tooLarge', { name }),
         maxBytes: MAX_ATTACHMENT_BYTES,
       }),
     [client],
   );
+  // the picture folder had another name before
+  useEffect(() => void images.renameOldFolder(), [images]);
   const [exporting, setExporting] = useState(false);
   const [value, setValue] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('saved');

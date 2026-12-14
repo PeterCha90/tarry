@@ -810,7 +810,7 @@ export const ko = {
     exportMissing: '{{name}} 저장됨 · 사진 {{count}}개는 포함하지 못했어요',
     imageFailed: '{{name}}을(를) 넣지 못했어요: {{error}}',
     imageOnly: '사진만 넣을 수 있어요',
-    imageFolder: '기록 사진',
+    imageFolder: '메모장 사진',
     goneElsewhere: '다른 기기에서 지운 메모예요',
     listLabel: '메모 목록',
     newNote: '새 메모',

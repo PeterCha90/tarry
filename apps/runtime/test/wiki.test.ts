@@ -661,3 +661,84 @@ describe('wiki review fixes', () => {
     expect(ownContent('# 주제\n\n> 설명\n\n## 나온 곳\n- [[sources/memo/m1|a]]: n\n')).toBe('');
   });
 });
+
+describe('wiki expiry of remembered conversations', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const chatPath = (n: number) => `tarry/assistant/conversations/2026-12-01/run${n}.md`;
+  const page = (what: string) => `# ${what}\n\n## 사용자\n${what} 이야기\n`;
+  // every source files under one shared topic, so a topic can have mixed sources
+  const shared = () => JSON.stringify({ title: '제목', summary: '요약', topics: [{ name: '공통', kind: 'concept', note: '함께 나옴' }] });
+
+  async function withChat(updatedAt: string | undefined) {
+    const path = chatPath(1);
+    const t = await harness({
+      answer: shared,
+      memoryItems: [{ path, title: '약속', ...(updatedAt === undefined ? {} : { updatedAt }) }],
+      pages: { [path]: page('약속') },
+    });
+    await t.run();
+    return { t, chatId: `sources/chat/${chatKey(path)}` };
+  }
+
+  it('removes a conversation page 180 days after its time, with its mention, and the topic it alone held', async () => {
+    const path = chatPath(1);
+    const t = await harness({ answer: () => TOPIC_ANSWER('약속', 'concept', '일정'), memoryItems: [{ path, title: '약속', updatedAt: '2026-12-01T00:00:00.000Z' }], pages: { [path]: page('약속') } });
+    // the chat is the only source of its topic; the memo and journal get empty answers
+    t.setAnswer((p) => (p.includes('약속') ? TOPIC_ANSWER('약속', 'concept', '일정') : JSON.stringify({ title: '제목', summary: '요약', topics: [] })));
+    await t.run();
+    const chatId = `sources/chat/${chatKey(path)}`;
+    expect(await t.store.get(chatId)).not.toBeNull();
+    expect(await t.store.get('topics/약속')).not.toBeNull();
+    t.advance(181 * DAY);
+    const r = await t.run();
+    expect(r.removed).toBe(1);
+    expect(await t.store.get(chatId)).toBeNull();
+    expect(await t.store.get('topics/약속')).toBeNull();
+    expect((await t.store.loadManifest()).sources[chatId]).toBeUndefined();
+    // the expired conversation is not read back in on the next pass while ai-memory still lists it
+    await t.run();
+    expect(await t.store.get(chatId)).toBeNull();
+  });
+
+  it('keeps a conversation that is still inside the 180 days', async () => {
+    const { t, chatId } = await withChat('2026-12-01T00:00:00.000Z');
+    t.advance(160 * DAY); // the clock starts 11 days after the conversation: 171 days in all
+    const r = await t.run();
+    expect(r.removed).toBe(0);
+    expect(await t.store.get(chatId)).not.toBeNull();
+  });
+
+  it('never expires archive sources, however old, and a mixed topic keeps its archive part', async () => {
+    const { t, chatId } = await withChat('2026-12-01T00:00:00.000Z');
+    expect(await t.store.get('topics/공통')).not.toBeNull();
+    t.advance(400 * DAY);
+    await t.run();
+    expect(await t.store.get(chatId)).toBeNull();
+    for (const id of ['sources/memo/m1', 'sources/journal/j1']) expect(await t.store.get(id)).not.toBeNull();
+    const topic = await t.store.get('topics/공통');
+    expect(topic).not.toBeNull();
+    expect(topic!.links).toContain('sources/memo/m1');
+    expect(topic!.links).not.toContain(chatId);
+  });
+
+  it('never deletes a conversation whose time is missing or unparsable', async () => {
+    for (const updatedAt of [undefined, '', 'not a date']) {
+      const { t, chatId } = await withChat(updatedAt);
+      t.advance(1000 * DAY);
+      const r = await t.run();
+      expect(r.removed).toBe(0);
+      expect(await t.store.get(chatId)).not.toBeNull();
+    }
+  });
+
+  it('expires by the stored time even when ai-memory no longer lists the conversation', async () => {
+    const path = chatPath(1);
+    const items: any[] = [{ path, title: '약속', updatedAt: '2026-12-01T00:00:00.000Z' }];
+    const t = await harness({ answer: shared, memoryItems: items, pages: { [path]: page('약속') } });
+    await t.run();
+    items.length = 0;
+    t.advance(181 * DAY);
+    await t.run();
+    expect(await t.store.get(`sources/chat/${chatKey(path)}`)).toBeNull();
+  });
+});

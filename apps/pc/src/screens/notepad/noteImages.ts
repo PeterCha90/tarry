@@ -3,6 +3,8 @@ import type { StorageFile } from '@tarry/shared';
 import type { TarryClient } from '../../data/ports';
 import { imageMime } from '../../lib/attachmentLocal';
 
+/** What the picture folder was called before it became "메모장 사진". */
+export const OLD_IMAGE_FOLDER_NAMES = ['기록 사진'];
 /** Past this a dropped picture is drawn smaller before it is stored (longest edge, in pixels). */
 export const NOTE_IMAGE_MAX_EDGE = 2000;
 /** A picture at or under this size and `NOTE_IMAGE_MAX_EDGE` is stored as it is. */
@@ -24,11 +26,15 @@ export interface NoteImages {
   upload(file: File): Promise<{ src: string; alt: string }>;
   /** The note as a Markdown file that stands on its own (pictures written into the text). */
   exportFile(markdown: string, fallbackName: string): Promise<{ name: string; bytes: Uint8Array; missing: number }>;
+  /** Gives a picture folder that still has an old name today's name. */
+  renameOldFolder(): Promise<void>;
 }
 
 export interface NoteImagesOptions {
   /** Name of the top-level 저장소 folder the pictures are filed in (created when missing). */
   folderName: () => string;
+  /** Names the folder had before: a top-level folder still called one of these is renamed instead of making a second one. */
+  oldFolderNames?: string[];
   /** Message for a file over the upload limit. */
   tooLarge: (name: string) => string;
   maxBytes: number;
@@ -171,11 +177,29 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     return p;
   }
 
+  /**
+   * The folder was called something else before. Give the old one today's name so its pictures stay in one place.
+   * Left alone when a folder with today's name is already there (the user would lose track of which is which).
+   */
+  async function adoptOldFolder(): Promise<string | undefined> {
+    const name = opts.folderName();
+    const top = client.storage.getSnapshot().folders.filter((f) => f.parent_id === null);
+    if (top.some((f) => f.name === name)) return undefined;
+    const old = top.find((f) => opts.oldFolderNames?.includes(f.name));
+    if (!old) return undefined;
+    try {
+      await client.storage.renameFolder(old.id, name);
+      return old.id;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The top-level folder pictures are filed in: found by name, made when it is not there. */
   async function folderId(): Promise<string> {
     const name = opts.folderName();
     const find = () => client.storage.getSnapshot().folders.find((f) => f.parent_id === null && f.name === name)?.id;
-    const have = find();
+    const have = find() ?? (await adoptOldFolder());
     if (have) return have;
     try {
       return (await client.storage.createFolder(name, null)).id;
@@ -207,5 +231,11 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     return { name: noteFileName(markdown, fallbackName), bytes: new TextEncoder().encode(out.markdown.endsWith('\n') ? out.markdown : `${out.markdown}\n`), missing: out.missing.length };
   }
 
-  return { resolve, upload, exportFile };
+  /** Renames a folder left over from the old name, once the folder list has arrived (it may still be loading). */
+  async function renameOldFolder(): Promise<void> {
+    const hasOld = () => (client.storage.getSnapshot().folders.some((f) => f.parent_id === null && opts.oldFolderNames?.includes(f.name)) ? true : undefined);
+    if (await waitFor(client.storage, hasOld, 10_000)) await adoptOldFolder();
+  }
+
+  return { resolve, upload, exportFile, renameOldFolder };
 }

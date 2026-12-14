@@ -320,12 +320,11 @@
 .todo-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-done .todo-title { text-decoration: line-through; color: var(--c-text-muted); font-weight: 500; }
 .todo-meta { display: flex; gap: 6px; flex: none; }
-.todo-grip { flex: none; display: grid; place-items: center; width: 20px; height: 32px; margin-left: 8px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--c-text-muted); cursor: grab; touch-action: none; opacity: .45; transition: opacity var(--motion-fast, 120ms); }
-.todo-grip-gap { flex: none; width: 20px; margin-left: 8px; }
+.todo-grip { flex: none; display: grid; place-items: center; width: 18px; height: 32px; margin-left: 2px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--c-text-muted); cursor: grab; touch-action: none; opacity: .45; transition: opacity var(--motion-fast, 120ms); }
+.todo-grip-gap { flex: none; width: 18px; margin-left: 2px; }
 .todo:hover .todo-grip, .todo:focus-within .todo-grip, .todo-grip:focus-visible, .todo.dragging .todo-grip { opacity: 1; }
 .todo-grip:hover { color: var(--c-text); }
 .todo-grip:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
-.todo-grip + .check, .todo-grip-gap + .check { margin-left: 6px; }
 .todo-list.sorting { user-select: none; }
 .todo-list.sorting .todo { transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
 .todo-list.sorting .todo.dragging { position: relative; z-index: 1; transition: none; background: var(--c-surface); box-shadow: var(--shadow-md, 0 6px 18px rgba(0, 0, 0, 0.16)); }
@@ -346,7 +345,8 @@
 .todo-done .todo-cat { opacity: .6; }
 .check { width: 24px; height: 24px; border-radius: 8px; border: 2px solid var(--c-border-strong); background: var(--c-surface); display: grid; place-items: center; padding: 0; color: #fff; flex: none; transition: all var(--motion-fast, 120ms); }
 .check:hover { border-color: var(--c-primary); }
-.todo .check { margin: 0 14px; }
+/* grip and checkbox both sit left of the red margin line (--margin-x); the title starts where the quick-add text does */
+.todo .check { margin: 0 6px 0 2px; }
 .check-on { background: var(--c-primary); border-color: var(--c-primary); color: var(--c-primary-text); }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 /* the due time with its clear button beside it */

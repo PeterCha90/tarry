@@ -1,6 +1,6 @@
 # Tarry (태리)
 
-> Tarry (Korean: 태리) is a free AI assistant app with a dog as its face, for macOS, Windows, iPhone and Android. You ask it in a chat to keep to-dos, bookmarks and calendar events; it saves them in its Todo, Bookmark and Calendar tabs and shows the saved result and each step of its work as it happens. The work is done on your own PC by Claude Code or Codex; Ollama support is coming soon. Made by Peter's Place. The apps are not released yet (coming soon).
+> Tarry (Korean: 태리) is a free AI assistant app with a dog as its face, for macOS, Windows, iPhone and Android. You ask it in a chat to keep to-dos, bookmarks, calendar events and notes; it saves them in its Todo, Bookmark and Calendar tabs and the archive, and shows the saved result and each step of its work as it happens. The work is done on your own PC by Claude Code or Codex; Ollama support is coming soon. Made by Peter's Place. The PC app (macOS, Windows) can be downloaded now; the iPhone and Android apps are coming soon.
 
 ## Pages
 
@@ -9,17 +9,23 @@
 
 ## Key facts
 
-- Price: the Tarry apps are free. Claude Code and Codex stay on the user's existing plan. Ollama support is coming soon.
+- Price: the Tarry apps are free and there is no subscription. Tips are optional (in the app on phones, Buy Me a Coffee on the PC) and unlock nothing. Claude Code and Codex run on the user's own API key, paid to those companies. Ollama support is coming soon.
 - Platforms: macOS and Windows (PC app), iPhone and Android (phone app). The PC app is installed first, then the phone signs in with the same account.
-- Requirements: a PC with Claude Code or Codex installed (Ollama support is coming soon). After installing the Tarry PC app and signing in, that PC is where Tarry works.
+- Requirements: a PC with Claude Code or Codex installed and an API key for it, kept only in that PC's keychain (Ollama support is coming soon). After installing the Tarry PC app and signing in, that PC is where Tarry works.
 - What it does: saves to-dos (with due dates and reminders), bookmarks (with title, picture and topic) and calendar events from chat. Events are also added to a connected Google Calendar.
+- Archive: a notepad (text and pictures) and storage (files in folders). Notepad entries can be saved as .md files.
+- Memory: Tarry reads the archive and chats and shows people, places and projects as a map, a list and a search; the user can have things forgotten. Stored only on the user's PC.
+- Files between devices: a picture or file attached in the chat can be received on the user's other devices; it stays on the server for 48 hours at most.
+- To-dos: categories, due dates, reminders, and drag-to-reorder into the user's own order (mouse on the PC, finger on the phone).
+- Skills and MCP: skills and MCP servers can be registered for Tarry to use; typing / in the chat lists commands and skills.
+- PC updates: the PC app shows a new-version card; it installs only when the user presses update.
 - Shows its work: the saved item is shown in the app's tab, so the user can see at once whether it was saved correctly.
 - Phone: requests made on the phone are done by the PC; the conversation is the same on every device.
 - PC off: requests wait in line and run in order when the PC is back on. Adding and editing items by hand works while the PC is off.
 - Data: what Tarry remembers about the user is stored only on the user's PC. Chats, to-dos, bookmarks and events are kept on a server in Seoul to sync devices. A file sent between devices is removed from the server once every device has it.
-- Characters: ten dogs to choose from (Shiba Inu, Golden Retriever, Goldendoodle, Dalmatian, Husky, Poodle, Corgi, Beagle, Border Collie, Dachshund); the user names their dog.
+- Characters: ten dogs to choose from (Shiba Inu, Golden Retriever, Goldendoodle, Dalmatian, Husky, Poodle, Corgi, Beagle, Border Collie, Dachshund); the user names their dog and can rename it later.
 - Name: from the last four letters of "secretary" (tary); "to tarry" also means to stay a while.
-- Release: not released yet. The page says coming soon and gives no date.
+- Release: the PC app (macOS Apple silicon and Intel, Windows 64-bit) is downloadable from the page. The iPhone and Android apps are not out yet; the page says coming soon and gives no date.
 
 ## Contact
 
