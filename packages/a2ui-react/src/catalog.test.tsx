@@ -7,7 +7,7 @@ import { makeStore, renderSurface, type Comp } from './test/helpers.js';
 describe('catalog coverage', () => {
   it('has a renderer for every catalog component', () => {
     expect(Object.keys(renderers).sort()).toEqual([...COMPONENT_NAMES].sort());
-    expect(COMPONENT_NAMES.length).toBe(93);
+    expect(COMPONENT_NAMES.length).toBe(95);
   });
 
   it('has a sample for every catalog component', () => {

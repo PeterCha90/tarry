@@ -33,5 +33,5 @@ export function LiveSurface({ surfaceId, store, conversationId }: SurfaceRendere
   );
 
   if (!live || !store) return null;
-  return <A2uiSurface store={store} surfaceId={surfaceId} provider={live.bridge.provider} onAction={onAction} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} className="chat-surface" />;
+  return <A2uiSurface store={store} surfaceId={surfaceId} provider={live.bridge.provider} onAction={onAction} sealSecret={live.handle.sealSecret} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} className="chat-surface" />;
 }

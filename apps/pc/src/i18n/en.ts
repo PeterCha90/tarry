@@ -939,6 +939,10 @@ export const en: Messages = {
     uncategorized: 'Uncategorized',
   },
   tool: {
+    govDocGuide: 'Guiding the paperwork',
+    requestIdentity: 'Asking for your details',
+    requestCaptcha: 'Asking for the security code',
+    browserFillSecret: 'Filling it in',
     completeTodo: 'Completing a to-do',
     confirmAction: 'Requesting approval',
     createEvent: 'Adding an event',

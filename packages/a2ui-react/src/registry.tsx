@@ -116,5 +116,7 @@ export const renderers: { [N in ComponentName]: Renderer<N> } = {
   ToolCallSummary: tarry.ToolCallSummary,
   DiffView: tarry.DiffView,
   ConfirmAction: tarry.ConfirmAction,
+  IdentityRequest: tarry.IdentityRequest,
+  CaptchaRequest: tarry.CaptchaRequest,
   DailyBriefing: tarry.DailyBriefing,
 };

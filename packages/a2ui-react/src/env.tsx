@@ -38,6 +38,8 @@ export interface RenderEnv {
   /** Receives the real `File` objects chosen in a `FileInput` (the data model only gets metadata). */
   onFiles: ((surfaceId: string, bind: string, files: File[]) => void) | undefined;
   theme: ThemeName;
+  /** Seals a typed value (identity, captcha) before it leaves the device. Absent: secure cards cannot send. */
+  sealSecret: ((value: unknown) => Promise<string>) | undefined;
 }
 
 export const EnvContext = createContext<RenderEnv | null>(null);
