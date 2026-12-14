@@ -41,6 +41,13 @@ function formatValue(format: Format, value: string): string | null {
   return format === 'phone_prefix' ? digits.slice(0, 3) : digits.slice(3);
 }
 
+/** The privacy policy's section on this feature takes effect 2026-12-21 (Asia/Seoul), 7 days after it was posted. */
+export const GOV_OPENS_AT = Date.parse('2026-12-21T00:00:00+09:00');
+
+function notOpenYet(ctx: ToolContext): ToolResult | null {
+  return ctx.now().getTime() < (ctx.govOpensAt ?? GOV_OPENS_AT) ? fail(rt(ctx.lang, 'govNotOpenYet')) : null;
+}
+
 function needsBrowser(ctx: ToolContext): ToolResult | null {
   return !ctx.vault || !ctx.driver ? fail(rt(ctx.lang, 'govUnavailable')) : null;
 }
@@ -57,6 +64,8 @@ const govDocGuide = defineTool({
     '공공기관 서류(주민등록등본 등)를 떼 달라고 할 때 가장 먼저 호출한다. 그 사이트의 진행 안내문과 이 PC에서 쓸 수 있는 브라우저({ browser: "ego" | "aside" | null })를 돌려준다. null이면 ego lite 설치를 권하고 멈춘다.',
   schema: z.object({ site: z.literal('gov24') }),
   async handler(ctx, a) {
+    const closed = notOpenYet(ctx);
+    if (closed) return closed;
     const browser = ctx.browser ?? null;
     return ok(`${json({ browser })}\n\n${govPlaybook(a.site, ctx.lang ?? 'ko', browser)}`);
   },
@@ -78,6 +87,8 @@ const requestIdentity = defineTool({
       .refine((f) => new Set(f).size === f.length, 'fields must not repeat'),
   }),
   async handler(ctx, a) {
+    const closed = notOpenYet(ctx);
+    if (closed) return closed;
     const unavailable = needsBrowser(ctx);
     if (unavailable) return unavailable;
     const vault = ctx.vault!;
@@ -115,6 +126,8 @@ const requestCaptcha = defineTool({
     image_selector: z.string().trim().min(1).max(300),
   }),
   async handler(ctx, a) {
+    const closed = notOpenYet(ctx);
+    if (closed) return closed;
     const unavailable = needsBrowser(ctx);
     if (unavailable) return unavailable;
     let png: Uint8Array;
@@ -151,6 +164,8 @@ const browserFillSecret = defineTool({
     format: z.enum(FORMATS).optional(),
   }),
   async handler(ctx, a) {
+    const closed = notOpenYet(ctx);
+    if (closed) return closed;
     const unavailable = needsBrowser(ctx);
     if (unavailable) return unavailable;
     if (a.format && FORMAT_FIELD[a.format] !== a.field) {

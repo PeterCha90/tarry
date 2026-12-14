@@ -57,6 +57,8 @@ export interface ToolContext {
   stateDir?: string;
   /** How long request_identity / request_captcha wait for the user (default 10 minutes). */
   govWaitMs?: number;
+  /** When the 정부24 tools open (ms since epoch). Default GOV_OPENS_AT: the privacy policy section takes effect then. */
+  govOpensAt?: number;
 }
 
 export interface ToolDef<S extends z.ZodType = z.ZodType> {

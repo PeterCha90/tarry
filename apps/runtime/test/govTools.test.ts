@@ -437,3 +437,30 @@ describe('confirm_action timeout_sec', () => {
     }
   });
 });
+
+describe('opening date', () => {
+  it('every 정부24 tool says when it opens before 2026-12-21 (Seoul)', async () => {
+    const { GOV_OPENS_AT } = await import('../src/tools/gov.js');
+    expect(new Date(GOV_OPENS_AT).toISOString()).toBe('2026-12-20T15:00:00.000Z');
+    const { ctx } = makeToolContext(undefined, { govOpensAt: undefined, now: () => new Date('2026-12-20T14:59:59Z'), vault: new SecretVault() });
+    const target = { browser: 'ego', spaceId: 1, page: 'p1' };
+    const calls: [string, Record<string, unknown>][] = [
+      ['gov_doc_guide', { site: 'gov24' }],
+      ['request_identity', { site: 'gov24', document: '주민등록등본', methods: [{ id: 'kakao', label: '카카오톡' }], fields: ['name'] }],
+      ['request_captcha', { target, image_selector: '#cap' }],
+      ['browser_fill_secret', { secret_ref: 'x', field: 'name', target, selector: '#oacx_name' }],
+    ];
+    for (const [name, args] of calls) {
+      const r = await callTool(ctx, name, args);
+      expect(r.isError, name).toBe(true);
+      expect(r.text, name).toContain('12월 21일');
+    }
+  });
+});
+
+describe('playbook keeps filled values out of the model', () => {
+  it('forbids reading the 간편인증 window once a field is filled (ko and en)', () => {
+    expect(govPlaybook('gov24', 'ko', 'ego')).toContain('칸을 하나라도 채운 뒤에는 그 화면');
+    expect(govPlaybook('gov24', 'en', 'ego')).toContain('Once any field has been filled, never read that screen');
+  });
+});

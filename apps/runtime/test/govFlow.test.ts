@@ -169,6 +169,7 @@ describe('정부24 flow', () => {
     await manager.detect();
     const vault = new SecretVault();
     const proc = new JobProcessor({
+      govOpensAt: 0,
       sb: db.asSb(),
       userId: USER,
       deviceId: DEVICE,
@@ -226,15 +227,13 @@ describe('정부24 flow', () => {
     expect(secretRef).not.toBe('');
     for (const field of ['name', 'birthdate', 'phone', 'carrier']) expect(vault.value(secretRef, field as 'name')).toBeNull();
 
-    // no value anywhere: rows (the seal itself is ciphertext and is the one thing allowed in agent_jobs), surfaces,
+    // no value anywhere: rows (the seal was erased from its job row once handled), surfaces,
     // job results, tool results handed back to the engine, the engine's prompt, and logs
     const sealedStrings = db.tables.agent_jobs!
       .map((j: any) => j.payload?.action?.context?.sealed)
       .filter((x: unknown): x is string => typeof x === 'string');
-    expect(sealedStrings).toHaveLength(1);
-    let rows = JSON.stringify(db.tables);
-    for (const s of sealedStrings) rows = rows.split(s).join('<sealed>');
-    expect(rows).toContain('<sealed>');
+    expect(sealedStrings).toHaveLength(0);
+    const rows = JSON.stringify(db.tables);
     expect(ctxSeen).not.toBeNull();
     const surfaces = JSON.stringify((ctxSeen as unknown as ToolContext).render.records());
     expect(surfaces).toContain('IdentityRequest');

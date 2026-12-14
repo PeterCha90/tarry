@@ -2,7 +2,7 @@
 
 # Tarry Privacy Policy
 
-Posted: December 14, 2026 · Effective: December 14, 2026
+Posted: December 14, 2026 · Effective: December 21, 2026
 
 Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the website tarry.here (the "Service"). This policy explains what personal information we process, why, and the choices you have.
 
@@ -63,7 +63,7 @@ If you ask Tarry to get a public-agency document such as a resident registration
 - **Items**: name, date of birth, mobile phone number and carrier. If a security code (captcha) appears, the code text you type is handled the same way. We do not ask for or receive your resident registration number, certificate passwords, or card or account details.
 - **Purpose**: only to fill in the simple-authentication form of 정부24 on your PC so the document you asked for can be issued. We do not use it for anything else.
 - **Not kept**: these values are held only in your PC app's memory for at most 10 minutes and are wiped when the task ends. They are not saved to a file or a database.
-- **Encrypted in transit**: what you type into the input card is encrypted on your device with your account's file key and passes through our servers (Supabase job records) to your PC. On our servers it exists only as ciphertext. That ciphertext stays in the job record, and there is no automatic cleanup for it. It is deleted along with the job record when you delete that chat or your account.
+- **Encrypted in transit**: what you type into the input card is encrypted on your device with your account's file key and passes through our servers (Supabase job records) to your PC. On our servers it exists only as ciphertext, and it is erased from the job record as soon as your PC picks it up. If your PC is off, it stays as ciphertext until the PC handles it; deleting that chat or your account before then deletes it with the job record.
 - **Not sent to AI companies**: these values are not passed to the AI engine (Anthropic, OpenAI). Tarry's AI only gets the result "filled in", never the values.
 - **Entry into 정부24**: your PC's browser types the values into the 정부24 form. What 정부24 and the authentication provider do with them afterwards is governed by their own policies.
 - **The issued document**: the issued document (PDF) contains personal information. It is saved to the "Documents" folder of your archive like any other file (on our servers it is uploaded encrypted and deleted automatically after 48 hours, see section 4), and a copy stays on your PC.
@@ -73,7 +73,7 @@ If you ask Tarry to get a public-agency document such as a resident registration
 | Data | Kept until |
 | --- | --- |
 | Account, profile and your content | You delete your account. Items you delete in the app are deleted right away |
-| Values typed in for a public-agency document (name, date of birth, mobile phone number, carrier, security code) | At most 10 minutes in your PC app's memory, wiped when the task ends. The ciphertext that passed through our servers stays in the job record until you delete that chat or your account |
+| Values typed in for a public-agency document (name, date of birth, mobile phone number, carrier, security code) | At most 10 minutes in your PC app's memory, wiped when the task ends. The ciphertext passing through our servers is erased as soon as your PC handles it |
 | Files on our servers (archive, phone and PC transfers) | 48 hours after upload, removed by an hourly cleanup |
 | Encrypted memory backups | You delete the backup or your account |
 | Google connection | You disconnect Google or delete your account |
@@ -161,7 +161,7 @@ In South Korea you can also contact the Personal Information Dispute Mediation C
 
 We post changes on this page at least 7 days before they take effect, and at least 30 days before for changes that matter to your rights, with a notice in the app where needed.
 
-- December 14, 2026: added help with public-agency documents (optional), effective together with Gmail (optional) (posted December 14, 2026)
+- December 21, 2026: added Gmail (optional) and help with public-agency documents (optional) (posted December 14, 2026)
 - December 13, 2026: first version
 
 This English version is a translation. If it differs from the [Korean version](/privacy), the Korean version applies to users in South Korea.

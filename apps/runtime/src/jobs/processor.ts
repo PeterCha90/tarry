@@ -56,6 +56,8 @@ export interface ProcessorDeps {
   /** Identity values the user sent from the phone or PC; one per runtime. */
   vault: SecretVault;
   /** Which browser this PC can drive and the driver for it (default: look on PATH). Never throws into a run. */
+  /** Override of when the 정부24 tools open (tests). */
+  govOpensAt?: number;
   probeBrowser?: (egoInstalled: boolean) => Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }>;
   catalog: Catalog;
   fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
@@ -128,7 +130,13 @@ export class JobProcessor {
       case 'chat': {
         const p = v.payload as ChatPayload;
         if (p.action?.action === 'confirm.approve' || p.action?.action === 'confirm.reject') return this.handleConfirm(p);
-        if (p.action?.action === 'secure.submit' || p.action?.action === 'secure.cancel') return this.handleSecure(p);
+        if (p.action?.action === 'secure.submit' || p.action?.action === 'secure.cancel') {
+          try {
+            return await this.handleSecure(p);
+          } finally {
+            if (p.action.action === 'secure.submit') await this.eraseSeal(v.job.id, p);
+          }
+        }
         await this.assertNotNotes(v.job.conversation_id);
         return this.runChat(v, p, signal);
       }
@@ -262,6 +270,16 @@ export class JobProcessor {
     }
     const resolved = this.d.vault.submit(id, opened);
     return { result: { surface_id: id, resolved, stale: !resolved } };
+  }
+
+  /**
+   * The job row is the only place the sealed values were kept: once handled (opened, stale or invalid), the seal is
+   * dropped from it so nothing about the identity stays on the server, not even as ciphertext.
+   */
+  private async eraseSeal(jobId: string, p: ChatPayload): Promise<void> {
+    const payload = { ...p, action: { ...p.action!, context: {} } } as unknown as Json;
+    const { error } = await this.d.sb.from('agent_jobs').update({ payload }).eq('id', jobId);
+    if (error) this.d.log.warn('could not erase a sealed submission', { id: jobId });
   }
 
   // ---- chat ----------------------------------------------------------------
@@ -482,6 +500,7 @@ export class JobProcessor {
       render,
       confirm: this.d.confirm,
       vault: this.d.vault,
+      ...(this.d.govOpensAt !== undefined ? { govOpensAt: this.d.govOpensAt } : {}),
       stateDir,
       catalog: this.d.catalog,
       fetchOg: this.d.fetchOg,

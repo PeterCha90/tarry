@@ -155,6 +155,21 @@ describe('secure.* actions', () => {
   });
 });
 
+describe('the sealed submission leaves the server', () => {
+  for (const waiting of [true, false]) {
+    it(`erases the seal from the job row once handled (${waiting ? 'opened' : 'stale'})`, async () => {
+      const t = await setup();
+      if (waiting) void t.vault.wait('s1', 'run-1', 5000);
+      const sealed = await sealJson(KEY, { method: 'sms', values: VALUES });
+      const j = job(t.db, act('secure.submit', 's1', { sealed }));
+      await t.proc.handle(j, sig);
+      const row = (t.db.tables.agent_jobs ?? []).find((r) => r.id === j.job.id)!;
+      expect(JSON.stringify(row.payload)).not.toContain(sealed);
+      expect((row.payload as { action: { action: string; surfaceId: string } }).action).toMatchObject({ action: 'secure.submit', surfaceId: 's1' });
+    });
+  }
+});
+
 describe('secure.* edge cases', () => {
   it('cancel with nobody waiting is stale, not cancelled', async () => {
     const t = await setup();

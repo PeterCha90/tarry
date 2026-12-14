@@ -106,6 +106,7 @@ const M = {
   storageSaveFailed: { ko: '저장소 저장 실패: {error}', en: "Couldn't save to storage: {error}" },
   govIdentityTitle: { ko: '본인 확인 정보를 알려 주세요', en: 'Your identity details' },
   govCaptchaTitle: { ko: '보안문자를 입력해 주세요', en: 'Enter the security characters' },
+  govNotOpenYet: { ko: '공공기관 서류 떼기는 2026년 12월 21일부터 쓸 수 있어요. 그 전에는 사용자가 정부24에서 직접 떼도록 안내한다', en: 'Getting public documents opens on December 21, 2026. Until then, tell the user to get it from 정부24 themselves' },
   govUnavailable: { ko: '이 PC에서는 브라우저를 움직일 수 없어요. ego lite를 설치하면 할 수 있어요', en: "This PC can't drive a browser. Installing ego lite would make it possible" },
   govSecretGone: { ko: '입력한 정보가 만료됐거나 없어요. request_identity(또는 request_captcha)로 사용자에게 다시 물어보세요', en: 'The details are expired or unknown. Ask the user again with request_identity (or request_captcha)' },
   govInvalidInput: { ko: '입력 내용을 읽지 못했어요. 사용자에게 다시 입력해 달라고 하고 request_identity를 다시 호출하세요', en: "The input couldn't be read. Ask the user to enter it again and call request_identity again" },
