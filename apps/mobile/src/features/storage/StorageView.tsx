@@ -8,9 +8,9 @@ import { usePorts } from '@/data/provider';
 import type { ChatAttachment, OutgoingAttachment, Result } from '@/data/ports';
 import { formatDateShort } from '@/lib/format';
 import { pickDocument, pickImage, takePhoto, formatBytes } from '@/native/filePicker';
-import { listReceivedFiles } from '@/native/fileTransfer';
+import { listReceivedFiles, shareReceivedFile } from '@/native/fileTransfer';
 import { haptic } from '@/native/haptics';
-import { attachmentIcon, useAttachmentFile } from '@/native/openAttachment';
+import { attachmentIcon, confirmPhoneDownload, onThisPhone, useAttachmentFile } from '@/native/openAttachment';
 import { useTheme } from '@/theme';
 import { AppText, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
 import { Sheet, afterSheetsClose } from '@/ui/Sheet';
@@ -259,23 +259,29 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   });
   /**
    * A picture, PDF, Markdown or text file opens as a preview, from the copy on this phone when there is one. Anything
-   * else (an installer, an archive, an office document) is not opened here at all: the phone only says to look at
-   * it on the PC. Without a relay (sample data) nothing can be fetched, so nothing opens.
+   * else (an installer, an archive, an office document) is meant for the PC: it is fetched only when the user
+   * confirms they want it on this phone, and then handed to the share sheet. Without a relay (sample data) nothing
+   * can be fetched, so the phone only says to look at it on the PC.
    */
-  const openAttachment = async (a: ChatAttachment, entry?: StorageFile) => {
+  const openAttachment = async (a: ChatAttachment, entry?: StorageFile, confirmed = false) => {
     const kind = previewKind(a.name, a.mimeType);
-    if (!kind) {
+    if (!kind && !locate) {
       toast.show({ message: tr('storage.pcOnly') });
       return;
     }
     if (!locate || opening) return;
     if (entry && restoringRef.current.has(entry.id)) return;
+    if (!kind && !confirmed && !onThisPhone(a)) {
+      if (!(await confirmPhoneDownload(a.name, tr))) return;
+      if (!mounted.current) return;
+    }
     setOpening(a.id);
     let expired = false;
     try {
       // a storage entry whose relay copy is gone is asked back from the Core PC; memo attachments keep the expired toast
       const uri = await (entry ? locate(a, { onExpired: () => void (expired = true) }) : locate(a));
-      if (uri) setPreview({ uri, name: a.name, kind });
+      if (uri && kind) setPreview({ uri, name: a.name, kind });
+      else if (uri) await shareReceivedFile(uri);
     } finally {
       setOpening(null);
     }
@@ -313,7 +319,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
     } finally {
       setRestoringId(entry.id, false);
     }
-    if (newTransferId) await openAttachment(toAttachment({ ...entry, transfer_id: newTransferId }), entry);
+    if (newTransferId) await openAttachment(toAttachment({ ...entry, transfer_id: newTransferId }), entry, true);
   };
 
   // iOS shows nothing new while a sheet is still leaving, and something presented under a leaving menu took the

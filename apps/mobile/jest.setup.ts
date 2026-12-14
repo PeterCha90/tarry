@@ -44,7 +44,7 @@ jest.mock('react-native-reanimated', () => {
     cancelAnimation: () => undefined,
     interpolate: (_v: number, _input: number[], output: number[]) => output[0],
     Easing: builder,
-    FadeIn: builder, FadeInDown: builder, FadeInUp: builder, FadeOut: builder, FadeOutDown: builder,
+    FadeIn: builder, FadeInDown: builder, FadeInUp: builder, FadeOut: builder, FadeOutDown: builder, FadeOutUp: builder,
     SlideInDown: builder, SlideOutDown: builder, LinearTransition: builder,
     Keyframe: function Keyframe() {
       return builder;

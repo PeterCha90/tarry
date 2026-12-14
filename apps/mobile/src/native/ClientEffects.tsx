@@ -3,12 +3,12 @@ import { AppState } from 'react-native';
 import { focusManager } from '@tanstack/react-query';
 import { qk } from '@tarry/client/react';
 import type { FileTransfer } from '@tarry/shared';
-import { useTr } from '@/i18n';
 import { useClientRuntime, usePorts } from '@/data/provider';
 import { useStore } from '@/data/hooks';
 import { queryStore } from '@/data/queryStore';
-import { useToast } from '@/ui/Toast';
-import { receiveTransfer, shareReceivedFile } from './fileTransfer';
+import { receiveTransfer } from './fileTransfer';
+import { isDocOrImage } from './openAttachment';
+import { receiving } from './receiving';
 import { createPresenceBeat } from './presence';
 import { registerForPush } from './push';
 
@@ -17,7 +17,8 @@ import { registerForPush } from './push';
  *  - app foreground/background -> query focus + token auto refresh
  *  - this phone's push token (`apns:` / `fcm:`) -> `devices.push_token` once this phone is paired
  *  - a sign of life every 30 s while the app is in front, so the PC's device list can show this phone as online
- *  - incoming file transfers -> download, store in app documents, ACK, offer the share sheet
+ *  - incoming file transfers -> pictures and documents are downloaded, stored in app documents and ACKed, and the
+ *    top banner offers to open them; other files wait until the user asks for them
  */
 export function ClientEffects() {
   const runtime = useClientRuntime();
@@ -28,8 +29,6 @@ export function ClientEffects() {
 function Effects() {
   const runtime = useClientRuntime();
   const ports = usePorts();
-  const toast = useToast();
-  const tr = useTr();
   const devices = useStore(ports.devices.state);
   const thisDeviceId = devices.thisDeviceId;
   const pushedFor = useRef<string | null>(null);
@@ -93,12 +92,15 @@ function Effects() {
         );
         for (const t of pending) {
           handled.current.add(t.id);
+          // An installer, an archive or a video is for the PC: it is not fetched here unless the user opens it and
+          // asks for it. Not ACKed either, so it stays on the relay for that.
+          if (!isDocOrImage(t.file_name ?? '', t.mime_type)) continue;
           try {
             const file = await receiveTransfer(relay, t, fileKey);
-            toast.show({ message: tr('errors.fileReceived', { name: file.name }), tone: 'success', actionLabel: tr('common.open'), onAction: () => void shareReceivedFile(file.uri), durationMs: 8000 });
+            // the end is told at the top, where the progress was
+            receiving.notify({ kind: 'done', name: file.name, uri: file.uri });
           } catch (e) {
-            const undecryptable = e instanceof Error && e.message === 'undecryptable';
-            toast.show({ message: undecryptable ? tr('errors.noFileKey') : tr('errors.fileReceiveFailed'), tone: 'warning' });
+            receiving.notify({ kind: 'failed', undecryptable: e instanceof Error && e.message === 'undecryptable' });
           }
         }
       } finally {
@@ -108,7 +110,7 @@ function Effects() {
     const off = store.subscribe(() => void process());
     void process();
     return off;
-  }, [runtime, thisDeviceId, toast, tr]);
+  }, [runtime, thisDeviceId]);
 
   return null;
 }

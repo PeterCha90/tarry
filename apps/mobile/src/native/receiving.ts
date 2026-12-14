@@ -10,9 +10,21 @@ export interface ReceivingFile {
   total: number;
 }
 
+/**
+ * How a background receive ended, shown in the same place as its progress (the top of the screen) so the user does
+ * not have to look in two places. `uri` lets the notice offer to open the file.
+ */
+export type ReceivedNotice =
+  | { id: number; kind: 'done'; name: string; uri: string }
+  | { id: number; kind: 'failed'; undecryptable: boolean };
+
+type NoticeInput = { kind: 'done'; name: string; uri: string } | { kind: 'failed'; undecryptable: boolean };
+
 const MIN_INTERVAL_MS = 120;
 
 let files: ReceivingFile[] = [];
+let notice: ReceivedNotice | null = null;
+let noticeSeq = 0;
 let lastEmit = 0;
 const listeners = new Set<() => void>();
 
@@ -37,6 +49,18 @@ export const receiving = {
     files = files.filter((f) => f.id !== id);
     emit();
   },
+  /** Replaces any notice on screen. */
+  notify(input: NoticeInput): void {
+    noticeSeq += 1;
+    notice = { ...input, id: noticeSeq };
+    emit();
+  },
+  /** Takes the notice down, unless a newer one has replaced it. */
+  clearNotice(id: number): void {
+    if (notice?.id !== id) return;
+    notice = null;
+    emit();
+  },
   subscribe(listener: () => void): () => void {
     listeners.add(listener);
     return () => {
@@ -44,6 +68,7 @@ export const receiving = {
     };
   },
   getSnapshot: (): ReceivingFile[] => files,
+  getNotice: (): ReceivedNotice | null => notice,
 };
 
 /** Share of the bytes received over every file in the list, 0..1, or null while no size is known. */

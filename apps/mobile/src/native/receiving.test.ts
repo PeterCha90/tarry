@@ -97,3 +97,21 @@ describe('files being received', () => {
     ).toBe(0.4);
   });
 });
+
+describe('the notice when a receive ends', () => {
+  it('replaces the notice and clears only the one on screen', () => {
+    const seen: (string | null)[] = [];
+    const off = receiving.subscribe(() => seen.push(receiving.getNotice()?.kind ?? null));
+    receiving.notify({ kind: 'done', name: 'a.pdf', uri: 'file:///a.pdf' });
+    const first = receiving.getNotice()!;
+    receiving.notify({ kind: 'failed', undecryptable: false });
+    const second = receiving.getNotice()!;
+    expect(second.id).toBeGreaterThan(first.id);
+    receiving.clearNotice(first.id);
+    expect(receiving.getNotice()).toBe(second);
+    receiving.clearNotice(second.id);
+    off();
+    expect(receiving.getNotice()).toBeNull();
+    expect(seen).toEqual(['done', 'failed', null]);
+  });
+});
