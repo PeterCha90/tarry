@@ -302,6 +302,8 @@ export interface TodosPort extends Store<TodosState> {
   /** The new order of the categories: every category id, first to last. */
   reorderCategories(ids: string[]): Promise<void>;
   removeCategory(id: string): Promise<void>;
+  /** Tasks as they now appear, first to last. They swap among the places they already held; others keep theirs. */
+  reorder(ids: string[]): Promise<void>;
 }
 
 export interface RemindersState {

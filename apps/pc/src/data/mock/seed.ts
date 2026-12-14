@@ -50,6 +50,7 @@ export function seedTodos(now: Date, cats: TodoCategory[]): Todo[] {
     done,
     done_at: done ? t : null,
     created_at: iso(addH(now, -n)),
+    sort_order: -addH(now, -n).getTime(),
     updated_at: t,
   });
   return [

@@ -32,6 +32,7 @@ export function useTodos() {
     renameCategory: todos.renameCategory,
     reorderCategories: todos.reorderCategories,
     deleteCategory: todos.deleteCategory,
+    reorderTodos: todos.reorder,
   };
 }
 

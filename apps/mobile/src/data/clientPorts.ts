@@ -14,6 +14,7 @@ import {
   type ToolCallView,
 } from '@tarry/client';
 import { catalogFromDevice } from './agentCatalog';
+import { createTodoReorder } from './todoReorder';
 import { trimGraph } from '@/features/wiki/graphMath';
 import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
 import type { SurfaceStore } from '@tarry/a2ui';
@@ -459,6 +460,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     const at = new Map(ids.map((id, i) => [id, i]));
     return [...rows].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length));
   };
+
+  // shown at once, like the categories: the list must follow the finger, not wait for the server
+  const reorderTodos = createTodoReorder(qc, (ids) => client.todos.reorder(ids));
 
   const todosState = derive<TodosState>([todosQ, todoCatsQ], ([t, c]) => {
     const ts = t as Snap<Todo[]>;
@@ -991,6 +995,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             await qc.invalidateQueries({ queryKey: qk.todoCategories });
           }
         }),
+      reorder: (ids) => attempt(() => reorderTodos(ids)),
       deleteCategory: (id) =>
         attempt(async () => {
           await client.todos.deleteCategory(id);

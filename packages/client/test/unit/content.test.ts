@@ -3,7 +3,7 @@ import type { Bookmark, Todo } from '@tarry/shared';
 import { createBookmarksApi, selectBookmarks } from '../../src/bookmarks.js';
 import { createCalendarApi } from '../../src/calendar.js';
 import { confirmationText, createRemindersApi, normalizeOffsets } from '../../src/reminders.js';
-import { TODO_MEMO_MAX, createTodosApi, selectTodos, validateCategoryName } from '../../src/todos.js';
+import { TODO_MEMO_MAX, createTodosApi, reorderSlots, selectTodos, validateCategoryName } from '../../src/todos.js';
 import { fakeSupabase, makeCtx, op, type Call } from '../helpers/fake-supabase.js';
 
 const NOW = Date.parse('2026-12-05T12:00:00.000Z');
@@ -170,6 +170,27 @@ describe('todos api', () => {
     await createTodosApi(ctx, createRemindersApi(ctx)).reorderCategories(['c', 'a', 'b']);
     const written = fake.calls.map((c) => [(op(c, 'eq') as [string, string])[1], (op(c, 'update')![0] as { sort_order: number }).sort_order]);
     expect(written.sort()).toEqual([['a', 1], ['b', 2], ['c', 0]]);
+  });
+
+  it('reorderSlots gives the tasks the places they already held, in the new order', () => {
+    const now = new Map([['a', -30], ['b', -20], ['c', -10]]);
+    // c moved to the top: c takes -30, a -20, b -10
+    expect(reorderSlots(['c', 'a', 'b'], now)).toEqual([['c', -30], ['a', -20], ['b', -10]]);
+    // nothing moved: nothing written
+    expect(reorderSlots(['a', 'b', 'c'], now)).toEqual([]);
+  });
+
+  it('reorderSlots breaks ties so equal places cannot undo the order, and skips unknown ids', () => {
+    const now = new Map([['a', 5], ['b', 5], ['c', 5]]);
+    expect(reorderSlots(['c', 'x', 'b', 'a'], now)).toEqual([['b', 6], ['a', 7]]);
+  });
+
+  it('reorder reads the current places then writes only the changed rows', async () => {
+    const fake = fakeSupabase((c) => (op(c, 'select') ? { data: [{ id: 'a', sort_order: 1 }, { id: 'b', sort_order: 2 }] } : { data: null }));
+    const ctx = makeCtx(fake);
+    await createTodosApi(ctx, createRemindersApi(ctx)).reorder(['b', 'a']);
+    const writes = fake.calls.filter((c) => op(c, 'update')).map((c) => [(op(c, 'eq') as [string, string])[1], (op(c, 'update')![0] as { sort_order: number }).sort_order]);
+    expect(writes.sort()).toEqual([['a', 2], ['b', 1]]);
   });
 
   it('reorderCategories fails when one of the writes fails', async () => {

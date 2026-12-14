@@ -36,6 +36,29 @@ describe('mock auth', () => {
   });
 });
 
+describe('todo reorder', () => {
+  it('gives the named tasks the places they held, in the new order, and leaves the rest', async () => {
+    const c = mk();
+    const before = c.todos.getSnapshot().todos;
+    const place = (id: string) => c.todos.getSnapshot().todos.find((t) => t.id === id)!.sort_order!;
+    const [a, b, e] = ['d1000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000002', 'd1000000-0000-4000-8000-000000000005'];
+    const slots = [a!, b!, e!].map(place);
+    const other = before.find((t) => ![a, b, e].includes(t.id))!;
+    await c.todos.reorder([e!, a!, b!]);
+    expect([e!, a!, b!].map(place)).toEqual(slots);
+    expect(place(e!)).toBeLessThan(place(a!));
+    expect(place(a!)).toBeLessThan(place(b!));
+    expect(place(other.id)).toBe(other.sort_order);
+  });
+
+  it('puts a new task on top', async () => {
+    const c = mk();
+    const { todo } = await c.todos.create({ title: 'fresh', categoryId: null, dueAt: null });
+    const min = Math.min(...c.todos.getSnapshot().todos.filter((t) => t.id !== todo.id).map((t) => t.sort_order!));
+    expect(todo.sort_order!).toBeLessThan(min);
+  });
+});
+
 describe('todos + reminders (NOTI-9)', () => {
   it('skips reminders that are already past and reports the remaining time', async () => {
     const c = mk();

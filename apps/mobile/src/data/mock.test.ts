@@ -26,6 +26,30 @@ describe('mock adapter: auth', () => {
   });
 });
 
+describe('mock adapter: todo order', () => {
+  it('seeds a sort_order, puts a new task on top and reorder() rewrites the places of the named ones', async () => {
+    const { ports } = make();
+    const todos = () => ports.todos.state.getSnapshot().todos;
+    expect(todos().every((x) => typeof x.sort_order === 'number')).toBe(true);
+    const manual = () =>
+      todos()
+        .filter((x) => !x.done)
+        .sort((a, b) => a.sort_order! - b.sort_order!)
+        .map((x) => x.id);
+    const [first, second, third, fourth] = manual();
+    await ports.todos.createTodo({ title: '새 할 일', categoryId: null, dueAt: null });
+    const created = todos().find((x) => x.title === '새 할 일')!;
+    expect(manual()[0]).toBe(created.id);
+    // swap the first two seeded tasks only: the others keep their places
+    const before = new Map(todos().map((x) => [x.id, x.sort_order]));
+    const res = await ports.todos.reorder([second!, first!]);
+    expect(res.ok).toBe(true);
+    expect(manual()).toEqual([created.id, second, first, third, fourth]);
+    expect(todos().find((x) => x.id === second)!.sort_order).toBe(before.get(first!));
+    expect(todos().find((x) => x.id === third)!.sort_order).toBe(before.get(third!));
+  });
+});
+
 describe('mock adapter: todos + reminders (NOTI-9)', () => {
   it('plans default 2h reminder for a due date far away', async () => {
     const { ports } = make();

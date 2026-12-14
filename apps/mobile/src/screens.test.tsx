@@ -18,6 +18,7 @@ import EventEdit from '@/app/event-edit';
 import ProfileScreen from '@/app/profile';
 import DevicesScreen from '@/app/devices';
 import { ReminderEditor } from '@/ui/ReminderEditor';
+import { visibleTodos } from '@/features/todo/todoLogic';
 import { getMockRouter, renderScreen, setMockParams } from '@/test/utils';
 
 const secureStore = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
@@ -165,6 +166,129 @@ describe('engine setting', () => {
 });
 
 describe('todo', () => {
+  type Ports = Awaited<ReturnType<typeof renderScreen>>['ports'];
+  const openIds = (ports: Ports) => visibleTodos(ports.todos.state.getSnapshot().todos, { categoryId: 'all', hideDone: true, sort: 'due' }).map((x) => x.id);
+  /** The to-dos as the list shows them in manual order (done last). */
+  const arranged = (ports: Ports) => visibleTodos(ports.todos.state.getSnapshot().todos, { categoryId: 'all', hideDone: false, sort: 'manual' }).map((x) => x.id);
+  const savedSort = () => parseListPrefs(secureStore.get(LIST_PREFS_KEY) ?? null).todoSort;
+  /** Rows are placed once each has been measured: 56 high here, like one ruled line. */
+  async function measureRows(ids: string[]) {
+    for (const id of ids) await fireEvent(screen.getByTestId(`todo-slot-${id}`), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 56 } } });
+    // the measured heights reach React a frame later (an act only shows its updates when it ends), then the rows settle
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+  }
+  const dragRow = (id: string, dy: number) => fireGestureHandler(getByGestureTestId(`todo-drag-${id}`), [{ translationY: 0 }, { translationY: dy / 2 }, { translationY: dy }]);
+
+  it('shows a grip on rows that are not done, and none on done ones', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
+    const todos = ports.todos.state.getSnapshot().todos;
+    const done = todos.filter((x) => x.done);
+    expect(done.length).toBeGreaterThan(0);
+    for (const x of todos.filter((y) => !y.done)) expect(screen.getByTestId(`todo-grip-${x.id}`).props.accessibilityLabel).toBe(`${x.title} 순서 바꾸기`);
+    for (const x of done) {
+      expect(screen.getByTestId(`todo-row-${x.id}`)).toBeTruthy();
+      expect(screen.queryByTestId(`todo-grip-${x.id}`)).toBeNull();
+    }
+  });
+
+  it('drags a task by its grip into a new place, keeps it, and switches to 내 순서', async () => {
+    let reorder!: jest.SpyInstance;
+    const { ports } = await renderScreen(<TodoTab />, {}, (p) => void (reorder = jest.spyOn(p.todos, 'reorder')));
+    const open = openIds(ports);
+    expect(open.length).toBe(4);
+    await measureRows(open);
+    expect(savedSort()).toBe('due');
+    // a little over one row down: it swaps with the next one
+    await act(async () => dragRow(open[0]!, 62));
+    await waitFor(() => expect(reorder).toHaveBeenCalledWith([open[1], open[0], open[2], open[3]]));
+    expect(arranged(ports).slice(0, 4)).toEqual([open[1], open[0], open[2], open[3]]);
+    await waitFor(() => expect(savedSort()).toBe('manual'));
+    expect(screen.getByText('내 순서')).toBeTruthy();
+    // far past the end: it takes the last place among the open ones, and done tasks stay below
+    reorder.mockClear();
+    await act(async () => dragRow(open[1]!, 900));
+    await waitFor(() => expect(reorder).toHaveBeenCalledWith([open[0], open[2], open[3], open[1]]));
+    expect(arranged(ports).slice(0, 4)).toEqual([open[0], open[2], open[3], open[1]]);
+    expect(ports.todos.state.getSnapshot().todos.find((x) => x.done)!.id).toBe(arranged(ports)[4]);
+  });
+
+  it('does not reorder or change the sort for a nudge that does not reach the next row', async () => {
+    let reorder!: jest.SpyInstance;
+    const { ports } = await renderScreen(<TodoTab />, {}, (p) => void (reorder = jest.spyOn(p.todos, 'reorder')));
+    const open = openIds(ports);
+    await measureRows(open);
+    await act(async () => dragRow(open[0]!, 12));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(reorder).not.toHaveBeenCalled();
+    expect(savedSort()).toBe('due');
+  });
+
+  it('gives the grip move up and move down for a screen reader, and moves the task one place', async () => {
+    const { ports } = await renderScreen(<TodoTab />);
+    const open = openIds(ports);
+    const grip = (id: string) => screen.getByTestId(`todo-grip-${id}`);
+    const names = (id: string) => grip(id).props.accessibilityActions.map((a: { name: string }) => a.name);
+    expect(names(open[0]!)).toEqual(['moveDown']);
+    expect(names(open[1]!)).toEqual(['moveUp', 'moveDown']);
+    expect(names(open[3]!)).toEqual(['moveUp']);
+    await fireEvent(grip(open[0]!), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    await waitFor(() => expect(arranged(ports).slice(0, 4)).toEqual([open[1], open[0], open[2], open[3]]));
+    await waitFor(() => expect(savedSort()).toBe('manual'));
+    await fireEvent(grip(open[0]!), 'accessibilityAction', { nativeEvent: { actionName: 'moveUp' } });
+    await waitFor(() => expect(arranged(ports).slice(0, 4)).toEqual(open));
+  });
+
+  it('goes back and says so when the new order could not be saved', async () => {
+    const { ports } = await renderScreen(<TodoTab />, {}, (p) => void jest.spyOn(p.todos, 'reorder').mockResolvedValue({ ok: false, error: '순서를 저장하지 못했어요' }));
+    const open = openIds(ports);
+    const before = ports.todos.state.getSnapshot().todos.map((x) => x.sort_order);
+    await fireEvent(screen.getByTestId(`todo-grip-${open[0]}`), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    expect(await screen.findByText('순서를 저장하지 못했어요')).toBeTruthy();
+    expect(ports.todos.state.getSnapshot().todos.map((x) => x.sort_order)).toEqual(before);
+    // the sort the list had comes back with it
+    await waitFor(() => expect(savedSort()).toBe('due'));
+    expect(screen.getByText('마감일순')).toBeTruthy();
+  });
+
+  it('lets only the latest drop roll back: an older one that fails changes neither the sort nor the list', async () => {
+    let calls = 0;
+    const { ports } = await renderScreen(<TodoTab />, {}, (p) => {
+      const real = p.todos.reorder;
+      jest.spyOn(p.todos, 'reorder').mockImplementation(async (ids) => {
+        if (++calls > 1) return real(ids);
+        await new Promise((r) => setTimeout(r, 80));
+        return { ok: false, error: '순서를 저장하지 못했어요' };
+      });
+    });
+    const open = openIds(ports);
+    const grip = (id: string) => screen.getByTestId(`todo-grip-${id}`);
+    await fireEvent(grip(open[1]!), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    await fireEvent(grip(open[0]!), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(screen.queryByText('순서를 저장하지 못했어요')).toBeNull();
+    expect(savedSort()).toBe('manual');
+    expect(calls).toBe(2);
+  });
+
+  it('cycles the sort through 마감일순, 생성순 and 내 순서', async () => {
+    await renderScreen(<TodoTab />);
+    await fireEvent.press(screen.getByTestId('sort-toggle'));
+    expect(screen.getByText('생성순')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('sort-toggle'));
+    expect(screen.getByText('내 순서')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('sort-toggle'));
+    expect(screen.getByText('마감일순')).toBeTruthy();
+  });
+
   it('reorders categories from the grip of a row in the manage sheet', async () => {
     const { ports } = await renderScreen(<TodoTab />);
     const cats = () => ports.todos.state.getSnapshot().categories;

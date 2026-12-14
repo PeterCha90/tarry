@@ -1,5 +1,5 @@
-import { memo, useRef } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { memo, useRef, type ReactNode } from 'react';
+import { Pressable, StyleSheet, View, type AccessibilityActionEvent } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { rowReflow } from '@/ui/motion';
@@ -10,11 +10,14 @@ import { sans } from '@/theme/fonts';
 import { AppText, Icon } from '@/ui/primitives';
 import { formatDue } from '@/lib/format';
 import { haptic } from '@/native/haptics';
+import { GRIP_WIDTH } from '@/ui/sortable';
 import { dueState } from './todoLogic';
 
 /** One ruled line of the notepaper; the red margin sits at PAPER_MARGIN_X (checkbox column to its left). */
 export const PAPER_ROW = 56;
-export const PAPER_MARGIN_X = 48;
+export const PAPER_MARGIN_X = 72;
+/** The strip at a row's left that holds the drag grip (done rows keep it empty so the checkboxes line up). */
+export const GRIP_W = GRIP_WIDTH;
 
 export interface TodoRowProps {
   todo: Todo;
@@ -26,6 +29,12 @@ export interface TodoRowProps {
   onOpen: (todo: Todo) => void;
   /** Shows a category chip on the row that picks the category in place (no editor round trip). */
   onPickCategory?: (todo: Todo) => void;
+  /** The drag handle of a row that can be moved; left out, the strip stays empty. */
+  grip?: ReactNode;
+  /** One step up or down without a drag: what the grip offers to VoiceOver and TalkBack. */
+  onStep?: (id: string, by: -1 | 1) => void;
+  first?: boolean;
+  last?: boolean;
 }
 
 function Action({ side, icon, label, color }: { side: 'left' | 'right'; icon: 'checkmark' | 'trash'; label: string; color: string }) {
@@ -41,7 +50,7 @@ function Action({ side, icon, label, color }: { side: 'left' | 'right'; icon: 'c
   );
 }
 
-export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, now, onToggle, onDelete, onOpen, onPickCategory }: TodoRowProps) {
+export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, now, onToggle, onDelete, onOpen, onPickCategory, grip, onStep, first = false, last = false }: TodoRowProps) {
   const t = useTheme();
   const tr = useTr();
   const reduced = useReducedMotion();
@@ -51,6 +60,12 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
   // with the chip the category lives on the right, so the meta line only carries the due date
   const metaCategory = onPickCategory ? null : categoryName;
   const paper = t.paper;
+  // a screen reader cannot drag: the grip offers "move up" and "move down" as actions instead
+  const actions = [...(first ? [] : [{ name: 'moveUp', label: tr('todo.moveUp', { title: todo.title }) }]), ...(last ? [] : [{ name: 'moveDown', label: tr('todo.moveDown', { title: todo.title }) }])];
+  const onAction = (e: AccessibilityActionEvent) => {
+    if (e.nativeEvent.actionName === 'moveUp') onStep?.(todo.id, -1);
+    if (e.nativeEvent.actionName === 'moveDown') onStep?.(todo.id, 1);
+  };
   const memoLine = todo.memo?.split('\n').find((l) => l.trim())?.trim();
 
   return (
@@ -85,6 +100,23 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
           style={[styles.row, { backgroundColor: highlighted ? t.colors.primarySubtle : paper.bg, borderBottomColor: paper.rule }]}
         >
           <View pointerEvents="none" style={[styles.margin, { backgroundColor: paper.margin }]} />
+          <View style={styles.gripCell}>
+            {grip ? (
+              <View
+                accessible
+                accessibilityLabel={tr('todo.reorder', { title: todo.title })}
+                accessibilityHint={tr('todo.reorderHint')}
+                accessibilityActions={actions}
+                onAccessibilityAction={onAction}
+                // a tap on the grip is not a tap on the row: it must not open the editor
+                onStartShouldSetResponder={() => true}
+                testID={`todo-grip-${todo.id}`}
+                style={{ flex: 1, flexDirection: 'row' }}
+              >
+                {grip}
+              </View>
+            ) : null}
+          </View>
           <Pressable
             testID={`todo-check-${todo.id}`}
             accessibilityRole="checkbox"
@@ -191,7 +223,8 @@ function CheckBox({ done, reduced }: { done: boolean; reduced: boolean }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: PAPER_ROW, paddingRight: 6, borderBottomWidth: 1 },
   margin: { position: 'absolute', top: 0, bottom: 0, left: PAPER_MARGIN_X, width: 1.5 },
-  checkCell: { width: PAPER_MARGIN_X, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  gripCell: { width: GRIP_W, alignSelf: 'stretch' },
+  checkCell: { width: PAPER_MARGIN_X - GRIP_W, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   box: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
