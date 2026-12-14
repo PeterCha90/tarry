@@ -4,6 +4,7 @@ import {
   BrowserDriverError,
   BrowserTargetSchema,
   createBrowserDriver,
+  defaultRunner,
   type Runner,
 } from '../src/browser/driver.js';
 
@@ -20,7 +21,9 @@ function fake(result: { code?: number; stdout?: string; stderr?: string }): {
   const calls: Call[] = [];
   const run: Runner = async (bin, args, stdin) => {
     calls.push({ bin, args, stdin });
-    return { code: result.code ?? 0, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+    const nonce = /const NONCE = "([0-9a-f]+)"/.exec(stdin)?.[1] ?? '';
+    const fill = (t: string | undefined): string => (t ?? '').replaceAll('{N}', nonce);
+    return { code: result.code ?? 0, stdout: fill(result.stdout), stderr: fill(result.stderr) };
   };
   return { run, calls };
 }
@@ -66,7 +69,7 @@ describe('ego driver', () => {
   const value = 'O\'Brien "김"\\\n${x}';
 
   it('fills via nodejs stdin; value only in stdin as JSON literal', async () => {
-    const { run, calls } = fake({ stdout: 'TARRY_FILLED\n' });
+    const { run, calls } = fake({ stdout: 'TARRY_FILLED:{N}\n' });
     const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
     await d.fill(ego, '#name', value);
     expect(calls[0]!.bin).toBe('/e');
@@ -82,7 +85,7 @@ describe('ego driver', () => {
   });
 
   it('puts the frame selector in the script as a JSON literal', async () => {
-    const { run, calls } = fake({ stdout: 'TARRY_FILLED' });
+    const { run, calls } = fake({ stdout: 'TARRY_FILLED:{N}' });
     const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
     const frame = 'iframe[src="/simpleCert.html"]';
     await d.fill({ ...ego, frame }, '#oacx_name', 'v');
@@ -101,7 +104,7 @@ describe('ego driver', () => {
   });
 
   it('fails on non-zero exit without leaking the value', async () => {
-    const { run } = fake({ code: 1, stdout: 'TARRY_FILLED', stderr: 'boom SECRET-123' });
+    const { run } = fake({ code: 1, stdout: 'TARRY_FILLED:{N}', stderr: 'boom SECRET-123' });
     const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
     const err = (await d.fill(ego, '#a', 'SECRET-123').catch((e: unknown) => e)) as BrowserDriverError;
     expect(err.step).toBe('failed');
@@ -109,7 +112,7 @@ describe('ego driver', () => {
   });
 
   it('maps a not-found marker to not_found', async () => {
-    const { run } = fake({ stdout: 'TARRY_NOT_FOUND\n' });
+    const { run } = fake({ stdout: 'TARRY_NOT_FOUND:{N}\n' });
     const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
     const err = (await d.fill(ego, '#a', 'SECRET-123').catch((e: unknown) => e)) as BrowserDriverError;
     expect(err.step).toBe('not_found');
@@ -131,7 +134,7 @@ describe('ego driver', () => {
 
   it('screenshotElement returns PNG bytes and honours frame', async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-    const { run, calls } = fake({ stdout: `log\nTARRY_PNG:${png.toString('base64')}\n` });
+    const { run, calls } = fake({ stdout: `log\nTARRY_PNG:{N}:${png.toString('base64')}\n` });
     const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
     const out = await d.screenshotElement({ ...ego, frame: 'iframe#f' }, '#cap');
     expect(Buffer.from(out).equals(png)).toBe(true);
@@ -144,7 +147,7 @@ describe('ego driver', () => {
     const d = createBrowserDriver({
       egoBin: '/e',
       asideBin: null,
-      run: fake({ stdout: `TARRY_PNG:${big}\n` }).run,
+      run: fake({ stdout: `TARRY_PNG:{N}:${big}\n` }).run,
     });
     await expect(d.screenshotElement(ego, '#cap')).rejects.toMatchObject({ step: 'failed' });
   });
@@ -152,7 +155,7 @@ describe('ego driver', () => {
 
 describe('aside driver', () => {
   it('uses repl with attachBrowserTab on stdin', async () => {
-    const { run, calls } = fake({ stdout: 'TARRY_FILLED' });
+    const { run, calls } = fake({ stdout: 'TARRY_FILLED:{N}' });
     const d = createBrowserDriver({ egoBin: null, asideBin: '/a', run });
     await d.fill(aside, '#x', 'v');
     expect(calls[0]!.args).toEqual(['repl']);
@@ -191,5 +194,64 @@ describe('BrowserTargetSchema', () => {
       BrowserTargetSchema.safeParse({ browser: 'ego', spaceId: 7, page: 'p', frame: 'x'.repeat(201) })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('marker echo', () => {
+  it('does not treat an echoed script as success', async () => {
+    const run: Runner = async (_b, _a, stdin) => ({ code: 0, stdout: stdin, stderr: stdin });
+    const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
+    await expect(d.fill(ego, '#a', 'v')).rejects.toMatchObject({ step: 'failed' });
+    await expect(d.screenshotElement(ego, '#a')).rejects.toMatchObject({ step: 'failed' });
+  });
+  it('never puts a complete marker in the script', async () => {
+    const { run, calls } = fake({ stdout: 'TARRY_FILLED:{N}' });
+    const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
+    await d.fill(ego, '#a', 'v');
+    const nonce = /const NONCE = "([0-9a-f]+)"/.exec(calls[0]!.stdin)![1]!;
+    expect(calls[0]!.stdin).not.toContain(`TARRY_FILLED:${nonce}`);
+  });
+});
+
+describe('defaultRunner', () => {
+  it('SIGKILLs a child that ignores SIGTERM and reports timeout', async () => {
+    const t0 = Date.now();
+    const p = defaultRunner(
+      process.execPath,
+      ['-e', "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"],
+      '',
+      200,
+    );
+    await expect(p).rejects.toMatchObject({ step: 'timeout' });
+    expect(Date.now() - t0).toBeLessThan(5000);
+  }, 10_000);
+
+  it('kills and rejects when output exceeds the cap, without output text', async () => {
+    const p = defaultRunner(
+      process.execPath,
+      ['-e', "const b='SECRETOUT'.repeat(100000);setInterval(()=>process.stdout.write(b),1)"],
+      '',
+      20_000,
+    );
+    const err = (await p.catch((e: unknown) => e)) as BrowserDriverError;
+    expect(err.step).toBe('failed');
+    expect(err.message).not.toContain('SECRETOUT');
+  }, 25_000);
+
+  it('returns output of a normal child', async () => {
+    const r = await defaultRunner(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], 'hi', 5000);
+    expect(r).toMatchObject({ code: 0, stdout: 'hi' });
+  });
+});
+
+describe('detect hardening', () => {
+  it('ignores relative PATH entries', async () => {
+    const seen: string[] = [];
+    await browserBinary('aside', {
+      pathEnv: 'rel/bin:/abs',
+      home: '/h',
+      exists: async (p) => (seen.push(p), false),
+    });
+    expect(seen).toEqual(['/abs/aside', '/h/.local/bin/aside']);
   });
 });

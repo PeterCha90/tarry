@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 export type BrowserTarget =
@@ -47,6 +48,9 @@ export const BrowserTargetSchema = z.union([
 const MAX_PNG_BYTES = 200 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+const KILL_GRACE_MS = 2000;
+
 export const defaultRunner: Runner = (bin, args, stdin, timeoutMs) =>
   new Promise((resolve, reject) => {
     let child;
@@ -58,22 +62,47 @@ export const defaultRunner: Runner = (bin, args, stdin, timeoutMs) =>
     }
     let stdout = '';
     let stderr = '';
+    let size = 0;
+    let settled = false;
     let timedOut = false;
+    let graceTimer: NodeJS.Timeout | undefined;
+    const settle = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(graceTimer);
+      fn();
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill();
+      child.kill('SIGTERM');
+      graceTimer = setTimeout(() => {
+        child.kill('SIGKILL');
+        settle(() => reject(new BrowserDriverError('timeout', '브라우저 응답이 너무 늦어요')));
+      }, KILL_GRACE_MS);
     }, timeoutMs);
-    child.stdout.on('data', (d: Buffer) => (stdout += d.toString('utf8')));
-    child.stderr.on('data', (d: Buffer) => (stderr += d.toString('utf8')));
-    child.on('error', () => {
-      clearTimeout(timer);
-      reject(new BrowserDriverError('spawn', '브라우저를 실행하지 못했어요'));
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (timedOut) reject(new BrowserDriverError('timeout', '브라우저 응답이 너무 늦어요'));
-      else resolve({ code: code ?? 1, stdout, stderr });
-    });
+    const onData = (which: 'out' | 'err') => (d: Buffer) => {
+      if (settled) return;
+      size += d.length;
+      if (size > MAX_OUTPUT_BYTES) {
+        child.kill('SIGKILL');
+        settle(() => reject(new BrowserDriverError('failed', '브라우저 출력이 너무 커요')));
+        return;
+      }
+      if (which === 'out') stdout += d.toString('utf8');
+      else stderr += d.toString('utf8');
+    };
+    child.stdout.on('data', onData('out'));
+    child.stderr.on('data', onData('err'));
+    child.on('error', () =>
+      settle(() => reject(new BrowserDriverError('spawn', '브라우저를 실행하지 못했어요'))),
+    );
+    child.on('close', (code) =>
+      settle(() => {
+        if (timedOut) reject(new BrowserDriverError('timeout', '브라우저 응답이 너무 늦어요'));
+        else resolve({ code: code ?? 1, stdout, stderr });
+      }),
+    );
     child.stdin.on('error', () => undefined);
     child.stdin.end(stdin);
   });
@@ -133,33 +162,33 @@ function asidePrelude(t: Extract<BrowserTarget, { browser: 'aside' }>): string {
   return `const tab = await attachBrowserTab(${JSON.stringify(t.targetId)});`;
 }
 
-function fillScript(t: BrowserTarget, selector: string, value: string): string {
-  const args = `${lit('SEL', selector)}\n${lit('VAL', value)}\n${lit('FRAME', t.frame ?? null)}`;
+function fillScript(t: BrowserTarget, selector: string, value: string, nonce: string): string {
+  const args = `${lit('NONCE', nonce)}\n${lit('SEL', selector)}\n${lit('VAL', value)}\n${lit('FRAME', t.frame ?? null)}`;
   const fn = `const fillFn = ${FILL_FN};`;
-  const done = `console.log(res === "ok" ? "TARRY_FILLED" : "TARRY_NOT_FOUND");`;
+  const done = `console.log(res === "ok" ? "TARRY_FILLED:" + NONCE : "TARRY_NOT_FOUND:" + NONCE);`;
   if (t.browser === 'ego') {
     return `${egoPrelude(t)}\n${args}\n${fn}\nconst res = await page.evaluate(fillFn, { SEL, VAL, FRAME });\n${done}\n`;
   }
   return `${asidePrelude(t)}\n${args}\n${fn}\nconst res = await tab.evaluate("(" + fillFn + ")(" + JSON.stringify({ SEL, VAL, FRAME }) + ")");\n${done}\n`;
 }
 
-function shotScript(t: BrowserTarget, selector: string): string {
-  const args = `${lit('SEL', selector)}\n${lit('FRAME', t.frame ?? null)}`;
+function shotScript(t: BrowserTarget, selector: string, nonce: string): string {
+  const args = `${lit('NONCE', nonce)}\n${lit('SEL', selector)}\n${lit('FRAME', t.frame ?? null)}`;
   const fn = `const rectFn = ${RECT_FN};`;
   if (t.browser === 'ego') {
     return `${egoPrelude(t)}\n${args}\n${fn}
 const rect = await page.evaluate(rectFn, { SEL, FRAME });
-if (!rect) { console.log("TARRY_NOT_FOUND"); } else {
+if (!rect) { console.log("TARRY_NOT_FOUND:" + NONCE); } else {
   const shot = await page.cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...rect, scale: 1 } });
-  console.log("TARRY_PNG:" + shot.data);
+  console.log("TARRY_PNG:" + NONCE + ":" + shot.data);
 }
 `;
   }
   return `${asidePrelude(t)}\n${args}\n${fn}
 const rect = await tab.evaluate("(" + rectFn + ")(" + JSON.stringify({ SEL, FRAME }) + ")");
-if (!rect) { console.log("TARRY_NOT_FOUND"); } else {
+if (!rect) { console.log("TARRY_NOT_FOUND:" + NONCE); } else {
   const shot = await tab.screenshot({ clip: rect });
-  console.log("TARRY_PNG:" + (typeof shot === "string" ? shot : Buffer.from(shot).toString("base64")));
+  console.log("TARRY_PNG:" + NONCE + ":" + (typeof shot === "string" ? shot : Buffer.from(shot).toString("base64")));
 }
 `;
 }
@@ -173,7 +202,11 @@ export function createBrowserDriver(o: {
   const run = o.run ?? defaultRunner;
   const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  async function exec(target: BrowserTarget, script: string): Promise<{ stdout: string }> {
+  async function exec(
+    target: BrowserTarget,
+    script: (nonce: string) => string,
+  ): Promise<{ stdout: string; nonce: string }> {
+    const nonce = randomBytes(12).toString('hex');
     const bin = target.browser === 'ego' ? o.egoBin : o.asideBin;
     if (!bin) {
       throw new BrowserDriverError(
@@ -184,7 +217,7 @@ export function createBrowserDriver(o: {
     const args = target.browser === 'ego' ? ['nodejs'] : ['repl'];
     let r: { code: number; stdout: string; stderr: string };
     try {
-      r = await run(bin, args, script, timeoutMs);
+      r = await run(bin, args, script(nonce), timeoutMs);
     } catch (e) {
       if (e instanceof BrowserDriverError) throw e;
       throw new BrowserDriverError('spawn', '브라우저를 실행하지 못했어요');
@@ -192,25 +225,25 @@ export function createBrowserDriver(o: {
     if (/daemon is not reachable/i.test(r.stdout + r.stderr)) {
       throw new BrowserDriverError('spawn', 'Aside Browser가 실행 중이어야 해요');
     }
-    if (r.stdout.includes('TARRY_NOT_FOUND')) {
+    if (r.stdout.includes(`TARRY_NOT_FOUND:${nonce}`)) {
       throw new BrowserDriverError('not_found', '화면에서 입력칸을 찾지 못했어요');
     }
     if (r.code !== 0) {
       throw new BrowserDriverError('failed', `브라우저 작업이 실패했어요 (코드 ${r.code})`);
     }
-    return { stdout: r.stdout };
+    return { stdout: r.stdout, nonce };
   }
 
   return {
     async fill(target, selector, value) {
-      const { stdout } = await exec(target, fillScript(target, selector, value));
-      if (!stdout.includes('TARRY_FILLED')) {
+      const { stdout, nonce } = await exec(target, (n) => fillScript(target, selector, value, n));
+      if (!stdout.includes(`TARRY_FILLED:${nonce}`)) {
         throw new BrowserDriverError('failed', '입력이 끝났는지 확인하지 못했어요');
       }
     },
     async screenshotElement(target, selector) {
-      const { stdout } = await exec(target, shotScript(target, selector));
-      const m = /^TARRY_PNG:([A-Za-z0-9+/=]+)\s*$/m.exec(stdout);
+      const { stdout, nonce } = await exec(target, (n) => shotScript(target, selector, n));
+      const m = new RegExp(`^TARRY_PNG:${nonce}:([A-Za-z0-9+/=]+)\\s*$`, 'm').exec(stdout);
       if (!m) throw new BrowserDriverError('failed', '화면을 캡처하지 못했어요');
       const bytes = Buffer.from(m[1]!, 'base64');
       if (bytes.length > MAX_PNG_BYTES) {

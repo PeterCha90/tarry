@@ -1,6 +1,7 @@
+import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 export type BrowserKind = 'ego' | 'aside';
 
@@ -11,7 +12,7 @@ interface Opts {
 }
 
 const defaultExists = (p: string): Promise<boolean> =>
-  access(p).then(
+  access(p, constants.X_OK).then(
     () => true,
     () => false,
   );
@@ -26,7 +27,7 @@ export async function browserBinary(
   const exists = o.exists ?? defaultExists;
   const pathEnv = o.pathEnv ?? process.env.PATH ?? '';
   const home = o.home ?? homedir();
-  const dirs = [...pathEnv.split(delimiter).filter(Boolean), join(home, '.local', 'bin')];
+  const dirs = [...pathEnv.split(delimiter).filter((d) => d && isAbsolute(d)), join(home, '.local', 'bin')];
   for (const dir of dirs) {
     const p = join(dir, BIN_NAME[kind]);
     if (await exists(p)) return p;
