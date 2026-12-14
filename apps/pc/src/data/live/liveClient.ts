@@ -143,6 +143,7 @@ const TOOL_LABEL_KEY = {
   search_archive: 'tool.searchArchive',
   read_archive_item: 'tool.readArchiveItem',
   save_note: 'tool.saveNote',
+  save_to_storage: 'tool.saveToStorage',
   search_wiki: 'tool.searchWiki',
   read_wiki_page: 'tool.readWikiPage',
 } as const;
@@ -326,6 +327,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     anonKey: env.anonKey,
     settings,
     getDeviceId: () => deviceId.getSnapshot(),
+    ...(env.relayUrl ? { relayUrl: env.relayUrl } : {}),
     ...(env.ollamaModel ? { ollamaModel: env.ollamaModel } : {}),
     ...(env.googleDesktopClientId && env.googleDesktopClientSecret ? { googleDesktopClientId: env.googleDesktopClientId, googleDesktopClientSecret: env.googleDesktopClientSecret } : {}),
     // read lazily: devicesQ is created below and only consulted when the runtime starts

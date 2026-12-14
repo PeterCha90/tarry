@@ -953,6 +953,7 @@ export const ko = {
     saveBookmark: '북마크 저장',
     searchArchive: '보관소 검색',
     saveNote: '메모장에 저장',
+    saveToStorage: '저장소에 넣기',
     searchWiki: '기억 검색',
   },
   toolSteps: {

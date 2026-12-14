@@ -75,6 +75,8 @@ export const ConfigSchema = z.object({
   google: z.object({ desktopClientId: z.string().min(1).optional(), desktopClientSecret: z.string().min(1).optional() }).optional(),
   /** Where session ids / revoked markers live. Default `~/.tarry/runtime`. */
   stateDir: z.string().optional(),
+  /** The file relay (e.g. https://relay.tarry.here): save_to_storage uploads there. Without it the tool says it can't. */
+  relayUrl: z.url().optional(),
   /** Plain copies of chat attachments written by the PC app. Default `~/.tarry/attachments`. */
   attachmentsDir: z.string().optional(),
   /** Skill folders and the registry live here. Default: ~/.tarry/agent. */

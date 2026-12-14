@@ -351,6 +351,9 @@ importers:
       '@tarry/a2ui':
         specifier: workspace:*
         version: link:../../packages/a2ui
+      '@tarry/relay':
+        specifier: workspace:*
+        version: link:../relay
       '@tarry/shared':
         specifier: workspace:*
         version: link:../../packages/shared

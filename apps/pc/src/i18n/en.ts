@@ -954,6 +954,7 @@ export const en: Messages = {
     saveBookmark: 'Saving a bookmark',
     searchArchive: 'Searching the archive',
     saveNote: 'Saving to the notepad',
+    saveToStorage: 'Putting it in storage',
     searchWiki: 'Searching the wiki',
   },
   toolSteps: {

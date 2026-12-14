@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createRelayUploader } from '../storage/relay.js';
 import { join } from 'node:path';
 import { displayAgentName, EngineSchema, isOfferedEngine, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
 import { LanguageResolver, rt } from '../i18n.js';
@@ -435,6 +436,8 @@ export class JobProcessor {
       confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
       lang,
       attachmentsDir: resolveAttachmentsDir(config),
+      workDir: ws.cwd,
+      ...(config.relayUrl ? { storage: createRelayUploader({ baseUrl: config.relayUrl, sb: this.d.sb, deviceId: this.d.deviceId }) } : {}),
       ...(this.d.wiki ? { wiki: this.d.wiki } : {}),
       ...(this.d.gmail ? { gmail: this.d.gmail } : {}),
     };
