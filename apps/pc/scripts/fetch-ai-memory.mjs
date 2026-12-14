@@ -29,6 +29,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const binDir = join(here, '..', 'src-tauri', 'binaries');
 
 function hostTriple() {
+  if (process.env.TARRY_TARGET_TRIPLE) return process.env.TARRY_TARGET_TRIPLE;
   if (process.env.TAURI_ENV_TARGET_TRIPLE) return process.env.TAURI_ENV_TARGET_TRIPLE;
   const m = /host:\s*(\S+)/.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }));
   if (!m) throw new Error('could not determine host target triple');

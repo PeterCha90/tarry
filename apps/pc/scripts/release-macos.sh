@@ -4,6 +4,7 @@
 #
 #   TARRY_MAC_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/release-macos.sh            # build only
 #   TARRY_MAC_SIGN_IDENTITY=... TARRY_RELEASE_NOTES="what changed" scripts/release-macos.sh --publish     # build and upload
+#   TARRY_MAC_ARCH=x86_64 ...                                     # the Intel build, cross-compiled on an Apple silicon Mac
 #
 # Before running: raise "version" in src-tauri/tauri.conf.json, src-tauri/Cargo.toml and package.json. An
 # installed app only updates to a HIGHER version.
@@ -31,22 +32,33 @@ NOTARY="${TARRY_NOTARY_PROFILE:-}"
 
 cd "$(dirname "$0")/.."
 VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
-case "$(uname -m)" in
-  arm64) ARCH=aarch64 ;;
-  x86_64) ARCH=x86_64 ;;
-  *) echo "unsupported machine $(uname -m)" >&2; exit 1 ;;
+HOST_ARCH=$(uname -m | sed 's/arm64/aarch64/')
+ARCH="${TARRY_MAC_ARCH:-$HOST_ARCH}"
+case "$ARCH" in
+  aarch64|x86_64) ;;
+  *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
 esac
 TARGET="darwin-$ARCH"
 BASE_URL="https://relay.tarry.here/releases/pc"
 # full paths: the upload runs wrangler from the relay folder
-BUNDLE="$(pwd)/src-tauri/target/release/bundle/macos"
-OUT="$(pwd)/src-tauri/target/release/bundle/release"
+if [ "$ARCH" = "$HOST_ARCH" ]; then
+  BUILD_DIR="$(pwd)/src-tauri/target/release"
+  TARGET_ARGS=""
+else
+  # another architecture: Cargo puts the build under target/<triple>/, and the sidecars are made for that triple
+  BUILD_DIR="$(pwd)/src-tauri/target/$ARCH-apple-darwin/release"
+  TARGET_ARGS="--target $ARCH-apple-darwin"
+  export TARRY_TARGET_TRIPLE="$ARCH-apple-darwin"
+fi
+BUNDLE="$BUILD_DIR/bundle/macos"
+OUT="$BUILD_DIR/bundle/release"
 ARCHIVE="Tarry_${VERSION}_${TARGET}.app.tar.gz"
 DMG="Tarry_${VERSION}_${ARCH}.dmg"
 ID="$TARRY_MAC_SIGN_IDENTITY"
 
+# shellcheck disable=SC2086 # TARGET_ARGS is empty or two words
 APPLE_SIGNING_IDENTITY="$TARRY_MAC_SIGN_IDENTITY" TAURI_SIGNING_PRIVATE_KEY="$KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
-  pnpm tauri build --bundles app --config src-tauri/tauri.release.conf.json
+  pnpm tauri build --bundles app --config src-tauri/tauri.release.conf.json $TARGET_ARGS
 
 APP="$BUNDLE/Tarry.app"
 # Signed again by hand: Tauri signs without the hardened runtime here, and the sidecars need their own entitlements.
@@ -79,23 +91,7 @@ fi
 # The manifest lists every platform of this version. Another platform already published for the same version
 # is kept; an older version's entries are dropped, since they point at older files.
 VERSION="$VERSION" TARGET="$TARGET" URL="$BASE_URL/$ARCHIVE" SIG="$SIGFILE" OUT="$OUT" MANIFEST_URL="$BASE_URL/latest.json" \
-  node --input-type=module -e '
-import { readFileSync, writeFileSync } from "node:fs";
-const { VERSION, TARGET, URL, SIG, OUT, MANIFEST_URL } = process.env;
-let platforms = {};
-try {
-  const res = await fetch(MANIFEST_URL, { cache: "no-store" });
-  if (res.ok) {
-    const live = await res.json();
-    if (live.version === VERSION && live.platforms && typeof live.platforms === "object") platforms = live.platforms;
-  }
-} catch {
-  // nothing published yet, or offline: this platform alone
-}
-platforms[TARGET] = { signature: readFileSync(SIG, "utf8").trim(), url: URL };
-const manifest = { version: VERSION, notes: process.env.TARRY_RELEASE_NOTES ?? "", pub_date: new Date().toISOString(), platforms };
-writeFileSync(`${OUT}/latest.json`, JSON.stringify(manifest, null, 2) + "\n");
-'
+  node scripts/release-manifest.mjs
 
 echo "built $OUT/$ARCHIVE, $OUT/$DMG and $OUT/latest.json (version $VERSION, $TARGET)"
 [ "$PUBLISH" = 1 ] || { echo "not published: run again with --publish to upload"; exit 0; }

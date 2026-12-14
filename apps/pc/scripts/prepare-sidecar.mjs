@@ -5,9 +5,9 @@
 //   node scripts/prepare-sidecar.mjs            build (when stale) + copy for the host triple
 //   node scripts/prepare-sidecar.mjs --force    always rebuild
 //   TARRY_SKIP_SIDECAR_BUILD=1 ...              only fall back to the placeholder if nothing exists
+//   TARRY_TARGET_TRIPLE=x86_64-pc-windows-msvc  build for another target (Intel Mac, Windows) with bun's cross-compile
 //
-// `bun build --compile` produces a binary for the machine running it, so the target triple is the
-// host's (cross builds: run this on the target OS/arch). The placeholder script from
+// Without TARRY_TARGET_TRIPLE the binary is for the machine running this. The placeholder script from
 // ensure-sidecars.mjs is used only when the real build is impossible (no bun) and no binary exists.
 import { execSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -20,12 +20,23 @@ const runtime = join(repo, 'apps', 'runtime');
 const binDir = join(here, '..', 'src-tauri', 'binaries');
 const force = process.argv.includes('--force');
 
-function hostTriple() {
-  if (process.env.TAURI_ENV_TARGET_TRIPLE) return process.env.TAURI_ENV_TARGET_TRIPLE;
-  const out = execSync('rustc -vV', { encoding: 'utf8' });
-  const m = /host:\s*(\S+)/.exec(out);
+// bun's cross-compile targets for the triples we ship
+const BUN_TARGETS = {
+  'aarch64-apple-darwin': 'bun-darwin-arm64',
+  'x86_64-apple-darwin': 'bun-darwin-x64',
+  'x86_64-pc-windows-msvc': 'bun-windows-x64',
+};
+
+function rustHost() {
+  const m = /host:\s*(\S+)/.exec(execSync('rustc -vV', { encoding: 'utf8' }));
   if (!m) throw new Error('could not determine host target triple');
   return m[1];
+}
+
+function hostTriple() {
+  if (process.env.TARRY_TARGET_TRIPLE) return process.env.TARRY_TARGET_TRIPLE;
+  if (process.env.TAURI_ENV_TARGET_TRIPLE) return process.env.TAURI_ENV_TARGET_TRIPLE;
+  return rustHost();
 }
 
 function newest(dir) {
@@ -50,7 +61,9 @@ function isPlaceholder(file) {
 const triple = hostTriple();
 const win = triple.includes('windows');
 const target = join(binDir, `tarry-runtime-${triple}${win ? '.exe' : ''}`);
-const built = join(runtime, 'dist', win ? 'tarry-runtime-bun.exe' : 'tarry-runtime-bun');
+const cross = triple !== rustHost() ? BUN_TARGETS[triple] : undefined;
+if (triple !== rustHost() && !cross) throw new Error(`no bun cross-compile target for ${triple}`);
+const built = join(runtime, 'dist', cross ? `tarry-runtime-bun-${cross}${win ? '.exe' : ''}` : 'tarry-runtime-bun');
 mkdirSync(binDir, { recursive: true });
 
 const sourcesTime = Math.max(
@@ -63,7 +76,11 @@ const stale = !existsSync(built) || statSync(built).mtimeMs < sourcesTime;
 if (process.env.TARRY_SKIP_SIDECAR_BUILD !== '1' && (force || stale)) {
   console.log('[prepare-sidecar] building @tarry/runtime (bun build --compile)');
   execSync('node scripts/ensure-packages.mjs', { cwd: join(here, '..'), stdio: 'inherit' });
-  const r = spawnSync('pnpm', ['--filter', '@tarry/runtime', 'build:bun'], { cwd: repo, stdio: 'inherit' });
+  const r = spawnSync('pnpm', ['--filter', '@tarry/runtime', 'build:bun'], {
+    cwd: repo,
+    stdio: 'inherit',
+    env: cross ? { ...process.env, TARRY_BUN_TARGET: cross } : process.env,
+  });
   if (r.status !== 0) {
     console.warn('[prepare-sidecar] runtime build failed');
   }

@@ -1,6 +1,8 @@
 // Bundles the runtime into a single file for the Tauri sidecar.
 //   node scripts/bundle.mjs          -> dist/tarry-runtime.mjs (run with `node`, Node >= 24)
 //   node scripts/bundle.mjs --bun    -> additionally dist/tarry-runtime-bun (single executable via `bun build --compile`)
+//   TARRY_BUN_TARGET=bun-windows-x64 node scripts/bundle.mjs --bun
+//                                    -> dist/tarry-runtime-bun-bun-windows-x64.exe (cross-compiled for another OS/arch)
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -32,7 +34,11 @@ await build({
 console.log(`wrote ${out} (${(statSync(out).size / 1024 / 1024).toFixed(2)} MB)`);
 
 if (process.argv.includes('--bun')) {
-  const r = spawnSync('bun', ['build', join(root, 'src', 'main.ts'), '--compile', '--outfile', join(root, 'dist', 'tarry-runtime-bun')], {
+  const cross = process.env.TARRY_BUN_TARGET;
+  const outfile = cross ? `tarry-runtime-bun-${cross}${cross.includes('windows') ? '.exe' : ''}` : 'tarry-runtime-bun';
+  const args = ['build', join(root, 'src', 'main.ts'), '--compile', '--outfile', join(root, 'dist', outfile)];
+  if (cross) args.push(`--target=${cross}`);
+  const r = spawnSync('bun', args, {
     stdio: 'inherit',
     cwd: root,
   });

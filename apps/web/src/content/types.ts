@@ -49,6 +49,9 @@ export interface Copy {
     platforms: Record<Platform, string>;
     get: string;
     soon: string;
+    /** The line under the cards for Intel Macs: lead-in, then the link text. */
+    intel: string;
+    intelGet: string;
   };
   footer: {
     contact: string;

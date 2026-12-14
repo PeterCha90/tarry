@@ -249,29 +249,39 @@ export function Landing({ copy }: { copy: Copy }) {
               <h2 className={`${H2} mt-6`}>{copy.start.title}</h2>
               <p className="mt-4 max-w-md text-lg leading-relaxed text-muted">{copy.start.body}</p>
             </div>
-            <ul className="grid grid-cols-2 gap-3">
-              {PLATFORMS.map((platform) => {
-                const href = site.downloads[platform];
-                return (
-                  <li key={platform}>
-                    {href ? (
-                      <a
-                        href={href}
-                        className="flex min-h-20 flex-col justify-center rounded-3xl bg-primary px-5 text-on-primary transition hover:bg-primary-hover active:scale-[0.97]"
-                      >
-                        <span className="text-sm">{copy.start.get}</span>
-                        <span className="text-lg font-semibold">{copy.start.platforms[platform]}</span>
-                      </a>
-                    ) : (
-                      <div className="flex min-h-20 flex-col justify-center rounded-3xl border border-line bg-bg px-5">
-                        <span className="text-sm text-muted">{copy.start.soon}</span>
-                        <span className="text-lg font-semibold">{copy.start.platforms[platform]}</span>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            <div>
+              <ul className="grid grid-cols-2 gap-3">
+                {PLATFORMS.map((platform) => {
+                  const href = site.downloads[platform];
+                  return (
+                    <li key={platform}>
+                      {href ? (
+                        <a
+                          href={href}
+                          className="flex min-h-20 flex-col justify-center rounded-3xl bg-primary px-5 text-on-primary transition hover:bg-primary-hover active:scale-[0.97]"
+                        >
+                          <span className="text-sm">{copy.start.get}</span>
+                          <span className="text-lg font-semibold">{copy.start.platforms[platform]}</span>
+                        </a>
+                      ) : (
+                        <div className="flex min-h-20 flex-col justify-center rounded-3xl border border-line bg-bg px-5">
+                          <span className="text-sm text-muted">{copy.start.soon}</span>
+                          <span className="text-lg font-semibold">{copy.start.platforms[platform]}</span>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {site.macIntel && (
+                <p className="mt-4 text-sm text-muted">
+                  {copy.start.intel}{' '}
+                  <a href={site.macIntel} className="font-semibold text-ink underline underline-offset-4 hover:text-primary">
+                    {copy.start.intelGet}
+                  </a>
+                </p>
+              )}
+            </div>
           </div>
         </section>
       </main>

@@ -62,12 +62,24 @@ pub fn search_path(base: Option<OsString>, home: Option<PathBuf>) -> OsString {
     std::env::join_paths(dirs).unwrap_or_default()
 }
 
+/// Keeps a console program from opening its own black window on Windows (the app has no console to share).
+/// Every child process the app starts goes through this. Does nothing elsewhere.
+pub fn no_console_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Runs `<bin> --version` with a timeout; first non-empty line of stdout.
 pub fn read_version(bin: &std::path::Path, timeout: Duration) -> Option<String> {
     let bin = bin.to_owned();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let out = Command::new(bin)
+        let out = no_console_window(&mut Command::new(bin))
             .arg("--version")
             .stdin(Stdio::null())
             .stderr(Stdio::null())

@@ -120,11 +120,13 @@ export const en: Copy = {
     ],
   },
   start: {
-    title: 'Start with the macOS app',
-    body: 'It runs on Apple silicon Macs (M1 and later). The Windows, iPhone and Android apps are on the way, and you can get them right here once they are out.',
+    title: 'Get it for Mac and Windows',
+    body: 'The Mac app runs on both Apple silicon and Intel Macs. The Windows app runs on 64-bit Windows 10 and later. If Windows shows "Windows protected your PC" the first time, choose More info, then Run anyway. The iPhone and Android apps are on the way.',
     platforms: { mac: 'macOS', windows: 'Windows', ios: 'iPhone', android: 'Android' },
     get: 'Get',
     soon: 'Coming soon',
+    intel: 'On an Intel Mac?',
+    intelGet: 'Get the Intel version',
   },
   footer: {
     contact: 'Contact',
