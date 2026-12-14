@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import { Tabs, router } from 'expo-router';
 import { useTr } from '@/i18n';
-import { useDevices } from '@/data/hooks';
+import { useConversations, useDevices } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { haptic } from '@/native/haptics';
-import { useAppState } from '@/state/app';
+import { showChatFromTab, useAppState } from '@/state/app';
 import { TabIcon, type TabIconName } from '@/ui/TabIcon';
 
 const TABS: { name: string; title: 'tabs.chat' | 'tabs.todo' | 'tabs.bookmark' | 'tabs.calendar' | 'tabs.settings'; icon: TabIconName }[] = [
@@ -22,6 +22,7 @@ export default function TabsLayout() {
   const tr = useTr();
   const { paired, loading } = useDevices();
   const { pairingSkipped } = useAppState();
+  const { conversations, ensureConversation } = useConversations();
   const needsPairing = !loading && !paired && !pairingSkipped;
 
   // First run after sign-in: guide the user to pair with the Core PC.
@@ -46,6 +47,8 @@ export default function TabsLayout() {
         <Tabs.Screen
           key={tab.name}
           name={tab.name}
+          // the chat icon always opens a chat, even from 보관소 with a note open
+          listeners={tab.name === 'index' ? { tabPress: () => showChatFromTab(conversations, ensureConversation) } : undefined}
           options={{
             title: tr(tab.title),
             tabBarAccessibilityLabel: tr(tab.title),
