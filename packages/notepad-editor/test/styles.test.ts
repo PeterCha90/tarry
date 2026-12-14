@@ -30,3 +30,10 @@ describe('the editor does not depend on the browser defaults a host reset remove
     expect(css).toMatch(/\.np-root ul,\n\.np-root ol \{[^}]*padding-left:/);
   });
 });
+
+describe('underline and bold code', () => {
+  it('underline and bold code are spelled out', () => {
+    expect(rule('.np-root u')).toMatch(/text-decoration:\s*underline/);
+    expect(css).toMatch(/\.np-root strong,\n\.np-root strong code \{[^}]*font-weight:\s*700/);
+  });
+});

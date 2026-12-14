@@ -1,6 +1,7 @@
 // The one list of TipTap extensions shared by the React component and the WebView page, so both
 // platforms type and serialize exactly alike.
 import { Extension, InputRule, Node, textInputRule, type Editor, type Extensions } from '@tiptap/core';
+import Code from '@tiptap/extension-code';
 import Link from '@tiptap/extension-link';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -144,6 +145,15 @@ export const NotepadLink = Link.extend({
     if (!title && runText === href && BARE_URL.test(href)) return text;
     return title ? `[${text}](${href} "${title}")` : `[${text}](${href})`;
   },
+});
+
+/**
+ * Inline code (`text`) that can also be bold, italic, struck or underlined. TipTap's code mark excludes every
+ * other mark, so Cmd+B on code did nothing. Markdown allows it as long as the code span is innermost
+ * (`**`x`**`), which is how the serializer writes it because code is the last inline mark in the schema.
+ */
+export const NotepadCode = Code.extend({
+  excludes: '',
 });
 
 /** A line that Markdown would read as a block (heading, list, quote, rule, fence) rather than text. */
@@ -322,9 +332,10 @@ export function createExtensions({ placeholder, resolveImage }: CreateExtensions
     // (```), horizontal rule (---), bold/italic/strike/code, link (typed and pasted URLs), undo/redo,
     // and the list keymap (Enter continues, Enter on an empty item leaves, Tab / Shift+Tab indent).
     StarterKit.configure({
-      // Plain Markdown has no underline; keeping the mark would let Cmd+U create text that cannot be saved.
-      underline: false,
-      // Replaced below by versions that serialize more carefully (see NotepadLink / NotepadParagraph).
+      // Underline stays on (Cmd+U): Markdown has no underline, so it is saved as `<u>text</u>`, which TipTap
+      // reads back as the same mark.
+      // Replaced below by versions that serialize more carefully (see NotepadLink / NotepadParagraph / NotepadCode).
+      code: false,
       link: false,
       paragraph: false,
       // The trailing empty paragraph it keeps after a list or code block would be saved as an
@@ -334,6 +345,8 @@ export function createExtensions({ placeholder, resolveImage }: CreateExtensions
     }),
     NotepadParagraph,
     NotepadLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
+    // after the link so a code span is written inside it: [`x`](url)
+    NotepadCode,
     TaskList,
     TaskItem.configure({ nested: true }),
     TaskInList,
