@@ -1,7 +1,8 @@
 import { Alert, AppState } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import ChatTab from '@/app/(tabs)/index';
-import { setActiveConversation } from '@/state/app';
+import { appStateStore, setActiveConversation } from '@/state/app';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { setThemePref } from '@/theme';
 import { AUTOSAVE_MS } from '@/features/notepad/useNoteSession';
 import { renderScreen, webViewMock } from '@/test/utils';
@@ -449,5 +450,35 @@ describe('pictures and export', () => {
     (shareTextFile as jest.Mock).mockRejectedValueOnce(new Error('disk'));
     await fireEvent.press(screen.getByTestId('notepad-export'));
     expect(await screen.findByText('파일로 내보내지 못했어요')).toBeTruthy();
+  });
+});
+
+describe('swiping right in 메모장', () => {
+  /** A finished sideways drag on the chat screen, the way the gesture handler reports it. */
+  const swipeRight = () =>
+    act(async () => {
+      fireGestureHandler(getByGestureTestId('chat-swipe'), [
+        { translationX: 0, velocityX: 0 },
+        { translationX: 60, velocityX: 300 },
+        { translationX: 140, velocityX: 900 },
+      ]);
+      await new Promise((r) => setTimeout(r, 300));
+    });
+
+  it('goes back to the latest chat from the list of notes, like in 저장소', async () => {
+    const { ports } = await openNotepad();
+    const notesId = notesIdOf(ports);
+    expect(getByGestureTestId('chat-swipe').config.enabled).not.toBe(false);
+    await swipeRight();
+    await waitFor(() => expect(appStateStore.getSnapshot().activeConversationId).not.toBe(notesId));
+  });
+
+  it('is off while a note is open in the editor, and on again after leaving it', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '장보기');
+    await waitFor(() => expect(getByGestureTestId('chat-swipe').config.enabled).toBe(false));
+    await fireEvent.press(screen.getByTestId('notepad-back'));
+    await screen.findByTestId('notepad-view');
+    await waitFor(() => expect(getByGestureTestId('chat-swipe').config.enabled).not.toBe(false));
   });
 });

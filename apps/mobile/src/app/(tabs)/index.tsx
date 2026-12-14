@@ -108,6 +108,8 @@ function ChatView({ conversationId }: { conversationId: string }) {
   const [notesTab, setNotesTab] = useState<'notepad' | 'storage'>('notepad');
   const showStorage = isNotes && notesTab === 'storage';
   const showNotepad = isNotes && notesTab === 'notepad';
+  /** A note is open in the 메모장 editor (a web view): only then is the sideways swipe off. */
+  const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => setNotesTab('notepad'), [conversationId]);
 
   // A message picked in the search: bring it to the middle of the list and tint it for a moment. A hit older than what
@@ -230,8 +232,10 @@ function ChatView({ conversationId }: { conversationId: string }) {
   // the blurred strip closes it). Vertical drags fail fast so the message list keeps scrolling normally.
   // In 보관소 the same gesture also takes a swipe to the right (see openLatestChat).
   const openList = usePanGesture({
-    // the notepad's editor is a web view: a sideways drag there is text selection or caret movement, not a swipe
-    enabled: !showNotepad,
+    // the notepad's editor is a web view: a sideways drag there is text selection or caret movement, not a swipe.
+    // The list of notes has no such thing, so the swipe works there like in 저장소.
+    enabled: !(showNotepad && noteOpen),
+    testID: 'chat-swipe',
     activeOffsetX: isNotes ? [-24, 24] : -24,
     // a chat gives up on a move to the right; 보관소 must not (a range this wide is never left).
     // Spelled out as a value: the worklets compiler does not take a spread in this object.
@@ -291,7 +295,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
       {showStorage ? (
         <StorageView conversationId={conversationId} />
       ) : showNotepad ? (
-        <NotepadView />
+        <NotepadView onEditingChange={setNoteOpen} />
       ) : (
       <>
       {offline ? (
