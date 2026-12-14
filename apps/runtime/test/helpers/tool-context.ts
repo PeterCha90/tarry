@@ -36,6 +36,7 @@ export function makeToolContext(db = new FakeSupabase(), over: Partial<ToolConte
     confirm,
     fetchOg: async (url) => ({ url, title: 'OG 제목', description: 'OG 설명', thumbnail: 'https://example.com/t.png', siteName: null, ok: true }),
     confirmTimeoutMs: 1000,
+    govOpensAt: 0,
     catalog: makeCatalog(),
     ...over,
   };

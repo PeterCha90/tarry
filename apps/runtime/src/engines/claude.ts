@@ -20,6 +20,8 @@ import type { Language } from '@tarry/shared';
 type J = Record<string, any>;
 
 const EGO_COMMAND = 'ego-browser *';
+const ASIDE_COMMAND = 'aside *';
+const ASIDE_BASH_RULE = `Bash(${ASIDE_COMMAND})`;
 const EGO_BASH_RULE = `Bash(${EGO_COMMAND})`;
 
 function toolResultText(content: unknown): string {
@@ -183,13 +185,14 @@ export function claudeQueryOptions(
     ...(input.mcp ? ['mcp__tarry'] : []),
     ...registryServers.map(([name]) => `mcp__${name}`),
     ...(sandboxed && caps.egoBrowser ? [EGO_BASH_RULE] : []),
+    ...(sandboxed && caps.asideInstalled ? [ASIDE_BASH_RULE] : []),
   ];
   const configured: PermissionMode | undefined = e.claudePermissionMode === 'manual' ? 'default' : e.claudePermissionMode;
   const mode: PermissionMode | undefined = configured ?? (allowWrites ? 'acceptEdits' : undefined);
   const baseEnv = childEnv({ ANTHROPIC_API_KEY: e.anthropicApiKey });
   // ego-browser installs into ~/.local/bin, which a GUI-launched runtime often lacks on PATH
   const env =
-    caps.egoBrowser && allowWrites
+    (caps.egoBrowser || caps.asideInstalled) && allowWrites
       ? { ...baseEnv, PATH: [baseEnv.PATH, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) }
       : baseEnv;
   const attachmentDirs = [...new Set((input.attachments ?? []).map((a) => dirname(a.path)))];
@@ -235,7 +238,9 @@ export function claudeQueryOptions(
             autoAllowBashIfSandboxed: true,
             allowUnsandboxedCommands: false,
             // the browser socket is outside the sandbox; the command still passes the Bash permission rule above
-            ...(caps.egoBrowser ? { excludedCommands: [EGO_COMMAND] } : {}),
+            ...(caps.egoBrowser || caps.asideInstalled
+              ? { excludedCommands: [...(caps.egoBrowser ? [EGO_COMMAND] : []), ...(caps.asideInstalled ? [ASIDE_COMMAND] : [])] }
+              : {}),
           },
         }
       : {}),

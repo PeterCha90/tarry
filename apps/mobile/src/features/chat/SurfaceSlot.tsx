@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import { View } from 'react-native';
 import type { SurfaceStore } from '@tarry/a2ui';
 import { A2uiSurface } from '@tarry/a2ui-native';
+import { sealJson } from '@tarry/relay/client';
 import { useTr } from '@/i18n';
 import { useLanguage } from '@/i18n/language';
 import { useClientRuntime } from '@/data/provider';
@@ -49,6 +50,10 @@ export function SurfaceSlot({ surfaceIds, store, fallbackText }: { surfaceIds: s
     return { uri: res.value.uri, name: res.value.name, ...(res.value.size ? { size: res.value.size } : {}), ...(res.value.mimeType ? { mimeType: res.value.mimeType } : {}) };
   }, []);
 
+  // Identity / CAPTCHA cards seal what the user typed with the account file key before it leaves the phone.
+  const fileKey = runtime?.fileKey ?? null;
+  const sealSecret = useMemo(() => (fileKey ? async (value: unknown) => sealJson(await fileKey(), value) : undefined), [fileKey]);
+
   if (!store || !host) {
     return (
       <View
@@ -66,7 +71,7 @@ export function SurfaceSlot({ surfaceIds, store, fallbackText }: { surfaceIds: s
   return (
     <View testID="surface-slot" style={{ marginTop: 6, gap: 8, alignSelf: 'stretch' }}>
       {surfaceIds.map((id) => (
-        <A2uiSurface key={id} store={store} surfaceId={id} dataProvider={host.dataProvider} onAction={onAction} pickFile={pickFile} language={language} {...(fallbackText ? { fallbackText } : {})} />
+        <A2uiSurface key={id} store={store} surfaceId={id} dataProvider={host.dataProvider} onAction={onAction} pickFile={pickFile} {...(sealSecret ? { sealSecret } : {})} language={language} {...(fallbackText ? { fallbackText } : {})} />
       ))}
     </View>
   );

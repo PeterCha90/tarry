@@ -208,6 +208,10 @@ const ko = {
     save_to_storage: '저장소에 넣기',
     search_wiki: '기억 검색',
     read_wiki_page: '기억 읽기',
+    gov_doc_guide: '서류 안내',
+    request_identity: '신원 정보 요청',
+    request_captcha: '보안문자 요청',
+    browser_fill_secret: '입력 중',
   },
   todo: {
     addDetailed: '할 일 자세히 추가',

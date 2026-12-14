@@ -108,6 +108,8 @@ export const samples: Record<ComponentName, Record<string, unknown>> = {
   ToolCallSummary: { calls: [{ name: 'ls', status: 'done', detail: '3개' }, { name: 'rm', status: 'error' }] },
   DiffView: { filename: 'a.ts', diff: '@@ -1 +1 @@\n-old\n+new\n same' },
   ConfirmAction: { title: '삭제할까요?', description: '되돌릴 수 없어요', risk: 'high', confirm: '삭제', cancel: '취소' },
+  IdentityRequest: { title: '본인 확인', site: 'gov24', document: '주민등록등본', methods: [{ id: 'kakao', label: '카카오톡' }, { id: 'naver', label: '네이버' }], recommended: 'naver', fields: ['name', 'birthdate', 'phone', 'carrier'] },
+  CaptchaRequest: { title: '보안문자를 입력해 주세요', image: 'data:image/png;base64,iVBORw0KGgo=' },
   DailyBriefing: { date: '2026-12-05' },
 };
 

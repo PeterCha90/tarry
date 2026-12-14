@@ -15,6 +15,8 @@ export const ACTION_NAMES = [
   'open.screen',
   'confirm.approve',
   'confirm.reject',
+  'secure.submit',
+  'secure.cancel',
 ] as const;
 export type ActionName = (typeof ACTION_NAMES)[number];
 export const ActionNameSchema = z.enum(ACTION_NAMES);
@@ -42,6 +44,7 @@ export const ACTION_REQUIRED_CONTEXT: Partial<Record<ActionName, readonly string
   'open.url': ['url'],
   'open.screen': ['screen'],
   'event.update': ['eventId'],
+  'secure.submit': ['sealed'],
 };
 
 export type ActionClassification =

@@ -11,14 +11,22 @@ export interface StorageUploader {
 
 const FILE_KEY_FIELD = 'file_key';
 
+/** The account's file key if a device has made one; never creates it. */
+export async function readFileKey(sb: Sb): Promise<Uint8Array | null> {
+  const text = await readKeyText(sb);
+  return text ? keyFromBase64Url(text) : null;
+}
+
+async function readKeyText(sb: Sb): Promise<string | null> {
+  const { data, error } = await sb.auth.getUser();
+  if (error || !data.user) throw new Error(`user not readable: ${error?.message ?? 'no user'}`);
+  const v = (data.user.user_metadata as Record<string, unknown> | undefined)?.[FILE_KEY_FIELD];
+  return typeof v === 'string' && v ? v : null;
+}
+
 /** The account's file key from the user's metadata; created when no device has made one yet (first write wins). */
-async function fileKey(sb: Sb): Promise<Uint8Array> {
-  const read = async () => {
-    const { data, error } = await sb.auth.getUser();
-    if (error || !data.user) throw new Error(`user not readable: ${error?.message ?? 'no user'}`);
-    const v = (data.user.user_metadata as Record<string, unknown> | undefined)?.[FILE_KEY_FIELD];
-    return typeof v === 'string' && v ? v : null;
-  };
+export async function fileKey(sb: Sb): Promise<Uint8Array> {
+  const read = () => readKeyText(sb);
   let text = await read();
   if (!text) {
     const { error } = await sb.auth.updateUser({ data: { [FILE_KEY_FIELD]: keyToBase64Url(generateKey()) } });

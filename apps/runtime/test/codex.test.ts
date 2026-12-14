@@ -222,6 +222,9 @@ describe('Codex registry capabilities', () => {
     const off = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false });
     await off.done;
     expect(off.rec().env.PATH).toBe(process.env.PATH);
+    const aside = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false, asideInstalled: true }, { allowWrites: true });
+    await aside.done;
+    expect(aside.rec().env.PATH.endsWith(join(homedir(), '.local', 'bin'))).toBe(true);
     // read-only runs get no extra PATH, as with the Claude engine
     const readOnly = runWith({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: true, egoInstalled: true }, { allowWrites: false });
     await readOnly.done;

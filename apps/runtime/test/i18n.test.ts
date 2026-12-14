@@ -19,6 +19,7 @@ import { McpGateway } from '../src/mcp/server.js';
 import { MemoryService } from '../src/memory/service.js';
 import { SessionStore } from '../src/sessions.js';
 import { callTool } from '../src/tools/handlers.js';
+import { SecretVault } from '../src/secrets/vault.js';
 import { ConfirmBroker } from '../src/tools/render.js';
 import { testConfig } from './helpers/config.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
@@ -62,6 +63,8 @@ async function setup(locale: string | null | undefined, name = '태리') {
     memory: new MemoryService({ getConfig: () => config, log: nullLogger, onStatus: () => {}, transportFactory: () => ({ listTools: async () => [], callTool: async () => ({ text: '{}', isError: false }), close: async () => {} }) }),
     sessions: SessionStore.at(stateDir),
     confirm: new ConfirmBroker(),
+    vault: new SecretVault(),
+    probeBrowser: async () => ({ browser: null }),
     catalog: makeCatalog(),
     now: () => NOW,
     fetchOg: async (url) => ({ url, title: 'React docs', description: 'Learn', thumbnail: null, siteName: null, ok: true }),

@@ -941,6 +941,10 @@ export const ko = {
     uncategorized: '분류 없음',
   },
   tool: {
+    govDocGuide: '서류 안내',
+    requestIdentity: '신원 정보 요청',
+    requestCaptcha: '보안문자 요청',
+    browserFillSecret: '입력 중',
     completeTodo: '할 일 완료',
     confirmAction: '승인 요청',
     createEvent: '일정 추가',

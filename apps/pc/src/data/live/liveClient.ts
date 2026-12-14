@@ -67,6 +67,7 @@ import {
 } from './platform';
 import { createAllowWritesSetter, createCatalogPort, createGmailPort } from './localControls';
 import { createPresenceBeat } from './presence';
+import { sealJson } from '@tarry/relay/client';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
@@ -108,6 +109,8 @@ export interface LiveHandle {
   /** `native` with the runtime calls routed through the controller (config, SSE, token sync). */
   native: NativeApi;
   settings: SettingsStore;
+  /** Seals what the user types in the identity / captcha cards with the account file key before it leaves the device. */
+  sealSecret(value: unknown): Promise<string>;
   dispose(): void;
 }
 
@@ -148,6 +151,10 @@ const TOOL_LABEL_KEY = {
   save_to_storage: 'tool.saveToStorage',
   search_wiki: 'tool.searchWiki',
   read_wiki_page: 'tool.readWikiPage',
+  gov_doc_guide: 'tool.govDocGuide',
+  request_identity: 'tool.requestIdentity',
+  request_captcha: 'tool.requestCaptcha',
+  browser_fill_secret: 'tool.browserFillSecret',
 } as const;
 
 export function toolSummary(name: string, detail?: string): string {
@@ -1307,7 +1314,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     onRuntimeEvent: async (cb) => runtime.subscribe(() => cb({ kind: 'status', status: { type: 'state' } })),
   };
 
-  return { client, sdk, queryClient: qc, runtime: runtimeControllerWithIntent, native, settings, dispose: client.dispose };
+  return { client, sdk, queryClient: qc, runtime: runtimeControllerWithIntent, native, settings, sealSecret: async (value) => sealJson(await fileKey(), value), dispose: client.dispose };
 }
 
 export type { RuntimeView };

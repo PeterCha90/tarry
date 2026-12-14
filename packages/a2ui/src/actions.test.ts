@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACTION_NAMES,
+  ACTION_REQUIRED_CONTEXT,
   ActionSchema,
   buildAgentActionPayload,
   classifyAction,
@@ -85,5 +86,14 @@ describe('JSON Schema export', () => {
     expect(o.split('\n').length).toBe(COMPONENT_NAMES.length + 2);
     expect(o).toMatch(/^BarChart\{title:string, summary:string, unit\?:string/m);
     expect(o).toMatch(/^Image\{src:string, alt:string, aspect\?:"1:1"\|"4:3"\|"16:9"\}/m);
+  });
+});
+
+describe('secure actions', () => {
+  it('secure.submit / secure.cancel go to the agent as chat', () => {
+    expect(classifyAction('secure.submit')).toEqual({ target: 'agent', jobKind: 'chat' });
+    expect(classifyAction('secure.cancel')).toEqual({ target: 'agent', jobKind: 'chat' });
+    expect(ACTION_REQUIRED_CONTEXT['secure.submit']).toEqual(['sealed']);
+    expect(ACTION_REQUIRED_CONTEXT['secure.cancel']).toBeUndefined();
   });
 });

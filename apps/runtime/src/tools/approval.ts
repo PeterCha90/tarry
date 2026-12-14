@@ -8,6 +8,8 @@ export interface ApprovalCard {
   risk: 'low' | 'medium' | 'high';
   confirm?: string;
   cancel?: string;
+  /** Overrides ctx.confirmTimeoutMs for this wait. */
+  timeoutMs?: number;
 }
 
 /** Shows an approval card and waits for the user. `aborted` is a decision too, so callers only act on 'approved'. */
@@ -23,5 +25,5 @@ export async function askApproval(
     cancel: card.cancel ?? rt(ctx.lang, 'confirmCancel'),
   });
   if (result.isError) return { error: result.text };
-  return { decision: await ctx.confirm.wait(surfaceId, ctx.confirmTimeoutMs, ctx.signal), surfaceId };
+  return { decision: await ctx.confirm.wait(surfaceId, card.timeoutMs ?? ctx.confirmTimeoutMs, ctx.signal), surfaceId };
 }

@@ -26,6 +26,8 @@ export {
   generateKey,
   keyFromBase64Url,
   keyToBase64Url,
+  openSealedJson,
+  sealJson,
   type CryptoProvider,
 } from './crypto.js';
 

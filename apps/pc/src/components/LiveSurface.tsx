@@ -20,18 +20,22 @@ export function LiveSurface({ surfaceId, store, conversationId }: SurfaceRendere
 
   const onAction = useCallback(
     (action: Parameters<NonNullable<Parameters<typeof A2uiSurface>[0]['onAction']>>[0], event: { surfaceId: string }) => {
-      if (!live || !store) return;
+      if (!live || !store) return undefined;
       const dataModel = store.getSnapshot().surfaces[event.surfaceId]?.dataModel;
-      void live.bridge.sdkProvider
+      // the promise goes back to the card: a rejection lets the secure cards keep their values and show retry
+      return live.bridge.sdkProvider
         .dispatchAction({ action, surfaceId: event.surfaceId, dataModel, conversationId: conversationId ?? null })
         .then((res) => {
-          if (!res.ok) toast.show(res.error, 'danger');
-          else if (res.target === 'local' && res.message) toast.show(res.message);
+          if (!res.ok) {
+            toast.show(res.error, 'danger');
+            throw new Error(res.error);
+          }
+          if (res.target === 'local' && res.message) toast.show(res.message);
         });
     },
     [live, store, conversationId, toast],
   );
 
   if (!live || !store) return null;
-  return <A2uiSurface store={store} surfaceId={surfaceId} provider={live.bridge.provider} onAction={onAction} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} className="chat-surface" />;
+  return <A2uiSurface store={store} surfaceId={surfaceId} provider={live.bridge.provider} onAction={onAction} sealSecret={live.handle.sealSecret} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} className="chat-surface" />;
 }

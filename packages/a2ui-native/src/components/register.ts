@@ -27,7 +27,7 @@ import {
 } from './inputs.js';
 import { Card, Carousel, Column, Divider, Grid, Row, ScrollArea, Section, Tabs } from './layout.js';
 import { List, Pagination, Table, TreeList } from './lists.js';
-import { ConfirmAction, DiffView, EngineStatus, HandoffCard, MemoryCard, ToolCallSummary } from './tarry-agent.js';
+import { CaptchaRequest, ConfirmAction, DiffView, EngineStatus, HandoffCard, IdentityRequest, MemoryCard, ToolCallSummary } from './tarry-agent.js';
 import {
   AgendaView,
   BookmarkCard,
@@ -59,7 +59,7 @@ const all: Registry = {
   CalendarHeatmap, TimelineChart, Histogram, ComboChart, VegaChart,
   TodoCard, TodoList, TodoQuickAdd, BookmarkCard, BookmarkList, LinkPreview, EventCard, AgendaView,
   MiniCalendar, FreeSlotPicker, ConflictNotice, ReminderEditor, FileCard, MemoryCard, HandoffCard,
-  EngineStatus, ToolCallSummary, DiffView, ConfirmAction, DailyBriefing,
+  EngineStatus, ToolCallSummary, DiffView, ConfirmAction, IdentityRequest, CaptchaRequest, DailyBriefing,
 };
 
 registerComponents(all);

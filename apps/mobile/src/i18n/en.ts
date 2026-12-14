@@ -210,6 +210,10 @@ const en: typeof ko = {
     save_to_storage: 'Putting it in storage',
     search_wiki: 'Searching memory',
     read_wiki_page: 'Reading a memory page',
+    gov_doc_guide: 'Document guide',
+    request_identity: 'Asking for identity details',
+    request_captcha: 'Asking for the security code',
+    browser_fill_secret: 'Filling in',
   },
   todo: {
     addDetailed: 'Add todo with details',

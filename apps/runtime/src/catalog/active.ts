@@ -21,6 +21,8 @@ export interface RunCapabilities {
   egoBrowser: boolean;
   /** ego lite is installed on this PC, whether or not the skill is enabled */
   egoInstalled: boolean;
+  /** Aside is the browser this run drives (ego lite is not available); set per run by the job processor */
+  asideInstalled?: boolean;
 }
 
 export const NO_CAPABILITIES: RunCapabilities = { pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false };
