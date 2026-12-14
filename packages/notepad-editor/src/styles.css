@@ -92,8 +92,14 @@
   font-size: 1.15em;
 }
 
-.np-root strong {
+.np-root strong,
+.np-root strong code {
   font-weight: 700;
+}
+
+.np-root u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .np-root s {

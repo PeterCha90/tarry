@@ -90,6 +90,7 @@ const plainLine = (line: string): string =>
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // a picture is not text: a line of pictures alone is no title
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/<\/?u>/gi, '') // underline is saved as <u>text</u>
     .replace(/\\([\\`*_{}[\]()#+\-.!>~])/g, '$1')
     .trim();
 

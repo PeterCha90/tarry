@@ -2,7 +2,7 @@
 
 # Tarry Privacy Policy
 
-Effective: December 13, 2026
+Posted: December 14, 2026 · Effective: December 21, 2026
 
 Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the website tarry.here (the "Service"). This policy explains what personal information we process, why, and the choices you have.
 
@@ -22,8 +22,9 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 1. **Accounts**: verifying who you are, keeping you signed in, preventing abuse, deleting your account
 2. **The Service**: syncing chats, to-dos, events, reminders, notes, bookmarks and the archive between your phone and your PC. Passing requests from your phone to the PC you chose (your "Core PC") and returning the results. Pairing and authenticating devices
 3. **Google Calendar (optional)**: if you connect it, reading, creating, updating and deleting events and reminding you of them
-4. **Notifications**: reminders and task updates
-5. **Support and notices**: answering your messages, telling you about changes and outages
+4. **Gmail (optional, PC app)**: if you connect it in the PC app, searching and reading mail, writing drafts and replies, and sending mail you approve, when you ask Tarry to
+5. **Notifications**: reminders and task updates
+6. **Support and notices**: answering your messages, telling you about changes and outages
 
 ## 2. What we collect
 
@@ -35,7 +36,10 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 | Optional | Push notification token | If you allow notifications |
 | Your content | Chats and Tarry's replies, to-dos, events, reminders, notes, bookmarks, archive file names, sizes and types | When you enter them or ask Tarry |
 | Optional | Google email address, calendar list, events, Google access token (stored encrypted) | If you connect Google Calendar |
+| Optional | Mail content in Tarry's replies (summaries or quotes), and the recipients, subject and start of the body shown on a send approval card | If you connect Gmail in the PC app and ask Tarry about mail. Stored as chat history |
 | Automatic | IP address, time of access, request logs | Created in our infrastructure providers' logs when you use our servers |
+
+We do not collect your Gmail access token or your mailbox on our servers (see section 3).
 
 If you write sensitive information (such as health or religion) into a chat or note, it is stored like any other content. We never ask for it, so please leave it out unless you need it there.
 
@@ -48,6 +52,7 @@ Tarry's AI work runs on the Core PC you chose.
 - **Memory (wiki) and AI memory** are stored only on your Core PC and are not uploaded to our servers.
 - **Memory backup**, if you turn it on, stores a copy encrypted on your Core PC. The key is derived from your recovery key and exists only on your devices, so we cannot read your backup.
 - **AI engines** (Claude Code, Codex) run on your Core PC with your own account or API key. Your requests and the information a task needs (including archive content) go to the engine provider you chose (Anthropic, OpenAI) under your own account, and are governed by that provider's privacy policy and your terms with them. We do not give personal information to engine providers.
+- **Gmail (optional)** connects your Core PC directly to Google. The token that opens your mailbox is stored encrypted on your Core PC (the key is kept in your operating system's secure store) and is never sent to our servers. Mail is fetched from Google to your Core PC only when you ask Tarry, and we do not copy or keep your mailbox on our servers. The mail content a request needs goes to your AI engine above under your own account. Tarry's replies (which may summarize or quote mail) and the approval card shown before sending are stored as chat history on our servers and synced to your phone, like any chat.
 
 ## 4. How long we keep it
 
@@ -57,6 +62,7 @@ Tarry's AI work runs on the Core PC you chose.
 | Files on our servers (archive, phone and PC transfers) | 48 hours after upload, removed by an hourly cleanup |
 | Encrypted memory backups | You delete the backup or your account |
 | Google connection | You disconnect Google or delete your account |
+| Gmail connection (stored on your Core PC) | You disconnect Gmail. Disconnecting revokes the token at Google and deletes the file on your PC |
 | Push token and device details | You unpair the device or delete your account |
 | Access logs | Our infrastructure providers' log retention period |
 
@@ -64,7 +70,7 @@ We do not currently keep any personal information for other legal reasons. Payme
 
 ## 5. How we delete it
 
-- **Account deletion**: "Delete account" in the app's settings deletes your account and content right away, disconnects Google (revoking the Google token), and deletes your files and memory backups on our servers.
+- **Account deletion**: "Delete account" in the app's settings deletes your account and content right away, disconnects Google (revoking the Google token), and deletes your files and memory backups on our servers. Deleting your account in the PC app also disconnects Gmail on that PC. If you delete your account on your phone, you can remove a Gmail connection left on your PC by deleting the PC app's data folder or on your [Google Account permissions page](https://myaccount.google.com/permissions).
 - **Method**: electronic files are deleted so they cannot be restored. We do not print or keep personal information on paper.
 - **Backups**: copies in our providers' automatic backups are removed when those backups expire.
 - **Your devices**: data stored on your phone or PC is removed when you uninstall the app or delete its data folder.
@@ -87,13 +93,15 @@ We use the providers below to run the Service. Your information may be transferr
 
 Their privacy policies, with contact details: [Supabase](https://supabase.com/privacy), [Cloudflare](https://www.cloudflare.com/privacypolicy/), [Google](https://policies.google.com/privacy), [Apple](https://www.apple.com/legal/privacy/), [Expo](https://expo.dev/privacy).
 
-These transfers are needed to provide the Service. To stop them, stop using the Service and delete your account. Google Calendar and notifications are optional: turning them off stops those transfers.
+These transfers are needed to provide the Service. To stop them, stop using the Service and delete your account. Google Calendar and notifications are optional: turning them off stops those transfers. Gmail works between your Core PC and Google under your own account, so it is not a transfer from us to Google.
 
 ## 8. Google user data
 
 If you connect Google Calendar, Tarry asks only for `calendar.events` (view and edit events) and `calendar.calendarlist.readonly` (view your calendar list). Tarry uses this access only to read, create, update and delete the events you ask for and to remind you of them.
 
-Tarry's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. We do not use Google user data for advertising, sell it, or use it to train AI models. When you ask Tarry about your schedule, the events needed for the answer may be sent to your AI engine (section 3) under your own account. You can disconnect at any time in the app's settings or on your [Google Account permissions page](https://myaccount.google.com/permissions).
+If you connect Gmail in the PC app, Tarry asks only for `gmail.readonly` (view your mail) and `gmail.compose` (write drafts and send mail). It does not ask for access to delete, archive or relabel mail. Tarry uses this access only to search and read the mail you ask about, write drafts and replies, and send mail. Mail is sent only after you check the recipients, subject and body and approve it.
+
+Tarry's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. We do not use Google user data for advertising, sell it, or use it to train AI models. No person at Peter's Place reads Google user data unless you agree to it, it is needed to investigate a security issue or to comply with the law, or it has been aggregated and anonymized for internal operations. When you ask Tarry about your schedule or your mail, the information needed for the answer may be sent to your AI engine (section 3) under your own account. You can disconnect at any time in the app's settings (Gmail: in the PC app) or on your [Google Account permissions page](https://myaccount.google.com/permissions).
 
 ## 9. Cookies and tracking
 
@@ -112,7 +120,7 @@ You can ask to access, correct, delete, restrict or export your personal informa
 - **Someone acting for you**: a legal guardian or someone you authorize can make a request with proof of authority.
 - **Limits**: the law sometimes limits a request. If we refuse one, we tell you why.
 
-**If you are in the EU, the EEA or the UK**, we rely on these legal bases: performing our contract with you (running the Service), your consent (Google Calendar, notifications, memory backup), and our legitimate interests (keeping the Service secure). You may also object to processing and complain to your local data protection authority.
+**If you are in the EU, the EEA or the UK**, we rely on these legal bases: performing our contract with you (running the Service), your consent (Google Calendar, Gmail, notifications, memory backup), and our legitimate interests (keeping the Service secure). You may also object to processing and complain to your local data protection authority.
 
 **If you are in California**, you have the right to know, delete and correct your personal information, and we will not discriminate against you for using these rights. We do not sell or share personal information for cross-context behavioral advertising.
 
@@ -123,7 +131,7 @@ The Service is not meant for children under 14 (or the higher age of digital con
 ## 13. Security
 
 - **People**: only those who need it to run the Service can access personal information.
-- **Technology**: all traffic is encrypted (HTTPS/TLS). Row-level access control lets you reach only your own data. Passwords are hashed, Google tokens are stored encrypted, memory backups are encrypted on your device, devices are authenticated with public-key signatures, and files on our servers are deleted after 48 hours.
+- **Technology**: all traffic is encrypted (HTTPS/TLS). Row-level access control lets you reach only your own data. Passwords are hashed, Google tokens are stored encrypted, Gmail tokens are stored encrypted on your Core PC, memory backups are encrypted on your device, devices are authenticated with public-key signatures, and files on our servers are deleted after 48 hours.
 - **Facilities**: we run no servers of our own. Data is stored in the secured facilities of the providers in section 7.
 
 If we learn of a breach, or that one may have happened, we notify you and the authorities without delay as the law requires.
@@ -138,6 +146,7 @@ In South Korea you can also contact the Personal Information Dispute Mediation C
 
 We post changes on this page at least 7 days before they take effect, and at least 30 days before for changes that matter to your rights, with a notice in the app where needed.
 
+- December 21, 2026: added Gmail (optional) (posted December 14, 2026)
 - December 13, 2026: first version
 
 This English version is a translation. If it differs from the [Korean version](/privacy), the Korean version applies to users in South Korea.

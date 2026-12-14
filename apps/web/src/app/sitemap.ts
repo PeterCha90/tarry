@@ -9,7 +9,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${site.url}/`, lastModified: site.updated, alternates: { languages } },
     { url: `${site.url}/en`, lastModified: site.updated, alternates: { languages } },
-    { url: `${site.url}/privacy`, lastModified: '2026-12-13', alternates: { languages: privacy } },
-    { url: `${site.url}/en/privacy`, lastModified: '2026-12-13', alternates: { languages: privacy } },
+    { url: `${site.url}/privacy`, lastModified: '2026-12-14', alternates: { languages: privacy } },
+    { url: `${site.url}/en/privacy`, lastModified: '2026-12-14', alternates: { languages: privacy } },
   ];
 }

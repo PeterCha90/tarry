@@ -1075,6 +1075,9 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async deleteAccount() {
       const { error } = await sdk.supabase.functions.invoke('delete-account', { body: { confirm: true } });
       if (error) throw error;
+      // The Gmail key lives only on this PC, so the server deletion cannot reach it: revoke it at Google and
+      // delete the sealed file here, before the runtime stops. Best effort; not connected is a no-op.
+      await gmailPort.disconnect().catch(() => undefined);
       await runtime.stop().catch(() => undefined);
       persistDeviceId(storage, deviceId, null);
       await sdk.supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);

@@ -93,6 +93,11 @@ describe('notepad api (메모장)', () => {
 });
 
 describe('noteHeadLines', () => {
+  it('drops the <u> tags an underline is saved as', async () => {
+    const { noteHeadLines } = await import('../../src/notepad.js');
+    expect(noteHeadLines('<u>제목</u>\n**`코드`** <U>밑줄</U>')).toEqual({ title: '제목', preview: '코드 밑줄' });
+  });
+
   it('takes the first line with text as the title and the next ones as the preview, without Markdown marks', async () => {
     const { noteHeadLines } = await import('../../src/notepad.js');
     expect(noteHeadLines('# 장보기\n\n- [ ] **우유**\n- 달걀 `두 판`\n> 메모')).toEqual({ title: '장보기', preview: '우유 달걀 두 판' });
