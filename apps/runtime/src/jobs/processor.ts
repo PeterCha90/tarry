@@ -58,7 +58,8 @@ export interface ProcessorDeps {
   /** Which browser this PC can drive and the driver for it (default: look on PATH). Never throws into a run. */
   /** Override of when the 정부24 tools open (tests). */
   govOpensAt?: number;
-  probeBrowser?: (egoInstalled: boolean) => Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }>;
+  /** `egoUsable`: the ego-browser skill is on and writes are allowed. */
+  probeBrowser?: (egoUsable: boolean) => Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }>;
   catalog: Catalog;
   fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   now?: () => Date;
@@ -82,8 +83,8 @@ function isFastLaneAction(job: JobRow): boolean {
   return typeof a === 'string' && FAST_LANE_ACTIONS.has(a);
 }
 
-async function defaultProbeBrowser(egoInstalled: boolean): Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }> {
-  const browser = await detectBrowser({ egoInstalled });
+async function defaultProbeBrowser(egoUsable: boolean): Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }> {
+  const browser = await detectBrowser({ egoUsable });
   if (!browser) return { browser: null };
   const [egoBin, asideBin] = await Promise.all([browserBinary('ego'), browserBinary('aside')]);
   return { browser, driver: createBrowserDriver({ egoBin, asideBin }) };
@@ -676,7 +677,9 @@ export class JobProcessor {
     const base = await this.prepareCapabilities();
     let probe: { browser: BrowserKind | null; driver?: BrowserDriver } = { browser: null };
     try {
-      probe = await (this.d.probeBrowser ?? defaultProbeBrowser)(base.egoInstalled);
+      // ego counts only when its skill is on and the engine may run it (writes allowed); otherwise Aside
+      const egoUsable = base.egoBrowser && this.d.getConfig().engines.allowWrites;
+      probe = await (this.d.probeBrowser ?? defaultProbeBrowser)(egoUsable);
     } catch (e) {
       this.d.log.warn('browser detection failed', { error: errMessage(e) });
     }

@@ -35,10 +35,13 @@ export async function browserBinary(
   return null;
 }
 
-/** ego lite wins over Aside when both are available. */
+/**
+ * ego lite wins over Aside when it is usable: the ego-browser skill is on and the run may write
+ * (the engine is only allowed to run ego-browser then). Otherwise Aside, when installed.
+ */
 export async function detectBrowser(
-  o: { egoInstalled: boolean } & Opts,
+  o: { egoUsable: boolean } & Opts,
 ): Promise<BrowserKind | null> {
-  if (o.egoInstalled) return 'ego';
+  if (o.egoUsable) return 'ego';
   return (await browserBinary('aside', o)) ? 'aside' : null;
 }

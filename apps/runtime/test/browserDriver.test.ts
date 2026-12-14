@@ -33,10 +33,10 @@ const aside = { browser: 'aside', targetId: 'T-1' } as const;
 
 describe('detectBrowser', () => {
   const only = (paths: string[]) => async (p: string) => paths.includes(p);
-  it('prefers ego when installed', async () => {
+  it('prefers ego when usable', async () => {
     expect(
       await detectBrowser({
-        egoInstalled: true,
+        egoUsable: true,
         pathEnv: '/bin',
         home: '/h',
         exists: only(['/bin/aside']),
@@ -46,7 +46,7 @@ describe('detectBrowser', () => {
   it('falls back to aside in ~/.local/bin', async () => {
     expect(
       await detectBrowser({
-        egoInstalled: false,
+        egoUsable: false,
         pathEnv: '/bin',
         home: '/h',
         exists: only(['/h/.local/bin/aside']),
@@ -55,7 +55,7 @@ describe('detectBrowser', () => {
   });
   it('returns null when neither exists', async () => {
     expect(
-      await detectBrowser({ egoInstalled: false, pathEnv: '/bin', home: '/h', exists: only([]) }),
+      await detectBrowser({ egoUsable: false, pathEnv: '/bin', home: '/h', exists: only([]) }),
     ).toBeNull();
   });
   it('browserBinary finds ego on PATH', async () => {

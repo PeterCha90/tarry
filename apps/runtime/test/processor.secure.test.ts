@@ -43,7 +43,7 @@ class FakeEngine implements EngineAdapter {
   }
 }
 
-async function setup(opts: { script?: Script; browser?: 'ego' | 'aside' | null; throwProbe?: boolean; noKey?: boolean; duringOpen?: (v: SecretVault) => void } = {}) {
+async function setup(opts: { script?: Script; browser?: 'ego' | 'aside' | null; throwProbe?: boolean; noKey?: boolean; duringOpen?: (v: SecretVault) => void; egoSkill?: boolean; allowWrites?: boolean } = {}) {
   const db = new FakeSupabase();
   const authCalls = { getUser: 0, updateUser: 0 };
   const vault = new SecretVault();
@@ -59,7 +59,7 @@ async function setup(opts: { script?: Script; browser?: 'ego' | 'aside' | null; 
     },
   };
   const stateDir = mkdtempSync(join(tmpdir(), 'tarry-sec-'));
-  const config = testConfig({ stateDir });
+  const config = testConfig({ stateDir, ...(opts.allowWrites === undefined ? {} : { engines: { allowWrites: opts.allowWrites } }) });
   const engine = new FakeEngine(opts.script ?? ((_i, s) => s.appendText('ok')));
   const manager = new EngineManager(() => config, nullLogger, [engine]);
   await manager.detect();
@@ -69,6 +69,11 @@ async function setup(opts: { script?: Script; browser?: 'ego' | 'aside' | null; 
     const browser = opts.browser === undefined ? 'ego' : opts.browser;
     return browser ? { browser, driver } : { browser: null };
   });
+  const catalog = makeCatalog();
+  if (opts.egoSkill !== undefined) {
+    const prepareRun = catalog.prepareRun.bind(catalog);
+    vi.spyOn(catalog, 'prepareRun').mockImplementation(async () => ({ ...(await prepareRun()), egoBrowser: opts.egoSkill!, egoInstalled: true }));
+  }
   const proc = new JobProcessor({
     sb: db.asSb(),
     userId: USER,
@@ -88,7 +93,7 @@ async function setup(opts: { script?: Script; browser?: 'ego' | 'aside' | null; 
     confirm: new ConfirmBroker(),
     vault,
     probeBrowser,
-    catalog: makeCatalog(),
+    catalog,
     now: () => NOW,
     fetchOg: async (url) => ({ url, title: 't', description: 'd', thumbnail: null, siteName: null, ok: true }),
   });
@@ -216,6 +221,17 @@ describe('chat run wiring', () => {
     const tools = t.engine.calls[0]!.tools!;
     expect(tools.browser).toBeNull();
     expect(tools.driver).toBeUndefined();
+  });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+    [false, false, false],
+  ] as const)('ego counts only when its skill is on and writes are allowed (skill %s, writes %s -> %s)', async (egoSkill, allowWrites, usable) => {
+    const t = await setup({ egoSkill, allowWrites });
+    await t.proc.handle(job(t.db, { prompt: '안녕' }), sig);
+    expect(t.probeBrowser).toHaveBeenCalledWith(usable);
   });
 
   it('marks Aside for the engine when it is the detected browser', async () => {
