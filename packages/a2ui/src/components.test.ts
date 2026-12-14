@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CHART_COMPONENTS, COMPONENT_NAMES, componentSchemas, isComponentName } from './components.js';
+import { GOV_CARRIERS, MOBILE_UNSUPPORTED } from './components.js';
 import { comp, samples } from './samples.test-util.js';
 
 describe('catalog coverage', () => {
-  it('has all 93 UI-CATALOG components', () => {
-    expect(COMPONENT_NAMES).toHaveLength(93);
+  it('has all 95 UI-CATALOG components', () => {
+    expect(COMPONENT_NAMES).toHaveLength(95);
     expect(new Set(COMPONENT_NAMES).size).toBe(COMPONENT_NAMES.length);
     expect(Object.keys(samples).sort()).toEqual([...COMPONENT_NAMES].sort());
   });
@@ -102,5 +103,30 @@ describe('specific props', () => {
   });
   it('ConfirmAction risk enum', () => {
     expect(componentSchemas.ConfirmAction.safeParse(comp('ConfirmAction', 'c', { risk: 'extreme' })).success).toBe(false);
+  });
+});
+
+describe('IdentityRequest / CaptchaRequest', () => {
+  const idr = (over: Record<string, unknown> = {}) => componentSchemas.IdentityRequest.safeParse(comp('IdentityRequest', 'c', over));
+  it('IdentityRequest accepts the sample, rejects bad fields/methods, ignores unknown recommended', () => {
+    expect(idr().success).toBe(true);
+    expect(idr({ fields: ['ssn'] }).success).toBe(false);
+    expect(idr({ fields: [] }).success).toBe(false);
+    expect(idr({ fields: ['name', 'name'] }).success).toBe(false);
+    expect(idr({ methods: [] }).success).toBe(false);
+    expect(idr({ recommended: 'nope' }).success).toBe(true);
+  });
+  it('CaptchaRequest only takes inline png data URLs', () => {
+    const cr = (image: string) => componentSchemas.CaptchaRequest.safeParse(comp('CaptchaRequest', 'c', { image }));
+    expect(cr('https://x.com/a.png').success).toBe(false);
+    expect(cr('data:image/png;base64,' + 'A'.repeat(300_000)).success).toBe(false);
+    expect(cr('data:image/png;base64,AAAA').success).toBe(true);
+  });
+  it('have no bind prop, are mobile-supported, carriers exported', () => {
+    expect(componentSchemas.IdentityRequest.safeParse(comp('IdentityRequest', 'c', { bind: '/x' })).success).toBe(false);
+    expect(componentSchemas.CaptchaRequest.safeParse(comp('CaptchaRequest', 'c', { bind: '/x' })).success).toBe(false);
+    expect(MOBILE_UNSUPPORTED).not.toContain('IdentityRequest');
+    expect(MOBILE_UNSUPPORTED).not.toContain('CaptchaRequest');
+    expect(GOV_CARRIERS).toHaveLength(6);
   });
 });

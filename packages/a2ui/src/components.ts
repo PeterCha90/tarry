@@ -314,6 +314,27 @@ const ConfirmAction = def('ConfirmAction', {
   confirm: z.string(),
   cancel: z.string(),
 });
+
+/** Carriers offered for the phone-verification field of IdentityRequest. */
+export const GOV_CARRIERS = ['SKT', 'KT', 'LG U+', '알뜰폰 SKT', '알뜰폰 KT', '알뜰폰 LG U+'] as const;
+
+// Secure cards: values are sealed by the app and sent via `secure.submit`; deliberately no `bind`.
+const IdentityRequest = def('IdentityRequest', {
+  title: z.string(),
+  site: z.string(),
+  document: z.string(),
+  methods: z.array(z.object({ id: z.string(), label: z.string() }).strict()).min(1).max(12),
+  recommended: z.string().optional(),
+  fields: z
+    .array(z.enum(['name', 'birthdate', 'phone', 'carrier']))
+    .min(1)
+    .max(4)
+    .refine((f) => new Set(f).size === f.length, 'fields must not repeat'),
+});
+const CaptchaRequest = def('CaptchaRequest', {
+  title: z.string(),
+  image: z.string().max(280_000).startsWith('data:image/png;base64,'),
+});
 const DailyBriefing = def('DailyBriefing', { date: IsoDateSchema });
 
 /** Component name -> zod schema. */
@@ -330,7 +351,7 @@ export const componentSchemas = {
   CalendarHeatmap, TimelineChart, Histogram, ComboChart, VegaChart,
   TodoCard, TodoList, TodoQuickAdd, BookmarkCard, BookmarkList, LinkPreview, EventCard, AgendaView,
   MiniCalendar, FreeSlotPicker, ConflictNotice, ReminderEditor, FileCard, MemoryCard, HandoffCard,
-  EngineStatus, ToolCallSummary, DiffView, ConfirmAction, DailyBriefing,
+  EngineStatus, ToolCallSummary, DiffView, ConfirmAction, IdentityRequest, CaptchaRequest, DailyBriefing,
 } as const;
 
 export type ComponentName = keyof typeof componentSchemas;
