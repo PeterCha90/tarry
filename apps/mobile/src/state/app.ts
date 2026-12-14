@@ -70,3 +70,19 @@ export function latestChatId(conversations: readonly { id: string; kind: string 
   const chats = conversations.filter((c) => c.kind !== 'notes');
   return (chats.find((c) => c.id === lastChatId) ?? chats[0])?.id ?? null;
 }
+
+/**
+ * The chat tab in the tab bar always means chat: pressed while 보관소 is the open conversation (a note in the editor
+ * included), it brings the latest chat back. The open note saves itself as it unmounts. Anywhere else it does nothing.
+ */
+export function showChatFromTab(
+  conversations: readonly { id: string; kind: string }[],
+  ensureConversation: () => Promise<{ id: string }>,
+): void {
+  const { activeConversationId, lastChatId } = appStateStore.getSnapshot();
+  if (conversations.find((c) => c.id === activeConversationId)?.kind !== 'notes') return;
+  const id = latestChatId(conversations, lastChatId);
+  if (id) setActiveConversation(id);
+  // an account with no chat yet gets its first one
+  else void ensureConversation().then((c) => setActiveConversation(c.id));
+}

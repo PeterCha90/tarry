@@ -1,6 +1,7 @@
 import { Alert, AppState } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import ChatTab from '@/app/(tabs)/index';
+import TabsLayout from '@/app/(tabs)/_layout';
 import { appStateStore, setActiveConversation } from '@/state/app';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { setThemePref } from '@/theme';
@@ -480,5 +481,62 @@ describe('swiping right in 메모장', () => {
     await fireEvent.press(screen.getByTestId('notepad-back'));
     await screen.findByTestId('notepad-view');
     await waitFor(() => expect(getByGestureTestId('chat-swipe').config.enabled).not.toBe(false));
+  });
+});
+
+describe('the chat tab in the tab bar', () => {
+  // the mocked Tabs.Screen draws nothing; this one keeps each tab's listeners so a test can press the tab
+  const { Tabs } = jest.requireMock('expo-router') as { Tabs: { Screen: unknown } };
+  const realScreen = Tabs.Screen;
+  let listeners: Record<string, { tabPress?: () => void } | undefined> = {};
+  beforeEach(() => {
+    listeners = {};
+    Tabs.Screen = (p: { name: string; listeners?: { tabPress?: () => void } }) => {
+      listeners[p.name] = p.listeners;
+      return null;
+    };
+  });
+  afterEach(() => {
+    Tabs.Screen = realScreen;
+  });
+  const pressChatTab = () => act(async () => listeners.index?.tabPress?.());
+
+  const openWithTabs = async () => {
+    const view = await renderScreen(
+      <>
+        <TabsLayout />
+        <ChatTab />
+      </>,
+    );
+    await act(async () => setActiveConversation(notesIdOf(view.ports)));
+    await screen.findByTestId('notepad-view');
+    return view;
+  };
+
+  it('brings back the latest chat even while a note is open, and saves the note first', async () => {
+    const { ports } = await openWithTabs();
+    const notesId = notesIdOf(ports);
+    const note = await openNote(ports, '장보기');
+    await type('장보기\n\n우유');
+    await pressChatTab();
+    await waitFor(() => expect(appStateStore.getSnapshot().activeConversationId).not.toBe(notesId));
+    expect(ports.chat.conversations.getSnapshot().find((c) => c.id === appStateStore.getSnapshot().activeConversationId)?.kind).not.toBe('notes');
+    await waitFor(async () => {
+      const saved = await ports.notepad.get(note.id);
+      expect(saved.ok && saved.value?.content).toBe('장보기\n\n우유');
+    });
+  });
+
+  it('leaves a chat that is already open alone', async () => {
+    const { ports } = await renderScreen(
+      <>
+        <TabsLayout />
+        <ChatTab />
+      </>,
+    );
+    const chat = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
+    await act(async () => setActiveConversation(chat.id));
+    await pressChatTab();
+    expect(appStateStore.getSnapshot().activeConversationId).toBe(chat.id);
   });
 });
