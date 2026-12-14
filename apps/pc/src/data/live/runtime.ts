@@ -48,6 +48,8 @@ export interface RuntimeControllerDeps {
   getDeviceId(): string | null;
   /** Called when the runtime reports `revoked`: forget the device id and refresh the device list. */
   onRevoked(info: { reason: string | null; deviceId: string | null }): void;
+  /** The file relay: the runtime uploads there when the agent puts files into 저장소 (save_to_storage). */
+  relayUrl?: string;
   /** Optional Ollama model override (dev / e2e). */
   ollamaModel?: string;
   /** Google Desktop OAuth client for Gmail; both must be set for the runtime to offer Gmail. */
@@ -168,6 +170,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
         allowWrites: s.allowWrites,
       },
       workspaces: s.workspaceFolders,
+      ...(deps.relayUrl ? { relayUrl: deps.relayUrl } : {}),
       http: { allowedOrigins: typeof window === 'undefined' ? [] : [window.location.origin] },
       ...(googleId && googleSecret ? { google: { desktopClientId: googleId, desktopClientSecret: googleSecret } } : {}),
       logLevel: 'info',

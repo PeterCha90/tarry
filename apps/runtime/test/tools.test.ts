@@ -209,6 +209,7 @@ describe('tool registry', () => {
         'render_ui',
         'save_bookmark',
         'save_note',
+        'save_to_storage',
         'search_archive',
         'search_wiki',
       ].sort(),

@@ -81,6 +81,11 @@ describe('gmail', () => {
     expect(await startConfig({})).not.toHaveProperty('google');
   });
 
+  it('tells the runtime where the file relay is, so the agent can put files into 저장소', async () => {
+    expect(await startConfig({ relayUrl: 'https://relay.example' })).toMatchObject({ relayUrl: 'https://relay.example' });
+    expect(await startConfig({})).not.toHaveProperty('relayUrl');
+  });
+
   it('the port sends gmail_status / gmail_connect / gmail_disconnect and opens the auth url', async () => {
     const control = vi.fn(async (cmd: Record<string, unknown>) => {
       if (cmd.action === 'gmail_status') return { ok: true, configured: true, connected: true, email: 'a@b.c' };

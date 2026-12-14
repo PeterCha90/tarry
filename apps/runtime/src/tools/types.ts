@@ -6,6 +6,7 @@ import type { Language } from '@tarry/shared';
 import type { Catalog } from '../catalog/registry.js';
 import type { WikiService } from '../wiki/service.js';
 import type { GmailService } from '../gmail/service.js';
+import type { StorageUploader } from '../storage/relay.js';
 
 export interface ToolResult {
   text: string;
@@ -37,6 +38,10 @@ export interface ToolContext {
   gmail?: GmailService;
   /** Where the PC keeps files that came with messages (a stored file's text is read from here). */
   attachmentsDir?: string;
+  /** The run's working folder (the chosen workspace, or the private assistant folder): save_to_storage takes files from here only. */
+  workDir?: string;
+  /** Puts files on the relay for 저장소 (save_to_storage). Missing when no relay is configured. */
+  storage?: StorageUploader;
   /** Where the PC app saves stored files (default `~/Downloads/Tarry`). */
   downloadsDir?: string;
 }
