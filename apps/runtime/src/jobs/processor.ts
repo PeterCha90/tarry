@@ -34,7 +34,7 @@ import { expandSkillCommand } from '../catalog/invoke.js';
 import type { Catalog } from '../catalog/registry.js';
 import type { ToolContext } from '../tools/types.js';
 import { resolveWorkspace, WorkspaceError } from '../workspace.js';
-import { JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
+import { eraseSealedContext, JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
 import type { JobRow } from './verify.js';
 
 export interface ProcessorDeps {
@@ -134,7 +134,7 @@ export class JobProcessor {
           try {
             return await this.handleSecure(p);
           } finally {
-            if (p.action.action === 'secure.submit') await this.eraseSeal(v.job.id, p);
+            await eraseSealedContext(this.d.sb, this.d.log, v.job.id, p);
           }
         }
         await this.assertNotNotes(v.job.conversation_id);
@@ -276,12 +276,6 @@ export class JobProcessor {
    * The job row is the only place the sealed values were kept: once handled (opened, stale or invalid), the seal is
    * dropped from it so nothing about the identity stays on the server, not even as ciphertext.
    */
-  private async eraseSeal(jobId: string, p: ChatPayload): Promise<void> {
-    const payload = { ...p, action: { ...p.action!, context: {} } } as unknown as Json;
-    const { error } = await this.d.sb.from('agent_jobs').update({ payload }).eq('id', jobId);
-    if (error) this.d.log.warn('could not erase a sealed submission', { id: jobId });
-  }
-
   // ---- chat ----------------------------------------------------------------
 
   private pickEngine(requested: Engine | undefined): Engine | null {

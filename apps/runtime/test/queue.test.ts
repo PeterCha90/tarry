@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { generateKeyPair, signJob, type KeyPair } from '@tarry/shared';
-import { JobFailure, JobQueue, type VerifiedJob } from '../src/jobs/queue.js';
+import { eraseSealedContext, JobFailure, JobQueue, type VerifiedJob } from '../src/jobs/queue.js';
 import { verifyJob, type JobRow } from '../src/jobs/verify.js';
 import { nullLogger } from '../src/log.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
@@ -161,6 +161,43 @@ describe('JobQueue', () => {
     expect(ran).toEqual([good.id]);
     expect(status(db, bad.id)).toMatchObject({ status: 'failed' });
     expect(status(db, bad.id).error).toContain('bad_signature');
+  });
+
+  it('erases the sealed context of a secure.submit rejected at verification, logging only the id', async () => {
+    const db = dbWithDevice();
+    const sealed = { v: 1, iv: 'IV-SEALED', ct: 'CIPHERTEXT-SEALED' };
+    const payload = { prompt: '', action: { action: 'secure.submit', surfaceId: 's1', context: { sealed } } };
+    const bad = signedJob(db, { signature: 'AAAA', payload });
+    const crashed = signedJob(db, { payload });
+    const other = signedJob(db, { signature: 'AAAA', payload: { prompt: 'keep', action: { action: 'agent.send', surfaceId: 's2', context: { a: 1 } } } });
+    const logs: unknown[] = [];
+    const log = { ...nullLogger, warn: (...a: unknown[]) => logs.push(a), error: (...a: unknown[]) => logs.push(a) };
+    const verify = async (j: JobRow) => {
+      if (j.id === crashed.id) throw new Error('lookup exploded');
+      return verifyJob(j, db.asSb(), USER);
+    };
+    const q = new JobQueue({ sb: db.asSb(), userId: USER, log, verify, handle: async () => ({}) });
+    await q.start();
+    await waitFor(() => [bad, crashed, other].every((j) => status(db, j.id).status === 'failed'));
+    await waitFor(() => JSON.stringify(status(db, crashed.id).payload).includes('"context":{}'));
+    await q.stop();
+    for (const j of [bad, crashed]) {
+      const row = status(db, j.id);
+      expect(row.payload).toEqual({ prompt: '', action: { action: 'secure.submit', surfaceId: 's1', context: {} } });
+      expect(JSON.stringify(row)).not.toContain('CIPHERTEXT-SEALED');
+    }
+    expect(status(db, other.id).payload).toEqual({ prompt: 'keep', action: { action: 'agent.send', surfaceId: 's2', context: { a: 1 } } });
+    expect(JSON.stringify(logs)).not.toContain('CIPHERTEXT-SEALED');
+  });
+
+  it('logs only the id when a rejected seal cannot be erased', async () => {
+    const db = dbWithDevice();
+    const sb = db.asSb();
+    const warns: unknown[] = [];
+    const log = { ...nullLogger, warn: (...a: unknown[]) => warns.push(a) };
+    const failing = { from: () => ({ update: () => ({ eq: async () => ({ error: { message: 'CIPHERTEXT-SEALED nope' } }) }) }) } as unknown as typeof sb;
+    await eraseSealedContext(failing, log, 'job-1', { action: { action: 'secure.submit', context: { sealed: 'CIPHERTEXT-SEALED' } } });
+    expect(warns).toEqual([['could not erase a sealed submission', { id: 'job-1' }]]);
   });
 
   it('marks a throwing handler failed and keeps going', async () => {
