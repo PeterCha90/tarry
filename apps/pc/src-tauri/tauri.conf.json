@@ -39,7 +39,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/tarry-runtime", "binaries/ai-memory"]
+    "externalBin": ["binaries/tarry-runtime", "binaries/ai-memory"],
+    "windows": {
+      "nsis": {
+        "languages": ["Korean", "English"],
+        "installMode": "currentUser"
+      }
+    }
   },
   "plugins": {
     "deep-link": {

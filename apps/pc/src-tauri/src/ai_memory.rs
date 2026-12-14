@@ -346,7 +346,7 @@ impl MemoryManager {
         std::fs::create_dir_all(&data_dir).map_err(|e| TarryError::Other(e.to_string()))?;
         reclaim_stale_server(&data_dir);
 
-        let spawn = Command::new(&bin)
+        let spawn = crate::engines::no_console_window(&mut Command::new(&bin))
             .args(build_args(port, &data_dir))
             .env("AI_MEMORY_AUTH_TOKEN", &token)
             .env("AI_MEMORY_DATA_DIR", &data_dir)

@@ -120,11 +120,13 @@ export const ko: Copy = {
     ],
   },
   start: {
-    title: 'macOS 앱부터 받을 수 있어요',
-    body: 'Apple 실리콘(M1 이후) Mac에서 쓸 수 있어요. Windows, iPhone, Android 앱은 준비하고 있어요. 나오면 이 자리에서 바로 받을 수 있어요.',
+    title: 'Mac과 Windows에서 바로 받을 수 있어요',
+    body: 'Mac은 Apple 실리콘과 Intel 칩 모두 돼요. Windows는 64비트 Windows 10 이상에서 써요. 처음 열 때 \'Windows의 PC 보호\' 창이 뜨면 \'추가 정보\'를 누르고 \'실행\'을 고르면 돼요. iPhone, Android 앱은 준비하고 있어요.',
     platforms: { mac: 'macOS', windows: 'Windows', ios: 'iPhone', android: 'Android' },
     get: '받기',
     soon: '곧 출시',
+    intel: 'Intel 칩 Mac이라면',
+    intelGet: 'Intel용으로 받기',
   },
   footer: {
     contact: '문의',
