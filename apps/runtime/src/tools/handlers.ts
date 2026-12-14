@@ -11,6 +11,7 @@ import { askApproval } from './approval.js';
 import { archiveTools } from './archive.js';
 import { storageTools } from './storage.js';
 import { gmailTools } from './gmail.js';
+import { govTools } from './gov.js';
 
 // ---- shared arg helpers ---------------------------------------------------
 
@@ -393,7 +394,7 @@ const confirmAction = defineTool({
     description: z.string().trim().min(1).max(1000),
     risk: z.enum(['low', 'medium', 'high']).default('medium'),
     confirm_label: z.string().trim().min(1).max(20).optional().describe('button label, default "승인" / "Approve" in the user\'s language'),
-    cancel_label: z.string().trim().min(1).max(20).optional().describe('button label, default "취소" / "Cancel" in the user\'s language'),
+    cancel_label: z.string().trim().min(1).max(20).optional().describe('button label, default "취소" / "Cancel" in the user\'s language'),    timeout_sec: z.number().int().min(30).max(600).optional().describe('how long to wait for the user, in seconds (30..600); default is the usual wait'),
   }),
   async handler(ctx, a) {
     const asked = await askApproval(ctx, {
@@ -402,6 +403,7 @@ const confirmAction = defineTool({
       risk: a.risk,
       confirm: a.confirm_label,
       cancel: a.cancel_label,
+      timeoutMs: a.timeout_sec === undefined ? undefined : a.timeout_sec * 1000,
     });
     if ('error' in asked) return fail(rt(ctx.lang, 'confirmCardFailed', { error: asked.error }));
     const { decision, surfaceId } = asked;
@@ -425,6 +427,7 @@ export const TOOL_DEFS: ReadonlyArray<ToolDef<z.ZodType>> = [
   ...archiveTools,
   ...storageTools,
   ...gmailTools,
+  ...govTools,
 ] as unknown as ReadonlyArray<ToolDef<z.ZodType>>;
 
 export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);

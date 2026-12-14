@@ -1,0 +1,384 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BrowserDriverError, type BrowserDriver, type BrowserTarget } from '../src/browser/driver.js';
+import { govPlaybook } from '../src/gov/playbook.js';
+import { lastMethod, rememberMethod } from '../src/gov/prefs.js';
+import { SecretVault } from '../src/secrets/vault.js';
+import { callTool } from '../src/tools/handlers.js';
+import { makeToolContext } from './helpers/tool-context.js';
+
+const parse = (r: { text: string }) => JSON.parse(r.text);
+const tick = () => new Promise((r) => setTimeout(r, 10));
+const TARGET: BrowserTarget = { browser: 'ego', spaceId: 1, page: 'main', frame: 'iframe[src="/simpleCert.html"]' };
+const ID_ARGS = {
+  site: 'gov24',
+  document: '주민등록표 등본',
+  methods: [
+    { id: 'kakao', label: '카카오톡' },
+    { id: 'naver', label: '네이버' },
+    { id: 'toss', label: '토스' },
+  ],
+  fields: ['name', 'phone'],
+};
+const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+
+function fakeDriver(over: Partial<BrowserDriver> = {}) {
+  const fills: Array<{ target: BrowserTarget; selector: string; value: string }> = [];
+  const driver: BrowserDriver = {
+    async fill(target, selector, value) {
+      fills.push({ target, selector, value });
+    },
+    async screenshotElement() {
+      return PNG;
+    },
+    ...over,
+  };
+  return { driver, fills };
+}
+
+function setup(over: Record<string, unknown> = {}) {
+  const vault = new SecretVault();
+  const { driver, fills } = fakeDriver();
+  const stateDir = mkdtempSync(join(tmpdir(), 'tarry-gov-'));
+  const t = makeToolContext(undefined, { vault, driver, stateDir, browser: 'ego', ...over });
+  return { ...t, vault, fills, stateDir };
+}
+
+const surfaceOf = (render: { records(): Array<{ surfaceId: string; operations: unknown[] }> }) => {
+  const rec = render.records().at(-1)!;
+  const comp = (rec.operations[1] as any).updateComponents.components[0];
+  return { surfaceId: rec.surfaceId, comp };
+};
+
+afterEach(() => vi.useRealTimers());
+
+describe('gov_doc_guide', () => {
+  it('without a browser: install notice and { browser: null }', async () => {
+    const { ctx } = setup({ browser: null });
+    const r = await callTool(ctx, 'gov_doc_guide', { site: 'gov24' });
+    expect(r.isError).toBeUndefined();
+    expect(r.text).toContain('ego lite');
+    expect(r.text.split('\n')[0]).toBe(JSON.stringify({ browser: null }));
+    expect(r.text).not.toContain('browser_fill_secret');
+  });
+
+  it('with ego: the playbook names the tools, folder and the spike facts', async () => {
+    const { ctx } = setup();
+    const r = await callTool(ctx, 'gov_doc_guide', { site: 'gov24' });
+    expect(r.text.split('\n')[0]).toBe(JSON.stringify({ browser: 'ego' }));
+    for (const s of [
+      'browser_fill_secret',
+      'request_captcha',
+      'request_identity',
+      'save_to_storage',
+      '서류',
+      'https://plus.gov.kr',
+      '/simpleCert.html',
+      '#oacx_name',
+      '#oacx_birth',
+      'select[data-id=oacx_phone1]',
+      '#oacx_phone2',
+      'select[data-id=oacx_phone0]',
+      'phone_prefix',
+      'phone_rest',
+      'carrier_code_gov24',
+      '#totalAgree',
+      '#oacx-request-btn-pc',
+      'button.basic.sky.w70',
+      'timeout_sec: 300',
+      '신한인증서',
+      '우리인증서',
+    ]) {
+      expect(r.text, s).toContain(s);
+    }
+  });
+
+  it('English playbook uses "Documents" and the Aside target shape', () => {
+    const en = govPlaybook('gov24', 'en', 'aside');
+    expect(en).toContain('Documents');
+    expect(en).toContain('targetId');
+    expect(en).toContain('timeout_sec: 300');
+    expect(en).toContain('browser_fill_secret');
+  });
+});
+
+describe('prefs', () => {
+  it('round-trips, creates the dir, tolerates missing and corrupt files', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'tarry-gov-')), 'nested', 'state');
+    expect(await lastMethod(dir)).toBeNull();
+    await rememberMethod(dir, 'naver');
+    expect(JSON.parse(readFileSync(join(dir, 'gov.json'), 'utf8'))).toEqual({ lastMethod: 'naver' });
+    expect(await lastMethod(dir)).toBe('naver');
+    writeFileSync(join(dir, 'gov.json'), '{not json');
+    expect(await lastMethod(dir)).toBeNull();
+    writeFileSync(join(dir, 'gov.json'), '{"lastMethod": 5}');
+    expect(await lastMethod(dir)).toBeNull();
+  });
+});
+
+describe('request_identity', () => {
+  it('puts the remembered method first, returns only ref/method/fields, remembers the pick', async () => {
+    const { ctx, render, vault, stateDir } = setup();
+    await rememberMethod(stateDir, 'naver');
+    const p = callTool(ctx, 'request_identity', ID_ARGS);
+    await tick();
+    const { surfaceId, comp } = surfaceOf(render);
+    expect(surfaceId.startsWith('secure-')).toBe(true);
+    expect(comp.component).toBe('IdentityRequest');
+    expect(comp.methods.map((m: { id: string }) => m.id)).toEqual(['naver', 'kakao', 'toss']);
+    expect(comp.recommended).toBe('naver');
+    expect(comp.fields).toEqual(['name', 'phone']);
+    expect(comp.site).toBe('gov24');
+
+    expect(vault.submit(surfaceId, { method: 'kakao', values: { name: '김태리', phone: '01012345678' } })).toBe(true);
+    const r = await p;
+    expect(r.isError).toBeUndefined();
+    const out = parse(r);
+    expect(out).toEqual({ secret_ref: expect.any(String), method: 'kakao', fields: ['name', 'phone'] });
+    expect(r.text).not.toContain('김태리');
+    expect(r.text).not.toContain('0101');
+    expect(JSON.stringify(render.records())).not.toContain('김태리');
+    expect(JSON.stringify(render.records())).not.toContain('01012345678');
+    expect(await lastMethod(stateDir)).toBe('kakao');
+  });
+
+  it('without a remembered method there is no recommendation', async () => {
+    const { ctx, render, vault } = setup();
+    const p = callTool(ctx, 'request_identity', ID_ARGS);
+    await tick();
+    const { surfaceId, comp } = surfaceOf(render);
+    expect(comp.recommended).toBeUndefined();
+    expect(comp.methods[0].id).toBe('kakao');
+    vault.cancel(surfaceId);
+    await p;
+  });
+
+  it('ignores a remembered method the page does not offer', async () => {
+    const { ctx, render, vault, stateDir } = setup();
+    await rememberMethod(stateDir, 'gone');
+    const p = callTool(ctx, 'request_identity', ID_ARGS);
+    await tick();
+    const { surfaceId, comp } = surfaceOf(render);
+    expect(comp.recommended).toBeUndefined();
+    vault.cancel(surfaceId);
+    await p;
+  });
+
+  it('timeout, cancel and invalid are reported without a ref', async () => {
+    const { ctx, render, vault } = setup({ govWaitMs: 30 });
+    const t = await callTool(ctx, 'request_identity', ID_ARGS);
+    expect(t.isError).toBe(true);
+    expect(parse(t)).toEqual({ decision: 'timeout' });
+
+    const p = callTool(ctx, 'request_identity', ID_ARGS);
+    await tick();
+    vault.cancel(surfaceOf(render).surfaceId);
+    expect(parse(await p)).toEqual({ decision: 'cancelled' });
+
+    const q = callTool(ctx, 'request_identity', ID_ARGS);
+    await tick();
+    vault.invalid(surfaceOf(render).surfaceId);
+    const inv = await q;
+    expect(inv.isError).toBe(true);
+    expect(inv.text).toContain('다시 입력');
+  });
+
+  it('a run ending aborts the wait', async () => {
+    const ac = new AbortController();
+    const { ctx } = setup({ signal: ac.signal });
+    const p = callTool(ctx, 'request_identity', ID_ARGS);
+    await tick();
+    ac.abort();
+    expect(parse(await p)).toEqual({ decision: 'aborted' });
+  });
+
+  it('errors when there is no vault or driver, and rejects unknown fields', async () => {
+    const { ctx } = makeToolContext(undefined, { browser: null });
+    const r = await callTool(ctx, 'request_identity', ID_ARGS);
+    expect(r.isError).toBe(true);
+    const s = setup();
+    const bad = await callTool(s.ctx, 'request_identity', { ...ID_ARGS, fields: ['rrn_back'] });
+    expect(bad.isError).toBe(true);
+  });
+});
+
+describe('request_captcha', () => {
+  it('shows the element screenshot as a data URL and returns only the ref', async () => {
+    const { ctx, render, vault } = setup();
+    const p = callTool(ctx, 'request_captcha', { target: TARGET, image_selector: '#captcha' });
+    await tick();
+    const { surfaceId, comp } = surfaceOf(render);
+    expect(comp.component).toBe('CaptchaRequest');
+    expect(comp.image).toBe(`data:image/png;base64,${Buffer.from(PNG).toString('base64')}`);
+    vault.submit(surfaceId, { values: { captcha: 'a1b2c3' } });
+    const r = await p;
+    expect(parse(r)).toEqual({ secret_ref: expect.any(String), fields: ['captcha'] });
+    expect(r.text).not.toContain('a1b2c3');
+    expect(JSON.stringify(render.records())).not.toContain('a1b2c3');
+  });
+
+  it('driver failure reports the step; no vault means an error', async () => {
+    const { driver } = fakeDriver({
+      async screenshotElement() {
+        throw new BrowserDriverError('not_found', 'x');
+      },
+    });
+    const { ctx } = setup({ driver });
+    const r = await callTool(ctx, 'request_captcha', { target: TARGET, image_selector: '#c' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('not_found');
+    const none = makeToolContext();
+    expect((await callTool(none.ctx, 'request_captcha', { target: TARGET, image_selector: '#c' })).isError).toBe(true);
+  });
+
+  it('an oversize image is refused before any card', async () => {
+    const { driver } = fakeDriver({ screenshotElement: async () => new Uint8Array(250_000) });
+    const { ctx, render } = setup({ driver });
+    const r = await callTool(ctx, 'request_captcha', { target: TARGET, image_selector: '#c' });
+    expect(r.isError).toBe(true);
+    expect(render.records()).toHaveLength(0);
+  });
+});
+
+describe('browser_fill_secret', () => {
+  async function submitted(s: ReturnType<typeof setup>, values: Record<string, string>) {
+    const p = callTool(s.ctx, 'request_identity', ID_ARGS);
+    await tick();
+    s.vault.submit(surfaceOf(s.render).surfaceId, { method: 'kakao', values });
+    return parse(await p).secret_ref as string;
+  }
+  const fill = (s: ReturnType<typeof setup>, secret_ref: string, field: string, selector: string, format?: string) =>
+    callTool(s.ctx, 'browser_fill_secret', { secret_ref, field, target: TARGET, selector, ...(format ? { format } : {}) });
+
+  it('fills the stored value through the driver and answers { filled: true }', async () => {
+    const s = setup();
+    const ref = await submitted(s, { name: '김태리', phone: '01012345678' });
+    const r = await fill(s, ref, 'name', '#name');
+    expect(parse(r)).toEqual({ filled: true });
+    expect(r.text).not.toContain('김태리');
+    expect(s.fills).toEqual([{ target: TARGET, selector: '#name', value: '김태리' }]);
+  });
+
+  it('formats: phone_prefix, phone_rest, carrier_code_gov24', async () => {
+    const s = setup();
+    const ref = await submitted(s, { phone: '010-1234-5678', carrier: 'LG U+' });
+    await fill(s, ref, 'phone', '#p1', 'phone_prefix');
+    await fill(s, ref, 'phone', '#p2', 'phone_rest');
+    await fill(s, ref, 'carrier', '#c', 'carrier_code_gov24');
+    expect(s.fills.map((f) => f.value)).toEqual(['010', '12345678', 'L']);
+  });
+
+  it.each([
+    ['SKT', 'S'],
+    ['KT', 'K'],
+    ['LG U+', 'L'],
+    ['알뜰폰 SKT', 'SA'],
+    ['알뜰폰 KT', 'KA'],
+    ['알뜰폰 LG U+', 'LA'],
+  ])('carrier %s -> %s', async (carrier, code) => {
+    const s = setup();
+    const p = callTool(s.ctx, 'request_identity', { ...ID_ARGS, fields: ['carrier'] });
+    await tick();
+    s.vault.submit(surfaceOf(s.render).surfaceId, { method: 'kakao', values: { carrier } });
+    const ref = parse(await p).secret_ref;
+    await fill(s, ref, 'carrier', '#c', 'carrier_code_gov24');
+    expect(s.fills[0]!.value).toBe(code);
+  });
+
+  it('a format that does not fit the field is an error with no driver call', async () => {
+    const s = setup();
+    const ref = await submitted(s, { name: '김태리', phone: '01012345678' });
+    for (const [field, format] of [
+      ['name', 'phone_prefix'],
+      ['name', 'carrier_code_gov24'],
+      ['phone', 'carrier_code_gov24'],
+    ] as const) {
+      const r = await fill(s, ref, field, '#x', format);
+      expect(r.isError, `${field}/${format}`).toBe(true);
+    }
+    expect(s.fills).toHaveLength(0);
+  });
+
+  it('a stored value that does not fit the format is an error with no driver call', async () => {
+    const s = setup();
+    const p = callTool(s.ctx, 'request_identity', { ...ID_ARGS, fields: ['phone', 'carrier'] });
+    await tick();
+    s.vault.submit(surfaceOf(s.render).surfaceId, { method: 'kakao', values: { phone: '123', carrier: '모름' } });
+    const ref = parse(await p).secret_ref;
+    expect((await fill(s, ref, 'phone', '#a', 'phone_rest')).isError).toBe(true);
+    expect((await fill(s, ref, 'carrier', '#b', 'carrier_code_gov24')).isError).toBe(true);
+    expect(s.fills).toHaveLength(0);
+  });
+
+  it('unknown or expired refs, and fields not submitted, are errors with no driver call', async () => {
+    const s = setup();
+    const ref = await submitted(s, { name: '김태리' });
+    const unknown = await fill(s, 'nope', 'name', '#name');
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('request_identity');
+    expect((await fill(s, ref, 'birthdate', '#b')).isError).toBe(true);
+    s.vault.wipe(ref);
+    expect((await fill(s, ref, 'name', '#name')).isError).toBe(true);
+    expect(s.fills).toHaveLength(0);
+  });
+
+  it('driver failure: the error names the step only, never the value', async () => {
+    for (const step of ['not_found', 'timeout'] as const) {
+      const { driver } = fakeDriver({
+        async fill() {
+          throw new BrowserDriverError(step, '김태리 못 찾음');
+        },
+      });
+      const s = setup({ driver });
+      const ref = await submitted(s, { name: '김태리' });
+      const r = await fill(s, ref, 'name', '#name');
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain(step);
+      expect(r.text).not.toContain('김태리');
+    }
+    const { driver } = fakeDriver({
+      async fill() {
+        throw new Error('김태리 boom');
+      },
+    });
+    const s = setup({ driver });
+    const ref = await submitted(s, { name: '김태리' });
+    const r = await fill(s, ref, 'name', '#name');
+    expect(r.isError).toBe(true);
+    expect(r.text).not.toContain('김태리');
+  });
+
+  it('without a driver it is an error', async () => {
+    const { ctx } = makeToolContext(undefined, { vault: new SecretVault() });
+    const r = await callTool(ctx, 'browser_fill_secret', { secret_ref: 'x', field: 'name', target: TARGET, selector: '#n' });
+    expect(r.isError).toBe(true);
+  });
+});
+
+describe('confirm_action timeout_sec', () => {
+  it('waits timeout_sec seconds, then reports timeout', async () => {
+    vi.useFakeTimers();
+    const { ctx } = makeToolContext(undefined, { confirmTimeoutMs: 1000 });
+    let done = false;
+    const p = callTool(ctx, 'confirm_action', { title: 't', description: 'd', timeout_sec: 300 }).then((r) => {
+      done = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const r = await p;
+    expect(r.isError).toBe(true);
+    expect(parse(r).decision).toBe('timeout');
+  });
+
+  it('rejects timeout_sec outside 30..600', async () => {
+    const { ctx } = makeToolContext();
+    for (const timeout_sec of [10, 601, 45.5]) {
+      const r = await callTool(ctx, 'confirm_action', { title: 't', description: 'd', timeout_sec });
+      expect(r.isError, String(timeout_sec)).toBe(true);
+    }
+  });
+});

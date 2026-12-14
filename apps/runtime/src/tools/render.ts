@@ -122,6 +122,19 @@ export class RenderSession {
     ]);
     return { surfaceId, result };
   }
+
+  /** Build an IdentityRequest / CaptchaRequest surface (id `secure-…`) through the same validated path. Request info only, never values. */
+  secureSurface(component: { component: 'IdentityRequest' | 'CaptchaRequest' } & Record<string, unknown>): {
+    surfaceId: string;
+    result: ToolResult;
+  } {
+    const surfaceId = `secure-${randomUUID().slice(0, 8)}`;
+    const result = this.handle([
+      { version: 'v0.9.1', createSurface: { surfaceId, catalogId: TARRY_CATALOG_ID } },
+      { version: 'v0.9.1', updateComponents: { surfaceId, components: [{ id: 'root', ...component }] } },
+    ]);
+    return { surfaceId, result };
+  }
 }
 
 export type ConfirmDecision = 'approved' | 'rejected' | 'timeout' | 'aborted';
