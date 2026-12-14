@@ -121,6 +121,13 @@ const M = {
   govImageTooLarge: { ko: '보안문자 그림이 너무 커서 보여 줄 수 없어요. 사용자에게 브라우저를 넘기세요', en: 'The security image is too large to show. Hand the browser over to the user' },
   govCardFailed: { ko: '입력 카드를 만들지 못했어요: {error}\n신원 정보나 보안문자를 대화로 묻지 말고, 사용자에게 브라우저를 넘겨 직접 진행하도록 안내하세요', en: "Couldn't build the input card: {error}\nNever ask for identity details or the security characters in chat; hand the browser over to the user to finish it themselves" },
   noteSaveFailed: { ko: '메모장 노트 저장 실패: {error}', en: "Couldn't save the note: {error}" },
+  // the same names the PC app files note pictures under
+  noteImageFolder: { ko: '메모장 사진', en: 'Note pictures' },
+  noteImageNotFound: { ko: '노트에 넣을 그림 파일을 찾지 못했어요: {path}', en: 'No such picture file for the note: {path}' },
+  noteImageOutside: { ko: '작업 폴더나 받은 첨부 파일 밖의 그림은 노트에 넣을 수 없어요: {path}', en: 'Only pictures in the working folder or among the received attachments can go into a note: {path}' },
+  noteImageNotPicture: { ko: '그림 파일(png, jpg, gif, webp, svg)만 노트에 넣을 수 있어요: {path}', en: 'Only picture files (png, jpg, gif, webp, svg) can go into a note: {path}' },
+  noteImageTooLarge: { ko: '그림이 너무 커요 (10MB까지): {path}', en: 'The picture is too large (10 MB at most): {path}' },
+  noteImageTooMany: { ko: '한 노트에 그림은 {max}장까지 넣을 수 있어요', en: 'A note can hold {max} pictures at most' },
   todoReadFailed: { ko: '할 일 조회 실패: {error}', en: "Couldn't read to-dos: {error}" },
   idOrTitleNeeded: { ko: 'id 또는 title 중 하나가 필요해요', en: 'Either id or title is required' },
   noOpenTodoMatches: { ko: '"{title}"에 맞는 미완료 할 일이 없어요', en: 'No open to-do matches "{title}"' },

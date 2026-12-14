@@ -13,7 +13,7 @@ export const STORAGE_MAX_BYTES = 100 * 1024 * 1024;
 export const STORAGE_MAX_ZIP_FILES = 5_000;
 const NAME_MAX = 255;
 
-const MIME: Record<string, string> = {
+export const MIME: Record<string, string> = {
   '.zip': 'application/zip',
   '.md': 'text/markdown',
   '.txt': 'text/plain',
@@ -32,17 +32,18 @@ const MIME: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
 };
 
 const json = (v: unknown) => JSON.stringify(v);
 
-function inside(root: string, target: string): boolean {
+export function inside(root: string, target: string): boolean {
   const rel = relative(root, target);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
 /** The top-level folder with this name (any case), made when there is none. */
-async function topFolder(ctx: ToolContext, name: string): Promise<{ id: string; name: string }> {
+export async function topFolder(ctx: ToolContext, name: string): Promise<{ id: string; name: string }> {
   const find = async () => {
     const { data, error } = await ctx.sb.from('storage_folders').select('id,name').eq('user_id', ctx.userId).is('parent_id', null);
     if (error) throw new Error(error.message);
@@ -69,6 +70,29 @@ async function keepLocal(dir: string, transferId: string, name: string, bytes: U
   const part = join(folder, `.${name}.part`);
   await writeFile(part, bytes);
   await rename(part, join(folder, name));
+}
+
+/**
+ * Puts one file into 저장소: the bytes on the relay, a plain copy on this PC, and the entry the apps list.
+ * Answers with the entry's id. When the entry cannot be made the blob is taken off the relay again.
+ */
+export async function storeFile(ctx: ToolContext, f: { bytes: Uint8Array; fileName: string; mime: string | null; folderId: string }): Promise<string> {
+  if (!ctx.storage) throw new Error('no storage');
+  const transferId = await ctx.storage.upload(f.bytes, f.fileName, f.mime);
+  try {
+    if (ctx.attachmentsDir) await keepLocal(ctx.attachmentsDir, transferId, f.fileName, f.bytes).catch(() => undefined);
+    const { data, error } = await ctx.sb
+      .from('storage_files')
+      .insert({ id: randomUUID(), user_id: ctx.userId, folder_id: f.folderId, transfer_id: transferId, file_name: f.fileName, mime_type: f.mime, size: f.bytes.length })
+      .select('id')
+      .single();
+    if (error || !data) throw new Error(error?.message ?? 'no row');
+    return data.id;
+  } catch (e) {
+    // no entry was made: do not leave the blob on the relay either
+    await ctx.storage.remove(transferId).catch(() => undefined);
+    throw e;
+  }
 }
 
 const saveToStorage = defineTool({
@@ -123,19 +147,10 @@ const saveToStorage = defineTool({
 
     const folder = await topFolder(ctx, a.folder ?? t('storageDevFolder'));
     const mime = MIME[extname(fileName).toLowerCase()] ?? null;
-    const transferId = await ctx.storage.upload(bytes, fileName, mime);
     try {
-      if (ctx.attachmentsDir) await keepLocal(ctx.attachmentsDir, transferId, fileName, bytes).catch(() => undefined);
-      const { data, error } = await ctx.sb
-        .from('storage_files')
-        .insert({ id: randomUUID(), user_id: ctx.userId, folder_id: folder.id, transfer_id: transferId, file_name: fileName, mime_type: mime, size: bytes.length })
-        .select('id')
-        .single();
-      if (error || !data) throw new Error(error?.message ?? 'no row');
-      return ok(json({ id: data.id, name: fileName, folder: folder.name, size: bytes.length, ...(zipped ? { zipped: true, files: zipped.files, skipped: zipped.skipped } : {}) }));
+      const id = await storeFile(ctx, { bytes, fileName, mime, folderId: folder.id });
+      return ok(json({ id, name: fileName, folder: folder.name, size: bytes.length, ...(zipped ? { zipped: true, files: zipped.files, skipped: zipped.skipped } : {}) }));
     } catch (e) {
-      // no entry was made: do not leave the blob on the relay either
-      await ctx.storage.remove(transferId).catch(() => undefined);
       return fail(t('storageSaveFailed', { error: e instanceof Error ? e.message : String(e) }));
     }
   },
