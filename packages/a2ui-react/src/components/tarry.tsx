@@ -848,8 +848,8 @@ function cleanField(field: SecureField, raw: string): string | null {
     case 'birthdate':
       return /^\d{8}$/.test(v) && isRealDate(v) ? v : null;
     case 'phone': {
-      const digits = v.replace(/[\s-]/g, '');
-      return /^01\d{8,9}$/.test(digits) ? digits : null;
+      const digits = v.replace(/\D/g, '');
+      return /^01\d{9}$/.test(digits) ? digits : null;
     }
     case 'carrier':
       return (GOV_CARRIERS as readonly string[]).includes(v) ? v : null;
@@ -865,7 +865,7 @@ function useSecureSend(componentId: string) {
   const { sealSecret } = useEnv();
   const fire = useFireAction(componentId);
   const busy = useRef(false);
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'cancelled' | 'failed'>('idle');
+  const [state, setState] = useState<SecureState>('idle');
   const send = async (payload: unknown): Promise<boolean> => {
     if (busy.current || !sealSecret) return false;
     busy.current = true; // set before awaiting so a double click seals once
@@ -890,7 +890,9 @@ function useSecureSend(componentId: string) {
   return { tx, canSend: Boolean(sealSecret), state, send, cancel };
 }
 
-function SecureFooter({ send, canSend, state, cancel, ready }: { send: () => void; canSend: boolean; state: string; cancel: () => void; ready: boolean }) {
+type SecureState = 'idle' | 'sending' | 'sent' | 'cancelled' | 'failed';
+
+function SecureFooter({ send, canSend, state, cancel, ready }: { send: () => void; canSend: boolean; state: SecureState; cancel: () => void; ready: boolean }) {
   const { tx } = useI18n();
   return (
     <>
@@ -1003,7 +1005,8 @@ export function CaptchaRequest({ c }: { c: ComponentOf<'CaptchaRequest'> }) {
   const inputId = useId();
   const { tx, canSend, state, send, cancel } = useSecureSend(c.id);
   const [code, setCode] = useState('');
-  const ready = code.trim() !== '';
+  const pngOk = c.image.startsWith('data:image/png;base64,');
+  const ready = pngOk && code.trim() !== '';
   const submit = async () => {
     if (!ready) return;
     if (await send({ values: { captcha: code.trim() } })) setCode('');
@@ -1027,12 +1030,12 @@ export function CaptchaRequest({ c }: { c: ComponentOf<'CaptchaRequest'> }) {
             void submit();
           }}
         >
-          <img src={c.image} alt={tx.captchaAlt} style={{ maxWidth: '100%', height: 'auto' }} />
+          {pngOk && <img src={c.image} alt={tx.captchaAlt} style={{ maxWidth: '100%', height: 'auto' }} />}
           <div className="a2-field">
             <label htmlFor={inputId} className="a2-label">
               {tx.captchaInput}
             </label>
-            <input id={inputId} className="a2-input" type="text" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+            <input id={inputId} className="a2-input" type="text" autoComplete="off" value={code} disabled={!pngOk} onChange={(e) => setCode(e.target.value)} />
           </div>
           <SecureFooter send={() => void submit()} canSend={canSend} state={state} cancel={cancel} ready={ready} />
         </form>

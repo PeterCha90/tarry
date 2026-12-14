@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { renderComponent } from './test/helpers.js';
+import { makeRawStore, renderComponent, renderSurface } from './test/helpers.js';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const identity = {
@@ -55,6 +55,15 @@ describe('IdentityRequest', () => {
     expect(screen.getByLabelText(/생년월일/).getAttribute('inputmode')).toBe('numeric');
     const options = Array.from(screen.getByLabelText('통신사').querySelectorAll('option')).map((o) => o.textContent);
     expect(options).toEqual(expect.arrayContaining(['SKT', 'KT', 'LG U+', '알뜰폰 SKT', '알뜰폰 KT', '알뜰폰 LG U+']));
+  });
+
+  it('keeps send disabled for a 10-digit phone number', async () => {
+    const user = userEvent.setup();
+    renderComponent(identity, [], undefined, { sealSecret: seal() });
+    await fillAll(user);
+    await user.clear(screen.getByLabelText('휴대폰 번호'));
+    await user.type(screen.getByLabelText('휴대폰 번호'), '0101234567');
+    expect(screen.getByRole('button', { name: '보내기' }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('only draws the requested fields', () => {
@@ -154,6 +163,13 @@ describe('CaptchaRequest', () => {
     expect(sealSecret).toHaveBeenCalledWith({ values: { captcha: 'ab12' } });
     expect(onAction.mock.calls[0]![0].event.context).toEqual({ sealed: 'sealed:{"values":{"captcha":"ab12"}}' });
     expect(screen.getByText('보냈어요')).toBeTruthy();
+  });
+
+  it('draws no image and disables the input for a non-PNG-data-URL image', () => {
+    // the schema rejects this, so bypass validation to exercise the renderer's own guard
+    renderSurface(makeRawStore([{ id: 'root', ...captcha, image: 'https://example.com/c.png' }]), { sealSecret: seal() });
+    expect(screen.queryByRole('img')).toBeNull();
+    expect((screen.getByLabelText('보안문자 입력') as HTMLInputElement).disabled).toBe(true);
   });
 
   it('cancel raises secure.cancel', async () => {
