@@ -37,7 +37,7 @@ const CARRIER_CODES: Record<string, string> = {
 function formatValue(format: Format, value: string): string | null {
   if (format === 'carrier_code_gov24') return CARRIER_CODES[value.trim()] ?? null;
   const digits = value.replace(/\D/g, '');
-  if (digits.length < 9) return null; // 3-digit prefix + at least 6 more
+  if (!/^01[016789]\d{8}$/.test(digits)) return null; // prefix is always a select option, rest is always 8 digits
   return format === 'phone_prefix' ? digits.slice(0, 3) : digits.slice(3);
 }
 
@@ -70,7 +70,7 @@ const requestIdentity = defineTool({
   schema: z.object({
     site: z.literal('gov24'),
     document: z.string().trim().min(1).max(100),
-    methods: z.array(z.object({ id: z.string().trim().min(1).max(100), label: z.string().trim().min(1).max(100) })).min(1).max(12),
+    methods: z.array(z.object({ id: z.string().trim().min(1).max(100), label: z.string().trim().min(1).max(100) })).min(1).max(20),
     fields: z
       .array(z.enum(IDENTITY_FIELDS))
       .min(1)
@@ -83,7 +83,8 @@ const requestIdentity = defineTool({
     const vault = ctx.vault!;
     const last = ctx.stateDir ? await lastMethod(ctx.stateDir) : null;
     const recommended = last !== null && a.methods.some((m) => m.id === last) ? last : undefined;
-    const methods = recommended ? [...a.methods.filter((m) => m.id === recommended), ...a.methods.filter((m) => m.id !== recommended)] : a.methods;
+    const ordered = recommended ? [...a.methods.filter((m) => m.id === recommended), ...a.methods.filter((m) => m.id !== recommended)] : a.methods;
+    const methods = ordered.slice(0, 12); // the card takes at most 12; the remembered one is already first
     const { surfaceId, result } = ctx.render.secureSurface({
       component: 'IdentityRequest',
       title: rt(ctx.lang, 'govIdentityTitle'),
@@ -97,10 +98,11 @@ const requestIdentity = defineTool({
     const w = await vault.wait(surfaceId, ctx.runId, ctx.govWaitMs ?? GOV_INPUT_WAIT_MS, ctx.signal);
     if (w.kind !== 'submitted') return notSubmitted(ctx, w);
     const { ref, method, fields } = w.entry;
-    if (ctx.stateDir && method && a.methods.some((m) => m.id === method)) {
-      await rememberMethod(ctx.stateDir, method).catch(() => undefined); // a preference, not worth failing the request
+    const offered = method !== null && methods.some((m) => m.id === method) ? method : null;
+    if (ctx.stateDir && offered) {
+      await rememberMethod(ctx.stateDir, offered).catch(() => undefined); // a preference, not worth failing the request
     }
-    return ok(json({ secret_ref: ref, method, fields }));
+    return ok(json({ secret_ref: ref, method: offered, fields }));
   },
 });
 
@@ -156,14 +158,14 @@ const browserFillSecret = defineTool({
     }
     const raw = ctx.vault!.value(a.secret_ref, a.field);
     if (raw === null) return fail(rt(ctx.lang, 'govSecretGone'));
-    const value = a.format ? formatValue(a.format, raw) : raw;
-    if (value === null) return fail(rt(ctx.lang, 'govFormatBadValue', { format: a.format!, field: a.field }));
+    const value = a.format ? formatValue(a.format, raw) : a.field === 'birthdate' ? (/^\d{8}$/.test(raw) ? raw : null) : raw;
+    if (value === null) return fail(rt(ctx.lang, 'govFormatBadValue', { format: a.format ?? 'YYYYMMDD', field: a.field }));
     try {
       await ctx.driver!.fill(a.target, a.selector, value);
     } catch (e) {
       // Report the step only: never the error text, never the value.
       const step = e instanceof BrowserDriverError ? e.step : 'failed';
-      return fail(rt(ctx.lang, 'govFillFailed', { step, hint: rt(ctx.lang, step === 'not_found' ? 'govHintNotFound' : 'govHintOther') }));
+      return fail(rt(ctx.lang, 'govFillFailed', { step, hint: rt(ctx.lang, step === 'not_found' ? 'govHintNotFound' : step === 'aside_no_stdin' ? 'govHintAsideNoStdin' : 'govHintOther') }));
     }
     return ok(json({ filled: true }));
   },

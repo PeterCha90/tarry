@@ -43,8 +43,8 @@ function playbookKo(browser: BrowserKind): string {
     '',
     '## 순서',
     `1. 진입은 ${GOV24_ENTRY} (www.gov.kr이 아니에요). 원하는 서류(예: 주민등록표 등본)의 안내 화면에서 "발급하기"로 간다. 로그인 화면이 나오면 "개인" 탭에서 "간편인증"을 누른다. 모달 안에 같은 출처 iframe(iframe[src="/simpleCert.html"])이 열리니, 그 안의 요소는 target에 "frame": "iframe[src=\\"/simpleCert.html\\"]"를 넣어 다룬다.`,
-    `2. 간편인증 제공자는 id 없이 이름 글자로만 구분된다. 화면 순서: ${GOV24_PROVIDERS.join(', ')}. 스냅샷에서 실제 목록을 읽어 request_identity의 methods에 { id, label }로 넣는다(label은 화면에 보이는 이름). 지난번에 쓴 방법은 런타임이 맨 앞에 두고 추천으로 표시한다.`,
-    '3. request_identity({ site: "gov24", document, methods, fields })로 사용자에게 인증 방법과 신원 정보를 묻는다. 보통 fields는 ["name","birthdate","phone"]이고, 통신사 칸이 화면에 보일 때만 "carrier"를 더한다. 결과의 secret_ref, method, fields만 쓸 수 있다. 값은 절대 받을 수 없다.',
+    `2. 간편인증 제공자는 id 없이 이름 글자로만 구분된다. 화면 순서: ${GOV24_PROVIDERS.join(', ')}. 스냅샷에서 실제 목록을 읽어 request_identity의 methods에 { id, label }로 넣는다(label은 화면에 보이는 이름). 화면의 전체 목록을 그대로 넘겨도 된다(최대 20개). 런타임이 지난번에 쓴 방법을 맨 앞으로 옮기고 추천으로 표시하며, 카드에는 12개까지만 보인다.`,
+    '3. request_identity({ site: "gov24", document, methods, fields })로 사용자에게 인증 방법과 신원 정보를 묻는다. 보통 fields는 ["name","birthdate","phone"]이다. 사용자는 클릭하기 전에 카드 안에서 제공자를 고르므로, methods에 통신사PASS가 있으면 항상 "carrier"도 fields에 넣는다. 결과의 secret_ref, method, fields만 쓸 수 있다. 값은 절대 받을 수 없다.',
     '4. 사용자가 고른 method의 이름 글자로 제공자를 클릭한다.',
     '5. 신원 정보는 직접 입력하지 말고 browser_fill_secret({ secret_ref, field, target, selector, format? })로만 채운다. 칸:',
     '   - 이름: #oacx_name (field "name")',
@@ -68,6 +68,9 @@ function playbookKo(browser: BrowserKind): string {
     '- 사이트가 입력을 거절하면 오류 문구를 읽고 새 request_identity로 다시 묻는다. 최대 2번, 그다음은 사용자에게 넘긴다.',
     '- browser_fill_secret이 칸을 못 찾으면 새 스냅샷으로 한 번만 다시 시도하고, 안 되면 사용자에게 넘긴다.',
     '- 사용자가 브라우저를 직접 조작하면 멈추고 어디서 멈췄는지 알린다.',
+    '- request_identity나 request_captcha를 새로 부르면 이전 secret_ref는 지워진다. 다른 것을 묻기 전에 한 ref로 모든 칸을 먼저 채운다.',
+    '- 결과가 { decision: "timeout" } 또는 { decision: "cancelled" }이면 사용자에게 알리고 멈춘다(작업 공간을 닫는다).',
+    '- 사이트가 모르는 보안 프로그램 설치를 요구하면 설치하지 말고 사용자에게 넘긴다.',
     '- secret_ref는 값이 아니다. 값, 이름, 생년월일, 전화번호를 답, 명령어, 파일, 메모에 쓰지 않는다.',
   ].join('\n');
 }
@@ -79,8 +82,8 @@ function playbookEn(browser: BrowserKind): string {
     '',
     '## Steps',
     `1. Enter at ${GOV24_ENTRY} (not www.gov.kr). Open the guide page for the document (e.g. resident registration copy) and go to "발급하기" (Issue). On the login screen choose the "개인" (Individual) tab, then "간편인증" (Simple authentication). A same-origin iframe (iframe[src="/simpleCert.html"]) opens in a modal; for elements inside it, put "frame": "iframe[src=\\"/simpleCert.html\\"]" in the target.`,
-    `2. Providers have no id; they are told apart only by their visible name. Screen order: ${GOV24_PROVIDERS.join(', ')}. Read the real list from the snapshot and pass it as { id, label } methods to request_identity (label = the visible name). The runtime puts the last-used one first and marks it recommended.`,
-    '3. Ask the user for the method and identity details with request_identity({ site: "gov24", document, methods, fields }). Usually fields is ["name","birthdate","phone"]; add "carrier" only when the carrier select is visible. You only get secret_ref, method and fields back, never the values.',
+    `2. Providers have no id; they are told apart only by their visible name. Screen order: ${GOV24_PROVIDERS.join(', ')}. Read the real list from the snapshot and pass it as { id, label } methods to request_identity (label = the visible name). Passing the page's full list is fine (up to 20); the runtime moves the last-used one first, marks it recommended and shows at most 12 on the card.`,
+    '3. Ask the user for the method and identity details with request_identity({ site: "gov24", document, methods, fields }). Usually fields is ["name","birthdate","phone"]. The user picks the provider inside the card, before you click anything, so always add "carrier" to fields when 통신사PASS is among the methods. You only get secret_ref, method and fields back, never the values.',
     '4. Click the provider the user chose, by its name text.',
     '5. Never type identity details yourself; fill them only with browser_fill_secret({ secret_ref, field, target, selector, format? }). Fields:',
     '   - name: #oacx_name (field "name")',
@@ -104,6 +107,9 @@ function playbookEn(browser: BrowserKind): string {
     '- If the site rejects the details, read its message and ask again with a new request_identity. At most 2 times, then hand over.',
     '- If browser_fill_secret cannot find a field, retry once with a fresh snapshot; if it still fails, hand over.',
     '- If the user takes over the browser, stop and say where you stopped.',
+    '- A new request_identity or request_captcha call replaces the previous secret_ref. Fill every field from one ref before asking for another.',
+    '- If the result is { decision: "timeout" } or { decision: "cancelled" }, tell the user and stop (close the task space).',
+    '- If the site asks to install unknown security software, do not install it; hand over to the user.',
     '- A secret_ref is not a value. Never write the values, name, birth date or phone number in an answer, command, file or note.',
   ].join('\n');
 }

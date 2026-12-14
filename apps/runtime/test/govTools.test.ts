@@ -155,6 +155,20 @@ describe('request_identity', () => {
     await p;
   });
 
+  it('trims 13 offered methods to 12 with the remembered one first; unoffered method comes back null', async () => {
+    const { ctx, render, vault, stateDir } = setup();
+    const methods = Array.from({ length: 13 }, (_, i) => ({ id: `m${i}`, label: `방법${i}` }));
+    await rememberMethod(stateDir, 'm12');
+    const p = callTool(ctx, 'request_identity', { ...ID_ARGS, methods });
+    await tick();
+    const { surfaceId, comp } = surfaceOf(render);
+    expect(comp.methods).toHaveLength(12);
+    expect(comp.methods[0].id).toBe('m12');
+    vault.submit(surfaceId, { method: 'm11', values: { name: '김태리' } }); // trimmed away: not offered
+    expect(parse(await p).method).toBeNull();
+    expect(await lastMethod(stateDir)).toBe('m12');
+  });
+
   it('ignores a remembered method the page does not offer', async () => {
     const { ctx, render, vault, stateDir } = setup();
     await rememberMethod(stateDir, 'gone');
@@ -299,6 +313,47 @@ describe('browser_fill_secret', () => {
       expect(r.isError, `${field}/${format}`).toBe(true);
     }
     expect(s.fills).toHaveLength(0);
+  });
+
+  it('phones must be 01[016789] + 8 digits; birthdate without format must be 8 digits', async () => {
+    for (const phone of ['0101234567', '821012345678', '010123456789', '01212345678']) {
+      const s = setup();
+      const p = callTool(s.ctx, 'request_identity', { ...ID_ARGS, fields: ['phone'] });
+      await tick();
+      s.vault.submit(surfaceOf(s.render).surfaceId, { method: 'kakao', values: { phone } });
+      const ref = parse(await p).secret_ref;
+      expect((await fill(s, ref, 'phone', '#a', 'phone_prefix')).isError, phone).toBe(true);
+      expect((await fill(s, ref, 'phone', '#b', 'phone_rest')).isError, phone).toBe(true);
+      expect(s.fills).toHaveLength(0);
+    }
+    const s = setup();
+    const p = callTool(s.ctx, 'request_identity', { ...ID_ARGS, fields: ['birthdate'] });
+    await tick();
+    s.vault.submit(surfaceOf(s.render).surfaceId, { method: 'kakao', values: { birthdate: '1990-01-01' } });
+    const ref = parse(await p).secret_ref;
+    expect((await fill(s, ref, 'birthdate', '#bd')).isError).toBe(true);
+    expect(s.fills).toHaveLength(0);
+    const g = setup();
+    const q = callTool(g.ctx, 'request_identity', { ...ID_ARGS, fields: ['birthdate'] });
+    await tick();
+    g.vault.submit(surfaceOf(g.render).surfaceId, { method: 'kakao', values: { birthdate: '19900101' } });
+    await fill(g, parse(await q).secret_ref, 'birthdate', '#bd');
+    expect(g.fills[0]!.value).toBe('19900101');
+  });
+
+  it('aside_no_stdin gets its own hint', async () => {
+    const { driver } = fakeDriver({
+      async fill() {
+        throw new BrowserDriverError('aside_no_stdin', 'x');
+      },
+    });
+    const s = setup({ driver });
+    const p = callTool(s.ctx, 'request_identity', ID_ARGS);
+    await tick();
+    s.vault.submit(surfaceOf(s.render).surfaceId, { method: 'kakao', values: { name: '김태리' } });
+    const r = await fill(s, parse(await p).secret_ref, 'name', '#n');
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('ego lite');
   });
 
   it('a stored value that does not fit the format is an error with no driver call', async () => {
