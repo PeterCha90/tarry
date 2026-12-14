@@ -130,3 +130,22 @@ export async function decryptBytes(key: Uint8Array, data: Uint8Array, opts: Cryp
   }
   return out;
 }
+
+/** Encrypts a small JSON value with the account file key; returns base64url. Only the key holder can open it. */
+export async function sealJson(key: Uint8Array, value: unknown, opts: EncryptOptions = {}): Promise<string> {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError('value is not JSON-serializable');
+  return base64UrlEncode(await encryptBytes(key, new TextEncoder().encode(json), opts));
+}
+
+/** Reverse of sealJson. Any decode, decrypt or parse failure surfaces as CryptoFormatError. */
+export async function openSealedJson(key: Uint8Array, sealed: string, opts: CryptoOptions = {}): Promise<unknown> {
+  const data = base64UrlDecode(sealed);
+  if (!data) throw new CryptoFormatError('sealed value is not valid base64url');
+  const plain = await decryptBytes(key, data, opts);
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain));
+  } catch {
+    throw new CryptoFormatError('sealed value does not contain valid JSON');
+  }
+}
