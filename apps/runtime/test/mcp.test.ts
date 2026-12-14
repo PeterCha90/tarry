@@ -49,6 +49,7 @@ describe('McpGateway (Streamable HTTP, loopback, per-run bearer)', () => {
         'remove_skill',
         'render_ui',
         'save_bookmark',
+        'save_note',
         'search_archive',
         'search_wiki',
       ].sort(),

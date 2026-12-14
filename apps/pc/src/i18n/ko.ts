@@ -952,6 +952,7 @@ export const ko = {
     renderUi: '화면 만들기',
     saveBookmark: '북마크 저장',
     searchArchive: '보관소 검색',
+    saveNote: '메모장에 저장',
     searchWiki: '기억 검색',
   },
   toolSteps: {
