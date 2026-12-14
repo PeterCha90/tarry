@@ -1,5 +1,8 @@
-// Tools over the user's 보관소 (메모장, 저장소, 예전에 남긴 메모) and the wiki built from it. Read only; everything is filtered by user_id.
+// Tools over the user's 보관소 (메모장, 저장소, 예전에 남긴 메모) and the wiki built from it. Everything is filtered by user_id.
+// The only write is save_note: a new 메모장 note. It never changes or deletes what the user wrote.
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { rt } from '../i18n.js';
 import { attachmentKind } from '../attachments.js';
 import { attachmentNames, findLocalCopy, isTextLike, readTextHead } from '../wiki/sources.js';
 import { defineTool, fail, ok, type ToolContext } from './types.js';
@@ -7,6 +10,8 @@ import { defineTool, fail, ok, type ToolContext } from './types.js';
 /** Most of one item returned to the model (a journal entry can be 200k characters). */
 export const ARCHIVE_TEXT_CHARS = 20_000;
 const SNIPPET_CHARS = 200;
+/** The notepad_notes row cap (the table's check constraint). */
+export const NOTE_MAX_CHARS = 200_000;
 const MAX_TOKENS = 5;
 
 const kindArg = z.enum(['memo', 'journal', 'file']);
@@ -201,4 +206,23 @@ const readWikiPage = defineTool({
   },
 });
 
-export const archiveTools = [searchArchive, readArchiveItem, searchWiki, readWikiPage];
+
+const saveNote = defineTool({
+  name: 'save_note',
+  description:
+    '보관소 메모장에 새 노트를 만든다 (마크다운 문서, 메모장에서 .md 파일로 내보낼 수 있다). 대화 내용 정리, 회의록, 요약을 메모장에 남겨 달라고 할 때 쓴다. 첫 줄은 "# 제목"으로 쓴다 (목록에 제목으로 보인다). 기존 노트는 고치거나 지우지 않고 늘 새 노트를 만든다.',
+  schema: z.object({
+    content: z.string().trim().min(1).max(NOTE_MAX_CHARS).describe('노트 전체 내용 (마크다운, 첫 줄은 # 제목)'),
+  }),
+  async handler(ctx, a) {
+    const { data, error } = await ctx.sb
+      .from('notepad_notes')
+      .insert({ id: randomUUID(), user_id: ctx.userId, content: a.content })
+      .select('id,created_at')
+      .single();
+    if (error) return fail(rt(ctx.lang, 'noteSaveFailed', { error: error.message }));
+    return ok(json({ id: data.id, kind: 'journal', title: firstLine(a.content).replace(/^#+\s*/, ''), chars: a.content.length, created_at: data.created_at }));
+  },
+});
+
+export const archiveTools = [searchArchive, readArchiveItem, saveNote, searchWiki, readWikiPage];

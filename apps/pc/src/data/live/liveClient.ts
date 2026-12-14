@@ -142,6 +142,7 @@ const TOOL_LABEL_KEY = {
   memory_list: 'tool.memoryList',
   search_archive: 'tool.searchArchive',
   read_archive_item: 'tool.readArchiveItem',
+  save_note: 'tool.saveNote',
   search_wiki: 'tool.searchWiki',
   read_wiki_page: 'tool.readWikiPage',
 } as const;

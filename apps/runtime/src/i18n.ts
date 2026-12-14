@@ -94,6 +94,7 @@ const M = {
   dateNotUnderstood: { ko: '{field}: 날짜 형식을 이해하지 못했어요 ({value})', en: "{field}: couldn't understand the date ({value})" },
   endBeforeStart: { ko: 'end_at이 start_at보다 빨라요', en: 'end_at is earlier than start_at' },
   todoSaveFailed: { ko: '할 일 저장 실패: {error}', en: "Couldn't save the to-do: {error}" },
+  noteSaveFailed: { ko: '메모장 노트 저장 실패: {error}', en: "Couldn't save the note: {error}" },
   todoReadFailed: { ko: '할 일 조회 실패: {error}', en: "Couldn't read to-dos: {error}" },
   idOrTitleNeeded: { ko: 'id 또는 title 중 하나가 필요해요', en: 'Either id or title is required' },
   noOpenTodoMatches: { ko: '"{title}"에 맞는 미완료 할 일이 없어요', en: 'No open to-do matches "{title}"' },

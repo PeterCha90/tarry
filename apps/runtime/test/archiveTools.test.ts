@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { nullLogger } from '../src/log.js';
 import { callTool } from '../src/tools/handlers.js';
-import { ARCHIVE_TEXT_CHARS } from '../src/tools/archive.js';
+import { ARCHIVE_TEXT_CHARS, NOTE_MAX_CHARS } from '../src/tools/archive.js';
 import { WikiService } from '../src/wiki/service.js';
 import { WikiStore } from '../src/wiki/store.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
@@ -140,5 +140,39 @@ describe('archive wording', () => {
     expect(prompt).toContain('메모장');
     expect(prompt).toContain('예전에 남긴 메모');
     expect(prompt).not.toContain('기록(일지)');
+  });
+});
+
+describe('save_note', () => {
+  it('makes a new 메모장 note for this user and says what it made', async () => {
+    const { ctx, db } = setup();
+    const before = db.tables.notepad_notes!.length;
+    const r = await callTool(ctx, 'save_note', { content: '# 장보기 정리\n\n- 우유\n- 계란' });
+    expect(r.isError).toBeUndefined();
+    const out = parse(r);
+    expect(out).toMatchObject({ kind: 'journal', title: '장보기 정리', chars: 19 });
+    expect(db.tables.notepad_notes).toHaveLength(before + 1);
+    const row = db.tables.notepad_notes!.find((n: any) => n.id === out.id);
+    expect(row).toMatchObject({ user_id: USER, content: '# 장보기 정리\n\n- 우유\n- 계란' });
+    // the existing notes are untouched
+    expect(db.tables.notepad_notes!.find((n: any) => n.id === 'j1')?.content).toMatch(/^이마트 영수증 정리/);
+    // and the new note is found like any other
+    expect(parse(await callTool(ctx, 'search_archive', { query: '장보기 정리', kind: 'journal' })).items.map((i: any) => i.id)).toEqual([out.id]);
+  });
+
+  it('refuses an empty note and one over the notepad cap', async () => {
+    const { ctx, db } = setup();
+    const before = db.tables.notepad_notes!.length;
+    expect((await callTool(ctx, 'save_note', { content: '   ' })).isError).toBe(true);
+    expect((await callTool(ctx, 'save_note', { content: 'a'.repeat(NOTE_MAX_CHARS + 1) })).isError).toBe(true);
+    expect(db.tables.notepad_notes).toHaveLength(before);
+  });
+
+  it('says so when the database refuses', async () => {
+    const { ctx, db } = setup();
+    db.injectError = (table) => (table === 'notepad_notes' ? { message: 'down' } : null);
+    const r = await callTool(ctx, 'save_note', { content: '# 제목' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('down');
   });
 });

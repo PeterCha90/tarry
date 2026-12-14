@@ -206,6 +206,7 @@ const en: typeof ko = {
     memory_add: 'Remembering',
     search_archive: 'Searching the Archive',
     read_archive_item: 'Reading from the Archive',
+    save_note: 'Saving to the notepad',
     search_wiki: 'Searching memory',
     read_wiki_page: 'Reading a memory page',
   },

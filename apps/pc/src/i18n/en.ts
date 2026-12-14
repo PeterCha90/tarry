@@ -953,6 +953,7 @@ export const en: Messages = {
     renderUi: 'Building a view',
     saveBookmark: 'Saving a bookmark',
     searchArchive: 'Searching the archive',
+    saveNote: 'Saving to the notepad',
     searchWiki: 'Searching the wiki',
   },
   toolSteps: {

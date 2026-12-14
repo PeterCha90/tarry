@@ -204,6 +204,7 @@ const ko = {
     memory_add: '기억하기',
     search_archive: '보관소 검색',
     read_archive_item: '보관소 읽기',
+    save_note: '메모장에 저장',
     search_wiki: '기억 검색',
     read_wiki_page: '기억 읽기',
   },
