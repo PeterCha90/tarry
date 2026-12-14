@@ -5,7 +5,8 @@ use crate::ai_memory::{MemoryManager, MemorySnapshot};
 use crate::device_key;
 use crate::engines::{self, EngineInfo};
 use crate::error::{Result, TarryError};
-use crate::keychain::{self, SecretStore, SLOT_AI_MEMORY_TOKEN};
+use crate::keychain::{self, SecretStore, SLOT_AI_MEMORY_TOKEN, SLOT_RUNTIME_VAULT_KEY};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use crate::recovery::{RecoveryKeyView, RecoveryState};
 use crate::sidecar::{RuntimeManager, RuntimeSnapshot};
 use serde_json::{json, Map, Value};
@@ -121,6 +122,7 @@ pub async fn engines_detect() -> Result<Vec<EngineInfo>> {
 /// overwrites whatever the frontend put there:
 ///   - `engines.anthropicApiKey` / `engines.openaiApiKey` from the keychain (`engine-key:*`),
 ///   - `memory.baseUrl` / `memory.token` when the ai-memory sidecar is ready (otherwise removed).
+///   - `vault.key`, the Gmail token vault key (generated once, kept in the keychain).
 /// `devicePublicKey` is added for diagnostics (the runtime ignores unknown keys).
 pub fn build_runtime_config(
     base: Value,
@@ -161,7 +163,23 @@ pub fn build_runtime_config(
         mem.insert("token".into(), json!(token));
     }
     obj.insert("memory".into(), Value::Object(mem));
+
+    // Whatever the frontend sent under `vault` is dropped; the key only ever comes from the keychain.
+    obj.insert("vault".into(), json!({ "key": ensure_vault_key(store)? }));
     Ok(Value::Object(obj))
+}
+
+/// The base64 32-byte vault key, created on first use.
+fn ensure_vault_key(store: &dyn SecretStore) -> Result<String> {
+    if let Some(k) = store.get(SLOT_RUNTIME_VAULT_KEY)? {
+        if B64.decode(k.trim()).map(|b| b.len() == 32).unwrap_or(false) {
+            return Ok(k.trim().to_string());
+        }
+        return Err(TarryError::Crypto("stored runtime vault key is corrupt".into()));
+    }
+    let k = B64.encode(device_key::random_bytes::<32>()?);
+    store.set(SLOT_RUNTIME_VAULT_KEY, &k)?;
+    Ok(k)
 }
 
 #[tauri::command]
@@ -577,6 +595,25 @@ mod tests {
         assert!(cfg["memory"].get("token").is_none());
         assert!(cfg["memory"].get("baseUrl").is_none());
         assert_eq!(cfg["memory"]["enabled"], true);
+    }
+
+    #[test]
+    fn vault_key_is_generated_once_and_reused() {
+        let s = MemoryStore::default();
+        let a = build_runtime_config(Value::Null, &s, &snap(None)).unwrap();
+        let b = build_runtime_config(Value::Null, &s, &snap(None)).unwrap();
+        let key = a["vault"]["key"].as_str().unwrap();
+        assert_eq!(B64.decode(key).unwrap().len(), 32);
+        assert_eq!(a["vault"]["key"], b["vault"]["key"]);
+        assert_eq!(s.get(SLOT_RUNTIME_VAULT_KEY).unwrap().as_deref(), Some(key));
+    }
+
+    #[test]
+    fn frontend_cannot_override_the_vault_key() {
+        let s = MemoryStore::default();
+        let cfg = build_runtime_config(json!({"vault":{"key":"evil","x":1}}), &s, &snap(None)).unwrap();
+        assert_ne!(cfg["vault"]["key"], "evil");
+        assert!(cfg["vault"].get("x").is_none());
     }
 
     #[test]

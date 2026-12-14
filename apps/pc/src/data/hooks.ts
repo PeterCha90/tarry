@@ -5,6 +5,7 @@ import { useTarryClient } from './provider';
 import type {
   CatalogPort,
   ChatState,
+  GmailStatus,
   Store,
   SendInput,
   TarryClient,
@@ -402,6 +403,79 @@ export function useCatalog() {
     setEnabled: (...a: Parameters<CatalogPort['setEnabled']>) => then(() => c.catalog.setEnabled(...a)),
     importFound: (...a: Parameters<CatalogPort['importFound']>) => then(() => c.catalog.importFound(...a)),
   };
+}
+
+/** How long the screen keeps asking after "connect" (the person is choosing an account in the browser). */
+export const GMAIL_POLL_MS = 2_000;
+export const GMAIL_WAIT_LIMIT_MS = 5 * 60_000;
+
+/**
+ * Gmail connection of the Core PC. `status` is `undefined` while loading and `null` when the runtime is not
+ * reachable. After `connect()` it asks every 2 s for up to 5 minutes, and stops early on the runtime's own event.
+ */
+export function useGmail() {
+  const c = useTarryClient();
+  const [status, setStatus] = useState<GmailStatus | null | undefined>(undefined);
+  const [waiting, setWaiting] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const alive = useRef(true);
+  const stopPolling = useCallback(() => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+    if (alive.current) setWaiting(false);
+  }, []);
+  const refresh = useCallback(async () => {
+    const s = await c.gmail.status();
+    if (alive.current) setStatus(s);
+    return s;
+  }, [c]);
+  useEffect(() => {
+    alive.current = true;
+    void refresh();
+    const off = c.gmail.subscribe((s) => {
+      if (!alive.current) return;
+      setStatus(s);
+      if (s.connected && !s.needsReconnect) stopPolling();
+    });
+    return () => {
+      alive.current = false;
+      off();
+      if (timer.current) clearInterval(timer.current);
+      timer.current = null;
+    };
+  }, [c, refresh, stopPolling]);
+  const connect = useCallback(async () => {
+    if (timer.current) return;
+    setTimedOut(false);
+    setWaiting(true);
+    try {
+      await c.gmail.connect();
+    } catch (e) {
+      stopPolling();
+      throw e;
+    }
+    if (!alive.current) return;
+    const until = Date.now() + GMAIL_WAIT_LIMIT_MS;
+    timer.current = setInterval(() => {
+      void (async () => {
+        const s = await c.gmail.status().catch(() => null);
+        if (!alive.current || !timer.current) return;
+        if (s) setStatus(s);
+        if (s?.connected && !s.needsReconnect) stopPolling();
+        else if (Date.now() >= until) {
+          stopPolling();
+          setTimedOut(true);
+        }
+      })();
+    }, GMAIL_POLL_MS);
+  }, [c, stopPolling]);
+  const cancel = useCallback(() => { stopPolling(); }, [stopPolling]);
+  const disconnect = useCallback(async () => {
+    await c.gmail.disconnect();
+    await refresh();
+  }, [c, refresh]);
+  return { status, waiting, timedOut, connect, cancel, disconnect, refresh };
 }
 
 export function useMockControls(): TarryClient['mockControls'] {

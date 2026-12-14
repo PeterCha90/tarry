@@ -69,6 +69,10 @@ export const ConfigSchema = z.object({
     .default(() => ({ enabled: true, workspace: 'tarry' })),
   /** Folders engines may use as cwd. Empty = only the private assistant sandbox directory. */
   workspaces: z.array(z.string()).default([]),
+  /** Key that seals the Gmail refresh token on disk (base64, 32 bytes). Kept in the OS keychain by the PC app. */
+  vault: z.object({ key: z.string().min(1) }).optional(),
+  /** Google "Desktop app" OAuth client for the Gmail connection (the secret of an installed app is not confidential). */
+  google: z.object({ desktopClientId: z.string().min(1).optional(), desktopClientSecret: z.string().min(1).optional() }).optional(),
   /** Where session ids / revoked markers live. Default `~/.tarry/runtime`. */
   stateDir: z.string().optional(),
   /** Plain copies of chat attachments written by the PC app. Default `~/.tarry/attachments`. */

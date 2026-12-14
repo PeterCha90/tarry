@@ -5,6 +5,7 @@ import type { ConfirmBroker, RenderSession } from './render.js';
 import type { Language } from '@tarry/shared';
 import type { Catalog } from '../catalog/registry.js';
 import type { WikiService } from '../wiki/service.js';
+import type { GmailService } from '../gmail/service.js';
 
 export interface ToolResult {
   text: string;
@@ -32,6 +33,8 @@ export interface ToolContext {
   lang?: Language;
   /** The wiki on this PC (search_wiki, read_wiki_page). Missing or off: those tools say so. */
   wiki?: WikiService;
+  /** The user's Gmail connection on this PC (gmail_* tools). Missing: they say Gmail is not connected. */
+  gmail?: GmailService;
   /** Where the PC keeps files that came with messages (a stored file's text is read from here). */
   attachmentsDir?: string;
   /** Where the PC app saves stored files (default `~/Downloads/Tarry`). */

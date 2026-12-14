@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Catalog } from './catalog/registry.js';
+import { GmailService } from './gmail/service.js';
 import { catalogControl, isCatalogCommand } from './catalog/control.js';
 import { startCatalogPublisher } from './catalog/publish.js';
 import { DEFAULT_LANGUAGE, publicKeyFromSecret, type Language } from '@tarry/shared';
@@ -68,6 +69,7 @@ export class Runtime {
   private guard: DeviceGuard | null = null;
   private processor!: JobProcessor;
   private catalog!: Catalog;
+  private gmail: GmailService | null = null;
   private stopCatalogPublisher?: () => void;
   private stopped = false;
   private heartbeatTimer: NodeJS.Timeout | null = null;
@@ -200,6 +202,18 @@ export class Runtime {
     await sessions.load();
 
     this.catalog ??= new Catalog({ agentDir: c.agentDir ?? join(homedir(), '.tarry', 'agent'), homeDir: homedir(), stateDir, log });
+    this.gmail = new GmailService({
+      stateDir,
+      userId: this.userId,
+      settings: () => ({
+        ...(this.config.vault?.key ? { vaultKey: this.config.vault.key } : {}),
+        ...(this.config.google?.desktopClientId ? { clientId: this.config.google.desktopClientId } : {}),
+        ...(this.config.google?.desktopClientSecret ? { clientSecret: this.config.google.desktopClientSecret } : {}),
+      }),
+      log,
+      onStatus: (s) => this.http?.emitLocal('gmail_status', s),
+      language: () => this.language(),
+    });
     this.processor = new JobProcessor({
       sb: this.sb,
       userId: this.userId,
@@ -211,6 +225,7 @@ export class Runtime {
       mcp: this.mcp,
       memory: this.memory,
       wiki,
+      gmail: this.gmail,
       sessions,
       confirm,
       catalog: this.catalog,
@@ -371,11 +386,22 @@ export class Runtime {
         this.syncEngineState();
         return { reloaded: true, engines: this.engines.available(), memory: this.memory.current };
       }
+      case 'gmail_status':
+        return { ...(await this.gmailOrThrow().status()) };
+      case 'gmail_connect':
+        return this.gmailOrThrow().connect();
+      case 'gmail_disconnect':
+        return { ...(await this.gmailOrThrow().disconnect()) };
       case 'shutdown': {
         setTimeout(() => void this.stop().finally(() => this.o.onExit(EXIT.OK)), 10);
         return { stopping: true };
       }
     }
+  }
+
+  private gmailOrThrow(): GmailService {
+    if (!this.gmail) throw new Error('not ready');
+    return this.gmail;
   }
 
   private async language(): Promise<Language> {
@@ -389,6 +415,7 @@ export class Runtime {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.guard?.stop();
     this.stopCatalogPublisher?.();
+    this.gmail?.close();
     try {
       if (this.guard && !this.guard.isRevoked && this.state) this.state.update({ coreOnline: false });
       await Promise.race([this.hub?.flush(), new Promise((r) => setTimeout(r, 1000))]);

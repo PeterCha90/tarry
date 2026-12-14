@@ -48,6 +48,7 @@ import type {
   NotepadNoteState,
   TarryClient,
   TodosState,
+  GmailStatus,
 } from '../ports';
 import { createStore } from '../store';
 import {
@@ -65,6 +66,8 @@ import {
   seedTodos,
   uid,
 } from './seed';
+
+const MOCK_GMAIL = 'tarry.demo@gmail.com';
 
 const SAMPLE_AGENT_CATALOG: AgentCatalog = {
   v: 1,
@@ -97,6 +100,8 @@ export interface MockOptions {
   latencyMs?: number;
   now?: () => Date;
   googleConnected?: boolean;
+  /** Gmail in the settings: connected with a demo address by default. */
+  gmail?: 'connected' | 'disconnected' | 'unconfigured' | 'reconnect' | 'unavailable';
   /** false: the Google connection lacks the calendar-list permission (default true). */
   canListCalendars?: boolean;
   /** Code accepted for email OTP / re-auth (default 123456). */
@@ -443,6 +448,16 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       mcp: [{ name: 'github', type: 'http', from: 'claude-code' }],
     },
   };
+  // Gmail: a fake connection that connect/disconnect toggle
+  const gmailMode = opts.gmail ?? 'connected';
+  let gmailState: GmailStatus | null =
+    gmailMode === 'unavailable' ? null
+    : gmailMode === 'unconfigured' ? { configured: false, connected: false }
+    : gmailMode === 'disconnected' ? { configured: true, connected: false }
+    : gmailMode === 'reconnect' ? { configured: true, connected: true, email: MOCK_GMAIL, needsReconnect: true }
+    : { configured: true, connected: true, email: MOCK_GMAIL };
+  const gmailListeners = new Set<(s: GmailStatus) => void>();
+  const setGmail = (s: GmailStatus) => { gmailState = s; for (const cb of gmailListeners) cb(s); };
   const catalogWait = () => wait();
   const nameTaken = (name: string) => catalog.skills.some((s) => s.name === name) || catalog.mcp.some((m) => m.name === name);
 
@@ -1036,6 +1051,24 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async setAllowWrites(v) {
         settingsStore.update((s) => ({ ...s, allowWrites: v }));
+      },
+    },
+    gmail: {
+      async status() {
+        await wait();
+        return gmailState ? { ...gmailState } : null;
+      },
+      async connect() {
+        await wait();
+        setGmail({ configured: true, connected: true, email: MOCK_GMAIL });
+      },
+      async disconnect() {
+        await wait();
+        setGmail({ configured: true, connected: false });
+      },
+      subscribe(cb) {
+        gmailListeners.add(cb);
+        return () => { gmailListeners.delete(cb); };
       },
     },
     catalog: {
