@@ -537,6 +537,19 @@ describe('playbook keeps filled values out of the model', () => {
     expect(en).toContain('follow "ask again"');
   });
 
+  it('checks the window only by existence, reads the screen after it closed, and reopens 간편인증 on a retry (ko and en)', () => {
+    const ko = govPlaybook('gov24', 'ko', 'ego');
+    const en = govPlaybook('gov24', 'en', 'ego');
+    expect(ko).toContain('true/false');
+    expect(en).toContain('true/false');
+    expect(ko).toContain('닫힌 뒤에만 화면을 읽어');
+    expect(en).toContain('only after it has closed, read the screen');
+    expect(ko).toContain('4번(제공자 클릭)부터 새 ref로 채운다');
+    expect(en).toContain('fill again from step 4 (click the provider) with the new ref');
+    expect(ko).not.toContain('셀렉터 확인에서 입력 폼');
+    expect(en).not.toContain('selector check shows the form');
+  });
+
   it('never opens the issued document, downloads by button selector only (ko and en)', () => {
     expect(govPlaybook('gov24', 'ko', 'ego')).toContain('발급된 서류의 내용은 열거나 읽지 않는다');
     expect(govPlaybook('gov24', 'en', 'ego')).toContain('Never open or read the content of the issued document');

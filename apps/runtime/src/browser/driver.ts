@@ -109,6 +109,8 @@ export const defaultRunner: Runner = (bin, args, stdin, timeoutMs) =>
 
 // Page-side code, kept as plain source text so it can be embedded in the
 // script and evaluated in the page. It only ever sees the JSON args.
+// The gov.kr check guards against a wrong page or a model mistake. It runs in the page's own
+// world, so a hostile page could defeat it; it is not a defence against a malicious site.
 const FILL_FN = `function (a) {
   var doc = document;
   if (a.FRAME) {
