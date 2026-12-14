@@ -44,7 +44,7 @@ export function parseListPrefs(raw: string | null): ListPrefs {
   const flag = (x: unknown, fallback: boolean) => (typeof x === 'boolean' ? x : fallback);
   return {
     todoCategory: id(r.todoCategory, DEFAULT_LIST_PREFS.todoCategory),
-    todoSort: r.todoSort === 'due' || r.todoSort === 'created' ? r.todoSort : DEFAULT_LIST_PREFS.todoSort,
+    todoSort: r.todoSort === 'due' || r.todoSort === 'created' || r.todoSort === 'manual' ? r.todoSort : DEFAULT_LIST_PREFS.todoSort,
     todoHideDone: flag(r.todoHideDone, DEFAULT_LIST_PREFS.todoHideDone),
     bookmarkCategory: id(r.bookmarkCategory, DEFAULT_LIST_PREFS.bookmarkCategory),
     bookmarkUnreadOnly: flag(r.bookmarkUnreadOnly, DEFAULT_LIST_PREFS.bookmarkUnreadOnly),

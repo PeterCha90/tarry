@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, StyleSheet, TextInput, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
@@ -12,7 +13,8 @@ import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
 import { PAPER_MARGIN_X, PAPER_ROW, TodoRow } from '@/features/todo/TodoRow';
-import { ALL_TAB, visibleTodos } from '@/features/todo/todoLogic';
+import { ALL_TAB, visibleTodos, type TodoSort } from '@/features/todo/todoLogic';
+import { SortableStack } from '@/ui/sortable';
 import { useListPrefs } from '@/features/listPrefs';
 import { planMessage } from '@/lib/planMessage';
 import { haptic } from '@/native/haptics';
@@ -35,6 +37,10 @@ export default function TodoTab() {
 
   const activeTab = tab === ALL_TAB || todos.categories.some((c) => c.id === tab) ? tab : ALL_TAB;
   const list = useMemo(() => visibleTodos(todos.todos, { categoryId: activeTab, hideDone, sort }), [todos.todos, activeTab, hideDone, sort]);
+  // not-done tasks come first in every sort, and they are the ones that can be dragged
+  const open = useMemo(() => list.filter((x) => !x.done), [list]);
+  const doneList = useMemo(() => list.filter((x) => x.done), [list]);
+  const [dragging, setDragging] = useState(false);
   const categoryName = (id: string | null) => todos.categories.find((c) => c.id === id)?.name ?? null;
 
   const quickAdd = async () => {
@@ -60,6 +66,46 @@ export default function TodoTab() {
     if (!res.ok) toast.show({ message: res.error, tone: 'danger' });
   };
 
+  /** The ids as the user left them: the list shows it at once, and goes back with a toast if it could not be saved. */
+  const reorder = async (ids: string[]) => {
+    const previous: TodoSort = sort;
+    const res = todos.reorderTodos(ids);
+    // the list keeps showing what was arranged, whatever sort it had
+    if (previous !== 'manual') void setPrefs({ todoSort: 'manual' });
+    const done = await res;
+    if (done.ok) return;
+    if (previous !== 'manual') void setPrefs({ todoSort: previous });
+    toast.show({ message: done.error, tone: 'danger' });
+  };
+
+  const step = (index: number, by: -1 | 1) => {
+    const to = index + by;
+    if (to < 0 || to >= open.length) return;
+    const ids = open.map((x) => x.id);
+    [ids[index], ids[to]] = [ids[to]!, ids[index]!];
+    void reorder(ids);
+  };
+
+  const sortLabel = { due: tr('todo.sortDue'), created: tr('todo.sortCreated'), manual: tr('todo.sortManual') }[sort];
+  const nextSort: TodoSort = sort === 'due' ? 'created' : sort === 'created' ? 'manual' : 'due';
+
+  const renderRow = (item: Todo, grip?: ReactNode, index = -1) => (
+    <TodoRow
+      todo={item}
+      now={now}
+      categoryName={categoryName(item.category_id)}
+      onPickCategory={todos.categories.length > 0 ? openPicker : undefined}
+      highlighted={item.id === highlight}
+      onToggle={(x) => void todos.setDone(x.id, !x.done)}
+      onDelete={onDelete}
+      onOpen={(x) => router.push({ pathname: '/todo-edit', params: { id: x.id } })}
+      grip={grip}
+      onStep={(by) => step(index, by)}
+      first={index === 0}
+      last={index === open.length - 1}
+    />
+  );
+
   const onDelete = async (todo: Todo) => {
     await todos.deleteTodo(todo.id);
     toast.show({ message: tr('todo.deleted', { title: todo.title }), actionLabel: tr('todo.undo'), onAction: () => void todos.restoreTodo(todo) });
@@ -84,18 +130,20 @@ export default function TodoTab() {
         }
       />
       <View style={{ flexDirection: 'row', gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, alignItems: 'center' }}>
-        <Chip label={sort === 'due' ? tr('todo.sortDue') : tr('todo.sortCreated')} icon="swap-vertical" onPress={() => void setPrefs({ todoSort: sort === 'due' ? 'created' : 'due' })} testID="sort-toggle" />
+        <Chip label={sortLabel} icon="swap-vertical" onPress={() => void setPrefs({ todoSort: nextSort })} testID="sort-toggle" />
         <Chip label={tr('todo.hideDone')} icon={hideDone ? 'eye-off' : 'eye-outline'} selected={hideDone} onPress={() => void setPrefs({ todoHideDone: !hideDone })} testID="hide-done" />
       </View>
 
       <FlatList
         testID="todo-list"
-        data={list}
+        data={doneList}
+        scrollEnabled={!dragging}
         keyExtractor={(x) => x.id}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingTop: 20, paddingBottom: t.spacing.xxxl }}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
+          <>
           <View
             style={{
               marginHorizontal: t.spacing.lg,
@@ -137,9 +185,26 @@ export default function TodoTab() {
               ) : null}
             </View>
           </View>
+          {open.length > 0 ? (
+            <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg }]}>
+              {/* its own root: the page may sit in a navigator that does not hand gestures down */}
+              <GestureHandlerRootView>
+                <SortableStack
+                  items={open}
+                  dragTestID={(id) => `todo-drag-${id}`}
+                  rowTestID={(id) => `todo-slot-${id}`}
+                  fallbackHeight={PAPER_ROW}
+                  onDrop={(ids) => void reorder(ids)}
+                  onDragging={setDragging}
+                  renderItem={(item, grip, i) => renderRow(item, grip, i)}
+                />
+              </GestureHandlerRootView>
+            </View>
+          ) : null}
+          </>
         }
         ListEmptyComponent={
-          <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg, minHeight: PAPER_ROW * 4 }]}>
+          list.length > 0 ? undefined : <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg, minHeight: PAPER_ROW * 4 }]}>
             <MarginLine color={t.paper.margin} />
             <View style={{ paddingLeft: PAPER_MARGIN_X, justifyContent: 'center', minHeight: PAPER_ROW * 4 }}>
               <EmptyState
@@ -161,20 +226,7 @@ export default function TodoTab() {
             {list.length === 0 ? <View style={{ height: 6 }} /> : <View style={{ height: 6 }}><MarginLine color={t.paper.margin} /></View>}
           </View>
         }
-        renderItem={({ item }) => (
-          <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg }]}>
-            <TodoRow
-              todo={item}
-              now={now}
-              categoryName={categoryName(item.category_id)}
-              onPickCategory={todos.categories.length > 0 ? openPicker : undefined}
-              highlighted={item.id === highlight}
-              onToggle={(x) => void todos.setDone(x.id, !x.done)}
-              onDelete={onDelete}
-              onOpen={(x) => router.push({ pathname: '/todo-edit', params: { id: x.id } })}
-            />
-          </View>
-        )}
+        renderItem={({ item }) => <View style={[paperStyles.sheetBody, { backgroundColor: t.paper.bg }]}>{renderRow(item)}</View>}
       />
 
       <Sheet visible={pickOpen} onClose={() => setPickOpen(false)} title={tr('todo.pickCategory')} testID="todo-category-sheet">

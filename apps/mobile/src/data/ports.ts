@@ -311,6 +311,8 @@ export interface TodosPort {
   /** The new order of the categories: every category id, first to last. */
   reorderCategories(ids: string[]): Promise<Result>;
   deleteCategory(id: string): Promise<Result>;
+  /** Tasks as they now appear, first to last. They swap among the places they held; tasks not listed keep theirs. */
+  reorder(ids: string[]): Promise<Result>;
 }
 
 export interface RemindersState {

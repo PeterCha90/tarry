@@ -29,13 +29,14 @@ import type {
   PlanSummary,
   WikiState,
 } from './ports';
-import { cleanMemo, NOTEPAD_MAX_CHARS, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { cleanMemo, reorderSlots, NOTEPAD_MAX_CHARS, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
 import { SUPPORT_TIERS } from './supportTiers';
 import { MOCK_PICTURE_URI } from './mockImage';
 import { seedWiki, type MockWiki } from './mockWiki';
 import { currentLanguage, t } from '@/i18n';
+import { manualRank } from '@/features/todo/todoLogic';
 
 export interface MockOptions {
   now?: () => number;
@@ -221,6 +222,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     memo,
     done,
     done_at: done ? iso(t0 - HOUR) : null,
+    // like the database default: minus the creation time, so newer tasks sit higher
+    sort_order: -(t0 - ageMin * MIN),
     created_at: iso(t0 - ageMin * MIN),
     updated_at: iso(t0 - ageMin * MIN),
   });
@@ -881,6 +884,11 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
             .sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length))
             .map((c, i) => ({ ...c, sort_order: i })),
         }));
+        return okVoid();
+      },
+      async reorder(ids) {
+        const writes = new Map(reorderSlots(ids, new Map(todosStore.getSnapshot().todos.map((x) => [x.id, manualRank(x)]))));
+        todosStore.update((s) => ({ ...s, todos: s.todos.map((x) => (writes.has(x.id) ? { ...x, sort_order: writes.get(x.id)! } : x)) }));
         return okVoid();
       },
       async deleteCategory(id) {

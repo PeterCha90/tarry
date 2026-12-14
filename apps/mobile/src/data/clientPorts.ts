@@ -8,12 +8,14 @@ import {
   buildChatItems,
   deriveCoreStatus,
   describeError,
+  reorderSlots,
   deriveSubscriptionStatus,
   type ChatItem,
   type TarryClient,
   type ToolCallView,
 } from '@tarry/client';
 import { catalogFromDevice } from './agentCatalog';
+import { manualRank } from '@/features/todo/todoLogic';
 import { trimGraph } from '@/features/wiki/graphMath';
 import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
 import type { SurfaceStore } from '@tarry/a2ui';
@@ -989,6 +991,27 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             throw e;
           } finally {
             await qc.invalidateQueries({ queryKey: qk.todoCategories });
+          }
+        }),
+      reorder: (ids) =>
+        attempt(async () => {
+          // shown at once, like the categories: the list must follow the finger, not wait for the server
+          // (set before the first await, so the list and the sort the screen switches to change together)
+          const before = qc.getQueryData<Todo[]>(qk.todoList);
+          if (before) {
+            const writes = new Map(reorderSlots(ids, new Map(before.map((x) => [x.id, manualRank(x)]))));
+            qc.setQueryData(
+              qk.todoList,
+              before.map((x) => (writes.has(x.id) ? { ...x, sort_order: writes.get(x.id)! } : x)),
+            );
+          }
+          try {
+            await client.todos.reorder(ids);
+          } catch (e) {
+            if (before) qc.setQueryData(qk.todoList, before);
+            throw e;
+          } finally {
+            await qc.invalidateQueries({ queryKey: qk.todoList });
           }
         }),
       deleteCategory: (id) =>

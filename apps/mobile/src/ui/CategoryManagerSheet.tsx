@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, TextInput, View, type AccessibilityActionEvent } from 'react-native';
-import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { haptic } from '@/native/haptics';
 import { useTr } from '@/i18n';
 import type { Result } from '@/data/ports';
 import { useTheme } from '@/theme';
 import { sans } from '@/theme/fonts';
 import { AppText, Button, Icon, IconButton, TextField } from './primitives';
 import { Sheet } from './Sheet';
+import { DragGrip, SHIFT_MS, liftedBase, liftedStyle, tick } from './sortable';
 import { useToast } from './Toast';
 
 export interface CategoryLike {
@@ -171,12 +171,6 @@ export function CategoryManagerSheet({
   );
 }
 
-const SHIFT_MS = 160;
-
-function tick(): void {
-  haptic.tap();
-}
-
 /**
  * One draggable row. The pan lives on the grip only, so the name field and the buttons keep their own touches.
  * While it is held the row follows the finger and the rows it passes step aside; letting go slides it into its slot.
@@ -211,7 +205,6 @@ function SortableRow({
   onDrop: (ids: string[]) => void;
   children: (grip: ReactNode) => ReactNode;
 }) {
-  const t = useTheme();
   const reduced = useReducedMotion();
   const startTop = useSharedValue(0);
 
@@ -260,45 +253,19 @@ function SortableRow({
     const held = activeId.value === id;
     const ms = reduced || !settled.value ? 0 : SHIFT_MS;
     const home = (slots.value[id] ?? index) * stride.value;
-    return {
-      zIndex: held ? 3 : settlingId.value === id ? 2 : 0,
-      shadowOpacity: held ? 0.16 : 0,
-      transform: [{ translateY: held ? dragTop.value : withTiming(home, { duration: ms }) }, { scale: withTiming(held && !reduced ? 1.02 : 1, { duration: ms }) }],
-    };
+    return liftedStyle(held, settlingId.value === id, reduced, ms, held ? dragTop.value : withTiming(home, { duration: ms }));
   });
 
-  const grip = (
-    <GestureDetector gesture={pan}>
-      {/* the row's own left padding belongs to the grip: a bigger target without a wider row */}
-      <View style={{ width: 40, marginLeft: -12, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }}>
-        <GripDots color={t.colors.textMuted} />
-      </View>
-    </GestureDetector>
-  );
+  const grip = <DragGrip pan={pan} />;
 
   return (
     <Animated.View
       testID={`category-row-${id}`}
       onLayout={index === 0 ? (e) => onHeight(Math.round(e.nativeEvent.layout.height)) : undefined}
-      style={[placed ? { position: 'absolute', top: 0, left: 0, right: 0 } : null, { shadowColor: '#000', shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }, style]}
+      style={[placed ? { position: 'absolute', top: 0, left: 0, right: 0 } : null, liftedBase, style]}
     >
       {children(grip)}
     </Animated.View>
-  );
-}
-
-/** Six dots in two columns: the usual sign for "drag me". */
-function GripDots({ color }: { color: string }) {
-  return (
-    <View style={{ flexDirection: 'row', gap: 4 }}>
-      {[0, 1].map((col) => (
-        <View key={col} style={{ gap: 4 }}>
-          {[0, 1, 2].map((row) => (
-            <View key={row} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: color }} />
-          ))}
-        </View>
-      ))}
-    </View>
   );
 }
 
