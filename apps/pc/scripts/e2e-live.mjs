@@ -15,7 +15,7 @@
 // (src/native/bridge.ts) routes the sidecar, keychain-ish key custody, notifications, downloads to this
 // Node process, which spawns the real runtime binary exactly like Rust does (config on stdin, NDJSON out).
 import { spawn, execSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -193,6 +193,14 @@ async function startRelay() {
   if (process.env.E2E_SKIP_RELAY === '1') return false;
   if (REMOTE) return fetch(`${RELAY}/health`).then((r) => r.ok).catch(() => false);
   const persist = mkdtempSync(join(tmpdir(), 'tarry-relay-e2e-'));
+  // Runs on every way out, including process.exit(); the relay has been told to stop by then.
+  process.on('exit', () => {
+    try {
+      rmSync(persist, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // the relay may still be writing while it shuts down; a leftover folder must not change the exit code
+    }
+  });
   relayProc = spawn(
     'pnpm',
     ['exec', 'wrangler', 'dev', '--port', String(RELAY_PORT), '--ip', '127.0.0.1', '--local', '--persist-to', persist, '--var', `RELAY_HMAC_SECRET:${RELAY_SECRET}`, '--var', `SUPABASE_URL:${SUPA}`, '--var', `SUPABASE_SERVICE_ROLE_KEY:${SERVICE}`],
