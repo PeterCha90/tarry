@@ -14,7 +14,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleLocalizations": ["ko", "en"]
       },
-      "buildNumber": "7",
+      "buildNumber": "8",
       "privacyManifests": {
         "NSPrivacyTracking": false,
         "NSPrivacyAccessedAPITypes": [
@@ -44,7 +44,7 @@
         "backgroundColor": "#ACB276"
       },
       "softwareKeyboardLayoutMode": "resize",
-      "versionCode": 2,
+      "versionCode": 3,
       "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "plugins": [
