@@ -89,4 +89,17 @@ describe.skipIf(!bin)('MemoryService against the real ai-memory binary', () => {
     expect(found).toMatchObject({ title: '짧은 제목', description: '한 줄 설명이에요.' });
     await svc.deletePage(`tarry/summaries/${path}`);
   });
+
+  it('writes a conversation in the tier that is forgotten, and tells when a page is gone without reading it', async () => {
+    const sc = svc.scope('Tiers');
+    const path = 'conversations/2026-12-02/t1.md';
+    const full = `tarry/tiers/${path}`;
+    expect(await svc.hasPage(full)).toBe(false); // a project that does not exist yet
+    expect(await svc.writePage(sc, { path, body: '## 사용자\n질문 heron', title: '질문' })).toBe(true);
+    expect((await svc.readPage(full))?.tier).toBe('episodic');
+    expect(await svc.hasPage(full)).toBe(true);
+    expect(await svc.conversationPaths(new Date('2026-12-15T00:00:00Z'), 2)).toContain(full);
+    await svc.deletePage(full);
+    expect(await svc.hasPage(full)).toBe(false);
+  });
 });

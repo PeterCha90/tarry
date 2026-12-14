@@ -23,7 +23,7 @@ function defaultAnswer(prompt: string): string {
   return JSON.stringify({ title: '제목', summary: '요약', topics: [] });
 }
 
-async function harness(o: { answer?: (prompt: string) => string; engine?: boolean; busy?: () => boolean; maxCalls?: number; memoryItems?: any[]; pages?: Record<string, string> } = {}) {
+async function harness(o: { answer?: (prompt: string) => string; engine?: boolean; busy?: () => boolean; maxCalls?: number; memoryItems?: any[]; pages?: Record<string, string>; memoryHas?: (path: string) => Promise<boolean | null> } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tarry-wiki-'));
   const db = new FakeSupabase();
   db.seed('conversations', [
@@ -68,6 +68,7 @@ async function harness(o: { answer?: (prompt: string) => string; engine?: boolea
     store,
     engines: engines as never,
     sources: () => listSources({ sb: db.asSb(), userId: USER, memory: chatMemory as never, attachmentsDir, downloadsDir, log: nullLogger }),
+    ...(o.memoryHas ? { memoryHas: o.memoryHas } : {}),
     language: async () => 'ko',
     enabled: () => memory.deviceMemoryEnabled,
     isBusy: o.busy ? () => (busyCalls++ < 2 ? true : false) : () => false,
@@ -662,55 +663,91 @@ describe('wiki review fixes', () => {
   });
 });
 
-describe('wiki expiry of remembered conversations', () => {
+describe('wiki follows what ai-memory forgets', () => {
   const DAY = 24 * 60 * 60 * 1000;
   const chatPath = (n: number) => `tarry/assistant/conversations/2026-12-01/run${n}.md`;
   const page = (what: string) => `# ${what}\n\n## 사용자\n${what} 이야기\n`;
   // every source files under one shared topic, so a topic can have mixed sources
   const shared = () => JSON.stringify({ title: '제목', summary: '요약', topics: [{ name: '공통', kind: 'concept', note: '함께 나옴' }] });
 
-  async function withChat(updatedAt: string | undefined) {
+  /** A remembered conversation the wiki has read; `has` answers for ai-memory, `asked` records what it was asked. */
+  async function withChat(has: () => boolean | null, answer: (p: string) => string = shared) {
     const path = chatPath(1);
+    const items: any[] = [{ path, title: '약속', updatedAt: '2026-12-01T00:00:00.000Z' }];
+    const asked: string[] = [];
     const t = await harness({
-      answer: shared,
-      memoryItems: [{ path, title: '약속', ...(updatedAt === undefined ? {} : { updatedAt }) }],
+      answer,
+      memoryItems: items,
       pages: { [path]: page('약속') },
+      memoryHas: async (p) => (asked.push(p), has()),
     });
     await t.run();
-    return { t, chatId: `sources/chat/${chatKey(path)}` };
+    return { t, items, asked, path, chatId: `sources/chat/${chatKey(path)}` };
   }
 
-  it('removes a conversation page 180 days after its time, with its mention, and the topic it alone held', async () => {
-    const path = chatPath(1);
-    const t = await harness({ answer: () => TOPIC_ANSWER('약속', 'concept', '일정'), memoryItems: [{ path, title: '약속', updatedAt: '2026-12-01T00:00:00.000Z' }], pages: { [path]: page('약속') } });
-    // the chat is the only source of its topic; the memo and journal get empty answers
-    t.setAnswer((p) => (p.includes('약속') ? TOPIC_ANSWER('약속', 'concept', '일정') : JSON.stringify({ title: '제목', summary: '요약', topics: [] })));
-    await t.run();
-    const chatId = `sources/chat/${chatKey(path)}`;
+  it('removes a conversation ai-memory no longer has, with its mention, and the topic it alone held', async () => {
+    const only = (p: string) => (p.includes('약속') ? TOPIC_ANSWER('약속', 'concept', '일정') : JSON.stringify({ title: '제목', summary: '요약', topics: [] }));
+    const { t, items, asked, path, chatId } = await withChat(() => false, only);
     expect(await t.store.get(chatId)).not.toBeNull();
     expect(await t.store.get('topics/약속')).not.toBeNull();
-    t.advance(181 * DAY);
+    items.length = 0; // ai-memory forgot it: not listed, and not there when asked by name
+    t.advance(DAY);
     const r = await t.run();
+    expect(asked).toEqual([path]);
     expect(r.removed).toBe(1);
     expect(await t.store.get(chatId)).toBeNull();
     expect(await t.store.get('topics/약속')).toBeNull();
     expect((await t.store.loadManifest()).sources[chatId]).toBeUndefined();
-    // the expired conversation is not read back in on the next pass while ai-memory still lists it
-    await t.run();
-    expect(await t.store.get(chatId)).toBeNull();
   });
 
-  it('keeps a conversation that is still inside the 180 days', async () => {
-    const { t, chatId } = await withChat('2026-12-01T00:00:00.000Z');
-    t.advance(160 * DAY); // the clock starts 11 days after the conversation: 171 days in all
+  it('keeps a conversation however old while ai-memory still has it', async () => {
+    const { t, items, chatId } = await withChat(() => true);
+    items.length = 0; // only out of the newest-pages list
+    t.advance(1000 * DAY);
     const r = await t.run();
     expect(r.removed).toBe(0);
     expect(await t.store.get(chatId)).not.toBeNull();
   });
 
-  it('never expires archive sources, however old, and a mixed topic keeps its archive part', async () => {
-    const { t, chatId } = await withChat('2026-12-01T00:00:00.000Z');
+  it('does not ask about a conversation ai-memory still lists', async () => {
+    const { t, asked, chatId } = await withChat(() => false);
+    t.advance(1000 * DAY);
+    await t.run();
+    expect(asked).toEqual([]);
+    expect(await t.store.get(chatId)).not.toBeNull();
+  });
+
+  it('keeps the page when ai-memory cannot say, and asks again on the next pass', async () => {
+    let answer: boolean | null = null;
+    const { t, items, asked, chatId } = await withChat(() => answer);
+    items.length = 0;
+    t.advance(7 * 60 * 60 * 1000);
+    await t.run();
+    expect(await t.store.get(chatId)).not.toBeNull();
+    answer = false;
+    await t.run();
+    expect(asked).toHaveLength(2);
+    expect(await t.store.get(chatId)).toBeNull();
+  });
+
+  it('asks only a few times a day', async () => {
+    const { t, items, asked } = await withChat(() => true);
+    items.length = 0;
+    await t.run();
+    expect(asked).toHaveLength(0); // the pass that read it in had already checked
+    t.advance(7 * 60 * 60 * 1000);
+    await t.run();
+    await t.run();
+    expect(asked).toHaveLength(1);
+    t.advance(7 * 60 * 60 * 1000);
+    await t.run();
+    expect(asked).toHaveLength(2);
+  });
+
+  it('never removes archive sources, and a mixed topic keeps its archive part', async () => {
+    const { t, items, chatId } = await withChat(() => false);
     expect(await t.store.get('topics/공통')).not.toBeNull();
+    items.length = 0;
     t.advance(400 * DAY);
     await t.run();
     expect(await t.store.get(chatId)).toBeNull();
@@ -721,24 +758,14 @@ describe('wiki expiry of remembered conversations', () => {
     expect(topic!.links).not.toContain(chatId);
   });
 
-  it('never deletes a conversation whose time is missing or unparsable', async () => {
-    for (const updatedAt of [undefined, '', 'not a date']) {
-      const { t, chatId } = await withChat(updatedAt);
-      t.advance(1000 * DAY);
-      const r = await t.run();
-      expect(r.removed).toBe(0);
-      expect(await t.store.get(chatId)).not.toBeNull();
-    }
-  });
-
-  it('expires by the stored time even when ai-memory no longer lists the conversation', async () => {
+  it('without a way to ask, nothing is removed', async () => {
     const path = chatPath(1);
     const items: any[] = [{ path, title: '약속', updatedAt: '2026-12-01T00:00:00.000Z' }];
     const t = await harness({ answer: shared, memoryItems: items, pages: { [path]: page('약속') } });
     await t.run();
     items.length = 0;
-    t.advance(181 * DAY);
+    t.advance(1000 * DAY);
     await t.run();
-    expect(await t.store.get(`sources/chat/${chatKey(path)}`)).toBeNull();
+    expect(await t.store.get(`sources/chat/${chatKey(path)}`)).not.toBeNull();
   });
 });

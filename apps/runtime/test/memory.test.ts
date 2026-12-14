@@ -11,7 +11,7 @@ class FakeTransport implements MemoryTransport {
   failTools = false;
   tools = [
     { name: 'memory_query', inputSchema: { properties: { query: {}, limit: {}, workspace: {}, project: {}, global: {} } } },
-    { name: 'memory_write_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, scope: {}, kind: {}, abstract: {}, body: {}, expected_page_id: {} } } }, // scope = global|profile only
+    { name: 'memory_write_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, scope: {}, kind: {}, tier: {}, abstract: {}, body: {}, expected_page_id: {} } } }, // scope = global|profile only
     { name: 'memory_read_page', inputSchema: { properties: { workspace: {}, project: {}, path: {}, max_chars: {} } } },
     { name: 'memory_recent', inputSchema: { properties: { limit: {}, workspace: {}, project: {}, path_prefix: {} } } },
     { name: 'memory_delete_page', inputSchema: { properties: { workspace: {}, project: {}, path: {} } } },
@@ -105,6 +105,49 @@ describe('MemoryService', () => {
     expect(t.calls.at(-1)!.args).toMatchObject({ workspace: 'tarry', project: 'my-project' });
   });
 
+  it('writes only conversations in the tier ai-memory forgets', async () => {
+    const { svc, t } = await ready();
+    await svc.writePage(svc.scope(null), { path: 'handoffs/h.md', kind: 'handoff', body: 'x' });
+    expect(t.calls.at(-1)!.args).not.toHaveProperty('tier');
+  });
+
+  it('tells whether a page is still there from a list, never a read', async () => {
+    const { svc, t } = await ready();
+    const path = 'conversations/2026-12-05/r.md';
+    t.responses.memory_recent = JSON.stringify({ hits: [{ path: `${path}.bak`, rank: 2 }, { path, rank: 1 }] });
+    expect(await svc.hasPage(`tarry/assistant/${path}`)).toBe(true);
+    expect(t.calls.at(-1)).toEqual({ name: 'memory_recent', args: { workspace: 'tarry', project: 'assistant', limit: 20, path_prefix: path } });
+    t.responses.memory_recent = JSON.stringify({ hits: [{ path: `${path}.bak`, rank: 2 }] });
+    expect(await svc.hasPage(`tarry/assistant/${path}`)).toBe(false);
+    t.responses.memory_recent = JSON.stringify({ hits: [] });
+    expect(await svc.hasPage(`tarry/assistant/${path}`)).toBe(false);
+    expect(t.calls.some((c) => c.name === 'memory_read_page')).toBe(false);
+  });
+
+  it('cannot tell whether a page is there when the server fails or cannot filter by path', async () => {
+    const { svc, t } = await ready();
+    t.callTool = async () => Promise.reject(new Error('boom'));
+    expect(await svc.hasPage('tarry/assistant/conversations/d/r.md')).toBeNull();
+    const old = await ready();
+    old.t.tools = old.t.tools.map((x) => (x.name === 'memory_recent' ? { name: x.name, inputSchema: { properties: { limit: {}, workspace: {}, project: {} } } } : x)) as never;
+    await old.svc.configure(false);
+    await old.svc.configure(true);
+    expect(await old.svc.hasPage('tarry/assistant/conversations/d/r.md')).toBeNull();
+  });
+
+  it('lists every remembered conversation month by month, and day by day for a full month', async () => {
+    const { svc, t } = await ready();
+    const full = Array.from({ length: 100 }, (_, i) => ({ path: `conversations/2026-12-01/r${i}.md`, rank: i }));
+    t.callTool = async (name, args) => {
+      t.calls.push({ name, args });
+      const prefix = String(args.path_prefix);
+      const hits = prefix === 'conversations/2026-12-' ? full : prefix === 'conversations/2026-12-02/' ? [{ path: 'conversations/2026-12-02/a.md', rank: 1 }] : prefix === 'conversations/2026-11-' ? [{ path: 'conversations/2026-11-30/b.md', rank: 1 }] : [];
+      return { text: JSON.stringify({ hits }), isError: false };
+    };
+    const paths = await svc.conversationPaths(new Date('2026-12-15T00:00:00Z'), 2);
+    expect(paths).toEqual(['tarry/assistant/conversations/2026-12-02/a.md', 'tarry/assistant/conversations/2026-11-30/b.md']);
+  });
+
   it('never throws from query when the server fails', async () => {
     const { svc, t } = await ready();
     t.callTool = async () => Promise.reject(new Error('boom'));
@@ -114,7 +157,7 @@ describe('MemoryService', () => {
   it('writes pages using the body field the server actually declares', async () => {
     const { svc, t } = await ready();
     expect(await svc.writePage(svc.scope(null), { path: 'conversations/2026-12-05/r.md', body: '내용', abstract: '요약' })).toBe(true);
-    expect(t.calls.at(-1)!.args).toMatchObject({ workspace: 'tarry', project: 'assistant', path: 'conversations/2026-12-05/r.md', body: '내용', kind: 'conversation' });
+    expect(t.calls.at(-1)!.args).toMatchObject({ workspace: 'tarry', project: 'assistant', path: 'conversations/2026-12-05/r.md', body: '내용', kind: 'conversation', tier: 'episodic' });
     expect(t.calls.at(-1)!.args).not.toHaveProperty('content');
     // ai-memory rejects scope:"project" (only "global"/"profile" exist), so none is sent
     expect(t.calls.at(-1)!.args).not.toHaveProperty('scope');

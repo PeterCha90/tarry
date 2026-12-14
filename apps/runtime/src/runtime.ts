@@ -18,6 +18,7 @@ import { JobQueue } from './jobs/queue.js';
 import { errMessage, type Logger } from './log.js';
 import { McpGateway } from './mcp/server.js';
 import { MemoryBackfill } from './memory/backfill.js';
+import { retierConversations } from './memory/retier.js';
 import { MemoryService } from './memory/service.js';
 import { listSources } from './wiki/sources.js';
 import { WikiService } from './wiki/service.js';
@@ -191,6 +192,7 @@ export class Runtime {
       engines: this.engines,
       sources: () =>
         listSources({ sb: this.sb, userId: this.userId, memory: this.memory, attachmentsDir: resolveAttachmentsDir(this.config), log }),
+      memoryHas: (path) => this.memory.hasPage(path),
       language: () => this.language(),
       enabled: () => this.memory.deviceMemoryEnabled,
       isBusy: () => this.processor.busy,
@@ -318,15 +320,20 @@ export class Runtime {
       this.bookmarkEnricher = new BookmarkEnricher({ sb: this.sb, userId: this.userId, log, fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)) });
       void this.bookmarkEnricher.start().catch((e) => log.warn('bookmark enricher start failed', errMessage(e)));
       // one-time short titles/descriptions for older memory pages: trickles in while no job is running
-      void new MemoryBackfill({
-        memory: this.memory,
-        engines: this.engines,
-        language: () => this.processor.language(),
-        isBusy: () => this.processor.busy,
-        log,
-        stateDir,
-      })
-        .run(this.abort.signal)
+      // first (both write pages again): older conversations move into the tier ai-memory forgets by its formula
+      void retierConversations({ memory: this.memory, isBusy: () => this.processor.busy, log, stateDir }, this.abort.signal)
+        .then((r) => log.debug('memory tier move', r))
+        .catch((e) => log.warn('memory tier move failed', errMessage(e)))
+        .then(() =>
+          new MemoryBackfill({
+            memory: this.memory,
+            engines: this.engines,
+            language: () => this.processor.language(),
+            isBusy: () => this.processor.busy,
+            log,
+            stateDir,
+          }).run(this.abort.signal),
+        )
         .then((r) => log.debug('memory summaries backfill', r))
         .catch((e) => log.warn('memory summaries backfill failed', errMessage(e)));
       // the wiki reads 보관소 and what was remembered, a source at a time, while no job is running
