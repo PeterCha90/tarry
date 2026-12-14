@@ -109,6 +109,7 @@ export function useTodos() {
     renameCategory: c.todos.renameCategory,
     reorderCategories: c.todos.reorderCategories,
     removeCategory: c.todos.removeCategory,
+    reorder: c.todos.reorder,
   };
 }
 

@@ -124,6 +124,31 @@ describe('calendar logic', () => {
   });
 });
 
+describe('todo manual sort', () => {
+  const view = { categoryId: ALL_TAB, sort: 'manual', hideDone: false } as const;
+  const ids = (l: Todo[]) => selectTodos(l, view).map((t) => t.id);
+
+  it('puts done tasks last, then orders by sort_order, smaller first', () => {
+    const list = [todo('a', { sort_order: 30 }), todo('d', { done: true, sort_order: -100 }), todo('b', { sort_order: 10 }), todo('c', { sort_order: 20 })];
+    expect(ids(list)).toEqual(['b', 'c', 'a', 'd']);
+  });
+
+  it('counts a missing sort_order as minus the creation time', () => {
+    const old = todo('old', { created_at: '2026-12-01T00:00:00.000Z' });
+    const fresh = todo('fresh', { created_at: '2026-12-03T00:00:00.000Z' });
+    expect(ids([old, fresh])).toEqual(['fresh', 'old']);
+    // an explicit place is compared with that implied one
+    const placed = todo('placed', { sort_order: -Date.parse('2026-12-02T00:00:00.000Z') });
+    expect(ids([old, placed, fresh])).toEqual(['fresh', 'placed', 'old']);
+  });
+
+  it('breaks ties newest first', () => {
+    const a = todo('a', { sort_order: 5, created_at: '2026-12-01T00:00:00.000Z' });
+    const b = todo('b', { sort_order: 5, created_at: '2026-12-02T00:00:00.000Z' });
+    expect(ids([a, b])).toEqual(['b', 'a']);
+  });
+});
+
 describe('todo pagination', () => {
   const list = Array.from({ length: 19 }, (_, i) => i);
   it('slices pages of PAGE_SIZE', () => {

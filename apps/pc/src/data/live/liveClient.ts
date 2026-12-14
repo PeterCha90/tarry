@@ -24,8 +24,10 @@ import {
   type ReminderDefaults,
   type SharedState,
   type Subscription,
+  type Todo,
 } from '@tarry/shared';
 import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatItem, type NotepadNoteHead, type OAuthProvider } from '@tarry/client';
+import { withReorder } from '../../screens/todo/todoLogic';
 import { parseAgentCatalog } from './agentCatalog';
 import { OAuthTimeoutError, createProviderSignIn } from './oauthCallback';
 import { currentLanguage, defaultAgentName, t as tr } from '../../i18n';
@@ -715,6 +717,19 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async removeCategory(id) {
       await sdk.todos.deleteCategory(id);
       await invalidate(qk.todos);
+    },
+    async reorder(ids) {
+      // shown at once: the rows move on the drop, not after the server answered
+      const before = qc.getQueryData<Todo[]>(qk.todoList);
+      if (before) qc.setQueryData(qk.todoList, withReorder(before, ids));
+      try {
+        await sdk.todos.reorder(ids);
+      } catch (e) {
+        if (before) qc.setQueryData(qk.todoList, before);
+        throw e;
+      } finally {
+        await invalidate(qk.todos);
+      }
     },
   };
 

@@ -9,13 +9,13 @@ import { remainingText } from '../../i18n/sharedText';
 import { defaultDueDate, defaultDueTime, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { usePersistentString } from '../../lib/usePersistentString';
-import { ALL_TAB, TODO_MEMO_MAX, countByCategory, firstLine, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
+import { ALL_TAB, PAGE_SIZE, TODO_MEMO_MAX, countByCategory, firstLine, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
 
 // the list options the user last picked, remembered on this machine
 export const TODO_TAB_KEY = 'tarry.pc.todoTab';
 export const TODO_SORT_KEY = 'tarry.pc.todoSort';
 export const TODO_HIDE_DONE_KEY = 'tarry.pc.todoHideDone';
-const TODO_SORTS: readonly TodoSort[] = ['due', 'created'];
+const TODO_SORTS: readonly TodoSort[] = ['due', 'created', 'manual'];
 
 export function TodoScreen() {
   const { t } = useTranslation();
@@ -36,12 +36,116 @@ export function TodoScreen() {
   const tabExists = savedTab === 'none' ? hasUncategorized : todos.categories.some((c) => c.id === savedTab);
   const tab = savedTab === ALL_TAB || tabExists ? savedTab : ALL_TAB;
   const counts = useMemo(() => countByCategory(todos.todos, hideDone), [todos.todos, hideDone]);
-  const visible = useMemo(() => selectTodos(todos.todos, { categoryId: tab, sort, hideDone }), [todos.todos, tab, sort, hideDone]);
+  const [drag, setDrag] = useState<TodoDrag | null>(null);
+  // the order just chosen, shown until the store has it: a drop must not flash the old order for a frame
+  const [pending, setPending] = useState<string[] | null>(null);
+  const saving = useRef(0);
+  const dragStartY = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  const focusGrip = useRef<string | null>(null);
+  const selected = useMemo(() => selectTodos(todos.todos, { categoryId: tab, sort, hideDone }), [todos.todos, tab, sort, hideDone]);
+  const visible = useMemo(() => {
+    if (!pending) return selected;
+    const at = new Map(pending.map((id, i) => [id, i]));
+    const open = selected.filter((x) => !x.done);
+    // open tasks come first in every sort, so only they are rearranged
+    return [...open.sort((a, b) => (at.get(a.id) ?? pending.length) - (at.get(b.id) ?? pending.length)), ...selected.filter((x) => x.done)];
+  }, [selected, pending]);
   // the page resets whenever the tab / sort / hideDone view changes (state is keyed by the view)
   const viewKey = `${tab}|${sort}|${hideDone}`;
   const [pageState, setPageState] = useState({ key: viewKey, page: 0 });
   const paged = paginate(visible, pageState.key === viewKey ? pageState.page : 0);
   const goPage = (page: number) => setPageState({ key: viewKey, page });
+  // open tasks lead every page, so the ones that can be dragged are the first `openOnPage` rows
+  const openOnPage = paged.items.filter((x) => !x.done).length;
+
+  // a row moved with the keyboard keeps the focus on its grip
+  useEffect(() => {
+    const id = focusGrip.current;
+    if (!id) return;
+    focusGrip.current = null;
+    listRef.current?.querySelector<HTMLElement>(`[data-grip="${CSS.escape(id)}"]`)?.focus();
+  }, [paged.items]);
+
+  async function reorder(pageIds: string[]) {
+    const open = visible.filter((x) => !x.done).map((x) => x.id);
+    const start = paged.page * PAGE_SIZE;
+    // every open task, in the order shown now: so "My order" keeps exactly what was on screen
+    const ids = [...open.slice(0, start), ...pageIds, ...open.slice(start + pageIds.length)];
+    const mine = ++saving.current;
+    const prevSort = sort;
+    setPending(ids);
+    if (sort !== 'manual') {
+      setPageState({ key: `${tab}|manual|${hideDone}`, page: paged.page });
+      setSort('manual');
+    }
+    try {
+      await todos.reorder(ids);
+    } catch (e) {
+      if (saving.current === mine) {
+        if (prevSort !== 'manual') {
+          setPageState({ key: `${tab}|${prevSort}|${hideDone}`, page: paged.page });
+          setSort(prevSort);
+        }
+        setPending(null);
+      }
+      toast.show(errMessage(e), 'danger');
+      return;
+    }
+    if (saving.current === mine) setPending(null);
+  }
+
+  function moveTo(from: number, to: number) {
+    if (to === from || to < 0 || to >= openOnPage) return;
+    const ids = paged.items.slice(0, openOnPage).map((x) => x.id);
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved!);
+    void reorder(ids);
+  }
+
+  function gripDown(e: PointerEvent<HTMLButtonElement>, index: number, id: string) {
+    if (e.button !== 0) return;
+    const row = e.currentTarget.closest('li');
+    if (!row) return;
+    const stride = row.getBoundingClientRect().height;
+    if (!(stride > 0)) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragStartY.current = e.clientY;
+    setDrag({ id, from: index, to: index, dy: 0, stride });
+  }
+
+  function gripMove(e: PointerEvent<HTMLButtonElement>) {
+    const y = e.clientY;
+    const last = openOnPage - 1;
+    setDrag((d) => {
+      if (!d) return d;
+      const dy = Math.min(Math.max(y - dragStartY.current, -d.from * d.stride), (last - d.from) * d.stride);
+      return { ...d, dy, to: d.from + Math.round(dy / d.stride) };
+    });
+  }
+
+  function gripUp() {
+    const d = drag;
+    setDrag(null);
+    if (d) moveTo(d.from, d.to);
+  }
+
+  function gripKey(e: KeyboardEvent<HTMLButtonElement>, index: number, id: string) {
+    if (!e.altKey) return;
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    focusGrip.current = id;
+    moveTo(index, index + by);
+  }
+
+  /** While a row is dragged, the rows it passes step aside by one row. */
+  function rowShift(index: number): number {
+    if (!drag) return 0;
+    if (drag.from < index && index <= drag.to) return -drag.stride;
+    if (drag.to <= index && index < drag.from) return drag.stride;
+    return 0;
+  }
 
   const tabs = [
     { id: ALL_TAB, label: t('common.all'), count: counts.get(ALL_TAB) ?? 0 },
@@ -81,7 +185,7 @@ export function TodoScreen() {
 
       <div className="toolbar">
         <div className="grow"><Tabs label={t('common.category')} items={tabs} value={tab} onChange={setTab} /></div>
-        <Segmented label={t('todo.sort')} value={sort} onChange={setSort} items={[{ id: 'due', label: t('todo.sortDue') }, { id: 'created', label: t('todo.sortCreated') }]} />
+        <Segmented label={t('todo.sort')} value={sort} onChange={setSort} items={[{ id: 'due', label: t('todo.sortDue') }, { id: 'created', label: t('todo.sortCreated') }, { id: 'manual', label: t('todo.sortManual') }]} />
         <label className="row small"><Switch checked={hideDone} onChange={setHideDone} label={t('todo.hideDone')} /> {t('todo.hideDone')}</label>
       </div>
 
@@ -99,14 +203,34 @@ export function TodoScreen() {
                 <EmptyState icon="todo" title={todos.todos.length === 0 ? t('todo.emptyNone') : t('todo.emptyFiltered')} hint={hideDone ? t('todo.emptyHidden') : t('todo.emptyHint')} />
               </div>
             ) : (
-              <ul className={`todo-list${paged.pageCount > 1 ? ' is-paged' : ''}`}>
-                {paged.items.map((item) => {
+              <ul ref={listRef} className={`todo-list${paged.pageCount > 1 ? ' is-paged' : ''}${drag ? ' sorting' : ''}`}>
+                {paged.items.map((item, index) => {
                   const tone = dueTone(item, now);
                   const due = item.due_at ? new Date(item.due_at) : null;
                   const memoLine = firstLine(item.memo);
                   const rem = reminders.all.filter((r) => r.target_type === 'todo' && r.target_id === item.id).length;
+                  const dragging = drag?.id === item.id;
+                  const shift = dragging ? drag.dy : rowShift(index);
                   return (
-                    <li key={item.id} className={`todo${item.done ? ' todo-done' : ''}`}>
+                    <li key={item.id} className={`todo${item.done ? ' todo-done' : ''}${dragging ? ' dragging' : ''}`} style={shift ? { transform: `translateY(${shift}px)` } : undefined}>
+                      {item.done ? (
+                        <span className="todo-grip-gap" aria-hidden="true" />
+                      ) : (
+                        <button
+                          type="button"
+                          className="todo-grip"
+                          data-grip={item.id}
+                          aria-label={t('todo.reorder', { title: item.title })}
+                          title={t('todo.reorderHint')}
+                          onPointerDown={(e) => gripDown(e, index, item.id)}
+                          onPointerMove={gripMove}
+                          onPointerUp={gripUp}
+                          onPointerCancel={() => setDrag(null)}
+                          onKeyDown={(e) => gripKey(e, index, item.id)}
+                        >
+                          <Icon name="grip" size={16} strokeWidth={2.8} />
+                        </button>
+                      )}
                       <button type="button" role="checkbox" aria-checked={item.done} aria-label={t('todo.complete', { title: item.title })} className={`check${item.done ? ' check-on' : ''}`} onClick={() => void todos.setDone(item.id, !item.done)}>
                         {item.done && <Icon name="check" size={14} strokeWidth={3} />}
                       </button>
@@ -272,6 +396,16 @@ interface CategoryDrag {
   to: number;
   dy: number;
   /** one row plus the gap under it, in px */
+  stride: number;
+}
+
+/** A row being dragged by its grip: where it started, where it would land, and how far the pointer has moved. */
+interface TodoDrag {
+  id: string;
+  from: number;
+  to: number;
+  dy: number;
+  /** one row, in px */
   stride: number;
 }
 

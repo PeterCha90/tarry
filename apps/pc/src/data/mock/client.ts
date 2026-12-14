@@ -29,7 +29,7 @@ import {
 import { NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { solidPng } from './png';
 import { createMockWiki } from './wiki';
-import { cleanMemo } from '../../screens/todo/todoLogic';
+import { cleanMemo, withReorder } from '../../screens/todo/todoLogic';
 import type {
   AuthState,
   AuthUser,
@@ -585,7 +585,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async create(draft) {
       await wait();
       const t = ts();
-      const todo: Todo = { id: uid(), user_id: MOCK_USER_ID, category_id: draft.categoryId, title: draft.title.trim(), due_at: draft.dueAt, memo: cleanMemo(draft.memo), done: false, done_at: null, created_at: t, updated_at: t };
+      const todo: Todo = { id: uid(), user_id: MOCK_USER_ID, category_id: draft.categoryId, title: draft.title.trim(), due_at: draft.dueAt, memo: cleanMemo(draft.memo), done: false, done_at: null, created_at: t, updated_at: t, sort_order: -Date.parse(t) };
       todoStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
       let skipped = 0;
       let remainingText: string | null = null;
@@ -626,6 +626,9 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         ...s,
         categories: [...s.categories].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length)).map((c, i) => ({ ...c, sort_order: i })),
       }));
+    },
+    async reorder(ids) {
+      todoStore.update((s) => ({ ...s, todos: withReorder(s.todos, ids) }));
     },
     async removeCategory(id) {
       todoStore.update((s) => ({
