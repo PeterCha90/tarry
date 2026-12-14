@@ -119,6 +119,50 @@ describe('ego driver', () => {
     expect(err.message).not.toContain('SECRET-123');
   });
 
+  it('maps an origin marker to step origin, without the value', async () => {
+    const { run } = fake({ stdout: 'TARRY_ORIGIN:{N}\n' });
+    const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
+    const err = (await d.fill(ego, '#a', 'SECRET-123').catch((e: unknown) => e)) as BrowserDriverError;
+    expect(err).toBeInstanceOf(BrowserDriverError);
+    expect(err.step).toBe('origin');
+    expect(err.message).not.toContain('SECRET-123');
+  });
+
+  it('the page-side fill checks the gov.kr hostname before touching any field', async () => {
+    for (const target of [ego, aside]) {
+      const { run, calls } = fake({ stdout: 'TARRY_FILLED:{N}' });
+      const d = createBrowserDriver({ egoBin: '/e', asideBin: '/a', run });
+      await d.fill(target, '#a', 'v');
+      const s = calls[0]!.stdin;
+      expect(s).toContain("if (!dv || !/(^|\\.)gov\\.kr$/.test(dv.location.hostname)) return 'origin';");
+      expect(s.indexOf("return 'origin'")).toBeLessThan(s.indexOf('doc.querySelector(a.SEL)'));
+      expect(s).toContain('TARRY_ORIGIN:');
+    }
+  });
+
+  it('the page-side fill refuses other hosts and fills gov.kr hosts', async () => {
+    const { run, calls } = fake({ stdout: 'TARRY_FILLED:{N}' });
+    const d = createBrowserDriver({ egoBin: '/e', asideBin: null, run });
+    await d.fill(ego, '#a', 'v');
+    const s = calls[0]!.stdin;
+    const src = s.slice(s.indexOf('const fillFn = ') + 'const fillFn = '.length, s.indexOf(';\nconst res = '));
+    const runIn = (hostname: string) => {
+      let value = '';
+      class Ev { constructor(readonly type: string) {} }
+      const input = { tagName: 'INPUT', dispatchEvent: () => true };
+      const proto = { set value(v: string) { value = v; } };
+      const win = { location: { hostname }, Event: Ev, HTMLInputElement: { prototype: proto }, HTMLTextAreaElement: { prototype: proto } };
+      const doc = { defaultView: win, querySelector: () => input };
+      const fn = new Function('document', 'window', `return (${src});`)(doc, win) as (a: unknown) => string;
+      return { res: fn({ SEL: '#a', VAL: 'SECRET', FRAME: null }), value };
+    };
+    expect(runIn('plus.gov.kr')).toEqual({ res: 'ok', value: 'SECRET' });
+    expect(runIn('gov.kr')).toEqual({ res: 'ok', value: 'SECRET' });
+    for (const host of ['evil.com', 'gov.kr.evil.com', 'notgov.kr', 'evilgov.kr']) {
+      expect(runIn(host), host).toEqual({ res: 'origin', value: '' });
+    }
+  });
+
   it('passes a runner timeout through as step timeout', async () => {
     const run: Runner = async () => {
       throw new BrowserDriverError('timeout', 'slow');

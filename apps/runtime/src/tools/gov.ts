@@ -180,6 +180,7 @@ const browserFillSecret = defineTool({
     } catch (e) {
       // Report the step only: never the error text, never the value.
       const step = e instanceof BrowserDriverError ? e.step : 'failed';
+      if (step === 'origin') return fail(rt(ctx.lang, 'govFillOrigin'));
       return fail(rt(ctx.lang, 'govFillFailed', { step, hint: rt(ctx.lang, step === 'not_found' ? 'govHintNotFound' : step === 'aside_no_stdin' ? 'govHintAsideNoStdin' : 'govHintOther') }));
     }
     return ok(json({ filled: true }));

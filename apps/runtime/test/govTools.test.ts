@@ -405,6 +405,22 @@ describe('browser_fill_secret', () => {
     expect(r.text).not.toContain('김태리');
   });
 
+  it('a page off gov.kr is a plain refusal that echoes nothing', async () => {
+    const { driver } = fakeDriver({
+      async fill() {
+        throw new BrowserDriverError('origin', '김태리 evil.com');
+      },
+    });
+    const s = setup({ driver });
+    const ref = await submitted(s, { name: '김태리' });
+    const r = await fill(s, ref, 'name', '#name');
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('gov.kr');
+    expect(r.text).not.toContain('김태리');
+    expect(r.text).not.toContain('evil.com');
+    expect(r.text).not.toContain('#name');
+  });
+
   it('without a driver it is an error', async () => {
     const { ctx } = makeToolContext(undefined, { vault: new SecretVault() });
     const r = await callTool(ctx, 'browser_fill_secret', { secret_ref: 'x', field: 'name', target: TARGET, selector: '#n' });
@@ -462,5 +478,32 @@ describe('playbook keeps filled values out of the model', () => {
   it('forbids reading the 간편인증 window once a field is filled (ko and en)', () => {
     expect(govPlaybook('gov24', 'ko', 'ego')).toContain('칸을 하나라도 채운 뒤에는 그 화면');
     expect(govPlaybook('gov24', 'en', 'ego')).toContain('Once any field has been filled, never read that screen');
+  });
+
+  it("never reads the site's error after a fill: close the modal by selector and ask again, max 2 (ko and en)", () => {
+    const ko = govPlaybook('gov24', 'ko', 'ego');
+    const en = govPlaybook('gov24', 'en', 'ego');
+    for (const text of [ko, en]) {
+      expect(text).toContain('button.popup-close');
+      expect(text).not.toContain('오류 문구를 읽고');
+      expect(text).not.toContain('read its message');
+    }
+    expect(ko).toContain('알림이 오지 않았다고');
+    expect(ko).toContain('최대 2번');
+    expect(en).toContain('no push arrived');
+    expect(en).toContain('At most 2 times');
+    // Step 8 points at the retry rule instead of handing over on the first miss.
+    expect(ko).toContain('"다시 묻기"를 따른다');
+    expect(en).toContain('follow "ask again"');
+  });
+
+  it('never opens the issued document, downloads by button selector only (ko and en)', () => {
+    expect(govPlaybook('gov24', 'ko', 'ego')).toContain('발급된 서류의 내용은 열거나 읽지 않는다');
+    expect(govPlaybook('gov24', 'en', 'ego')).toContain('Never open or read the content of the issued document');
+  });
+
+  it('method id is the visible provider name so the last-used memory matches (ko and en)', () => {
+    expect(govPlaybook('gov24', 'ko', 'aside')).toContain('id와 label 모두 화면에 보이는 제공자 이름 그대로');
+    expect(govPlaybook('gov24', 'en', 'aside')).toContain("Use the provider's visible name on the site as both id and label");
   });
 });

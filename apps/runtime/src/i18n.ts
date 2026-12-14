@@ -113,6 +113,7 @@ const M = {
   govFormatMismatch: { ko: '{format} 형식은 {field} 칸에 쓸 수 없어요', en: 'The format {format} does not fit the {field} field' },
   govFormatBadValue: { ko: '저장된 {field} 값이 {format} 형식에 맞지 않아요. 사용자에게 다시 물어보세요', en: 'The stored {field} value does not fit the {format} format. Ask the user again' },
   govFillFailed: { ko: '칸을 채우지 못했어요 (단계: {step}). {hint}', en: "Couldn't fill the field (step: {step}). {hint}" },
+  govFillOrigin: { ko: '입력하지 않았어요. 이 화면은 정부24(gov.kr)가 아니에요. 비밀 값은 gov.kr 화면에만 입력해요', en: 'Not filled: this page is not on 정부24 (gov.kr). Sealed values are typed only into gov.kr pages' },
   govHintNotFound: { ko: '새 스냅샷으로 칸을 다시 찾아 한 번만 더 시도하고, 안 되면 사용자에게 넘기세요', en: 'Take a fresh snapshot, look for the field and try once more; if it still fails, hand over to the user' },
   govHintAsideNoStdin: { ko: 'Aside는 비밀 값을 입력할 수 없어요. ego lite가 필요하니 사용자에게 브라우저를 넘기고 ego lite 설치를 권하세요', en: "Aside can't type sealed values. ego lite is needed: hand the browser over to the user and suggest installing ego lite" },
   govHintOther: { ko: '브라우저 상태를 확인하고 한 번만 더 시도하거나 사용자에게 넘기세요', en: 'Check the browser state and try once more, or hand over to the user' },

@@ -6,7 +6,7 @@ export type BrowserTarget =
   | { browser: 'ego'; spaceId: number; page: string; frame?: string }
   | { browser: 'aside'; targetId: string; frame?: string };
 
-export type BrowserStep = 'spawn' | 'timeout' | 'not_found' | 'failed' | 'aside_no_stdin';
+export type BrowserStep = 'spawn' | 'timeout' | 'not_found' | 'failed' | 'aside_no_stdin' | 'origin';
 
 export class BrowserDriverError extends Error {
   constructor(
@@ -116,9 +116,11 @@ const FILL_FN = `function (a) {
     if (!f || !f.contentDocument) return 'nf';
     doc = f.contentDocument;
   }
+  var dv = doc.defaultView;
+  if (!dv || !/(^|\\.)gov\\.kr$/.test(dv.location.hostname)) return 'origin';
   var el = doc.querySelector(a.SEL);
   if (!el) return 'nf';
-  var win = doc.defaultView || window;
+  var win = dv;
   if (el.tagName === 'SELECT') {
     var found = false;
     for (var i = 0; i < el.options.length; i++) {
@@ -165,7 +167,7 @@ function asidePrelude(t: Extract<BrowserTarget, { browser: 'aside' }>): string {
 function fillScript(t: BrowserTarget, selector: string, value: string, nonce: string): string {
   const args = `${lit('NONCE', nonce)}\n${lit('SEL', selector)}\n${lit('VAL', value)}\n${lit('FRAME', t.frame ?? null)}`;
   const fn = `const fillFn = ${FILL_FN};`;
-  const done = `console.log(res === "ok" ? "TARRY_FILLED:" + NONCE : "TARRY_NOT_FOUND:" + NONCE);`;
+  const done = `console.log(res === "ok" ? "TARRY_FILLED:" + NONCE : res === "origin" ? "TARRY_ORIGIN:" + NONCE : "TARRY_NOT_FOUND:" + NONCE);`;
   if (t.browser === 'ego') {
     return `${egoPrelude(t)}\n${args}\n${fn}\nconst res = await page.evaluate(fillFn, { SEL, VAL, FRAME });\n${done}\n`;
   }
@@ -224,6 +226,9 @@ export function createBrowserDriver(o: {
     }
     if (/daemon is not reachable/i.test(r.stdout + r.stderr)) {
       throw new BrowserDriverError('spawn', 'Aside Browser가 실행 중이어야 해요');
+    }
+    if (r.stdout.includes(`TARRY_ORIGIN:${nonce}`)) {
+      throw new BrowserDriverError('origin', '정부24(gov.kr) 화면이 아니라서 입력하지 않았어요');
     }
     if (r.stdout.includes(`TARRY_NOT_FOUND:${nonce}`)) {
       throw new BrowserDriverError('not_found', '화면에서 입력칸을 찾지 못했어요');
