@@ -100,11 +100,15 @@ describe('identity card on the phone while the Core is offline', () => {
     expect(screen.getByText('보냈어요')).toBeTruthy();
   });
 
-  it('cannot send without a file key (mock mode)', async () => {
-    mockRuntime = null;
+  it('shows the form but cannot send when the runtime has no file key', async () => {
+    mockRuntime = { ...runtimeWith([], generateKey()), fileKey: null };
     await renderScreen(<SurfaceSlot surfaceIds={['gov']} store={surface()} />);
-    // without a runtime the slot shows the placeholder, never a form that could send plain values
-    expect(screen.queryByLabelText('이름')).toBeNull();
+    expect(screen.getByText('이 기기에서는 보낼 수 없어요')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('이름'), NAME);
+    await fireEvent.changeText(screen.getByLabelText('생년월일'), BIRTH);
+    await fireEvent.changeText(screen.getByLabelText('휴대폰 번호'), PHONE);
+    await fireEvent.press(screen.getByLabelText('SKT'));
+    expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 import { memo, useRef, useState, type ReactNode } from 'react';
 import { Image as RNImage, ScrollView, Text, TextInput as RNTextInput, View } from 'react-native';
-import { GOV_CARRIERS } from '@tarry/a2ui';
+import { GOV_CARRIERS, cleanGovField } from '@tarry/a2ui';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { makeAction, useAction, useProviderRead, useRenderer, useUiState } from '../context.js';
 import { engineName } from '../logic.js';
@@ -361,22 +361,14 @@ export const ConfirmAction = memo(function ConfirmAction({ c }: NodeProps<'Confi
 type SecureStatus = 'idle' | 'sent' | 'cancelled';
 type SendState = 'idle' | 'sealing' | 'error';
 
-const isBirthdate = (v: string): boolean => {
-  if (!/^\d{8}$/.test(v)) return false;
-  const month = Number(v.slice(4, 6));
-  const day = Number(v.slice(6, 8));
-  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
-};
-const isPhone = (v: string): boolean => /^\d{10,11}$/.test(v.replace(/[^\d]/g, ''));
-
 /** Sends `secure.submit` with the sealed value once; a second tap while sealing is ignored. */
-function useSecureSend(componentId: string, build: () => unknown, onSent: () => void) {
+function useSecureSend(componentId: string, build: () => unknown, ready: boolean, onSent: () => void) {
   const { sealSecret } = useRenderer();
   const run = useAction(componentId);
   const [sendState, setSendState] = useState<SendState>('idle');
   const guard = useRef(false);
   const submit = async () => {
-    if (guard.current || !sealSecret) return;
+    if (guard.current || !sealSecret || !ready) return;
     guard.current = true;
     setSendState('sealing');
     try {
@@ -464,17 +456,12 @@ export const IdentityRequest = memo(function IdentityRequest({ c }: NodeProps<'I
   const [values, setValues] = useState<Partial<Record<IdentityField, string>>>({});
   const set = (f: IdentityField, v: string) => setValues((cur) => ({ ...cur, [f]: v }));
 
-  const valid = (f: IdentityField): boolean => {
-    const v = (values[f] ?? '').trim();
-    if (f === 'name') return v.length > 0;
-    if (f === 'birthdate') return isBirthdate(v);
-    if (f === 'phone') return isPhone(v);
-    return (GOV_CARRIERS as readonly string[]).includes(v);
-  };
-  const complete = c.fields.every(valid);
+  const cleaned = c.fields.map((f) => [f, cleanGovField(f, values[f] ?? '')] as const);
+  const complete = method !== '' && cleaned.every(([, v]) => v !== null);
   const { submit, sendState, canSeal, cancel } = useSecureSend(
     c.id,
-    () => ({ method, values: Object.fromEntries(c.fields.map((f) => [f, (values[f] ?? '').trim()])) }),
+    () => ({ method, values: Object.fromEntries(cleaned.map(([f, v]) => [f, v as string])) }),
+    complete,
     () => {
       setValues({});
       setStatus('sent');
@@ -553,7 +540,7 @@ export const IdentityRequest = memo(function IdentityRequest({ c }: NodeProps<'I
           ) : (
             input(f)
           )}
-          {f === 'birthdate' && (values.birthdate ?? '').length === 8 && !valid('birthdate') ? (
+          {f === 'birthdate' && (values.birthdate ?? '').length === 8 && cleanGovField('birthdate', values.birthdate ?? '') === null ? (
             <Text style={[s.muted, { color: t.tones.danger.fg }]}>{tx.identityBirthdateInvalid}</Text>
           ) : null}
         </View>
@@ -579,9 +566,11 @@ export const CaptchaRequest = memo(function CaptchaRequest({ c }: NodeProps<'Cap
   const { t, s } = useStyles();
   const [status, setStatus] = useUiState<SecureStatus>(c.id, 'secure', 'idle');
   const [captcha, setCaptcha] = useState('');
+  const cleanedCaptcha = cleanGovField('captcha', captcha);
   const { submit, sendState, canSeal, cancel } = useSecureSend(
     c.id,
-    () => ({ values: { captcha: captcha.trim() } }),
+    () => ({ values: { captcha: cleanedCaptcha as string } }),
+    cleanedCaptcha !== null,
     () => {
       setCaptcha('');
       setStatus('sent');
@@ -600,11 +589,12 @@ export const CaptchaRequest = memo(function CaptchaRequest({ c }: NodeProps<'Cap
         placeholderTextColor={t.colors.textMuted}
         autoCapitalize="none"
         autoCorrect={false}
+        autoComplete="off"
         accessibilityLabel={tx.captchaInput}
       />
       <Text style={s.muted}>{tx.secureNote}</Text>
       <SecureFooter
-        canSend={captcha.trim().length > 0}
+        canSend={cleanedCaptcha !== null}
         canSeal={canSeal}
         sendState={sendState}
         onSend={() => void submit()}

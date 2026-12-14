@@ -372,3 +372,36 @@ export const CHART_COMPONENTS = [
 
 /** Components that render `summary` as text on platforms that cannot draw them (GUI-11). */
 export const MOBILE_UNSUPPORTED = ['VegaChart', 'Kbd'] as const satisfies readonly ComponentName[];
+
+const isRealGovDate = (v: string): boolean => {
+  const y = Number(v.slice(0, 4));
+  const m = Number(v.slice(4, 6));
+  const d = Number(v.slice(6, 8));
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (y < 1900 || dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return false;
+  return dt.getTime() <= Date.now();
+};
+
+/**
+ * The one validator of what a user types into IdentityRequest / CaptchaRequest (PC and phone).
+ * Returns the normalized value to seal, or null when the value is not valid.
+ */
+export function cleanGovField(field: 'name' | 'birthdate' | 'phone' | 'carrier' | 'captcha', raw: string): string | null {
+  const v = raw.trim();
+  switch (field) {
+    case 'name':
+      return v.length >= 1 && v.length <= 40 ? v : null;
+    case 'birthdate': {
+      const digits = v.replace(/\D/g, '');
+      return /^\d{8}$/.test(digits) && isRealGovDate(digits) ? digits : null;
+    }
+    case 'phone': {
+      const digits = v.replace(/\D/g, '');
+      return /^01\d{9}$/.test(digits) ? digits : null;
+    }
+    case 'carrier':
+      return (GOV_CARRIERS as readonly string[]).includes(v) ? v : null;
+    case 'captcha':
+      return v.length >= 1 && v.length <= 20 ? v : null;
+  }
+}

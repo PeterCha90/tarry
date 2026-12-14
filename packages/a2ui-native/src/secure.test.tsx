@@ -67,16 +67,39 @@ describe('IdentityRequest (phone)', () => {
     expect(screen.queryByLabelText('이름')).toBeNull();
   });
 
-  it('seals once on a double tap', async () => {
+  it('seals once when send is pressed twice in one act (only the ref guard can stop it)', async () => {
     let release: (v: string) => void = () => {};
     const sealSecret = jest.fn(() => new Promise<string>((r) => (release = r)));
     const h = await renderSurface(identity(), { sealSecret });
     await fill();
-    await fireEvent.press(screen.getByLabelText('보내기'));
-    await fireEvent.press(screen.getByLabelText('보내기'));
+    const send = screen.getByLabelText('보내기');
+    await act(async () => {
+      fireEvent.press(send);
+      fireEvent.press(send);
+    });
     await act(async () => release('S'));
     expect(sealSecret).toHaveBeenCalledTimes(1);
     expect(h.calls).toHaveLength(1);
+  });
+
+  it('seals the cleaned values (digits only birthdate and phone)', async () => {
+    const sealSecret = jest.fn(async () => 'S');
+    await renderSurface(identity({ fields: ['birthdate', 'phone'] }), { sealSecret });
+    await fireEvent.changeText(screen.getByLabelText('생년월일'), '1990-01-31');
+    await fireEvent.changeText(screen.getByLabelText('휴대폰 번호'), '010-1234-5678');
+    await fireEvent.press(screen.getByLabelText('보내기'));
+    await act(async () => {});
+    expect(sealSecret).toHaveBeenCalledWith({ method: 'naver', values: { birthdate: '19900131', phone: '01012345678' } });
+  });
+
+  it('refuses a name over 40 chars and a phone that is not 01 + 9 digits', async () => {
+    await renderSurface(identity({ fields: ['name', 'phone'] }), { sealSecret: async () => 'x' });
+    await fireEvent.changeText(screen.getByLabelText('이름'), 'a'.repeat(41));
+    await fireEvent.changeText(screen.getByLabelText('휴대폰 번호'), '0101234567');
+    expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('이름'), '홍길동');
+    await fireEvent.changeText(screen.getByLabelText('휴대폰 번호'), '01012345678');
+    expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(false);
   });
 
   it('cannot send without sealSecret', async () => {

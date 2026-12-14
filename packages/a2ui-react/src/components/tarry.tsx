@@ -1,6 +1,6 @@
 /** Tarry-specific components. Agents send ids; live data comes from the injected TarryDataProvider. */
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { GOV_CARRIERS, type Action, type ComponentOf } from '@tarry/a2ui';
+import { GOV_CARRIERS, cleanGovField, type Action, type ComponentOf } from '@tarry/a2ui';
 import { offsetFromInput, canAddReminder, MAX_REMINDERS_PER_ITEM, DEFAULT_REMINDER_OFFSETS_MIN } from '@tarry/shared';
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
 import { useBinding, useEnv, useFireAction } from '../env.js';
@@ -831,31 +831,6 @@ export function ConfirmAction({ c }: { c: ComponentOf<'ConfirmAction'> }) {
 
 type SecureField = ComponentOf<'IdentityRequest'>['fields'][number];
 
-function isRealDate(yyyymmdd: string): boolean {
-  const y = Number(yyyymmdd.slice(0, 4));
-  const m = Number(yyyymmdd.slice(4, 6));
-  const d = Number(yyyymmdd.slice(6, 8));
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return y >= 1900 && dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
-
-/** The value a field would be sealed with, or null while it is not valid yet. */
-function cleanField(field: SecureField, raw: string): string | null {
-  const v = raw.trim();
-  switch (field) {
-    case 'name':
-      return v ? v : null;
-    case 'birthdate':
-      return /^\d{8}$/.test(v) && isRealDate(v) ? v : null;
-    case 'phone': {
-      const digits = v.replace(/\D/g, '');
-      return /^01\d{9}$/.test(digits) ? digits : null;
-    }
-    case 'carrier':
-      return (GOV_CARRIERS as readonly string[]).includes(v) ? v : null;
-  }
-}
-
 /**
  * Seals the typed values with the host's `sealSecret` and raises `secure.submit` with the sealed string only.
  * Typed values live in the callers' component state: never in the data model, never in an action context.
@@ -923,7 +898,7 @@ export function IdentityRequest({ c }: { c: ComponentOf<'IdentityRequest'> }) {
   const [method, setMethod] = useState(methods[0]?.id ?? '');
   const [values, setValues] = useState<Partial<Record<SecureField, string>>>({});
   const labels: Record<SecureField, string> = { name: tx.fieldName, birthdate: tx.fieldBirthdate, phone: tx.fieldPhone, carrier: tx.fieldCarrier };
-  const cleaned = c.fields.map((f) => [f, cleanField(f, values[f] ?? '')] as const);
+  const cleaned = c.fields.map((f) => [f, cleanGovField(f, values[f] ?? '')] as const);
   const ready = method !== '' && cleaned.every(([, v]) => v !== null);
   const set = (f: SecureField, v: string) => setValues((cur) => ({ ...cur, [f]: v }));
   const submit = async () => {
@@ -1006,10 +981,11 @@ export function CaptchaRequest({ c }: { c: ComponentOf<'CaptchaRequest'> }) {
   const { tx, canSend, state, send, cancel } = useSecureSend(c.id);
   const [code, setCode] = useState('');
   const pngOk = c.image.startsWith('data:image/png;base64,');
-  const ready = pngOk && code.trim() !== '';
+  const cleanedCode = cleanGovField('captcha', code);
+  const ready = pngOk && cleanedCode !== null;
   const submit = async () => {
-    if (!ready) return;
-    if (await send({ values: { captcha: code.trim() } })) setCode('');
+    if (!ready || cleanedCode === null) return;
+    if (await send({ values: { captcha: cleanedCode } })) setCode('');
   };
   const done = state === 'sent' || state === 'cancelled';
   return (
