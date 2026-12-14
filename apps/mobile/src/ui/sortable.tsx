@@ -174,6 +174,8 @@ export function SortableStack<T extends { id: string }>({
     () => () => {
       if (frame.current !== null) clearTimeout(frame.current);
       if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+      // the stack can go while a row is held (its last open task was completed elsewhere): give the list its scroll back
+      if (activeId.value !== null) latest.current.onDragging?.(false);
     },
     [],
   );
