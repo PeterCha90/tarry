@@ -174,6 +174,10 @@ describe('todo', () => {
   /** Rows are placed once each has been measured: 56 high here, like one ruled line. */
   async function measureRows(ids: string[]) {
     for (const id of ids) await fireEvent(screen.getByTestId(`todo-slot-${id}`), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 56 } } });
+    // the measured heights reach React a frame later (an act only shows its updates when it ends), then the rows settle
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 200));
     });
@@ -251,6 +255,28 @@ describe('todo', () => {
     // the sort the list had comes back with it
     await waitFor(() => expect(savedSort()).toBe('due'));
     expect(screen.getByText('마감일순')).toBeTruthy();
+  });
+
+  it('lets only the latest drop roll back: an older one that fails changes neither the sort nor the list', async () => {
+    let calls = 0;
+    const { ports } = await renderScreen(<TodoTab />, {}, (p) => {
+      const real = p.todos.reorder;
+      jest.spyOn(p.todos, 'reorder').mockImplementation(async (ids) => {
+        if (++calls > 1) return real(ids);
+        await new Promise((r) => setTimeout(r, 80));
+        return { ok: false, error: '순서를 저장하지 못했어요' };
+      });
+    });
+    const open = openIds(ports);
+    const grip = (id: string) => screen.getByTestId(`todo-grip-${id}`);
+    await fireEvent(grip(open[1]!), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    await fireEvent(grip(open[0]!), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(screen.queryByText('순서를 저장하지 못했어요')).toBeNull();
+    expect(savedSort()).toBe('manual');
+    expect(calls).toBe(2);
   });
 
   it('cycles the sort through 마감일순, 생성순 and 내 순서', async () => {

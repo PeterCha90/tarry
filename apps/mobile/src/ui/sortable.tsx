@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
-import { GestureDetector, usePanGesture, type PanGesture } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture, type NativeGesture, type PanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { haptic } from '@/native/haptics';
@@ -8,6 +8,9 @@ import { useTheme } from '@/theme';
 
 /** How long a row takes to step aside or slide home. */
 export const SHIFT_MS = 160;
+
+/** Width of the grip strip at the left of a row in a `SortableStack` (the rows lay out their own side by it). */
+export const GRIP_WIDTH = 30;
 
 export function tick(): void {
   haptic.tap();
@@ -33,12 +36,12 @@ export function GripDots({ color }: { color: string }) {
 }
 
 /** The handle of a draggable row: the pan lives here only, so the rest of the row keeps its own touches. */
-export function DragGrip({ pan, style }: { pan: PanGesture; style?: StyleProp<ViewStyle> }) {
+export function DragGrip({ pan, width = 40, style }: { pan: PanGesture; width?: number; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
   return (
     <GestureDetector gesture={pan}>
       {/* the row's own left padding belongs to the grip: a bigger target without a wider row */}
-      <View style={[{ width: 40, marginLeft: -12, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View style={[{ width, marginLeft: -12, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }, style]}>
         <GripDots color={t.colors.textMuted} />
       </View>
     </GestureDetector>
@@ -71,6 +74,8 @@ function topOf(order: string[], heights: Record<string, number>, id: string, fal
 
 interface StackShared {
   order: SharedValue<string[]>;
+  /** The order the list itself has (what a cancelled drag goes back to). */
+  committed: SharedValue<string[]>;
   heights: SharedValue<Record<string, number>>;
   activeId: SharedValue<string | null>;
   settlingId: SharedValue<string | null>;
@@ -82,6 +87,9 @@ interface StackShared {
  * Rows of different heights that can be dragged into a new order. Until every row has been measured they stand in the
  * flow; after that each sits at the sum of the heights above it by a transform, so a drag only rewrites an order on the
  * UI thread and a drop cannot flash the old order. The pan of a row lives on its grip (see `DragGrip`).
+ *
+ * A drag is a short move: for a long way (or without a finger) the rows offer "move up" and "move down" instead, and
+ * the page does not scroll by itself at its edge.
  */
 export function SortableStack<T extends { id: string }>({
   items,
@@ -90,6 +98,7 @@ export function SortableStack<T extends { id: string }>({
   fallbackHeight,
   onDrop,
   onDragging,
+  scrollGesture,
   renderItem,
 }: {
   items: T[];
@@ -101,29 +110,58 @@ export function SortableStack<T extends { id: string }>({
   onDrop: (ids: string[]) => void;
   /** true while a row is in the hand: the page behind should not scroll. */
   onDragging?: (dragging: boolean) => void;
+  /** The native scroll gesture of the page the rows are in: it waits for a grip's pan, so it cannot start under it. */
+  scrollGesture?: NativeGesture | null;
   renderItem: (item: T, grip: ReactNode, index: number) => ReactNode;
 }) {
   const ids = items.map((i) => i.id);
   const idsKey = ids.join('|');
   const [heights, setHeights] = useState<Record<string, number>>({});
-  const heightsRef = useRef<Record<string, number>>({});
+  const measured = useRef<Record<string, number>>({});
+  const frame = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const order = useSharedValue<string[]>(ids);
+  const committed = useSharedValue<string[]>(ids);
   const heightsSV = useSharedValue<Record<string, number>>({});
   const activeId = useSharedValue<string | null>(null);
   const settlingId = useSharedValue<string | null>(null);
   const dragTop = useSharedValue(0);
   const settled = useSharedValue(false);
-  const shared: StackShared = { order, heights: heightsSV, activeId, settlingId, dragTop, settled };
+  const shared: StackShared = { order, committed, heights: heightsSV, activeId, settlingId, dragTop, settled };
   const latest = useRef({ ids, onDrop, onDragging });
   latest.current = { ids, onDrop, onDragging };
 
   const placed = ids.length > 0 && ids.every((id) => (heights[id] ?? 0) > 0);
   const total = ids.reduce((sum, id) => sum + (heights[id] ?? 0), 0);
 
+  /** The UI thread sees the heights at once; React gets them once per frame, however many rows were measured. */
+  const publish = useCallback(() => {
+    heightsSV.value = { ...measured.current };
+    if (frame.current !== null) return;
+    frame.current = setTimeout(() => {
+      frame.current = null;
+      setHeights({ ...measured.current });
+    }, 16); // about a frame
+  }, [heightsSV]);
+
   useEffect(() => {
-    // a row in the hand owns the order until it is dropped; its drop then sends the whole order
-    if (activeId.value === null) order.value = latest.current.ids;
-  }, [idsKey, activeId, order]);
+    // heights of rows that are gone do not count
+    const keep = new Set(latest.current.ids);
+    for (const key of Object.keys(measured.current)) if (!keep.has(key)) delete measured.current[key];
+    committed.value = latest.current.ids;
+    const held = activeId.value;
+    if (held !== null && !keep.has(held)) {
+      // the row in the hand was completed or deleted elsewhere: nothing is held any more
+      activeId.value = null;
+      settlingId.value = null;
+      order.value = latest.current.ids;
+      latest.current.onDragging?.(false);
+    } else if (held === null) {
+      // a row in the hand owns the order until it is dropped; its drop then sends the whole order
+      order.value = latest.current.ids;
+    }
+    publish();
+  }, [idsKey, activeId, settlingId, order, committed, publish]);
   useEffect(() => {
     settled.value = false;
     if (!placed) return;
@@ -132,27 +170,49 @@ export function SortableStack<T extends { id: string }>({
     }, 120);
     return () => clearTimeout(id);
   }, [placed, settled]);
+  useEffect(
+    () => () => {
+      if (frame.current !== null) clearTimeout(frame.current);
+      if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    },
+    [],
+  );
 
   const onHeight = useCallback(
     (id: string, height: number) => {
-      if (heightsRef.current[id] === height) return;
-      const next = { ...heightsRef.current, [id]: height };
-      heightsRef.current = next;
-      heightsSV.value = next;
-      setHeights(next);
+      if (measured.current[id] === height) return;
+      measured.current[id] = height;
+      // heights stand still while a row is held (its drag is worked out from them); they are published at the drop
+      if (activeId.value === null) publish();
     },
-    [heightsSV],
+    [activeId, publish],
   );
-  const drop = useCallback((dropped: string[]) => {
+  /** Out of the hand, dropped or cancelled: the page scrolls again, and heights that changed meanwhile are taken. */
+  const release = useCallback(() => {
     latest.current.onDragging?.(false);
-    if (dropped.join('|') !== latest.current.ids.join('|')) latest.current.onDrop(dropped);
-  }, []);
+    publish();
+    if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
+      settlingId.value = null;
+    }, SHIFT_MS + 40);
+  }, [publish, settlingId]);
+  const drop = useCallback(
+    (dropped: string[]) => {
+      release();
+      // a row that went away while the other was in the hand is not part of the order
+      const keep = new Set(latest.current.ids);
+      const now = dropped.filter((id) => keep.has(id));
+      if (now.join('|') !== latest.current.ids.join('|')) latest.current.onDrop(now);
+    },
+    [release],
+  );
   const lift = useCallback(() => latest.current.onDragging?.(true), []);
 
   return (
     <View style={placed ? { height: total } : undefined}>
       {items.map((item, i) => (
-        <SortableItem key={item.id} id={item.id} placed={placed} shared={shared} fallback={fallbackHeight} dragTestID={dragTestID(item.id)} rowTestID={rowTestID(item.id)} onHeight={onHeight} onDrop={drop} onLift={lift}>
+        <SortableItem key={item.id} id={item.id} placed={placed} shared={shared} fallback={fallbackHeight} dragTestID={dragTestID(item.id)} rowTestID={rowTestID(item.id)} scrollGesture={scrollGesture} onHeight={onHeight} onDrop={drop} onCancel={release} onLift={lift}>
           {(grip) => renderItem(item, grip, i)}
         </SortableItem>
       ))}
@@ -167,8 +227,10 @@ function SortableItem({
   fallback,
   dragTestID,
   rowTestID,
+  scrollGesture,
   onHeight,
   onDrop,
+  onCancel,
   onLift,
   children,
 }: {
@@ -178,28 +240,32 @@ function SortableItem({
   fallback: number;
   dragTestID: string;
   rowTestID: string;
+  scrollGesture?: NativeGesture | null;
   onHeight: (id: string, height: number) => void;
   onDrop: (ids: string[]) => void;
+  onCancel: () => void;
   onLift: () => void;
   children: (grip: ReactNode) => ReactNode;
 }) {
   const reduced = useReducedMotion();
   const startTop = useSharedValue(0);
-  const { order, heights, activeId, settlingId, dragTop, settled } = shared;
+  const { order, committed, heights, activeId, settlingId, dragTop, settled } = shared;
 
   const pan = usePanGesture({
     testID: dragTestID,
     // vertical first: a sideways start on the grip is left to the row's own swipe
     activeOffsetY: [-3, 3],
     failOffsetX: [-14, 14],
-    onBegin: () => {
+    // the page's own scroll waits for this pan to fail, so it cannot start moving under a grip drag
+    block: scrollGesture ?? undefined,
+    // the row only lifts once the pan is active: a plain tap on the grip changes nothing
+    onActivate: (e) => {
       if (!settled.value || activeId.value !== null || !order.value.includes(id)) return;
-      startTop.value = topOf(order.value, heights.value, id, fallback);
-      dragTop.value = startTop.value;
+      // the pan wakes up a few points into the move: the row keeps its place under the finger from there
+      startTop.value = topOf(order.value, heights.value, id, fallback) - (e.translationY ?? 0);
+      dragTop.value = topOf(order.value, heights.value, id, fallback);
+      settlingId.value = null;
       activeId.value = id;
-    },
-    onActivate: () => {
-      if (activeId.value !== id) return;
       scheduleOnRN(pickUp);
       scheduleOnRN(onLift);
     },
@@ -234,11 +300,17 @@ function SortableItem({
       order.value = next;
       scheduleOnRN(tick); // one per place passed
     },
-    onFinalize: () => {
+    onFinalize: (e) => {
       if (activeId.value !== id) return;
       activeId.value = null;
       settlingId.value = id; // stays above its neighbours while it slides home
-      scheduleOnRN(onDrop, order.value);
+      if (e.canceled) {
+        // interrupted (a call, the system took the touch): nothing was decided, the rows go back
+        order.value = committed.value;
+        scheduleOnRN(onCancel);
+      } else {
+        scheduleOnRN(onDrop, order.value);
+      }
     },
   });
 
@@ -249,13 +321,15 @@ function SortableItem({
     return liftedStyle(held, settlingId.value === id, reduced, ms, held ? dragTop.value : withTiming(home, { duration: ms }));
   });
 
+  const grip = useMemo(() => <DragGrip pan={pan} width={GRIP_WIDTH} style={{ marginLeft: 0 }} />, [pan]);
+
   return (
     <Animated.View
       testID={rowTestID}
       onLayout={(e) => onHeight(id, Math.round(e.nativeEvent.layout.height))}
       style={[placed ? { position: 'absolute', top: 0, left: 0, right: 0 } : null, liftedBase, placed ? style : null]}
     >
-      {children(<DragGrip pan={pan} style={{ width: 30, marginLeft: 0 }} />)}
+      {children(grip)}
     </Animated.View>
   );
 }

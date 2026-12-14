@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { FlatList, StyleSheet, TextInput, View } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, GestureHandlerRootView, type NativeGesture } from 'react-native-gesture-handler';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
@@ -33,7 +33,12 @@ export default function TodoTab() {
   // the todo whose category is being picked; kept after close so the sheet does not flicker while it slides out
   const [picking, setPicking] = useState<Todo | null>(null);
   const [pickOpen, setPickOpen] = useState(false);
-  const now = Date.now();
+  // the clock the rows judge due dates by: it moves once a minute, so a row does not redraw on every render
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   const activeTab = tab === ALL_TAB || todos.categories.some((c) => c.id === tab) ? tab : ALL_TAB;
   const list = useMemo(() => visibleTodos(todos.todos, { categoryId: activeTab, hideDone, sort }), [todos.todos, activeTab, hideDone, sort]);
@@ -41,6 +46,14 @@ export default function TodoTab() {
   const open = useMemo(() => list.filter((x) => !x.done), [list]);
   const doneList = useMemo(() => list.filter((x) => x.done), [list]);
   const [dragging, setDragging] = useState(false);
+  // the list's own scroll gesture: a grip's pan goes first, so the list cannot start scrolling under a drag
+  const [scrollGesture, setScrollGesture] = useState<NativeGesture | null>(null);
+  // what the handlers below need, read when they run, so they can stay the same function between renders
+  const live = useRef({ open, sort, setPrefs, todos, toast, tr });
+  live.current = { open, sort, setPrefs, todos, toast, tr };
+  const reorderSeq = useRef(0);
+  const reordering = useRef(0);
+  const sortBeforeDrops = useRef<TodoSort>(sort);
   const categoryName = (id: string | null) => todos.categories.find((c) => c.id === id)?.name ?? null;
 
   const quickAdd = async () => {
@@ -66,50 +79,65 @@ export default function TodoTab() {
     if (!res.ok) toast.show({ message: res.error, tone: 'danger' });
   };
 
-  /** The ids as the user left them: the list shows it at once, and goes back with a toast if it could not be saved. */
-  const reorder = async (ids: string[]) => {
-    const previous: TodoSort = sort;
-    const res = todos.reorderTodos(ids);
+  /**
+   * The ids as the user left them: the list shows it at once, and goes back with a toast if it could not be saved.
+   * Drops can follow each other quickly: only the latest one may roll anything back.
+   */
+  const reorder = useCallback(async (ids: string[]) => {
+    const { sort: current, setPrefs: setPref, todos: port, toast: toasts } = live.current;
+    const mine = ++reorderSeq.current;
+    if (reordering.current === 0) sortBeforeDrops.current = current;
+    reordering.current++;
+    const res = port.reorderTodos(ids);
     // the list keeps showing what was arranged, whatever sort it had
-    if (previous !== 'manual') void setPrefs({ todoSort: 'manual' });
+    if (current !== 'manual') void setPref({ todoSort: 'manual' });
     const done = await res;
-    if (done.ok) return;
-    if (previous !== 'manual') void setPrefs({ todoSort: previous });
-    toast.show({ message: done.error, tone: 'danger' });
-  };
+    reordering.current--;
+    if (done.ok || mine !== reorderSeq.current) return;
+    if (sortBeforeDrops.current !== 'manual') void live.current.setPrefs({ todoSort: sortBeforeDrops.current });
+    toasts.show({ message: done.error, tone: 'danger' });
+  }, []);
 
-  const step = (index: number, by: -1 | 1) => {
-    const to = index + by;
-    if (to < 0 || to >= open.length) return;
-    const ids = open.map((x) => x.id);
-    [ids[index], ids[to]] = [ids[to]!, ids[index]!];
-    void reorder(ids);
-  };
+  /** One place up or down without a drag: what the grip offers to VoiceOver and TalkBack (and a long way). */
+  const step = useCallback(
+    (id: string, by: -1 | 1) => {
+      const ids = live.current.open.map((x) => x.id);
+      const index = ids.indexOf(id);
+      const to = index + by;
+      if (index < 0 || to < 0 || to >= ids.length) return;
+      [ids[index], ids[to]] = [ids[to]!, ids[index]!];
+      void reorder(ids);
+    },
+    [reorder],
+  );
+  const onToggle = useCallback((x: Todo) => void live.current.todos.setDone(x.id, !x.done), []);
+  const onOpen = useCallback((x: Todo) => router.push({ pathname: '/todo-edit', params: { id: x.id } }), []);
+  const onDelete = useCallback(async (todo: Todo) => {
+    const { todos: port, toast: toasts, tr: t2 } = live.current;
+    await port.deleteTodo(todo.id);
+    toasts.show({ message: t2('todo.deleted', { title: todo.title }), actionLabel: t2('todo.undo'), onAction: () => void port.restoreTodo(todo) });
+  }, []);
 
   const sortLabel = { due: tr('todo.sortDue'), created: tr('todo.sortCreated'), manual: tr('todo.sortManual') }[sort];
   const nextSort: TodoSort = sort === 'due' ? 'created' : sort === 'created' ? 'manual' : 'due';
 
+  const hasCategories = todos.categories.length > 0;
   const renderRow = (item: Todo, grip?: ReactNode, index = -1) => (
     <TodoRow
       todo={item}
       now={now}
       categoryName={categoryName(item.category_id)}
-      onPickCategory={todos.categories.length > 0 ? openPicker : undefined}
+      onPickCategory={hasCategories ? openPicker : undefined}
       highlighted={item.id === highlight}
-      onToggle={(x) => void todos.setDone(x.id, !x.done)}
+      onToggle={onToggle}
       onDelete={onDelete}
-      onOpen={(x) => router.push({ pathname: '/todo-edit', params: { id: x.id } })}
+      onOpen={onOpen}
       grip={grip}
-      onStep={(by) => step(index, by)}
+      onStep={step}
       first={index === 0}
       last={index === open.length - 1}
     />
   );
-
-  const onDelete = async (todo: Todo) => {
-    await todos.deleteTodo(todo.id);
-    toast.show({ message: tr('todo.deleted', { title: todo.title }), actionLabel: tr('todo.undo'), onAction: () => void todos.restoreTodo(todo) });
-  };
 
   return (
     <Screen testID="todo-screen">
@@ -138,6 +166,7 @@ export default function TodoTab() {
         testID="todo-list"
         data={doneList}
         scrollEnabled={!dragging}
+        onGestureUpdate_CAN_CAUSE_INFINITE_RERENDER={(g) => setScrollGesture((prev) => (prev?.handlerTag === g.handlerTag ? prev : g))}
         keyExtractor={(x) => x.id}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingTop: 20, paddingBottom: t.spacing.xxxl }}
@@ -196,6 +225,7 @@ export default function TodoTab() {
                   fallbackHeight={PAPER_ROW}
                   onDrop={(ids) => void reorder(ids)}
                   onDragging={setDragging}
+                  scrollGesture={scrollGesture}
                   renderItem={(item, grip, i) => renderRow(item, grip, i)}
                 />
               </GestureHandlerRootView>

@@ -10,13 +10,14 @@ import { sans } from '@/theme/fonts';
 import { AppText, Icon } from '@/ui/primitives';
 import { formatDue } from '@/lib/format';
 import { haptic } from '@/native/haptics';
+import { GRIP_WIDTH } from '@/ui/sortable';
 import { dueState } from './todoLogic';
 
 /** One ruled line of the notepaper; the red margin sits at PAPER_MARGIN_X (checkbox column to its left). */
 export const PAPER_ROW = 56;
 export const PAPER_MARGIN_X = 72;
 /** The strip at a row's left that holds the drag grip (done rows keep it empty so the checkboxes line up). */
-export const GRIP_W = 30;
+export const GRIP_W = GRIP_WIDTH;
 
 export interface TodoRowProps {
   todo: Todo;
@@ -31,7 +32,7 @@ export interface TodoRowProps {
   /** The drag handle of a row that can be moved; left out, the strip stays empty. */
   grip?: ReactNode;
   /** One step up or down without a drag: what the grip offers to VoiceOver and TalkBack. */
-  onStep?: (by: -1 | 1) => void;
+  onStep?: (id: string, by: -1 | 1) => void;
   first?: boolean;
   last?: boolean;
 }
@@ -62,8 +63,8 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
   // a screen reader cannot drag: the grip offers "move up" and "move down" as actions instead
   const actions = [...(first ? [] : [{ name: 'moveUp', label: tr('todo.moveUp', { title: todo.title }) }]), ...(last ? [] : [{ name: 'moveDown', label: tr('todo.moveDown', { title: todo.title }) }])];
   const onAction = (e: AccessibilityActionEvent) => {
-    if (e.nativeEvent.actionName === 'moveUp') onStep?.(-1);
-    if (e.nativeEvent.actionName === 'moveDown') onStep?.(1);
+    if (e.nativeEvent.actionName === 'moveUp') onStep?.(todo.id, -1);
+    if (e.nativeEvent.actionName === 'moveDown') onStep?.(todo.id, 1);
   };
   const memoLine = todo.memo?.split('\n').find((l) => l.trim())?.trim();
 
