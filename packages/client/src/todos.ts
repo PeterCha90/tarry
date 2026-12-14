@@ -67,6 +67,11 @@ export interface TodosApi {
   reorderCategories(ids: string[]): Promise<void>;
   /** Todos of the category stay and become uncategorized (FK on delete set null). */
   deleteCategory(id: string): Promise<void>;
+  /**
+   * Stores a hand-set order: `ids` are tasks as they now appear, first to last. They swap among the places they
+   * held before, so tasks not in the list (another category, hidden done ones) keep theirs.
+   */
+  reorder(ids: string[]): Promise<void>;
   /** All todos of the user; filter/sort with `selectTodos`. */
   list(): Promise<Todo[]>;
   get(id: string): Promise<Todo | null>;
@@ -133,6 +138,15 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
       // the position in the list is the order; a category that is not named keeps its number
       const results = await Promise.all(ids.map((id, i) => supabase.from('todo_categories').update({ sort_order: i }).eq('id', id)));
       for (const res of results) unwrapVoid(res);
+    },
+
+    async reorder(ids) {
+      if (ids.length < 2) return;
+      const res = await supabase.from('todos').select('id, sort_order').in('id', ids);
+      const rows = unwrap(res) as unknown as { id: string; sort_order: number }[];
+      const writes = reorderSlots(ids, new Map(rows.map((r) => [r.id, r.sort_order])));
+      const results = await Promise.all(writes.map(([id, sort_order]) => supabase.from('todos').update({ sort_order }).eq('id', id)));
+      for (const r of results) unwrapVoid(r);
     },
 
     async deleteCategory(id) {
@@ -202,4 +216,15 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
       unwrapVoid(await supabase.from('todos').delete().eq('id', id));
     },
   };
+}
+
+/**
+ * The writes that give `ids` (first to last) the places they already hold, smallest first. Places are made strictly
+ * increasing so equal values cannot undo the order; an id with no known place is skipped. Only changed rows are returned.
+ */
+export function reorderSlots(ids: string[], current: Map<string, number>): [string, number][] {
+  const known = ids.filter((id) => current.has(id));
+  const slots = known.map((id) => current.get(id)!).sort((a, b) => a - b);
+  for (let i = 1; i < slots.length; i++) if (slots[i]! <= slots[i - 1]!) slots[i] = slots[i - 1]! + 1;
+  return known.flatMap((id, i) => (current.get(id) === slots[i] ? [] : [[id, slots[i]!] as [string, number]]));
 }

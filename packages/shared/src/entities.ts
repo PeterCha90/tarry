@@ -198,6 +198,8 @@ export const TodoSchema = z.object({
   due_at: TimestampSchema.nullable(),
   done: z.boolean(),
   done_at: TimestampSchema.nullable(),
+  /** Hand-set order (직접 정렬), smaller first. New tasks default above older ones. Optional so a row read before the column existed still parses. */
+  sort_order: z.number().int().optional(),
   ...timestamps,
 });
 export type Todo = z.infer<typeof TodoSchema>;
