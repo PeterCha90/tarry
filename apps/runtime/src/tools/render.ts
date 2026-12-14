@@ -47,7 +47,15 @@ export class RenderSession {
   }
 
   handle(input: unknown): ToolResult {
-    if (this.disabled) {
+    return this.apply(input, false);
+  }
+
+  /**
+   * `secure` surfaces are built by the runtime, not the model: they skip the render_ui switch-off (the secure
+   * cards are the only way to collect identity details) and a failure there does not use up the model's budget.
+   */
+  private apply(input: unknown, secure: boolean): ToolResult {
+    if (this.disabled && !secure) {
       return {
         isError: true,
         text: 'UI 렌더링이 이 요청에서는 꺼졌어요. render_ui를 다시 호출하지 말고 텍스트로만 답하세요.',
@@ -55,6 +63,9 @@ export class RenderSession {
     }
     const messages = Array.isArray(input) ? input : input === undefined ? [] : [input];
     const res = this.store.process(messages);
+    if (!res.ok && secure) {
+      return { isError: true, text: formatErrorsForLlm(res.errors.slice(0, 20)) };
+    }
     if (!res.ok) {
       this.failures++;
       const list = formatErrorsForLlm(res.errors.slice(0, 20));
@@ -129,10 +140,10 @@ export class RenderSession {
     result: ToolResult;
   } {
     const surfaceId = `secure-${randomUUID().slice(0, 8)}`;
-    const result = this.handle([
+    const result = this.apply([
       { version: 'v0.9.1', createSurface: { surfaceId, catalogId: TARRY_CATALOG_ID } },
       { version: 'v0.9.1', updateComponents: { surfaceId, components: [{ id: 'root', ...component }] } },
-    ]);
+    ], true);
     return { surfaceId, result };
   }
 }

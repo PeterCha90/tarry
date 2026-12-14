@@ -474,6 +474,46 @@ describe('opening date', () => {
   });
 });
 
+describe('secure cards after render_ui was switched off', () => {
+  const badUi = { messages: [{ version: 'v0.9.1', createSurface: { surfaceId: 'x', catalogId: 'https://wrong' } }] };
+
+  it('request_identity and request_captcha still show their cards', async () => {
+    const s = setup();
+    await callTool(s.ctx, 'render_ui', badUi);
+    await callTool(s.ctx, 'render_ui', badUi);
+    expect(s.render.fellBackToText).toBe(true);
+
+    const p = callTool(s.ctx, 'request_identity', ID_ARGS);
+    await tick();
+    const id = surfaceOf(s.render);
+    expect(id.comp.component).toBe('IdentityRequest');
+    expect(s.vault.submit(id.surfaceId, { method: 'kakao', values: { name: '김태리', phone: '01012345678' } })).toBe(true);
+    const r = await p;
+    expect(r.isError).toBeUndefined();
+    expect(parse(r).secret_ref).toEqual(expect.any(String));
+
+    const c = callTool(s.ctx, 'request_captcha', { target: TARGET, image_selector: '#cap' });
+    await tick();
+    const cap = surfaceOf(s.render);
+    expect(cap.comp.component).toBe('CaptchaRequest');
+    expect(s.vault.submit(cap.surfaceId, { values: { captcha: 'AB12' } })).toBe(true);
+    expect((await c).isError).toBeUndefined();
+    // the model's render budget is untouched by the runtime's own cards
+    expect(s.render.failureCount).toBe(2);
+  });
+
+  it('if a card still cannot be built, the error says hand over and never ask in chat (ko and en)', async () => {
+    for (const lang of ['ko', 'en'] as const) {
+      const s = setup({ lang });
+      vi.spyOn(s.render, 'secureSurface').mockReturnValue({ surfaceId: 'secure-x', result: { isError: true, text: 'bad card' } });
+      const r = await callTool(s.ctx, 'request_identity', ID_ARGS);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain(lang === 'ko' ? '대화로 묻지 말고' : 'Never ask for identity details or the security characters in chat');
+      expect(r.text).toContain(lang === 'ko' ? '브라우저를 넘겨' : 'hand the browser over');
+    }
+  });
+});
+
 describe('playbook keeps filled values out of the model', () => {
   it('forbids reading the 간편인증 window once a field is filled (ko and en)', () => {
     expect(govPlaybook('gov24', 'ko', 'ego')).toContain('칸을 하나라도 채운 뒤에는 그 화면');

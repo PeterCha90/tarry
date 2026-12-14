@@ -119,7 +119,7 @@ const M = {
   govHintOther: { ko: '브라우저 상태를 확인하고 한 번만 더 시도하거나 사용자에게 넘기세요', en: 'Check the browser state and try once more, or hand over to the user' },
   govCaptchaFailed: { ko: '보안문자 그림을 가져오지 못했어요 (단계: {step})', en: "Couldn't capture the security image (step: {step})" },
   govImageTooLarge: { ko: '보안문자 그림이 너무 커서 보여 줄 수 없어요. 사용자에게 브라우저를 넘기세요', en: 'The security image is too large to show. Hand the browser over to the user' },
-  govCardFailed: { ko: '입력 카드를 만들지 못했어요: {error}', en: "Couldn't build the input card: {error}" },
+  govCardFailed: { ko: '입력 카드를 만들지 못했어요: {error}\n신원 정보나 보안문자를 대화로 묻지 말고, 사용자에게 브라우저를 넘겨 직접 진행하도록 안내하세요', en: "Couldn't build the input card: {error}\nNever ask for identity details or the security characters in chat; hand the browser over to the user to finish it themselves" },
   noteSaveFailed: { ko: '메모장 노트 저장 실패: {error}', en: "Couldn't save the note: {error}" },
   todoReadFailed: { ko: '할 일 조회 실패: {error}', en: "Couldn't read to-dos: {error}" },
   idOrTitleNeeded: { ko: 'id 또는 title 중 하나가 필요해요', en: 'Either id or title is required' },
