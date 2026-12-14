@@ -43,22 +43,26 @@ class FakeEngine implements EngineAdapter {
   }
 }
 
-async function setup(opts: { script?: Script; browser?: 'ego' | 'aside' | null; throwProbe?: boolean } = {}) {
+async function setup(opts: { script?: Script; browser?: 'ego' | 'aside' | null; throwProbe?: boolean; noKey?: boolean; duringOpen?: (v: SecretVault) => void } = {}) {
   const db = new FakeSupabase();
-  const authCalls = { getUser: 0 };
+  const authCalls = { getUser: 0, updateUser: 0 };
+  const vault = new SecretVault();
   (db as unknown as { auth: unknown }).auth = {
     getUser: async () => {
       authCalls.getUser++;
-      return { data: { user: { id: USER, user_metadata: { file_key: keyToBase64Url(KEY) } } }, error: null };
+      opts.duringOpen?.(vault);
+      return { data: { user: { id: USER, user_metadata: opts.noKey ? {} : { file_key: keyToBase64Url(KEY) } } }, error: null };
     },
-    updateUser: async () => ({ error: null }),
+    updateUser: async () => {
+      authCalls.updateUser++;
+      return { error: null };
+    },
   };
   const stateDir = mkdtempSync(join(tmpdir(), 'tarry-sec-'));
   const config = testConfig({ stateDir });
   const engine = new FakeEngine(opts.script ?? ((_i, s) => s.appendText('ok')));
   const manager = new EngineManager(() => config, nullLogger, [engine]);
   await manager.detect();
-  const vault = new SecretVault();
   const driver = { tag: 'driver' } as unknown as BrowserDriver;
   const probeBrowser = vi.fn(async (_ego: boolean) => {
     if (opts.throwProbe) throw new Error('boom');
@@ -151,6 +155,35 @@ describe('secure.* actions', () => {
   });
 });
 
+describe('secure.* edge cases', () => {
+  it('cancel with nobody waiting is stale, not cancelled', async () => {
+    const t = await setup();
+    const out = await t.proc.handle(job(t.db, act('secure.cancel', 's1')), sig);
+    expect(out.result).toMatchObject({ resolved: false, stale: true });
+    expect(out.result).not.toHaveProperty('cancelled');
+  });
+
+  it('an account without a file key is invalid and no key is created', async () => {
+    const t = await setup({ noKey: true });
+    const waiting = t.vault.wait('s1', 'run-1', 5000);
+    const sealed = await sealJson(KEY, { method: 'sms', values: VALUES });
+    const out = await t.proc.handle(job(t.db, act('secure.submit', 's1', { sealed })), sig);
+    expect(out.result).toMatchObject({ resolved: true, invalid: true });
+    expect((await waiting).kind).toBe('invalid');
+    expect(t.authCalls.updateUser).toBe(0);
+  });
+
+  it('a waiter that goes away while the seal is opening makes the submit stale and stores nothing', async () => {
+    const t = await setup({ duringOpen: (v) => void v.cancel('s1') });
+    const waiting = t.vault.wait('s1', 'run-1', 5000);
+    const sealed = await sealJson(KEY, { method: 'sms', values: VALUES });
+    const out = await t.proc.handle(job(t.db, act('secure.submit', 's1', { sealed })), sig);
+    expect(out.result).toMatchObject({ resolved: false, stale: true });
+    expect((await waiting).kind).toBe('cancelled');
+    expect(JSON.stringify(out.result)).not.toContain('홍길동');
+  });
+});
+
 describe('chat run wiring', () => {
   it('gives tools the browser, driver, vault and state dir', async () => {
     const t = await setup();
@@ -194,5 +227,23 @@ describe('chat run wiring', () => {
     else await run.catch(() => undefined);
     expect(ref).not.toBe('');
     expect(t.vault.value(ref, 'name')).toBeNull();
+  });
+});
+
+describe('a wait left open by the run', () => {
+  it('ends aborted with the run, and a later secure.submit is stale', async () => {
+    let waiting: Promise<{ kind: string }> | null = null;
+    const t = await setup({
+      script: (i) => {
+        waiting = i.tools!.vault!.wait('card', i.tools!.runId, 600_000);
+        throw new Error('engine crashed');
+      },
+    });
+    await t.proc.handle(job(t.db, { prompt: '안녕' }), sig).catch(() => undefined);
+    expect((await waiting!).kind).toBe('aborted');
+    expect(t.vault.isWaiting('card')).toBe(false);
+    const sealed = await sealJson(KEY, { method: 'sms', values: VALUES });
+    const out = await t.proc.handle(job(t.db, act('secure.submit', 'card', { sealed })), sig);
+    expect(out.result).toMatchObject({ stale: true });
   });
 });

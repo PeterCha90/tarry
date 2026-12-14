@@ -113,6 +113,12 @@ export class SecretVault {
     return s.values[field] ?? null;
   }
 
+  /** The run is over: its waits end as aborted (so nothing more is stored for it), then its refs are wiped. */
+  abortRun(runId: string): void {
+    for (const p of [...this.pending.values()]) if (p.runId === runId) p.finish({ kind: 'aborted' });
+    this.wipeRun(runId);
+  }
+
   wipeRun(runId: string): void {
     for (const [ref, s] of [...this.stored]) if (s.runId === runId) this.wipe(ref);
   }

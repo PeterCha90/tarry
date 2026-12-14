@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createRelayUploader, fileKey } from '../storage/relay.js';
+import { createRelayUploader, readFileKey } from '../storage/relay.js';
 import { openSealedJson } from '@tarry/relay/client';
 import { browserBinary, detectBrowser, type BrowserKind } from '../browser/detect.js';
 import { createBrowserDriver, type BrowserDriver } from '../browser/driver.js';
@@ -240,14 +240,16 @@ export class JobProcessor {
     const id = a.surfaceId;
     if (a.action === 'secure.cancel') {
       const resolved = this.d.vault.cancel(id);
-      return { result: { surface_id: id, cancelled: true, resolved, stale: !resolved } };
+      return { result: { surface_id: id, ...(resolved ? { cancelled: true } : {}), resolved, stale: !resolved } };
     }
     if (!this.d.vault.isWaiting(id)) return { result: { surface_id: id, resolved: false, stale: true } };
     const sealed = (a.context as { sealed?: unknown } | null | undefined)?.sealed;
     let opened: { method?: string | null; values: Record<string, string> } | null = null;
     try {
       if (typeof sealed !== 'string') throw new Error('no seal');
-      const v = (await openSealedJson(await fileKey(this.d.sb), sealed)) as { method?: unknown; values?: unknown } | null;
+      const key = await readFileKey(this.d.sb);
+      if (!key) throw new Error('no file key');
+      const v = (await openSealedJson(key, sealed)) as { method?: unknown; values?: unknown } | null;
       if (v && typeof v === 'object' && v.values && typeof v.values === 'object' && !Array.isArray(v.values)) {
         opened = { method: typeof v.method === 'string' ? v.method : null, values: v.values as Record<string, string> };
       }
@@ -539,7 +541,7 @@ export class JobProcessor {
     } finally {
       mcpHandle?.dispose();
       this.d.confirm.abortAll();
-      this.d.vault.wipeRun(runId);
+      this.d.vault.abortRun(runId);
     }
   }
 

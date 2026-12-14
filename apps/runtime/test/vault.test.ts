@@ -54,6 +54,22 @@ describe('SecretVault', () => {
     expect(storedSize(v)).toBe(0);
   });
 
+  it('abortRun ends that run\'s waits as aborted and wipes its refs, leaving other runs alone', async () => {
+    const v = new SecretVault();
+    const a = v.wait('a', 'r1', 1000);
+    const b = v.wait('b', 'r2', 1000);
+    const c = v.wait('c', 'r1', 1000);
+    v.submit('c', { values: { name: 'x' } });
+    const done = await c;
+    v.abortRun('r1');
+    expect(await a).toEqual({ kind: 'aborted' });
+    expect(v.isWaiting('a')).toBe(false);
+    expect(v.isWaiting('b')).toBe(true);
+    if (done.kind === 'submitted') expect(v.value(done.entry.ref, 'name')).toBeNull();
+    v.cancel('b');
+    await b;
+  });
+
   it('isWaiting is true only while a call waits', async () => {
     const v = new SecretVault();
     expect(v.isWaiting('s1')).toBe(false);
