@@ -9,7 +9,6 @@ import type { ToolContext } from './types.js';
 
 /** Bigger than this and a note becomes slow to open on a phone. */
 export const NOTE_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-export const NOTE_IMAGE_MAX_COUNT = 20;
 const PICTURE = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
 /** What the folder was called before; used as it is when it is still there (the PC app renames it). */
 const OLD_FOLDER = '기록 사진';
@@ -56,7 +55,6 @@ export async function embedNoteImages(ctx: ToolContext, content: string): Promis
     if (!local.has(target)) local.set(target, { path: target, name: '' });
   }
   if (local.size === 0) return { content, stored: 0, web };
-  if (local.size > NOTE_IMAGE_MAX_COUNT) throw new NoteImageError(t('noteImageTooMany', { max: NOTE_IMAGE_MAX_COUNT }));
   if (!ctx.storage) throw new NoteImageError(t('storageUnavailable'));
 
   // only from the run's working folder and from the files that came with messages

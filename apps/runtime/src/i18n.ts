@@ -127,7 +127,6 @@ const M = {
   noteImageOutside: { ko: '작업 폴더나 받은 첨부 파일 밖의 그림은 노트에 넣을 수 없어요: {path}', en: 'Only pictures in the working folder or among the received attachments can go into a note: {path}' },
   noteImageNotPicture: { ko: '그림 파일(png, jpg, gif, webp, svg)만 노트에 넣을 수 있어요: {path}', en: 'Only picture files (png, jpg, gif, webp, svg) can go into a note: {path}' },
   noteImageTooLarge: { ko: '그림이 너무 커요 (10MB까지): {path}', en: 'The picture is too large (10 MB at most): {path}' },
-  noteImageTooMany: { ko: '한 노트에 그림은 {max}장까지 넣을 수 있어요', en: 'A note can hold {max} pictures at most' },
   todoReadFailed: { ko: '할 일 조회 실패: {error}', en: "Couldn't read to-dos: {error}" },
   idOrTitleNeeded: { ko: 'id 또는 title 중 하나가 필요해요', en: 'Either id or title is required' },
   noOpenTodoMatches: { ko: '"{title}"에 맞는 미완료 할 일이 없어요', en: 'No open to-do matches "{title}"' },
