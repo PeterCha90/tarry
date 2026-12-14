@@ -2,7 +2,7 @@
 
 # Tarry Privacy Policy
 
-Posted: December 14, 2026 · Effective: December 21, 2026
+Posted: December 14, 2026 · Effective: December 14, 2026
 
 Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the website tarry.here (the "Service"). This policy explains what personal information we process, why, and the choices you have.
 
@@ -25,6 +25,7 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 4. **Gmail (optional, PC app)**: if you connect it in the PC app, searching and reading mail, writing drafts and replies, and sending mail you approve, when you ask Tarry to
 5. **Notifications**: reminders and task updates
 6. **Support and notices**: answering your messages, telling you about changes and outages
+7. **Help with public-agency documents (optional, PC app)**: when you ask Tarry to get a document, filling in the 정부24 (Government24) simple-authentication form on your PC (see 3-2)
 
 ## 2. What we collect
 
@@ -37,6 +38,7 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 | Your content | Chats and Tarry's replies, to-dos, events, reminders, notes, bookmarks, archive file names, sizes and types | When you enter them or ask Tarry |
 | Optional | Google email address, calendar list, events, Google access token (stored encrypted) | If you connect Google Calendar |
 | Optional | Mail content in Tarry's replies (summaries or quotes), and the recipients, subject and start of the body shown on a send approval card | If you connect Gmail in the PC app and ask Tarry about mail. Stored as chat history |
+| Optional | Name, date of birth, mobile phone number, carrier, and the security-code text if one appears | If you ask Tarry for a public-agency document in the PC app and fill in the input card. Passes through our servers only as ciphertext (see 3-2) |
 | Automatic | IP address, time of access, request logs | Created in our infrastructure providers' logs when you use our servers |
 
 We do not collect your Gmail access token or your mailbox on our servers (see section 3).
@@ -54,11 +56,24 @@ Tarry's AI work runs on the Core PC you chose.
 - **AI engines** (Claude Code, Codex) run on your Core PC with your own account or API key. Your requests and the information a task needs (including archive content) go to the engine provider you chose (Anthropic, OpenAI) under your own account, and are governed by that provider's privacy policy and your terms with them. We do not give personal information to engine providers.
 - **Gmail (optional)** connects your Core PC directly to Google. The token that opens your mailbox is stored encrypted on your Core PC (the key is kept in your operating system's secure store) and is never sent to our servers. Mail is fetched from Google to your Core PC only when you ask Tarry, and we do not copy or keep your mailbox on our servers. The mail content a request needs goes to your AI engine above under your own account. Tarry's replies (which may summarize or quote mail) and the approval card shown before sending are stored as chat history on our servers and synced to your phone, like any chat.
 
+## 3-2. Help with public-agency documents (optional, PC app)
+
+If you ask Tarry to get a public-agency document such as a resident registration certificate, Tarry fills in the 정부24 (Government24) simple-authentication form on your PC. This is what we process:
+
+- **Items**: name, date of birth, mobile phone number and carrier. If a security code (captcha) appears, the code text you type is handled the same way. We do not ask for or receive your resident registration number, certificate passwords, or card or account details.
+- **Purpose**: only to fill in the simple-authentication form of 정부24 on your PC so the document you asked for can be issued. We do not use it for anything else.
+- **Not kept**: these values are held only in your PC app's memory for at most 10 minutes and are wiped when the task ends. They are not saved to a file or a database.
+- **Encrypted in transit**: what you type into the input card is encrypted on your device with your account's file key and passes through our servers (Supabase job records) to your PC. On our servers it exists only as ciphertext. That ciphertext stays in the job record, and there is no automatic cleanup for it. It is deleted along with the job record when you delete that chat or your account.
+- **Not sent to AI companies**: these values are not passed to the AI engine (Anthropic, OpenAI). Tarry's AI only gets the result "filled in", never the values.
+- **Entry into 정부24**: your PC's browser types the values into the 정부24 form. What 정부24 and the authentication provider do with them afterwards is governed by their own policies.
+- **The issued document**: the issued document (PDF) contains personal information. It is saved to the "Documents" folder of your archive like any other file (on our servers it is uploaded encrypted and deleted automatically after 48 hours, see section 4), and a copy stays on your PC.
+
 ## 4. How long we keep it
 
 | Data | Kept until |
 | --- | --- |
 | Account, profile and your content | You delete your account. Items you delete in the app are deleted right away |
+| Values typed in for a public-agency document (name, date of birth, mobile phone number, carrier, security code) | At most 10 minutes in your PC app's memory, wiped when the task ends. The ciphertext that passed through our servers stays in the job record until you delete that chat or your account |
 | Files on our servers (archive, phone and PC transfers) | 48 hours after upload, removed by an hourly cleanup |
 | Encrypted memory backups | You delete the backup or your account |
 | Google connection | You disconnect Google or delete your account |
@@ -146,7 +161,7 @@ In South Korea you can also contact the Personal Information Dispute Mediation C
 
 We post changes on this page at least 7 days before they take effect, and at least 30 days before for changes that matter to your rights, with a notice in the app where needed.
 
-- December 21, 2026: added Gmail (optional) (posted December 14, 2026)
+- December 14, 2026: added help with public-agency documents (optional), effective together with Gmail (optional) (posted December 14, 2026)
 - December 13, 2026: first version
 
 This English version is a translation. If it differs from the [Korean version](/privacy), the Korean version applies to users in South Korea.
