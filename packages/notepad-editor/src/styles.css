@@ -234,19 +234,55 @@
 }
 
 /* A picture: on its own line, never wider than the note. Without bytes it is a box with its name. */
+.np-root .np-image-box {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.5em 0;
+}
 .np-root img.np-image {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 0.5em 0;
   border-radius: 8px;
 }
 .np-root img.np-image[data-state='loading'] {
   opacity: 0.6;
 }
-.np-root img.np-image.ProseMirror-selectednode {
+.np-root .np-image-box.ProseMirror-selectednode img.np-image,
+.np-root .np-image-box[data-resizing] img.np-image {
   outline: 2px solid var(--np-accent, #c96f3b);
   outline-offset: 2px;
+}
+
+/* The corner to drag for a new size: shown under the mouse or on the chosen picture, never on a touch screen. */
+.np-root .np-image-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--np-surface, #fff);
+  border-radius: 50%;
+  background: var(--_accent);
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  touch-action: none;
+}
+.np-root .np-image-box:hover .np-image-handle,
+.np-root .np-image-box.ProseMirror-selectednode .np-image-handle,
+.np-root .np-image-box[data-resizing] .np-image-handle {
+  opacity: 1;
+}
+.np-root .ProseMirror[contenteditable='false'] .np-image-handle {
+  display: none;
+}
+@media (pointer: coarse) {
+  .np-root .np-image-handle {
+    display: none;
+  }
 }
 
 /* A picture that is still being stored: shown blurred under a spinner (not part of the note's text). */

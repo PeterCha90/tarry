@@ -78,8 +78,11 @@ describe('the PC updater', () => {
     await u.check();
     await u.install();
     expect(u.getSnapshot().phase).toBe('failed');
+    // the reason is kept for the card, and gone once the next try starts
+    expect(u.getSnapshot().error).toBe('disk full');
     await u.install();
     expect(u.getSnapshot().phase).toBe('installing');
+    expect(u.getSnapshot().error).toBeNull();
   });
 
   it('remembers the version whose card was closed', async () => {

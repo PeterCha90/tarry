@@ -148,6 +148,7 @@ const TOOL_LABEL_KEY = {
   search_archive: 'tool.searchArchive',
   read_archive_item: 'tool.readArchiveItem',
   save_note: 'tool.saveNote',
+  update_note: 'tool.updateNote',
   save_to_storage: 'tool.saveToStorage',
   search_wiki: 'tool.searchWiki',
   read_wiki_page: 'tool.readWikiPage',

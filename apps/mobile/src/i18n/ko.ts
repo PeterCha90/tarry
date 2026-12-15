@@ -205,6 +205,7 @@ const ko = {
     search_archive: '보관소 검색',
     read_archive_item: '보관소 읽기',
     save_note: '메모장에 저장',
+    update_note: '메모장 노트 수정',
     save_to_storage: '저장소에 넣기',
     search_wiki: '기억 검색',
     read_wiki_page: '기억 읽기',

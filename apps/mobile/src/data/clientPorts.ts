@@ -110,7 +110,7 @@ function trimWikiGraph<G extends { nodes: { id: string }[]; edges: { from: strin
   return t.nodes === g.nodes ? g : { ...g, ...t };
 }
 
-const KNOWN_TOOLS = ['render_ui', 'create_todo', 'update_todo', 'create_event', 'update_event', 'save_bookmark', 'list_todos', 'list_events', 'list_bookmarks', 'memory_search', 'memory_list', 'memory_delete', 'memory_add', 'search_archive', 'read_archive_item', 'save_note', 'save_to_storage', 'search_wiki', 'read_wiki_page', 'gov_doc_guide', 'request_identity', 'request_captcha', 'browser_fill_secret'] as const;
+const KNOWN_TOOLS = ['render_ui', 'create_todo', 'update_todo', 'create_event', 'update_event', 'save_bookmark', 'list_todos', 'list_events', 'list_bookmarks', 'memory_search', 'memory_list', 'memory_delete', 'memory_add', 'search_archive', 'read_archive_item', 'save_note', 'update_note', 'save_to_storage', 'search_wiki', 'read_wiki_page', 'gov_doc_guide', 'request_identity', 'request_captcha', 'browser_fill_secret'] as const;
 function isKnownTool(name: string): name is (typeof KNOWN_TOOLS)[number] {
   return (KNOWN_TOOLS as readonly string[]).includes(name);
 }

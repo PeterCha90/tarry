@@ -176,3 +176,68 @@ describe('save_note', () => {
     expect(r.text).toContain('down');
   });
 });
+
+describe('update_note', () => {
+  const seedShort = (db: FakeSupabase) => db.seed('notepad_notes', [{ id: 'j2', user_id: USER, content: '# 장보기\n\n- 우유\n- 계란', updated_at: '2026-12-13T01:00:00.000Z', created_at: '2026-12-13T01:00:00.000Z' }]);
+  const text = (db: FakeSupabase, id: string) => db.tables.notepad_notes!.find((n: any) => n.id === id)?.content;
+
+  it('adds to the end of an existing note without making a new one', async () => {
+    const { ctx, db } = setup();
+    seedShort(db);
+    const before = db.tables.notepad_notes!.length;
+    const r = await callTool(ctx, 'update_note', { id: 'j2', append: '- 식빵' });
+    expect(r.isError).toBeUndefined();
+    expect(parse(r)).toMatchObject({ id: 'j2', kind: 'journal', title: '장보기' });
+    expect(text(db, 'j2')).toBe('# 장보기\n\n- 우유\n- 계란\n\n- 식빵');
+    expect(db.tables.notepad_notes).toHaveLength(before);
+  });
+
+  it('replaces one stretch of text, and only when it points at one place', async () => {
+    const { ctx, db } = setup();
+    seedShort(db);
+    expect((await callTool(ctx, 'update_note', { id: 'j2', old_text: '- 계란', new_text: '- 계란 30구' })).isError).toBeUndefined();
+    expect(text(db, 'j2')).toBe('# 장보기\n\n- 우유\n- 계란 30구');
+    expect((await callTool(ctx, 'update_note', { id: 'j2', old_text: '- ', new_text: '* ' })).isError).toBe(true);
+    expect((await callTool(ctx, 'update_note', { id: 'j2', old_text: '없는 글', new_text: 'x' })).isError).toBe(true);
+    expect(text(db, 'j2')).toBe('# 장보기\n\n- 우유\n- 계란 30구');
+    // an empty new_text removes the stretch
+    expect((await callTool(ctx, 'update_note', { id: 'j2', old_text: '\n- 우유', new_text: '' })).isError).toBeUndefined();
+    expect(text(db, 'j2')).toBe('# 장보기\n\n- 계란 30구');
+  });
+
+  it('replaces a short note whole, but never a long one it only read the start of', async () => {
+    const { ctx, db } = setup();
+    seedShort(db);
+    expect((await callTool(ctx, 'update_note', { id: 'j2', content: '# 새 제목\n\n본문' })).isError).toBeUndefined();
+    expect(text(db, 'j2')).toBe('# 새 제목\n\n본문');
+    const long = text(db, 'j1');
+    expect(long.length).toBeGreaterThan(ARCHIVE_TEXT_CHARS);
+    expect((await callTool(ctx, 'update_note', { id: 'j1', content: '# 짧게' })).isError).toBe(true);
+    expect(text(db, 'j1')).toBe(long);
+    // the long one can still be added to
+    expect((await callTool(ctx, 'update_note', { id: 'j1', append: '끝에 한 줄' })).isError).toBeUndefined();
+    expect(text(db, 'j1')).toBe(`${long}\n\n끝에 한 줄`);
+  });
+
+  it('wants exactly one way of changing, and only touches the user\'s own notes', async () => {
+    const { ctx, db } = setup();
+    seedShort(db);
+    expect((await callTool(ctx, 'update_note', { id: 'j2' })).isError).toBe(true);
+    expect((await callTool(ctx, 'update_note', { id: 'j2', append: 'a', content: 'b' })).isError).toBe(true);
+    expect((await callTool(ctx, 'update_note', { id: 'j2', old_text: '우유' })).isError).toBe(true);
+    expect((await callTool(ctx, 'update_note', { id: 'jx', append: 'a' })).isError).toBe(true);
+    expect((await callTool(ctx, 'update_note', { id: 'nope', append: 'a' })).isError).toBe(true);
+    expect(text(db, 'jx')).toBe('이마트 남의 기록');
+    expect(text(db, 'j2')).toBe('# 장보기\n\n- 우유\n- 계란');
+  });
+
+  it('says so when the database refuses', async () => {
+    const { ctx, db } = setup();
+    seedShort(db);
+    let calls = 0;
+    db.injectError = (table) => (table === 'notepad_notes' && ++calls > 1 ? { message: 'down' } : null);
+    const r = await callTool(ctx, 'update_note', { id: 'j2', append: 'a' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('down');
+  });
+});

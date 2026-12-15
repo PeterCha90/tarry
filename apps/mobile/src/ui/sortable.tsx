@@ -10,7 +10,7 @@ import { useTheme } from '@/theme';
 export const SHIFT_MS = 160;
 
 /** Width of the grip strip at the left of a row in a `SortableStack` (the rows lay out their own side by it). */
-export const GRIP_WIDTH = 30;
+export const GRIP_WIDTH = 24;
 
 export function tick(): void {
   haptic.tap();
@@ -23,11 +23,11 @@ function pickUp(): void {
 /** Six dots in two columns: the usual sign for "drag me". */
 export function GripDots({ color }: { color: string }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 4 }}>
+    <View style={{ flexDirection: 'row', gap: 3, opacity: 0.6 }}>
       {[0, 1].map((col) => (
-        <View key={col} style={{ gap: 4 }}>
+        <View key={col} style={{ gap: 3 }}>
           {[0, 1, 2].map((row) => (
-            <View key={row} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: color }} />
+            <View key={row} style={{ width: 2.5, height: 2.5, borderRadius: 1.25, backgroundColor: color }} />
           ))}
         </View>
       ))}

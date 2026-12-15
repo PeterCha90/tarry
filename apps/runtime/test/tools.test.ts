@@ -216,6 +216,7 @@ describe('tool registry', () => {
         'save_to_storage',
         'search_archive',
         'search_wiki',
+        'update_note',
       ].sort(),
     );
   });
