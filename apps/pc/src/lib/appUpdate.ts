@@ -21,6 +21,8 @@ export interface AppUpdateState {
   phase: 'idle' | 'downloading' | 'installing' | 'failed';
   /** Downloaded share 0..1, null while the size is not known. */
   progress: number | null;
+  /** Why the last install failed, as the updater said it (shown so the user can tell us). */
+  error: string | null;
   /** The version whose card in the sidebar the user closed: Settings still shows it. */
   hidden: string | null;
 }
@@ -34,7 +36,7 @@ function readHidden(): string | null {
 }
 
 export function createAppUpdater(native: Pick<NativeApi, 'appVersion' | 'checkUpdate' | 'installUpdate'>) {
-  let state: AppUpdateState = { current: null, available: null, status: 'idle', phase: 'idle', progress: null, hidden: readHidden() };
+  let state: AppUpdateState = { current: null, available: null, status: 'idle', phase: 'idle', progress: null, error: null, hidden: readHidden() };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<AppUpdateState>) => {
     state = { ...state, ...patch };
@@ -90,12 +92,12 @@ export function createAppUpdater(native: Pick<NativeApi, 'appVersion' | 'checkUp
     /** Downloads, installs and restarts. On failure the phase is 'failed' and the update can be tried again. */
     async install(): Promise<void> {
       if (!state.available || state.phase === 'downloading' || state.phase === 'installing') return;
-      set({ phase: 'downloading', progress: null });
+      set({ phase: 'downloading', progress: null, error: null });
       try {
         await native.installUpdate((progress) => set(progress === 1 ? { phase: 'installing', progress: 1 } : { progress }));
         set({ phase: 'installing', progress: 1 });
-      } catch {
-        set({ phase: 'failed', progress: null });
+      } catch (e) {
+        set({ phase: 'failed', progress: null, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) || null });
       }
     },
     /** Closes the sidebar card for this version. */

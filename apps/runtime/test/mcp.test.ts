@@ -57,6 +57,7 @@ describe('McpGateway (Streamable HTTP, loopback, per-run bearer)', () => {
         'save_to_storage',
         'search_archive',
         'search_wiki',
+        'update_note',
       ].sort(),
     );
     const todo = tools.find((t) => t.name === 'create_todo')!;

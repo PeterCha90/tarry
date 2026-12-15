@@ -15,7 +15,7 @@ import { dueState } from './todoLogic';
 
 /** One ruled line of the notepaper; the red margin sits at PAPER_MARGIN_X (checkbox column to its left). */
 export const PAPER_ROW = 56;
-export const PAPER_MARGIN_X = 72;
+export const PAPER_MARGIN_X = 62;
 /** The strip at a row's left that holds the drag grip (done rows keep it empty so the checkboxes line up). */
 export const GRIP_W = GRIP_WIDTH;
 
@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: PAPER_ROW, paddingRight: 6, borderBottomWidth: 1 },
   margin: { position: 'absolute', top: 0, bottom: 0, left: PAPER_MARGIN_X, width: 1.5 },
   gripCell: { width: GRIP_W, alignSelf: 'stretch' },
-  checkCell: { width: PAPER_MARGIN_X - GRIP_W, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  checkCell: { width: PAPER_MARGIN_X - GRIP_W, paddingLeft: 2, alignSelf: 'stretch', alignItems: 'flex-start', justifyContent: 'center' },
   box: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },

@@ -57,4 +57,51 @@ describe('pictures', () => {
     editor.commands.insertContent('<p>hello <img src="https://example.com/t.gif" alt="t"> there</p>');
     expect(editor.view.dom.querySelector('img.np-image')).toBeNull();
   });
+
+  it('keeps a width in the name and shows the picture that wide', () => {
+    const md = '![cat photo|320](tarry-file:0f1e2d3c)';
+    const editor = makeEditor(md);
+    expect(editor.getJSON().content?.[0]?.content?.[0]).toMatchObject({ type: 'image', attrs: { alt: 'cat photo', width: 320 } });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    expect(img.alt).toBe('cat photo');
+    expect(img.style.width).toBe('320px');
+    expect(getMarkdown(editor)).toBe(md);
+  });
+
+  it('leaves a name that only looks sized alone when the number is no width', () => {
+    const md = '![a|5](tarry-file:1)';
+    const editor = makeEditor(md);
+    expect(editor.getJSON().content?.[0]?.content?.[0]).toMatchObject({ attrs: { alt: 'a|5', width: null } });
+    expect(getMarkdown(editor)).toBe(md);
+  });
+
+  it('resizes by dragging the corner and writes the note once, on release', () => {
+    const editor = makeEditor('![cat](tarry-file:1)');
+    const onUpdate = vi.fn();
+    editor.on('update', onUpdate);
+    const handle = editor.view.dom.querySelector<HTMLElement>('.np-image-handle')!;
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    const fire = (type: string, clientX: number) => handle.dispatchEvent(new MouseEvent(type, { clientX, button: 0, bubbles: true, cancelable: true }));
+    fire('pointerdown', 100);
+    fire('pointermove', 260);
+    expect(img.style.width).toBe('160px');
+    expect(onUpdate).not.toHaveBeenCalled();
+    fire('pointermove', 340);
+    fire('pointerup', 340);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(getMarkdown(editor)).toBe('![cat|240](tarry-file:1)');
+    expect(editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!.style.width).toBe('240px');
+  });
+
+  it('goes back to its own size on a double click of the corner, and cannot be resized when read-only', () => {
+    const editor = makeEditor('![cat|240](tarry-file:1)');
+    const handle = () => editor.view.dom.querySelector<HTMLElement>('.np-image-handle')!;
+    editor.setEditable(false);
+    handle().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    expect(getMarkdown(editor)).toBe('![cat|240](tarry-file:1)');
+    editor.setEditable(true);
+    handle().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    expect(getMarkdown(editor)).toBe('![cat](tarry-file:1)');
+    expect(editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!.style.width).toBe('');
+  });
 });

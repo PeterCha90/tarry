@@ -20,6 +20,7 @@
 .update-card p { margin: 0; }
 .update-card .upload-bar { width: 100%; }
 .update-card-go { align-self: stretch; justify-content: center; }
+.update-card-error { overflow-wrap: anywhere; user-select: text; opacity: 0.8; }
 .update-dot { align-self: center; color: var(--c-primary); }
 .update-notes { white-space: pre-line; margin-top: 4px; }
 .main { min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--c-bg); }

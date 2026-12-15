@@ -217,10 +217,21 @@ const placeholderImage = (name: string): string => {
 const escapeAlt = (s: string): string => s.replace(/([\\[\]])/g, '\\$1').replace(/\s+/g, ' ');
 const markdownTarget = (src: string): string => (/[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, '')}>` : src);
 
+const MIN_IMAGE_WIDTH = 48;
+const MAX_IMAGE_WIDTH = 4000;
+const SIZED_ALT = /^(.*)\|(\d{2,4})$/s;
+const cleanWidth = (value: unknown): number | null => {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n >= MIN_IMAGE_WIDTH ? Math.min(n, MAX_IMAGE_WIDTH) : null;
+};
+
 /**
  * A picture in the note, written as Markdown `![alt](src)`. The note holds only a reference; the bytes come from
  * the host through `resolve` (the page never loads a picture from the network by itself, so a pasted web image
  * shows as its alt text). Inline like in Markdown, drawn on its own line by the stylesheet.
+ *
+ * A picture resized by its corner keeps its width in the name, the way Obsidian writes it: `![alt|320](src)`.
+ * Every other reader of the note still sees a plain Markdown image.
  */
 export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
   name: 'image',
@@ -239,6 +250,8 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
       src: { default: '' },
       alt: { default: '' },
       title: { default: null },
+      /** Shown width in CSS pixels; null is the picture's own size. */
+      width: { default: null },
     };
   },
 
@@ -247,32 +260,89 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
     return [
       {
         tag: 'img[data-np-src]',
-        getAttrs: (el) => ({ src: el.getAttribute('data-np-src') ?? '', alt: el.getAttribute('alt') ?? '', title: el.getAttribute('title') }),
+        getAttrs: (el) => ({
+          src: el.getAttribute('data-np-src') ?? '',
+          alt: el.getAttribute('alt') ?? '',
+          title: el.getAttribute('title'),
+          width: cleanWidth(el.getAttribute('data-np-width')),
+        }),
       },
     ];
   },
 
   renderHTML({ node }) {
-    const { src, alt, title } = node.attrs as { src: string; alt: string; title: string | null };
-    return ['img', { 'data-np-src': src, alt, ...(title ? { title } : {}) }];
+    const { src, alt, title, width } = node.attrs as { src: string; alt: string; title: string | null; width: number | null };
+    return ['img', { 'data-np-src': src, alt, ...(title ? { title } : {}), ...(width ? { 'data-np-width': String(width) } : {}) }];
   },
 
   parseMarkdown(token) {
     const t = token as { href?: string; text?: string; title?: string | null };
-    return { type: 'image', attrs: { src: t.href ?? '', alt: t.text ?? '', title: t.title ?? null } };
+    const sized = SIZED_ALT.exec(t.text ?? '');
+    const width = sized ? cleanWidth(sized[2]) : null;
+    return { type: 'image', attrs: { src: t.href ?? '', alt: width ? sized![1]! : (t.text ?? ''), title: t.title ?? null, width } };
   },
 
   renderMarkdown(node) {
     const { src, alt, title } = (node.attrs ?? {}) as { src?: string; alt?: string; title?: string | null };
     if (!src) return '';
-    return `![${escapeAlt(alt ?? '')}](${markdownTarget(src)}${title ? ` "${title.replace(/"/g, '\\"')}"` : ''})`;
+    const width = cleanWidth(node.attrs?.width);
+    return `![${escapeAlt(alt ?? '')}${width ? `|${width}` : ''}](${markdownTarget(src)}${title ? ` "${title.replace(/"/g, '\\"')}"` : ''})`;
   },
 
   addNodeView() {
-    return ({ node }) => {
+    return ({ node, getPos, editor }) => {
+      // the box is the node: it is exactly as big as the picture, so the corner handle sits on the picture's corner
+      const box = document.createElement('span');
+      box.className = 'np-image-box';
       const img = document.createElement('img');
       img.className = 'np-image';
       img.draggable = true;
+      const handle = document.createElement('span');
+      handle.className = 'np-image-handle';
+      handle.contentEditable = 'false';
+      box.append(img, handle);
+      const size = (width: number | null) => {
+        img.style.width = width ? `${width}px` : '';
+      };
+      const save = (width: number | null) => {
+        const pos = getPos();
+        if (typeof pos !== 'number') return;
+        const now = editor.state.doc.nodeAt(pos);
+        if (!now || now.type.name !== 'image' || now.attrs.width === width) return;
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...now.attrs, width }));
+      };
+      // Drag the corner: the picture follows the pointer, and the note is written once, on release.
+      handle.addEventListener('pointerdown', (down) => {
+        if (!editor.isEditable || down.button !== 0) return;
+        down.preventDefault();
+        const startX = down.clientX;
+        const startWidth = img.getBoundingClientRect().width;
+        const limit = box.parentElement?.getBoundingClientRect().width || MAX_IMAGE_WIDTH;
+        let width: number | null = null;
+        handle.setPointerCapture?.(down.pointerId);
+        box.dataset.resizing = '';
+        const move = (e: PointerEvent) => {
+          width = cleanWidth(Math.max(MIN_IMAGE_WIDTH, Math.min(limit, startWidth + e.clientX - startX)));
+          size(width);
+        };
+        const end = (e: PointerEvent) => {
+          handle.removeEventListener('pointermove', move);
+          handle.removeEventListener('pointerup', end);
+          handle.removeEventListener('pointercancel', end);
+          delete box.dataset.resizing;
+          if (e.type === 'pointerup' && width) save(width);
+          else size(shownWidth);
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', end);
+        handle.addEventListener('pointercancel', end);
+      });
+      // back to the picture's own size
+      handle.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        if (editor.isEditable) save(null);
+      });
+      let shownWidth: number | null = null;
       let shown: string | null = null;
       const set = (state: 'loading' | 'ready' | 'missing', url?: string) => {
         img.dataset.state = state;
@@ -305,15 +375,23 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
           },
         );
       };
-      const read = (n: PMNode) => show(String(n.attrs.src ?? ''), String(n.attrs.alt ?? ''), (n.attrs.title as string | null) ?? null);
+      const read = (n: PMNode) => {
+        show(String(n.attrs.src ?? ''), String(n.attrs.alt ?? ''), (n.attrs.title as string | null) ?? null);
+        shownWidth = cleanWidth(n.attrs.width);
+        size(shownWidth);
+      };
       read(node);
       return {
-        dom: img,
+        dom: box,
         update: (next) => {
           if (next.type.name !== 'image') return false;
           read(next);
           return true;
         },
+        // the handle is ours: ProseMirror must not start a text selection or a drag of the picture from it
+        stopEvent: (e) => e.target === handle,
+        // the width set while dragging is not an edit of the note
+        ignoreMutation: () => true,
       };
     };
   },

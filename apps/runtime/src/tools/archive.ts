@@ -1,5 +1,5 @@
 // Tools over the user's 보관소 (메모장, 저장소, 예전에 남긴 메모) and the wiki built from it. Everything is filtered by user_id.
-// The only write is save_note: a new 메모장 note. It never changes or deletes what the user wrote.
+// The writes are save_note (a new 메모장 note) and update_note (a change to one the user names). Nothing is ever deleted.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { rt } from '../i18n.js';
@@ -211,7 +211,7 @@ const readWikiPage = defineTool({
 const saveNote = defineTool({
   name: 'save_note',
   description:
-    '보관소 메모장에 새 노트를 만든다 (마크다운 문서, 메모장에서 .md 파일로 내보낼 수 있다). 대화 내용 정리, 회의록, 요약을 메모장에 남겨 달라고 할 때 쓴다. 첫 줄은 "# 제목"으로 쓴다 (목록에 제목으로 보인다). 기존 노트는 고치거나 지우지 않고 늘 새 노트를 만든다. 그림도 넣을 수 있다: 그림마다 따로 한 줄에 ![설명](경로)로 쓰고, 경로는 작업 폴더 안의 그림 파일(상대 경로)이나 사용자가 보낸 첨부 그림의 경로다 (png, jpg, gif, webp, svg, 한 장 10MB까지). 그 그림은 저장소의 "메모장 사진" 폴더에 들어가고 노트에 보인다. 웹 주소(http)의 그림은 노트에 보이지 않으니, 먼저 작업 폴더에 내려받아 그 파일 경로를 쓴다.',
+    '보관소 메모장에 새 노트를 만든다 (마크다운 문서, 메모장에서 .md 파일로 내보낼 수 있다). 대화 내용 정리, 회의록, 요약을 메모장에 남겨 달라고 할 때 쓴다. 첫 줄은 "# 제목"으로 쓴다 (목록에 제목으로 보인다). 이미 있는 노트를 고치거나 내용을 덧붙일 때는 이 도구가 아니라 update_note를 쓴다. 그림도 넣을 수 있다: 그림마다 따로 한 줄에 ![설명](경로)로 쓰고, 경로는 작업 폴더 안의 그림 파일(상대 경로)이나 사용자가 보낸 첨부 그림의 경로다 (png, jpg, gif, webp, svg, 한 장 10MB까지). 그 그림은 저장소의 "메모장 사진" 폴더에 들어가고 노트에 보인다. 웹 주소(http)의 그림은 노트에 보이지 않으니, 먼저 작업 폴더에 내려받아 그 파일 경로를 쓴다.',
   schema: z.object({
     content: z.string().trim().min(1).max(NOTE_MAX_CHARS).describe('노트 전체 내용 (마크다운, 첫 줄은 # 제목, 그림은 ![설명](작업 폴더 안 경로))'),
   }),
@@ -259,4 +259,93 @@ const saveNote = defineTool({
   },
 });
 
-export const archiveTools = [searchArchive, readArchiveItem, saveNote, searchWiki, readWikiPage];
+const updateNote = defineTool({
+  name: 'update_note',
+  description:
+    '보관소 메모장에 이미 있는 노트를 고친다 (새 노트를 만들지 않는다). 먼저 search_archive(kind=journal)로 노트를 찾고 read_archive_item으로 읽은 다음, 그 id로 부른다. 고치는 방법은 셋 중 하나만 고른다: (1) append = 노트 끝에 덧붙일 글, (2) old_text + new_text = 노트 안에 꼭 한 번 나오는 글 old_text를 new_text로 바꾼다 (지우려면 new_text를 빈 글로), (3) content = 노트 전체를 새 글로 바꾼다 (첫 줄은 "# 제목"). 사용자가 쓴 다른 부분은 그대로 둔다: 한 부분만 고칠 때는 (1)이나 (2)를 쓴다. 긴 노트(read_archive_item이 truncated로 준 노트)는 (3)으로 바꿀 수 없다. 그림은 save_note와 같은 방법으로 넣는다.',
+  schema: z
+    .object({
+      id: z.string().trim().min(1).max(64).describe('고칠 노트의 id (search_archive가 준 journal 항목)'),
+      append: z.string().min(1).max(NOTE_MAX_CHARS).optional().describe('노트 끝에 덧붙일 글 (마크다운)'),
+      old_text: z.string().min(1).max(NOTE_MAX_CHARS).optional().describe('바꿀 글. 노트에 있는 그대로, 꼭 한 번만 나와야 한다'),
+      new_text: z.string().max(NOTE_MAX_CHARS).optional().describe('old_text 자리에 들어갈 글'),
+      content: z.string().trim().min(1).max(NOTE_MAX_CHARS).optional().describe('노트 전체를 바꿀 새 내용 (마크다운, 첫 줄은 # 제목)'),
+    })
+    .refine((a) => [a.append !== undefined, a.old_text !== undefined, a.content !== undefined].filter(Boolean).length === 1, {
+      message: 'append, old_text(+new_text), content 가운데 하나만 주세요',
+    })
+    .refine((a) => (a.old_text !== undefined) === (a.new_text !== undefined), { message: 'old_text와 new_text는 함께 주세요' }),
+  async handler(ctx, a) {
+    const say = (ko: string, eng: string) => fail(en(ctx) ? eng : ko);
+    const { data: row } = await ctx.sb.from('notepad_notes').select('id,content,updated_at').eq('id', a.id).eq('user_id', ctx.userId).maybeSingle();
+    if (!row) return say('메모장에 그런 노트가 없어요. search_archive(kind=journal)로 id를 다시 찾으세요.', 'No such note in the notepad. Find its id again with search_archive (kind=journal).');
+    const before = String(row.content ?? '');
+
+    let draft: string;
+    if (a.content !== undefined) {
+      // the agent only ever saw the start of a long note: a whole new text would drop the rest
+      if (before.length > ARCHIVE_TEXT_CHARS) {
+        return say('이 노트는 길어서 통째로 바꿀 수 없어요 (뒷부분을 읽지 못했어요). append나 old_text/new_text로 고치세요.', 'This note is too long to replace whole (its end was never read). Use append or old_text/new_text.');
+      }
+      draft = a.content;
+    } else if (a.append !== undefined) {
+      draft = before.trim() ? `${before.replace(/\s+$/, '')}\n\n${a.append.replace(/^\n+/, '')}` : a.append;
+    } else {
+      const old = a.old_text!;
+      const at = before.indexOf(old);
+      if (at < 0) return say('노트에서 old_text를 찾지 못했어요. read_archive_item으로 다시 읽고 있는 그대로 옮기세요.', 'old_text is not in the note. Read it again with read_archive_item and copy the text exactly.');
+      if (before.indexOf(old, at + 1) >= 0) return say('old_text가 노트에 여러 번 나와요. 앞뒤 글을 더 넣어 한 곳만 가리키게 하세요.', 'old_text appears more than once. Add surrounding text so it points at one place.');
+      draft = before.slice(0, at) + (a.new_text ?? '') + before.slice(at + old.length);
+    }
+    if (draft === before) return say('바뀐 것이 없어요.', 'Nothing would change.');
+
+    // pictures named by a path on this PC go into 저장소 first; the note then points at them
+    let content = draft;
+    let pictures = { stored: 0, web: [] as string[] };
+    try {
+      const r = await embedNoteImages(ctx, draft);
+      content = r.content;
+      pictures = { stored: r.stored, web: r.web };
+    } catch (e) {
+      if (e instanceof NoteImageError) return fail(e.message);
+      throw e;
+    }
+    const undo = async () => {
+      const ids = pictures.stored ? noteImageIds(content).filter((id) => !draft.includes(id)) : [];
+      if (ids.length) await ctx.sb.from('storage_files').delete().eq('user_id', ctx.userId).in('id', ids);
+    };
+    if (content.length > NOTE_MAX_CHARS) {
+      await undo();
+      return fail(rt(ctx.lang, 'noteSaveFailed', { error: `${content.length} > ${NOTE_MAX_CHARS}` }));
+    }
+    // only if nobody wrote in the note since it was read here: the user may be typing in it right now
+    const { data, error } = await ctx.sb
+      .from('notepad_notes')
+      .update({ content })
+      .eq('id', a.id)
+      .eq('user_id', ctx.userId)
+      .eq('updated_at', row.updated_at)
+      .select('id,updated_at');
+    if (error) {
+      await undo();
+      return fail(rt(ctx.lang, 'noteSaveFailed', { error: error.message }));
+    }
+    if (!data?.length) {
+      await undo();
+      return say('방금 누군가 이 노트를 고쳤어요. read_archive_item으로 다시 읽고 한 번 더 시도하세요.', 'The note was just changed by someone else. Read it again with read_archive_item and retry.');
+    }
+    return ok(
+      json({
+        id: a.id,
+        kind: 'journal',
+        title: firstLine(content).replace(/^#+\s*/, ''),
+        chars: content.length,
+        updated_at: data[0]!.updated_at,
+        ...(pictures.stored ? { pictures: pictures.stored } : {}),
+        ...(pictures.web.length ? { not_shown: pictures.web, hint: en(ctx) ? 'Web pictures do not show in a note. Download them into the working folder and use the file path.' : '웹 주소의 그림은 노트에 보이지 않아요. 작업 폴더에 내려받아 그 파일 경로를 쓰세요.' } : {}),
+      }),
+    );
+  },
+});
+
+export const archiveTools = [searchArchive, readArchiveItem, saveNote, updateNote, searchWiki, readWikiPage];
