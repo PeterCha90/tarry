@@ -74,7 +74,14 @@ if [ -n "$NOTARY" ]; then
   rm -f "$OUT/notarize.zip"
 fi
 # The update archive is made after stapling, so updated apps carry the ticket too; Tauri's own archive is older.
-tar -czf "$OUT/$ARCHIVE" -C "$BUNDLE" Tarry.app
+# Plain entries only. macOS tar otherwise adds a "._name" file for every entry that has an extended attribute
+# (every one does: com.apple.provenance). The first of them, "._Tarry.app", sits outside the bundle, and the
+# updater fails on it: no Mac could install an update made that way (0.1.2 to 0.1.7).
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$OUT/$ARCHIVE" -C "$BUNDLE" Tarry.app
+if tar -tzf "$OUT/$ARCHIVE" | grep -v '^Tarry\.app/' | grep -q . || gunzip -c "$OUT/$ARCHIVE" | LC_ALL=C grep -a -q '\._Tarry\.app'; then
+  echo "the update archive holds entries outside Tarry.app: the updater would refuse it" >&2
+  exit 1
+fi
 pnpm tauri signer sign -f "$KEY" -p "" "$OUT/$ARCHIVE" >/dev/null
 SIGFILE="$OUT/$ARCHIVE.sig"
 [ -f "$SIGFILE" ] || { echo "no update signature for $ARCHIVE" >&2; exit 1; }
