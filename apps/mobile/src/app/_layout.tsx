@@ -24,6 +24,7 @@ import { useNotificationRouting } from '@/native/notificationRouting';
 import { LanguageSync } from '@/i18n/LanguageSync';
 import { bootstrapLanguage } from '@/i18n/language';
 import { clearStaleLaunchSnapshot } from '@/native/launchSnapshot';
+import { DevAnnoKit } from '@/dev/AnnoKit';
 
 // the native splash is only the background colour; LaunchSplash hides it once its own frame is up
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -102,23 +103,25 @@ export default function RootLayout() {
   }, []);
   if (!themeReady) return null;
   return (
-    <GestureHandlerRootView style={styles.root}>
-      {/* Reports the keyboard's position every frame (the chat composer rides on it). iOS only: on Android it would
-          stop the window resizing for the keyboard, which every other screen relies on. No preload, so the
-          keyboard never flashes at launch. */}
-      <KeyboardProvider enabled={Platform.OS === 'ios'} preload={false}>
-        <SafeAreaProvider>
-          <ThemeProvider>
-            <TarryDataProvider>
-              <ToastProvider>
-                <RootNavigator />
-                <ReceivingBanner />
-              </ToastProvider>
-            </TarryDataProvider>
-          </ThemeProvider>
-        </SafeAreaProvider>
-      </KeyboardProvider>
-    </GestureHandlerRootView>
+    <DevAnnoKit>
+      <GestureHandlerRootView style={styles.root}>
+        {/* Reports the keyboard's position every frame (the chat composer rides on it). iOS only: on Android it would
+            stop the window resizing for the keyboard, which every other screen relies on. No preload, so the
+            keyboard never flashes at launch. */}
+        <KeyboardProvider enabled={Platform.OS === 'ios'} preload={false}>
+          <SafeAreaProvider>
+            <ThemeProvider>
+              <TarryDataProvider>
+                <ToastProvider>
+                  <RootNavigator />
+                  <ReceivingBanner />
+                </ToastProvider>
+              </TarryDataProvider>
+            </ThemeProvider>
+          </SafeAreaProvider>
+        </KeyboardProvider>
+      </GestureHandlerRootView>
+    </DevAnnoKit>
   );
 }
 
