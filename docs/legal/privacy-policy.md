@@ -1,3 +1,5 @@
+> **Superseded.** The published policy is `apps/web/src/content/legal/privacy.ko.mdx` (https://tarry.here/privacy) and `privacy.en.mdx` (https://tarry.here/en/privacy). Edit those, not this draft.
+
 <!-- DRAFT. Generated on 2026-12-05 with App Privacy Policy Generator (nisrulz, commit 906e635, English, GDPR privacy template + T&C template), then Tarry-specific sections were added. Not legal advice. -->
 
 # Privacy Policy

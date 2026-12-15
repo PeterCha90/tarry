@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { resolveStateDir, type RuntimeConfig } from '../config.js';
 import { childEnv, probeVersion, resolveBinary, runProcess } from './process.js';
 import {
@@ -12,7 +13,9 @@ import {
   type EngineInfo,
 } from './types.js';
 import { rt } from '../i18n.js';
+import { linkCodexSkills, tomlStr, writeCodexConfig } from './codexConfig.js';
 import type { Language } from '@tarry/shared';
+import { nullLogger, type Logger } from '../log.js';
 
 type J = Record<string, any>;
 
@@ -161,11 +164,14 @@ export class CodexStreamParser {
   }
 }
 
-const tomlStr = (s: string) => JSON.stringify(s); // JSON string == valid TOML basic string for our values
-
 export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] {
   const e = config.engines;
-  const args = ['exec', '--json', '--skip-git-repo-check', '-c', `sandbox_mode=${tomlStr(e.codexSandbox)}`, '-c', 'approval_policy="never"'];
+  const sandbox = e.allowWrites ? e.codexSandbox : 'read-only';
+  // Codex takes images as flags; text and PDF files are read from the path named in the prompt. A comma would
+  // split one path into two values, so such a file is left to the prompt too.
+  const images = (input.attachments ?? []).filter((a) => a.kind === 'image' && !a.path.includes(',')).map((a) => a.path);
+  // `exec --image` takes a variable number of values, so a flag always follows it (never the `-` prompt marker)
+  const args = ['exec', '--json', ...(images.length && !input.sessionId ? ['--image', images.join(',')] : []), '--skip-git-repo-check', '-c', `sandbox_mode=${tomlStr(sandbox)}`, '-c', 'approval_policy="never"'];
   if (input.mcp) {
     args.push(
       '-c',
@@ -179,7 +185,11 @@ export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] 
     );
   }
   if (e.codexModel) args.push('-m', e.codexModel);
-  if (input.sessionId) args.push('resume', input.sessionId);
+  if (input.sessionId) {
+    args.push('resume', input.sessionId);
+    // `resume --image` takes one (comma-delimited) value, so the `-` after it is safe
+    if (images.length) args.push('--image', images.join(','));
+  }
   args.push('-'); // prompt from stdin
   return args;
 }
@@ -195,7 +205,10 @@ export class CodexAdapter implements EngineAdapter {
   readonly name = 'codex' as const;
   readonly supportsResume = true;
 
-  constructor(private readonly getConfig: () => RuntimeConfig) {}
+  constructor(
+    private readonly getConfig: () => RuntimeConfig,
+    private readonly log: Logger = nullLogger,
+  ) {}
 
   async detect(): Promise<EngineInfo> {
     const c = this.getConfig();
@@ -215,6 +228,11 @@ export class CodexAdapter implements EngineAdapter {
     // Codex has no system-prompt flag: instructions travel with the prompt.
     const stdin = input.systemPrompt ? `<instructions>\n${input.systemPrompt}\n</instructions>\n\n${input.prompt}` : input.prompt;
     const parser = new CodexStreamParser(sink, input.lang);
+    const home = await codexHome(c);
+    const caps = input.capabilities;
+    await writeCodexConfig(home, caps?.mcpServers ?? {}, this.log);
+    await linkCodexSkills(home, caps?.skills ?? [], this.log);
+    const basePath = process.env.PATH ?? '';
     const res = await runProcess({
       cmd: path,
       args: codexArgs(c, input),
@@ -225,7 +243,8 @@ export class CodexAdapter implements EngineAdapter {
         TARRY_MCP_TOKEN: input.mcp?.token,
         // Tarry's own Codex home: the user's ~/.codex (plugins, hooks, MCP servers, AGENTS.md) stays out
         // of Tarry runs; auth is the API key above, memory is Tarry's ai-memory.
-        CODEX_HOME: await codexHome(c),
+        CODEX_HOME: home,
+        PATH: (caps?.egoBrowser || caps?.asideInstalled) && c.engines.allowWrites ? [basePath, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) : undefined,
       }),
       stdin,
       signal: input.signal,

@@ -100,20 +100,27 @@ describe('file limits (FILE-7)', () => {
 });
 
 describe('push registration', () => {
-  it('returns the Expo push token when an EAS project id is configured', async () => {
-    const res = await registerForPush();
-    expect(res).toEqual({ status: 'granted', token: 'ExponentPushToken[test]' });
+  it("returns the phone's own token, tagged with the service that delivers it", async () => {
+    expect(await registerForPush()).toEqual({ status: 'granted', token: 'apns:abc123' });
   });
 
-  it('skips registration without a project id (no native token is ever saved)', async () => {
-    const constants = jest.requireMock('expo-constants').default as { expoConfig: { extra: unknown } };
-    const saved = constants.expoConfig.extra;
-    constants.expoConfig.extra = {};
-    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    const res = await registerForPush();
-    expect(res.status).toBe('unavailable');
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('projectId'));
-    log.mockRestore();
-    constants.expoConfig.extra = saved;
+  it('tags an Android token for Firebase', async () => {
+    const rn = jest.requireActual('react-native') as { Platform: { OS: string } };
+    const before = rn.Platform.OS;
+    rn.Platform.OS = 'android';
+    try {
+      expect(await registerForPush()).toEqual({ status: 'granted', token: 'fcm:abc123' });
+    } finally {
+      rn.Platform.OS = before;
+    }
+  });
+
+  it('saves nothing when the permission is refused or the token cannot be read', async () => {
+    const n = jest.requireMock('expo-notifications') as { getPermissionsAsync: jest.Mock; requestPermissionsAsync: jest.Mock; getDevicePushTokenAsync: jest.Mock };
+    n.getPermissionsAsync.mockResolvedValueOnce({ status: 'undetermined' });
+    n.requestPermissionsAsync.mockResolvedValueOnce({ status: 'denied' });
+    expect(await registerForPush()).toEqual({ status: 'denied' });
+    n.getDevicePushTokenAsync.mockRejectedValueOnce(new Error('no google-services.json'));
+    expect(await registerForPush()).toEqual({ status: 'unavailable', reason: 'no google-services.json' });
   });
 });

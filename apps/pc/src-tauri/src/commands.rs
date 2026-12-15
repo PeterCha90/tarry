@@ -5,7 +5,8 @@ use crate::ai_memory::{MemoryManager, MemorySnapshot};
 use crate::device_key;
 use crate::engines::{self, EngineInfo};
 use crate::error::{Result, TarryError};
-use crate::keychain::{self, SecretStore, SLOT_AI_MEMORY_TOKEN};
+use crate::keychain::{self, SecretStore, SLOT_AI_MEMORY_TOKEN, SLOT_RUNTIME_VAULT_KEY};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use crate::recovery::{RecoveryKeyView, RecoveryState};
 use crate::sidecar::{RuntimeManager, RuntimeSnapshot};
 use serde_json::{json, Map, Value};
@@ -121,6 +122,7 @@ pub async fn engines_detect() -> Result<Vec<EngineInfo>> {
 /// overwrites whatever the frontend put there:
 ///   - `engines.anthropicApiKey` / `engines.openaiApiKey` from the keychain (`engine-key:*`),
 ///   - `memory.baseUrl` / `memory.token` when the ai-memory sidecar is ready (otherwise removed).
+///   - `vault.key`, the Gmail token vault key (generated once, kept in the keychain).
 /// `devicePublicKey` is added for diagnostics (the runtime ignores unknown keys).
 pub fn build_runtime_config(
     base: Value,
@@ -161,7 +163,23 @@ pub fn build_runtime_config(
         mem.insert("token".into(), json!(token));
     }
     obj.insert("memory".into(), Value::Object(mem));
+
+    // Whatever the frontend sent under `vault` is dropped; the key only ever comes from the keychain.
+    obj.insert("vault".into(), json!({ "key": ensure_vault_key(store)? }));
     Ok(Value::Object(obj))
+}
+
+/// The base64 32-byte vault key, created on first use.
+fn ensure_vault_key(store: &dyn SecretStore) -> Result<String> {
+    if let Some(k) = store.get(SLOT_RUNTIME_VAULT_KEY)? {
+        if B64.decode(k.trim()).map(|b| b.len() == 32).unwrap_or(false) {
+            return Ok(k.trim().to_string());
+        }
+        return Err(TarryError::Crypto("stored runtime vault key is corrupt".into()));
+    }
+    let k = B64.encode(device_key::random_bytes::<32>()?);
+    store.set(SLOT_RUNTIME_VAULT_KEY, &k)?;
+    Ok(k)
 }
 
 #[tauri::command]
@@ -260,7 +278,8 @@ pub fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 
 /// FILE-2: store an incoming file in `~/Downloads/Tarry`. Raw request body = file bytes,
 /// header `x-file-name` = URI-encoded name. Returns the saved path.
-#[tauri::command]
+// async: a large file must not be read or written on the main thread, which would hold the window still
+#[tauri::command(async)]
 pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
     use tauri::Manager;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -278,9 +297,138 @@ pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
         .map_err(|e| TarryError::Other(e.to_string()))?
         .join("Tarry");
     std::fs::create_dir_all(&dir).map_err(|e| TarryError::Other(e.to_string()))?;
-    let path = unique_path(&dir, &safe_file_name(&decoded));
+    let name = safe_file_name(&decoded);
+    // the auto-download already stored most incoming files: clicking the chip reuses that copy instead of
+    // piling up "name (1).pdf", "name (2).pdf" with the same bytes
+    if let Some(same) = existing_copy(&dir, &name, bytes) {
+        return Ok(same.to_string_lossy().to_string());
+    }
+    let path = unique_path(&dir, &name);
     std::fs::write(&path, bytes).map_err(|e| TarryError::Other(e.to_string()))?;
     Ok(path.to_string_lossy().to_string())
+}
+
+/// A file named `name` (or `stem (n).ext`) in `dir` whose content equals `bytes`.
+pub fn existing_copy(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Option<std::path::PathBuf> {
+    let p = std::path::Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let candidates = std::iter::once(dir.join(name)).chain((1..=20).map(|i| dir.join(format!("{stem} ({i}){ext}"))));
+    for c in candidates {
+        let Ok(meta) = std::fs::metadata(&c) else { continue };
+        if meta.is_file() && meta.len() == bytes.len() as u64 && std::fs::read(&c).map(|b| b == bytes).unwrap_or(false) {
+            return Some(c);
+        }
+    }
+    None
+}
+
+// Chat attachments are also kept in `~/.tarry/attachments/<transfer id>/<name>`: the runtime hands that path
+// to the engine so the agent can read the file, and the chat shows the file from there once the relay has
+// deleted its copy. The runtime prunes directories older than 30 days.
+
+/// A transfer id is a UUID. It becomes a directory name, so nothing else is accepted.
+pub fn is_transfer_id(id: &str) -> bool {
+    id.len() == 36
+        && id.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// Writes `bytes` as the only file of `root/<id>/`. The file appears under its final name in one step
+/// (written as a dotfile first, which the runtime ignores), so a reader never sees half of it.
+pub fn store_attachment(root: &std::path::Path, id: &str, name: &str, bytes: &[u8]) -> Result<std::path::PathBuf> {
+    if !is_transfer_id(id) {
+        return Err(TarryError::Invalid("not a transfer id".into()));
+    }
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir).map_err(|e| TarryError::Other(e.to_string()))?;
+    let name = safe_file_name(name);
+    let part = dir.join(format!(".{name}.part"));
+    std::fs::write(&part, bytes).map_err(|e| TarryError::Other(e.to_string()))?;
+    // one file per transfer: a copy saved earlier under another name goes away
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if p != part && p.is_file() {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+    let path = dir.join(&name);
+    std::fs::rename(&part, &path).map_err(|e| TarryError::Other(e.to_string()))?;
+    Ok(path)
+}
+
+/// The file `store_attachment` kept for `id`, if any.
+pub fn stored_attachment(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+    if !is_transfer_id(id) {
+        return None;
+    }
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(root.join(id))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && !p.file_name().map(|n| n.to_string_lossy().starts_with('.')).unwrap_or(true))
+        .collect();
+    files.sort();
+    files.into_iter().next()
+}
+
+fn attachments_root(app: &AppHandle) -> Result<std::path::PathBuf> {
+    use tauri::Manager;
+    Ok(app.path().home_dir().map_err(|e| TarryError::Other(e.to_string()))?.join(".tarry").join("attachments"))
+}
+
+/// Keep a chat attachment on this PC. Raw request body = file bytes, headers `x-transfer-id` and
+/// `x-file-name` (URI-encoded). Returns the saved path.
+// async: a large file must not be read or written on the main thread, which would hold the window still
+#[tauri::command(async)]
+pub fn attachment_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(TarryError::Invalid("expected a raw body".into()));
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let name = percent_decode(header("x-file-name"));
+    let path = store_attachment(&attachments_root(&app)?, header("x-transfer-id"), &name, bytes)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// File name of the kept copy, or null when this PC has none.
+#[tauri::command]
+pub fn attachment_name(app: AppHandle, transfer_id: String) -> Result<Option<String>> {
+    Ok(stored_attachment(&attachments_root(&app)?, &transfer_id)
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())))
+}
+
+/// Bytes of the kept copy (raw response body).
+// async: a large file must not be read or written on the main thread, which would hold the window still
+#[tauri::command(async)]
+pub fn attachment_read(app: AppHandle, transfer_id: String) -> Result<tauri::ipc::Response> {
+    let path = stored_attachment(&attachments_root(&app)?, &transfer_id)
+        .ok_or_else(|| TarryError::Invalid("no local copy of this file".into()))?;
+    let bytes = std::fs::read(&path).map_err(|e| TarryError::Other(e.to_string()))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Show a downloaded file selected in Finder / Explorer. Only paths inside `~/Downloads/Tarry` are accepted.
+#[tauri::command]
+pub fn reveal_download(app: AppHandle, path: String) -> Result<()> {
+    use tauri::Manager;
+    let root = app.path().download_dir().map_err(|e| TarryError::Other(e.to_string()))?.join("Tarry");
+    let root = std::fs::canonicalize(&root).map_err(|e| TarryError::Other(e.to_string()))?;
+    let target = std::fs::canonicalize(&path).map_err(|e| TarryError::Other(e.to_string()))?;
+    if !target.starts_with(&root) {
+        return Err(TarryError::Invalid("only downloaded files can be shown".into()));
+    }
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg("-R").arg(&target).status();
+    #[cfg(windows)]
+    let status = std::process::Command::new("explorer").arg(format!("/select,{}", target.display())).status();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let status = std::process::Command::new("xdg-open").arg(target.parent().unwrap_or(&root)).status();
+    status.map(|_| ()).map_err(|e| TarryError::Other(e.to_string()))
 }
 
 /// Set the app icon (Dock on macOS, window icon on Windows) to a preset's prepared PNG.
@@ -336,6 +484,13 @@ pub fn open_external(app: AppHandle, url: String) -> Result<()> {
     app.shell().open(url, None).map_err(|e| TarryError::Other(e.to_string()))
 }
 
+/// Start the app again after an update was installed. Goes through the normal exit (`RunEvent::Exit`), so the
+/// child processes are stopped before the new copy starts.
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.request_restart();
+}
+
 // ---- misc -------------------------------------------------------------------------------
 
 #[tauri::command]
@@ -351,6 +506,41 @@ pub fn platform_info() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TID: &str = "0b7e3c1a-9f2d-4c55-8a10-3e5d7f9b2c44";
+
+    #[test]
+    fn transfer_ids_are_uuids_only() {
+        assert!(is_transfer_id(TID));
+        assert!(!is_transfer_id("../../etc"));
+        assert!(!is_transfer_id("0b7e3c1a-9f2d-4c55-8a10-3e5d7f9b2c4"));
+        assert!(!is_transfer_id("0b7e3c1a/9f2d-4c55-8a10-3e5d7f9b2c44"));
+        assert!(!is_transfer_id(""));
+    }
+
+    #[test]
+    fn an_attachment_is_stored_once_per_transfer_and_read_back() {
+        let root = tempfile::tempdir().unwrap();
+        let path = store_attachment(root.path(), TID, "../receipt.png", b"one").unwrap();
+        assert_eq!(path, root.path().join(TID).join("receipt.png"));
+        assert_eq!(stored_attachment(root.path(), TID), Some(path.clone()));
+        assert_eq!(std::fs::read(&path).unwrap(), b"one");
+
+        // saving again under another name replaces the copy instead of adding a second file
+        let again = store_attachment(root.path(), TID, "photo.jpg", b"two").unwrap();
+        assert_eq!(stored_attachment(root.path(), TID), Some(again.clone()));
+        assert_eq!(std::fs::read_dir(root.path().join(TID)).unwrap().count(), 1);
+        assert_eq!(std::fs::read(&again).unwrap(), b"two");
+    }
+
+    #[test]
+    fn a_bad_id_never_touches_the_disk() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(store_attachment(root.path(), "../escape", "a.txt", b"x").is_err());
+        assert_eq!(stored_attachment(root.path(), "../escape"), None);
+        assert_eq!(stored_attachment(root.path(), TID), None);
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
     use crate::ai_memory::MemoryStatus;
     use crate::keychain::MemoryStore;
 
@@ -408,6 +598,25 @@ mod tests {
     }
 
     #[test]
+    fn vault_key_is_generated_once_and_reused() {
+        let s = MemoryStore::default();
+        let a = build_runtime_config(Value::Null, &s, &snap(None)).unwrap();
+        let b = build_runtime_config(Value::Null, &s, &snap(None)).unwrap();
+        let key = a["vault"]["key"].as_str().unwrap();
+        assert_eq!(B64.decode(key).unwrap().len(), 32);
+        assert_eq!(a["vault"]["key"], b["vault"]["key"]);
+        assert_eq!(s.get(SLOT_RUNTIME_VAULT_KEY).unwrap().as_deref(), Some(key));
+    }
+
+    #[test]
+    fn frontend_cannot_override_the_vault_key() {
+        let s = MemoryStore::default();
+        let cfg = build_runtime_config(json!({"vault":{"key":"evil","x":1}}), &s, &snap(None)).unwrap();
+        assert_ne!(cfg["vault"]["key"], "evil");
+        assert!(cfg["vault"].get("x").is_none());
+    }
+
+    #[test]
     fn download_names_are_sanitised() {
         assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
         assert_eq!(safe_file_name("a/b\\c.txt"), "c.txt");
@@ -424,5 +633,15 @@ mod tests {
         let b = unique_path(dir.path(), "r.txt");
         assert_ne!(a, b);
         assert!(b.file_name().unwrap().to_string_lossy().starts_with("r (1)"));
+    }
+
+    #[test]
+    fn existing_copy_reuses_identical_files_only() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(existing_copy(dir.path(), "a.pdf", b"one").is_none());
+        std::fs::write(dir.path().join("a.pdf"), b"other").unwrap();
+        std::fs::write(dir.path().join("a (1).pdf"), b"one").unwrap();
+        assert_eq!(existing_copy(dir.path(), "a.pdf", b"one"), Some(dir.path().join("a (1).pdf")));
+        assert!(existing_copy(dir.path(), "a.pdf", b"two").is_none());
     }
 }

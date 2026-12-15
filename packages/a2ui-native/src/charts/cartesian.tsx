@@ -3,7 +3,7 @@ import { Svg, Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-
 import { radius as radiusTokens } from '@tarry/shared/tokens';
 import { formatCompact, formatWithUnit } from '../format.js';
 import { useI18n } from '../i18n.js';
-import { useTheme, type Theme } from '../theme.js';
+import { sans, useTheme, type Theme } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { ChartFrame, useRows, type Row } from './frame.js';
 import {
@@ -55,7 +55,7 @@ function YGrid({ plot, scale, y, theme, unit }: { plot: Plot; scale: Scale; y: (
       {scale.ticks.map((tick) => (
         <G key={tick}>
           <Line x1={plot.left} x2={plot.right} y1={y(tick)} y2={y(tick)} stroke={tick === 0 ? theme.colors.borderStrong : theme.colors.border} strokeWidth={1} />
-          <SvgText x={plot.left - 6} y={y(tick) + 3.5} fontSize={FONT} fill={theme.colors.textMuted} textAnchor="end">
+          <SvgText fontFamily={sans.regular} x={plot.left - 6} y={y(tick) + 3.5} fontSize={FONT} fill={theme.colors.textMuted} textAnchor="end">
             {formatCompact(tick, lang) + (unit && unit.length <= 1 ? unit : '')}
           </SvgText>
         </G>
@@ -69,7 +69,7 @@ function XLabels({ labels, xs, plot, theme, minPx = 48 }: { labels: readonly str
   return (
     <G>
       {idx.map((i) => (
-        <SvgText key={i} x={xs[i] as number} y={plot.bottom + 14} fontSize={FONT} fill={theme.colors.textMuted} textAnchor="middle">
+        <SvgText fontFamily={sans.regular} key={i} x={xs[i] as number} y={plot.bottom + 14} fontSize={FONT} fill={theme.colors.textMuted} textAnchor="middle">
           {truncate(labels[i] as string, 8)}
         </SvgText>
       ))}
@@ -310,13 +310,13 @@ export const BarChart = memo(function BarChart({ c }: NodeProps<'BarChart'>) {
               {scale.ticks.map((tick) => (
                 <G key={tick}>
                   <Line x1={xOf(tick)} x2={xOf(tick)} y1={plot.top} y2={plot.bottom} stroke={tick === 0 ? t.colors.borderStrong : t.colors.border} strokeWidth={1} />
-                  <SvgText x={xOf(tick)} y={plot.bottom + 14} fontSize={FONT} fill={t.colors.textMuted} textAnchor="middle">
+                  <SvgText fontFamily={sans.regular} x={xOf(tick)} y={plot.bottom + 14} fontSize={FONT} fill={t.colors.textMuted} textAnchor="middle">
                     {formatCompact(tick, lang)}
                   </SvgText>
                 </G>
               ))}
               {labels.map((label, i) => (
-                <SvgText key={i} x={plot.left - 6} y={plot.top + band * i + band / 2 + 3.5} fontSize={FONT} fill={sel === i ? t.colors.text : t.colors.textMuted} textAnchor="end">
+                <SvgText fontFamily={sans.regular} key={i} x={plot.left - 6} y={plot.top + band * i + band / 2 + 3.5} fontSize={FONT} fill={sel === i ? t.colors.text : t.colors.textMuted} textAnchor="end">
                   {truncate(label, Math.floor(labelW / 6))}
                 </SvgText>
               ))}
@@ -516,7 +516,7 @@ export const ScatterChart = memo(function ScatterChart({ c }: NodeProps<'Scatter
           <Svg width={width} height={height}>
             <YGrid plot={plot} scale={yScale} y={y} theme={t} unit={c.unit} />
             {xScale.ticks.map((tick) => (
-              <SvgText key={tick} x={x(tick)} y={plot.bottom + 14} fontSize={FONT} fill={t.colors.textMuted} textAnchor="middle">
+              <SvgText fontFamily={sans.regular} key={tick} x={x(tick)} y={plot.bottom + 14} fontSize={FONT} fill={t.colors.textMuted} textAnchor="middle">
                 {formatCompact(tick, lang)}
               </SvgText>
             ))}

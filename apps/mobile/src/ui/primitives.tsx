@@ -14,9 +14,10 @@ import {
 } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import type { Tone } from '@tarry/shared/tokens';
 import { useTheme } from '@/theme';
+import { sans, titleFont } from '@/theme/fonts';
 import { haptic } from '@/native/haptics';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -54,7 +55,8 @@ export function AppText({ variant = 'body', tone = 'default', weight, style, ...
     : tone === 'inverse' ? t.colors.textInverse
     : t.colors.text;
   const defaultWeight = variant.startsWith('h') ? 'bold' : variant === 'label' ? 'medium' : 'regular';
-  return <Text {...rest} style={[t.type[variant], { color, fontWeight: t.weight[weight ?? defaultWeight] }, style]} />;
+  // the weight is a font file (Pretendard-Regular .. Pretendard-Bold), not `fontWeight`: see theme/fonts.ts
+  return <Text {...rest} style={[t.type[variant], { color, fontFamily: sans[weight ?? defaultWeight] }, style]} />;
 }
 
 // ---- pressable with spring scale -------------------------------------------------
@@ -143,12 +145,12 @@ export function Button({ label, onPress, variant = 'primary', size = 'md', icon,
   );
 }
 
-export function IconButton({ name, onPress, label, size = 22, color, tone = 'plain', testID }: { name: IconName; onPress?: () => void; label: string; size?: number; color?: string; tone?: 'plain' | 'filled' | 'primary'; testID?: string }) {
+export function IconButton({ name, onPress, label, size = 22, color, tone = 'plain', disabled = false, testID }: { name: IconName; onPress?: () => void; label: string; size?: number; color?: string; tone?: 'plain' | 'filled' | 'primary'; disabled?: boolean; testID?: string }) {
   const t = useTheme();
   const bg = tone === 'filled' ? t.colors.surfaceSunken : tone === 'primary' ? t.colors.primary : 'transparent';
   const fg = color ?? (tone === 'primary' ? t.colors.primaryText : t.colors.text);
   return (
-    <PressableScale testID={testID} accessibilityRole="button" accessibilityLabel={label} haptics onPress={onPress} scaleTo={0.9} hitSlop={8} style={[styles.iconButton, { backgroundColor: bg, borderRadius: t.radius.full }]}>
+    <PressableScale testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={disabled ? { disabled: true } : undefined} disabled={disabled} haptics onPress={onPress} scaleTo={0.9} hitSlop={8} style={[styles.iconButton, { backgroundColor: bg, borderRadius: t.radius.full }]}>
       <Icon name={name} size={size} color={fg} />
     </PressableScale>
   );
@@ -186,7 +188,7 @@ export function TextField({ label, error, hint, icon, right, containerStyle, ...
           accessibilityLabel={input.accessibilityLabel ?? label}
           placeholderTextColor={t.colors.textMuted}
           selectionColor={t.colors.primary}
-          style={[styles.input, { color: t.colors.text, fontSize: t.type.body.fontSize }]}
+          style={[styles.input, input.multiline && styles.inputMulti, { color: t.colors.text, fontFamily: sans.regular, fontSize: t.type.body.fontSize }]}
         />
         {right}
       </View>
@@ -220,10 +222,23 @@ export function Card({ children, style, padded = true }: { children?: ReactNode;
   );
 }
 
+/**
+ * Space kept above a screen's content. Dynamic Island iPhones report about 60pt although the island ends near
+ * 48pt, which leaves a wide empty band above every title: those screens start 8pt higher. Smaller insets
+ * (a plain status bar, a notch) are used as they are, so nothing slides under the clock.
+ */
+export function screenTopInset(top: number): number {
+  if (top >= 55) return top - 8;
+  // a modal sheet has no inset of its own: keep its title off the sheet's edge
+  return Math.max(top, 6);
+}
+
 export function Screen({ children, edges = ['top'], style, testID }: { children?: ReactNode; edges?: Edge[]; style?: StyleProp<ViewStyle>; testID?: string }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const top = edges.includes('top') ? screenTopInset(insets.top) : 0;
   return (
-    <SafeAreaView testID={testID} edges={edges} style={[{ flex: 1, backgroundColor: t.colors.bg }, style]}>
+    <SafeAreaView testID={testID} edges={edges.filter((e) => e !== 'top')} style={[{ flex: 1, backgroundColor: t.colors.bg, paddingTop: top }, style]}>
       {children}
     </SafeAreaView>
   );
@@ -235,7 +250,7 @@ export function ScreenHeader({ title, subtitle, right, left }: { title: string; 
     <View style={[styles.header, { paddingHorizontal: t.spacing.lg }]}>
       {left}
       <View style={{ flex: 1 }}>
-        <AppText variant="h2" accessibilityRole="header">
+        <AppText variant="h2" accessibilityRole="header" style={{ fontFamily: titleFont(title) }}>
           {title}
         </AppText>
         {subtitle ? (
@@ -262,7 +277,8 @@ export function Badge({ text, tone = 'neutral', icon }: { text: string; tone?: T
   );
 }
 
-export function Chip({ label, selected, onPress, icon, testID }: { label: string; selected?: boolean; onPress?: () => void; icon?: IconName; testID?: string }) {
+/** `compact` is a fixed 36pt pill (matches the header Dropdown) for use beside it. */
+export function Chip({ label, selected, onPress, icon, testID, compact }: { label: string; selected?: boolean; onPress?: () => void; icon?: IconName; testID?: string; compact?: boolean }) {
   const t = useTheme();
   const onTap = useCallback(() => {
     haptic.tap();
@@ -277,6 +293,7 @@ export function Chip({ label, selected, onPress, icon, testID }: { label: string
       scaleTo={0.94}
       style={[
         styles.chip,
+        compact && { height: 36, paddingVertical: 0, paddingHorizontal: 12, gap: 4 },
         {
           backgroundColor: selected ? t.colors.primary : t.colors.surface,
           borderColor: selected ? t.colors.primary : t.colors.border,
@@ -285,7 +302,7 @@ export function Chip({ label, selected, onPress, icon, testID }: { label: string
       ]}
     >
       {icon ? <Icon name={icon} size={14} color={selected ? t.colors.primaryText : t.colors.textMuted} /> : null}
-      <AppText variant="label" weight="semibold" style={{ color: selected ? t.colors.primaryText : t.colors.text }}>
+      <AppText variant="label" weight="semibold" numberOfLines={1} style={{ color: selected ? t.colors.primaryText : t.colors.text }}>
         {label}
       </AppText>
     </PressableScale>
@@ -377,7 +394,10 @@ const styles = StyleSheet.create({
   iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   field: { minHeight: 50, borderWidth: 1, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   input: { flex: 1, paddingVertical: 12 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 8, paddingBottom: 12 },
+  // a note box: a few lines tall, text starts at the top
+  inputMulti: { minHeight: 96, maxHeight: 220, textAlignVertical: 'top' },
+  // minHeight = a 40pt button row plus the padding: a title sits at the same height with or without buttons beside it
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 2, paddingBottom: 8, minHeight: 50 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1 },
   empty: { alignItems: 'center', paddingHorizontal: 32, paddingVertical: 48 },

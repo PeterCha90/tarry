@@ -47,6 +47,8 @@ export interface CreateTodoInput {
   title: string;
   categoryId?: string | null;
   dueAt?: string | null;
+  /** Free-text memo; blank counts as none. */
+  memo?: string | null;
   /** Default `'default'`: the user's default offsets (only applies when a due date is given). */
   reminders?: ReminderSpec;
 }
@@ -61,13 +63,20 @@ export interface TodosApi {
   listCategories(): Promise<TodoCategory[]>;
   createCategory(name: string): Promise<TodoCategory>;
   updateCategory(id: string, patch: { name?: string; sort_order?: number }): Promise<TodoCategory>;
+  /** Stores the order of the categories: `ids` is every category id, first to last. */
+  reorderCategories(ids: string[]): Promise<void>;
   /** Todos of the category stay and become uncategorized (FK on delete set null). */
   deleteCategory(id: string): Promise<void>;
+  /**
+   * Stores a hand-set order: `ids` are tasks as they now appear, first to last. They swap among the places they
+   * held before, so tasks not in the list (another category, hidden done ones) keep theirs.
+   */
+  reorder(ids: string[]): Promise<void>;
   /** All todos of the user; filter/sort with `selectTodos`. */
   list(): Promise<Todo[]>;
   get(id: string): Promise<Todo | null>;
   create(input: CreateTodoInput): Promise<CreateTodoResult>;
-  update(id: string, patch: { title?: string; category_id?: string | null; due_at?: string | null }): Promise<Todo>;
+  update(id: string, patch: { title?: string; category_id?: string | null; due_at?: string | null; memo?: string | null }): Promise<Todo>;
   /** TODO-1: complete / un-complete (sets `done_at`). */
   setDone(id: string, done: boolean): Promise<Todo>;
   delete(id: string): Promise<void>;
@@ -78,6 +87,14 @@ export function validateCategoryName(name: string, lang?: Language): string {
   if (n.length < 1 || n.length > 40) throw new TarryError('validation', tr(lang, 'categoryNameLength'));
   if (n === '전체' || n === 'All') throw new TarryError('validation', tr(lang, 'categoryAllReserved'));
   return n;
+}
+
+export const TODO_MEMO_MAX = 4000;
+
+/** Trimmed memo, `null` when blank, cut to what the column accepts. */
+export function cleanMemo(memo: string | null | undefined): string | null {
+  const m = (memo ?? '').trim();
+  return m ? m.slice(0, TODO_MEMO_MAX) : null;
 }
 
 export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): TodosApi {
@@ -117,6 +134,21 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
       return unwrap(res) as unknown as TodoCategory;
     },
 
+    async reorderCategories(ids) {
+      // the position in the list is the order; a category that is not named keeps its number
+      const results = await Promise.all(ids.map((id, i) => supabase.from('todo_categories').update({ sort_order: i }).eq('id', id)));
+      for (const res of results) unwrapVoid(res);
+    },
+
+    async reorder(ids) {
+      if (ids.length < 2) return;
+      const res = await supabase.from('todos').select('id, sort_order').in('id', ids);
+      const rows = unwrap(res) as unknown as { id: string; sort_order: number }[];
+      const writes = reorderSlots(ids, new Map(rows.map((r) => [r.id, r.sort_order])));
+      const results = await Promise.all(writes.map(([id, sort_order]) => supabase.from('todos').update({ sort_order }).eq('id', id)));
+      for (const r of results) unwrapVoid(r);
+    },
+
     async deleteCategory(id) {
       unwrapVoid(await supabase.from('todo_categories').delete().eq('id', id));
     },
@@ -135,6 +167,7 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
     async create(input) {
       const title = input.title.trim();
       if (!title) throw new TarryError('validation', tr(ctx.language(), 'todoTitleRequired'));
+      const memo = cleanMemo(input.memo);
       const userId = await ctx.userId();
       const res = await supabase
         .from('todos')
@@ -144,6 +177,8 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
           title,
           category_id: input.categoryId ?? null,
           due_at: input.dueAt ?? null,
+          // only sent when there is one, so a to-do without a memo never names the column
+          ...(memo ? { memo } : {}),
         })
         .select('*')
         .single();
@@ -157,7 +192,11 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
     },
 
     async update(id, patch) {
-      const body = { ...patch, ...(patch.title !== undefined ? { title: patch.title.trim() } : {}) };
+      const body = {
+        ...patch,
+        ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+        ...(patch.memo !== undefined ? { memo: cleanMemo(patch.memo) } : {}),
+      };
       if (body.title !== undefined && !body.title) throw new TarryError('validation', tr(ctx.language(), 'todoTitleRequired'));
       const res = await supabase.from('todos').update(body).eq('id', id).select('*').single();
       return unwrap(res) as unknown as Todo;
@@ -177,4 +216,15 @@ export function createTodosApi(ctx: ClientContext, reminders: RemindersApi): Tod
       unwrapVoid(await supabase.from('todos').delete().eq('id', id));
     },
   };
+}
+
+/**
+ * The writes that give `ids` (first to last) the places they already hold, smallest first. Places are made strictly
+ * increasing so equal values cannot undo the order; an id with no known place is skipped. Only changed rows are returned.
+ */
+export function reorderSlots(ids: string[], current: Map<string, number>): [string, number][] {
+  const known = ids.filter((id) => current.has(id));
+  const slots = known.map((id) => current.get(id)!).sort((a, b) => a - b);
+  for (let i = 1; i < slots.length; i++) if (slots[i]! <= slots[i - 1]!) slots[i] = slots[i - 1]! + 1;
+  return known.flatMap((id, i) => (current.get(id) === slots[i] ? [] : [[id, slots[i]!] as [string, number]]));
 }

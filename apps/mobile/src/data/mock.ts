@@ -5,7 +5,7 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
-import { allDayRange, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark } from '@tarry/shared';
+import { allDayRange, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark, type StorageFile, type StorageFolder } from '@tarry/shared';
 import type {
   AuthState,
   BookmarksState,
@@ -17,14 +17,26 @@ import type {
   MemoryState,
   ProfileState,
   RemindersState,
+  NotepadHead,
+  NotepadNote,
+  NotepadState,
   Result,
+  SearchHit,
+  StorageState,
+  SupportState,
   TarryPorts,
   TodosState,
   PlanSummary,
+  WikiState,
 } from './ports';
+import { cleanMemo, reorderSlots, NOTEPAD_MAX_CHARS, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
-import { t } from '@/i18n';
+import { SUPPORT_TIERS } from './supportTiers';
+import { MOCK_PICTURE_URI } from './mockImage';
+import { seedWiki, type MockWiki } from './mockWiki';
+import { currentLanguage, t } from '@/i18n';
+import { manualRank } from '@/features/todo/todoLogic';
 
 export interface MockOptions {
   now?: () => number;
@@ -40,6 +52,10 @@ export interface MockOptions {
   canListCalendars?: boolean;
   /** Seed demo content. */
   seed?: boolean;
+  /** Seed two picture messages in the chat (the simulator in mock mode); off in tests, which count the seeded messages. */
+  pictures?: boolean;
+  /** What the PC would publish; null = nothing published. Default: a small sample. */
+  agentCatalog?: AgentCatalog | null;
 }
 
 export interface MockControls {
@@ -50,6 +66,7 @@ export interface MockControls {
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 const okVoid = (): Result => ({ ok: true, value: undefined });
 const fail = (error: string): Result<never> => ({ ok: false, error });
+const cancelled = (): Result<never> => ({ ok: false, error: '', cancelled: true });
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -58,6 +75,24 @@ const DAY = 86_400_000;
 const MOCK_USER_ID = '00000000-0000-4000-8000-000000000001';
 const MOCK_CODE = '123456';
 
+/** Demo chat: words that make the mock agent "use" a tool of each kind (search / read / code / think). */
+const DEMO_TOOLS: { match: RegExp; name: string; label: string }[] = [
+  { match: /(검색|찾아|search|find)/i, name: 'WebSearch', label: '웹 검색' },
+  { match: /(읽어|읽고|살펴|read)/i, name: 'Read', label: '파일 읽기' },
+  { match: /(코드|코딩|code|script)/i, name: 'Bash', label: '명령 실행' },
+];
+
+const SAMPLE_CATALOG: AgentCatalog = {
+  v: 1,
+  commands: [{ name: 'mcp', description: 'Check connected MCP servers' }],
+  skills: [
+    { name: 'docx', description: 'Write and edit Word documents', enabled: true },
+    { name: 'pdf', description: 'Read and make PDF files', enabled: true },
+    { name: 'xlsx', description: 'Work with spreadsheets', enabled: false },
+  ],
+  mcp: [{ name: 'home-assistant', type: 'http', enabled: true }],
+};
+
 export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; controls: MockControls } {
   const now = opts.now ?? Date.now;
   const streamDelay = opts.streamDelayMs ?? 30;
@@ -65,6 +100,20 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const seed = opts.seed ?? true;
   const iso = (ms: number) => new Date(ms).toISOString();
   const wait = (ms = latency) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
+  /** Like `wait`, but ends early (resolving) when the signal aborts, so a cancel does not sit out the simulated upload. */
+  const waitAbortable = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      if (ms <= 0 || signal?.aborted) return resolve();
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      signal?.addEventListener('abort', done);
+    });
+  // chat sends that are still "uploading", by the id of their local bubble
+  const pendingSends = new Map<string, { conversationId: string; controller: AbortController }>();
 
   const userId = MOCK_USER_ID;
   let coreOnline = opts.coreOnline ?? true;
@@ -120,9 +169,11 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     hasCore: true,
     coreName: coreDevice.name,
     engine: 'claude-code',
-    availableEngines: ['claude-code', 'codex', 'ollama'],
+    availableEngines: ['claude-code', 'codex'],
     queueLength: 0,
     memoryStatus: 'ready',
+    memoryEnabled: true,
+    agentCatalog: opts.agentCatalog === undefined ? SAMPLE_CATALOG : opts.agentCatalog,
     lastSeenAt: iso(now()),
   });
 
@@ -162,14 +213,17 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const catWork = { id: uid(), user_id: userId, name: '업무', sort_order: 0, created_at: iso(t0), updated_at: iso(t0) };
   const catLife = { id: uid(), user_id: userId, name: '개인', sort_order: 1, created_at: iso(t0), updated_at: iso(t0) };
   const catShop = { id: uid(), user_id: userId, name: '장보기', sort_order: 2, created_at: iso(t0), updated_at: iso(t0) };
-  const mkTodo = (title: string, categoryId: string | null, dueAt: string | null, done = false, ageMin = 0): Todo => ({
+  const mkTodo = (title: string, categoryId: string | null, dueAt: string | null, done = false, ageMin = 0, memo: string | null = null): Todo => ({
     id: uid(),
     user_id: userId,
     category_id: categoryId,
     title,
     due_at: dueAt,
+    memo,
     done,
     done_at: done ? iso(t0 - HOUR) : null,
+    // like the database default: minus the creation time, so newer tasks sit higher
+    sort_order: -(t0 - ageMin * MIN),
     created_at: iso(t0 - ageMin * MIN),
     updated_at: iso(t0 - ageMin * MIN),
   });
@@ -190,14 +244,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   // ---- bookmarks -------------------------------------------------------------
   const bmDev = { id: uid(), user_id: userId, name: '개발', created_at: iso(t0), updated_at: iso(t0) };
   const bmRead = { id: uid(), user_id: userId, name: '읽을거리', created_at: iso(t0), updated_at: iso(t0) };
-  const mkBm = (url: string, title: string | null, description: string | null, categoryId: string | null, isRead = false, ageMin = 0): Bookmark => ({
+  const mkBm = (url: string, title: string | null, description: string | null, categoryId: string | null, isRead = false, ageMin = 0, thumbnail: string | null = null): Bookmark => ({
     id: uid(),
     user_id: userId,
     category_id: categoryId,
     url,
     title,
     description,
-    thumbnail: null,
+    thumbnail,
     is_read: isRead,
     created_at: iso(t0 - ageMin * MIN),
     updated_at: iso(t0 - ageMin * MIN),
@@ -207,13 +261,91 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     categories: seed ? [bmDev, bmRead] : [],
     bookmarks: seed
       ? [
-          mkBm('https://react.dev/blog', 'React 블로그', '리액트 팀의 새 소식과 릴리스 노트', bmDev.id, false, 20),
-          mkBm('https://expo.dev/changelog', 'Expo Changelog', 'Expo SDK 업데이트 내역', bmDev.id, true, 700),
-          mkBm('https://www.gq.com/story/example', '주말에 읽기 좋은 긴 글', '느리게 사는 법에 대한 에세이', bmRead.id, false, 1500),
-          mkBm('https://example.com/unsorted', null, null, null, false, 5),
+          mkBm('https://react.dev/blog', 'React 블로그', '리액트 팀의 새 소식과 릴리스 노트', bmDev.id, false, 20, 'https://react.dev/images/og/blog.png'),
+          mkBm('https://expo.dev/changelog', 'Expo Changelog', 'Expo SDK 업데이트 내역', bmDev.id, true, 700, 'https://static.expo.dev/static/changelog/og-image.png'),
+          mkBm('https://developer.apple.com/design/human-interface-guidelines', 'Human Interface Guidelines', '애플이 정리한 앱 디자인 원칙', bmRead.id, false, 1500, 'https://developer.apple.com/tutorials/developer-og.jpg'),
+          mkBm('https://github.com', null, null, null, false, 5, 'https://images.ctfassets.net/8aevphvgewt8/76epZKB2wF998m4e4bLLXn/c505f20b00ec70b88b1be5aec42c4be4/OG_image.jpg'),
         ]
       : [],
   });
+
+  // ---- storage (저장소) --------------------------------------------------------
+  const mkFolder = (name: string, parentId: string | null, ageMin = 0): StorageFolder => ({ id: uid(), user_id: userId, parent_id: parentId, name, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
+  const mkFile = (name: string, mimeType: string, size: number, folderId: string | null, ageMin = 0): StorageFile => ({ id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: name, mime_type: mimeType, size, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
+  const stTravel = mkFolder('여행', null, 3000);
+  const stDocs = mkFolder('문서', null, 2900);
+  const stReceipts = mkFolder('영수증', stDocs.id, 2800);
+  const stYear = mkFolder('2026', stReceipts.id, 2700);
+  /** Takes one file out of its message; a message left with no text and no files goes too. */
+  const dropAttachment = (messageId: string, attachmentId: string): Result => {
+    let found = false;
+    for (const store of messageStores.values()) {
+      if (!store.getSnapshot().some((m) => m.id === messageId)) continue;
+      found = true;
+      store.update((l) =>
+        l.flatMap((m) => {
+          if (m.id !== messageId) return [m];
+          const attachments = m.attachments.filter((a) => a.id !== attachmentId);
+          return attachments.length === 0 && !m.content.trim() ? [] : [{ ...m, attachments }];
+        }),
+      );
+    }
+    return found ? okVoid() : fail(t('errors.messageNotFound'));
+  };
+
+  const storageStore = createStore<StorageState>({
+    loading: false,
+    folders: seed ? [stTravel, stDocs, stReceipts, stYear] : [],
+    files: seed
+      ? [
+          mkFile('IMG_0412.jpg', 'image/jpeg', 2_310_000, null, 30),
+          mkFile('여행 일정.pdf', 'application/pdf', 480_000, null, 120),
+          mkFile('제주 바다.jpg', 'image/jpeg', 3_100_000, stTravel.id, 500),
+          mkFile('이력서.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 64_000, stDocs.id, 800),
+          mkFile('12월 영수증.pdf', 'application/pdf', 120_000, stReceipts.id, 60),
+          mkFile('카페 영수증.png', 'image/png', 410_000, stYear.id, 45),
+        ]
+      : [],
+  });
+  const folderNameError = (name: string, parentId: string | null, selfId: string | null): string | null => {
+    if (name.length < 1 || name.length > STORAGE_FOLDER_NAME_MAX) return t('errors.folderNameLength');
+    const taken = storageStore.getSnapshot().folders.some((f) => f.id !== selfId && f.parent_id === parentId && f.name === name);
+    return taken ? t('errors.folderExists') : null;
+  };
+  /** The folder itself and every folder below it. */
+  const folderSubtree = (rootId: string): Set<string> => {
+    const all = storageStore.getSnapshot().folders;
+    const ids = new Set([rootId]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const f of all) if (f.parent_id && ids.has(f.parent_id) && !ids.has(f.id)) (ids.add(f.id), (grew = true));
+    }
+    return ids;
+  };
+
+  // ---- notepad (메모장) --------------------------------------------------------
+  const NOTE_HEAD_CHARS = 240;
+  const notepadBodies = new Map<string, NotepadNote>();
+  const toHead = (n: NotepadNote): NotepadHead => ({ id: n.id, head: n.content.slice(0, NOTE_HEAD_CHARS), createdAt: n.createdAt, updatedAt: n.updatedAt });
+  const mkNote = (content: string, ageMin = 0): NotepadNote => {
+    const at = iso(t0 - ageMin * MIN);
+    const n: NotepadNote = { id: uid(), head: content.slice(0, NOTE_HEAD_CHARS), content, createdAt: at, updatedAt: at };
+    notepadBodies.set(n.id, n);
+    return n;
+  };
+  const notepadSeed = seed
+    ? [
+        mkNote('# 이번 주 장보기\n\n- 우유\n- 달걀 한 판\n- 방울토마토\n\n- [ ] 세탁 세제도 확인하기', 40),
+        mkNote('# 제주 여행 준비\n\n- 항공권 예약\n- 렌터카 알아보기\n\n- [x] 숙소 정하기\n- [ ] 맛집 목록 정리', 600),
+        mkNote('회의 전에 물어볼 것\n\n- 일정이 밀리면 어디부터 줄일지\n- 다음 분기 우선순위', 2000),
+      ]
+    : [];
+  const notepadStore = createStore<NotepadState>({ loading: false, notes: notepadSeed.map(toHead) });
+  // updatedAt always moves forward, so "newest first" and "did it change" hold even within one millisecond
+  let lastNoteStamp = 0;
+  const noteStamp = () => iso((lastNoteStamp = Math.max(now(), lastNoteStamp + 1)));
+  const sortNotes = (list: NotepadHead[]) => [...list].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  const noteTooLong = (content: string) => [...content].length > NOTEPAD_MAX_CHARS;
 
   // ---- calendar --------------------------------------------------------------
   const startOfToday = new Date(t0);
@@ -268,7 +400,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   let calendars: GoogleCalendar[] = [];
   const publishCalendar = () => {
     const shown = new Set(calendars.filter((c) => c.selected).map((c) => c.calendar_id));
-    calendarStore.update((s) => ({ ...s, calendars, events: allEvents.filter((e) => shown.has(e.calendar_id)) }));
+    // like the server: a deselected primary calendar keeps only its Tarry-only events (no google id)
+    const tarryOnly = new Set(calendars.filter((c) => !c.selected && c.is_primary).map((c) => c.calendar_id));
+    calendarStore.update((s) => ({
+      ...s,
+      calendars,
+      events: allEvents.filter((e) => shown.has(e.calendar_id) || (tarryOnly.has(e.calendar_id) && e.google_event_id === null)),
+    }));
   };
   const demoEvents = (): CalendarEvent[] =>
     seed
@@ -305,9 +443,28 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   const memoryStore = createStore<MemoryState>({ status: 'idle', items: [], query: '', error: null });
   const memoryUnavailable = () => ['unavailable', 'off', 'error'].includes(coreStore.getSnapshot().memoryStatus);
 
+  // ---- wiki ------------------------------------------------------------------
+  const wiki: MockWiki = seed ? seedWiki(t0) : { nodes: [], edges: [], bodies: {} };
+  const wikiStore = createStore<WikiState>({ status: 'idle', nodes: [], edges: [], stats: null, error: null });
+  const wikiStats = () => {
+    const topics = wiki.nodes.filter((n) => n.kind === 'topic').length;
+    return { sources: wiki.nodes.length - topics, topics, pending: 0, syncing: false, lastSyncAt: iso(now()) };
+  };
+  const wikiPage = (id: string) => {
+    const node = wiki.nodes.find((n) => n.id === id);
+    if (!node) return null;
+    const byId = (ids: string[]) => ids.map((x) => wiki.nodes.find((n) => n.id === x)).filter((n): n is NonNullable<typeof n> => !!n);
+    return {
+      ...node,
+      body: wiki.bodies[id] ?? '',
+      links: byId(wiki.edges.filter((e) => e.from === id).map((e) => e.to)),
+      backlinks: byId(wiki.edges.filter((e) => e.to === id).map((e) => e.from)),
+    };
+  };
+
   // ---- chat ------------------------------------------------------------------
   const conv: Conversation = { id: uid(), user_id: userId, title: '새 대화', kind: 'chat', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
-  const notesConv: Conversation = { id: uid(), user_id: userId, title: '메모장', kind: 'notes', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
+  const notesConv: Conversation = { id: uid(), user_id: userId, title: '보관소', kind: 'notes', created_at: iso(t0 - HOUR), updated_at: iso(t0 - HOUR) };
   const conversationsStore = createStore<Conversation[]>([notesConv, conv]);
   const insertChat = (c: Conversation) =>
     conversationsStore.update((l) => {
@@ -335,8 +492,20 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     ...p,
   });
   if (seed) {
+    const picture = (name: string): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType: 'image/png', size: 5_800, kind: 'image', uri: MOCK_PICTURE_URI, transfer: 'ready' });
     messagesOf(conv.id).set([
       mkMsg({ role: 'agent', content: '안녕하세요! 저는 태리예요. 할 일, 북마크, 일정을 편하게 맡겨 주세요.', engine: 'claude-code', createdAt: iso(t0 - HOUR) }),
+      ...(opts.pictures ? [
+        mkMsg({ role: 'user', content: '', createdAt: iso(t0 - 20 * 60_000), attachments: [picture('거실 사진.png')] }),
+        mkMsg({ role: 'user', content: '이 느낌으로 가고 싶어', createdAt: iso(t0 - 10 * 60_000), attachments: [picture('참고 사진.png')] }),
+      ] : []),
+    ]);
+    // 보관소 samples (design work): a text note, a file-only note with a long name, and text + file
+    const file = (name: string, mimeType: string, size: number): ChatMessage['attachments'][number] => ({ id: uid(), name, mimeType, size, kind: 'file', uri: null, transfer: 'ready' });
+    messagesOf(notesConv.id).set([
+      mkMsg({ role: 'user', content: '내일 오전에 은행 들르기', createdAt: iso(t0 - 50 * 60_000) }),
+      mkMsg({ role: 'user', content: '', createdAt: iso(t0 - 40 * 60_000), attachments: [file('3대 천사견 vs 3대 악마견 실제 반려인들이 말하는 진짜 성격 차이 정리본 최종.pdf', 'application/pdf', 2_480_000)] }),
+      mkMsg({ role: 'user', content: '견적서 받아둔 거', createdAt: iso(t0 - 30 * 60_000), attachments: [file('인테리어 견적서.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 48_200)] }),
     ]);
   }
 
@@ -363,6 +532,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     const toolId = uid();
     let reply: string;
     let tool: { name: string; label: string } | null = null;
+    // demo only: a keyword keeps a matching tool running for a few seconds, so each avatar animation can be seen
+    const demo = url || todoMatch ? null : DEMO_TOOLS.find((d) => d.match.test(job.text)) ?? null;
     if (url) {
       const bm = addBookmarkFromChat(url);
       tool = { name: 'save_bookmark', label: `북마크 저장 · ${bm.title ?? url}` };
@@ -373,6 +544,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       tool = { name: 'create_todo', label: `할 일 만들기 · ${title}` };
       reply = `"${title}" 할 일에 추가했어요.`;
     } else {
+      if (demo) tool = { name: demo.name, label: demo.label };
       reply = `알겠어요! "${job.text}" 에 대해 도와드릴게요. 지금은 목업 응답이라 실제 AI는 연결되지 않았어요.`;
     }
     const agentId = uid();
@@ -393,7 +565,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       patch((m) => ({ ...m, content: reply, status: 'complete', toolCalls: m.toolCalls.map((t) => ({ ...t, status: 'done' as const })) }));
       return;
     }
-    await wait(streamDelay * 6);
+    // a tool runs briefly; a plain reply is thought over for a moment first
+    await wait(streamDelay * (demo ? 110 : tool ? 6 : 40));
     patch((m) => ({ ...m, toolCalls: m.toolCalls.map((t) => ({ ...t, status: 'done' as const })) }));
     const chars = [...reply];
     for (let i = 0; i < chars.length; i += 3) {
@@ -411,6 +584,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     // FIFO, sequential.
     void jobs.reduce((p, j) => p.then(() => runJob(j)), Promise.resolve());
   }
+
+  const supportStore = createStore<SupportState>({ status: 'idle', tiers: SUPPORT_TIERS.map((x) => ({ id: x.id, price: null })) });
 
   // ---- assemble ports --------------------------------------------------------
   const ports: TarryPorts = {
@@ -438,6 +613,11 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         if (code !== MOCK_CODE) return fail(t('errors.codeWrong'));
         signIn(email.trim());
         return okVoid();
+      },
+      async signInWithProvider(provider) {
+        await wait();
+        signIn(provider === 'apple' ? 'peter@icloud.example' : 'peter@example.com');
+        return ok({ cancelled: false });
       },
       async handleAuthCallbackUrl(url) {
         await wait(0);
@@ -492,7 +672,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
         }));
         coreOnline = false;
-        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable' });
+        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable', memoryEnabled: false, agentCatalog: null });
         return okVoid();
       },
     },
@@ -519,15 +699,37 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         insertChat(c);
         return c;
       },
-      async send({ conversationId, text, engine, attachments }) {
+      async send({ conversationId, text, engine, attachments, replyToId }) {
         const trimmed = text.trim();
         if (!trimmed && !(attachments?.length)) return fail(t('errors.nothingToSend'));
         const toNotes = conversationsStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes';
         const queued = !coreOnline && !toNotes;
+        if (attachments?.length && latency > 0) {
+          // simulated upload: a local bubble like the real port's, until the time is up or the user cancels
+          const pendingId = `local:${uid()}`;
+          const controller = new AbortController();
+          pendingSends.set(pendingId, { conversationId, controller });
+          messagesOf(conversationId).update((l) => [
+            ...l,
+            mkMsg({
+              id: pendingId,
+              role: 'user',
+              content: trimmed,
+              delivery: 'sent',
+              ...(replyToId ? { replyToId } : {}),
+              attachments: attachments.map((a) => ({ id: `${pendingId}:${a.uri}`, name: a.name, mimeType: a.mimeType, size: a.size, kind: a.kind, uri: a.uri, transfer: 'uploading' as const })),
+            }),
+          ]);
+          await waitAbortable(latency * 6, controller.signal);
+          pendingSends.delete(pendingId);
+          messagesOf(conversationId).update((l) => l.filter((m) => m.id !== pendingId));
+          if (controller.signal.aborted) return cancelled();
+        }
         const message = mkMsg({
           role: 'user',
           content: trimmed,
           delivery: queued ? 'queued' : 'sent',
+          ...(replyToId ? { replyToId } : {}),
           attachments: (attachments ?? []).map((a) => ({
             id: uid(),
             name: a.name,
@@ -539,7 +741,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           })),
         });
         messagesOf(conversationId).update((l) => [...l, message]);
-        // 메모장: only store the note, the agent never answers
+        // 보관소: only store the note, the agent never answers
         if (toNotes) {
           return ok({ messageId: message.id });
         }
@@ -552,10 +754,29 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         }
         return ok({ messageId: message.id });
       },
+      cancelSend(pendingMessageId) {
+        pendingSends.get(pendingMessageId)?.controller.abort();
+      },
       async deleteConversation(id) {
         if (conversationsStore.getSnapshot().find((c) => c.id === id)?.kind === 'notes') return fail(t('errors.notesUndeletable'));
         conversationsStore.update((l) => l.filter((c) => c.id !== id));
         messageStores.delete(id);
+        return okVoid();
+      },
+      async search(keyword) {
+        const word = keyword.trim().toLowerCase();
+        if (!word) return ok([]);
+        const hits: SearchHit[] = [];
+        for (const [conversationId, store] of messageStores) {
+          for (const m of store.getSnapshot()) {
+            if (m.content.toLowerCase().includes(word)) hits.push({ messageId: m.id, conversationId, role: m.role, text: m.content, createdAt: m.createdAt });
+          }
+        }
+        hits.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        return ok(hits.slice(0, 50));
+      },
+      // every message is already in memory
+      async revealMessage() {
         return okVoid();
       },
       async editMessage(id, text) {
@@ -569,10 +790,29 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         }
         return found ? okVoid() : fail(t('errors.messageNotFound'));
       },
+      async deleteMessage(id) {
+        let found = false;
+        for (const store of messageStores.values()) {
+          if (!store.getSnapshot().some((m) => m.id === id && m.role === 'user')) continue;
+          found = true;
+          store.update((l) => l.filter((m) => m.id !== id));
+        }
+        return found ? okVoid() : fail(t('errors.messageNotFound'));
+      },
       async deleteMessagesBefore(id, before) {
         const cut = Date.parse(before);
         messagesOf(id).update((l) => l.filter((m) => Date.parse(m.createdAt) >= cut));
         return okVoid();
+      },
+      async deleteAttachment(messageId, attachmentId) {
+        return dropAttachment(messageId, attachmentId);
+      },
+      async hideAttachment(messageId, a) {
+        if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
+          const row: StorageFile = { id: uid(), user_id: userId, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+          storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        }
+        return dropAttachment(messageId, a.id);
       },
     },
 
@@ -581,7 +821,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async createTodo(input) {
         const title = input.title.trim();
         if (!title) return fail(t('errors.enterTodo'));
-        const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0);
+        const todo = mkTodo(title, input.categoryId, input.dueAt, false, 0, cleanMemo(input.memo));
         todosStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
         const offsets = input.dueAt ? offsetsFor(input.reminderOffsetsMin) : [];
         if (input.reminderOffsetsMin) {
@@ -597,6 +837,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           title: patch.title !== undefined ? patch.title.trim() || prev.title : prev.title,
           category_id: patch.categoryId !== undefined ? patch.categoryId : prev.category_id,
           due_at: patch.dueAt !== undefined ? patch.dueAt : prev.due_at,
+          memo: patch.memo !== undefined ? cleanMemo(patch.memo) : (prev.memo ?? null),
           updated_at: iso(now()),
         };
         todosStore.update((s) => ({ ...s, todos: s.todos.map((t) => (t.id === id ? next : t)) }));
@@ -633,6 +874,21 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         const n = name.trim();
         if (!n) return fail(t('errors.enterCategory'));
         todosStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
+        return okVoid();
+      },
+      async reorderCategories(ids) {
+        const at = new Map(ids.map((id, i) => [id, i]));
+        todosStore.update((s) => ({
+          ...s,
+          categories: [...s.categories]
+            .sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length))
+            .map((c, i) => ({ ...c, sort_order: i })),
+        }));
+        return okVoid();
+      },
+      async reorder(ids) {
+        const writes = new Map(reorderSlots(ids, new Map(todosStore.getSnapshot().todos.map((x) => [x.id, manualRank(x)]))));
+        todosStore.update((s) => ({ ...s, todos: s.todos.map((x) => (writes.has(x.id) ? { ...x, sort_order: writes.get(x.id)! } : x)) }));
         return okVoid();
       },
       async deleteCategory(id) {
@@ -692,6 +948,107 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         const n = name.trim();
         if (!n) return fail(t('errors.enterCategory'));
         bookmarksStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: n } : c)) }));
+        return okVoid();
+      },
+    },
+
+    storage: {
+      state: storageStore,
+      async createFolder(name, parentId) {
+        const n = name.trim();
+        const bad = folderNameError(n, parentId, null);
+        if (bad) return fail(bad);
+        if (storageFolderDepth(storageStore.getSnapshot().folders, parentId) >= STORAGE_MAX_DEPTH) return fail(t('errors.folderTooDeep'));
+        const row = mkFolder(n, parentId, 0);
+        storageStore.update((s) => ({ ...s, folders: [...s.folders, row] }));
+        return ok(row);
+      },
+      async renameFolder(id, name) {
+        const folder = storageStore.getSnapshot().folders.find((f) => f.id === id);
+        if (!folder) return okVoid();
+        const n = name.trim();
+        const bad = folderNameError(n, folder.parent_id, id);
+        if (bad) return fail(bad);
+        storageStore.update((s) => ({ ...s, folders: s.folders.map((f) => (f.id === id ? { ...f, name: n, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async deleteFolder(id) {
+        const gone = folderSubtree(id);
+        storageStore.update((s) => ({
+          ...s,
+          folders: s.folders.filter((f) => !gone.has(f.id)),
+          // files of the deleted subtree are kept, at the top level
+          files: s.files.map((f) => (f.folder_id && gone.has(f.folder_id) ? { ...f, folder_id: null } : f)),
+        }));
+        return okVoid();
+      },
+      async upload(file, folderId, opts) {
+        // a stretch long enough to reach the cancel button on the simulator
+        await waitAbortable(latency * 6, opts?.signal);
+        if (opts?.signal?.aborted) return cancelled();
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: file.name, mime_type: file.mimeType, size: file.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        return ok(row);
+      },
+      async addExisting(file, folderId) {
+        // the real table has a unique constraint on the transfer id
+        if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) return fail(t('errors.fileAlreadyStored'));
+        const n = file.name.trim();
+        if (n.length < 1 || n.length > STORAGE_FILE_NAME_MAX) return fail(t('errors.fileNameLength'));
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: file.transferId, file_name: n, mime_type: file.mimeType, size: file.size, created_at: iso(now()), updated_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        return ok(row);
+      },
+      async moveFile(id, folderId) {
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, folder_id: folderId, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async renameFile(id, fileName) {
+        const n = fileName.trim();
+        if (n.length < 1 || n.length > STORAGE_FILE_NAME_MAX) return fail(t('errors.fileNameLength'));
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, file_name: n, updated_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async deleteFile(id) {
+        storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
+        return okVoid();
+      },
+      async requestRestore(id) {
+        // sample data has no Core PC: the request is only recorded, nothing answers it
+        const row = storageStore.getSnapshot().files.find((f) => f.id === id);
+        if (!row) return fail(t('errors.fileNotFound'));
+        const next: StorageFile = { ...row, restore_requested_at: iso(now()) };
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? next : f)) }));
+        return ok(next);
+      },
+    },
+
+    notepad: {
+      state: notepadStore,
+      async get(id) {
+        const n = notepadBodies.get(id);
+        return ok(n ? { ...n } : null);
+      },
+      async create(content = '') {
+        if (noteTooLong(content)) return { ok: false, error: t('errors.noteTooLong'), reason: 'tooLong' };
+        const stamp = noteStamp();
+        const n: NotepadNote = { id: uid(), head: content.slice(0, NOTE_HEAD_CHARS), content, createdAt: stamp, updatedAt: stamp };
+        notepadBodies.set(n.id, n);
+        notepadStore.update((s) => ({ ...s, notes: sortNotes([...s.notes, toHead(n)]) }));
+        return { ok: true, value: { ...n } };
+      },
+      async update(id, content) {
+        const prev = notepadBodies.get(id);
+        if (!prev) return { ok: false, error: t('errors.noteNotFound'), reason: 'gone' };
+        if (noteTooLong(content)) return { ok: false, error: t('errors.noteTooLong'), reason: 'tooLong' };
+        const n: NotepadNote = { ...prev, content, head: content.slice(0, NOTE_HEAD_CHARS), updatedAt: noteStamp() };
+        notepadBodies.set(id, n);
+        notepadStore.update((s) => ({ ...s, notes: sortNotes(s.notes.map((h) => (h.id === id ? toHead(n) : h))) }));
+        return { ok: true, value: { ...n } };
+      },
+      async remove(id) {
+        notepadBodies.delete(id);
+        notepadStore.update((s) => ({ ...s, notes: s.notes.filter((h) => h.id !== id) }));
         return okVoid();
       },
     },
@@ -809,6 +1166,44 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
     },
 
+    wiki: {
+      state: wikiStore,
+      async load() {
+        const prev = wikiStore.getSnapshot();
+        if (!coreOnline) {
+          wikiStore.set({ ...prev, status: 'offline', error: null });
+          return;
+        }
+        if (!coreStore.getSnapshot().memoryEnabled) {
+          wikiStore.set({ status: 'unavailable', nodes: [], edges: [], stats: null, error: null });
+          return;
+        }
+        wikiStore.set({ ...prev, status: 'loading', error: null });
+        await wait();
+        wikiStore.set({ status: 'ready', nodes: [...wiki.nodes], edges: [...wiki.edges], stats: wikiStats(), error: null });
+      },
+      async page(id) {
+        if (!coreOnline) return fail(t('memory.offlineTitle'));
+        await wait();
+        const page = wikiPage(id);
+        return page ? ok(page) : fail(t('memory.pageError'));
+      },
+      async search(query) {
+        if (!coreOnline) return fail(t('memory.offlineTitle'));
+        await wait();
+        const q = query.trim().toLowerCase();
+        return ok(wiki.nodes.filter((n) => `${n.title} ${n.summary ?? ''} ${wiki.bodies[n.id] ?? ''}`.toLowerCase().includes(q)));
+      },
+      async forget(id) {
+        if (!coreOnline) return fail(t('errors.pcOfflineNoDelete'));
+        await wait();
+        wiki.nodes = wiki.nodes.filter((n) => n.id !== id);
+        wiki.edges = wiki.edges.filter((e) => e.from !== id && e.to !== id);
+        wikiStore.update((s) => ({ ...s, nodes: [...wiki.nodes], edges: [...wiki.edges], stats: wikiStats() }));
+        return okVoid();
+      },
+    },
+
     profile: {
       state: profileStore,
       async updateAgent(input) {
@@ -818,8 +1213,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
           agent: {
             ...s.agent,
             name: input.name !== undefined ? input.name.trim() : s.agent.name,
-            preset_id: input.presetId ?? (input.imageUri ? null : s.agent.preset_id),
-            image_url: input.imageUri ?? (input.presetId ? null : s.agent.image_url),
+            preset_id: input.presetId ?? s.agent.preset_id,
+            image_url: null,
             updated_at: iso(now()),
           },
         }));
@@ -847,6 +1242,23 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         created_at: iso(t0 - 2 * DAY),
         updated_at: iso(t0 - 2 * DAY),
       }),
+    },
+
+    support: {
+      state: supportStore,
+      async load() {
+        if (supportStore.getSnapshot().status === 'ready') return;
+        supportStore.set({ ...supportStore.getSnapshot(), status: 'loading' });
+        await wait();
+        supportStore.set({ status: 'ready', tiers: SUPPORT_TIERS.map((x) => ({ id: x.id, price: x.fallback[currentLanguage()] })) });
+      },
+      async buy() {
+        await wait();
+        return ok({ outcome: 'purchased' as const });
+      },
+      async release() {
+        supportStore.set({ status: 'idle', tiers: SUPPORT_TIERS.map((x) => ({ id: x.id, price: null })) });
+      },
     },
   };
 

@@ -21,7 +21,7 @@ function MockBackedProvider({ children, ports, mockOptions }: TarryDataProviderP
   const value = useMemo(() => {
     if (ports) return { ports, mock: null, runtime: null };
     // dev conveniences (design work, demos): EXPO_PUBLIC_MOCK_SIGNED_IN=1, EXPO_PUBLIC_MOCK_GOOGLE=1
-    const m = createMockPorts({ signedIn: DEV_MOCK_SIGNED_IN, googleConnected: DEV_MOCK_GOOGLE, ...mockOptions });
+    const m = createMockPorts({ signedIn: DEV_MOCK_SIGNED_IN, googleConnected: DEV_MOCK_GOOGLE, pictures: true, ...mockOptions });
     return { ports: m.ports, mock: m.controls, runtime: null };
   }, [ports, mockOptions]);
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

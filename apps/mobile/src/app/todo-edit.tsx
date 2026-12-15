@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { TODO_MEMO_MAX } from '@tarry/client';
 import { planReminders } from '@tarry/shared';
 import { reminderOffsetLabel, remainingText } from '@/i18n/sharedText';
 import { useTr } from '@/i18n';
@@ -25,6 +26,9 @@ export default function TodoEdit() {
   const [title, setTitle] = useState(existing?.title ?? '');
   const [categoryId, setCategoryId] = useState<string | null>(existing?.category_id ?? presetCategory ?? null);
   const [due, setDue] = useState<Date | null>(existing?.due_at ? new Date(existing.due_at) : null);
+  const [memo, setMemo] = useState(existing?.memo ?? '');
+  // an untouched memo is left out of the save, so editing a title never rewrites it
+  const memoChanged = memo.trim() !== (existing?.memo ?? '');
   const saved = existing ? reminders.byTarget[`todo:${existing.id}`] : undefined;
   const [offsets, setOffsets] = useState<number[]>(saved ?? reminders.defaults);
   const [touched, setTouched] = useState(false);
@@ -43,8 +47,8 @@ export default function TodoEdit() {
     setError(null);
     const dueAt = due ? due.toISOString() : null;
     const res = existing
-      ? await todos.updateTodo(existing.id, { title, categoryId, dueAt, ...(touched ? { reminderOffsetsMin: offsets } : {}) })
-      : await todos.createTodo({ title, categoryId, dueAt, ...(touched ? { reminderOffsetsMin: offsets } : {}) });
+      ? await todos.updateTodo(existing.id, { title, categoryId, dueAt, ...(memoChanged ? { memo } : {}), ...(touched ? { reminderOffsetsMin: offsets } : {}) })
+      : await todos.createTodo({ title, categoryId, dueAt, ...(memo.trim() ? { memo } : {}), ...(touched ? { reminderOffsetsMin: offsets } : {}) });
     setBusy(false);
     if (!res.ok) return setError(res.error);
     haptic.success();
@@ -121,6 +125,9 @@ export default function TodoEdit() {
               </AppText>
             )}
           </View>
+
+          {/* last field, so it scrolls into view above the keyboard (the ScrollView sits inside the KeyboardAvoidingView) */}
+          <TextField label={tr('todo.memoField')} value={memo} onChangeText={setMemo} placeholder={tr('todo.memoPlaceholder')} multiline maxLength={TODO_MEMO_MAX} testID="todo-memo-input" />
 
           <Button label={existing ? tr('common.save') : tr('common.add')} onPress={save} loading={busy} testID="save-todo" />
           {existing ? <Button label={tr('common.delete')} variant="danger" onPress={remove} testID="delete-todo" /> : null}

@@ -165,7 +165,7 @@ describe('English formatting', () => {
     const call = (status: 'running' | 'done' | 'error') => ({ id: status, name: 'create_todo', label: 'Creating a todo', status });
     const view = describeWorkSteps({ toolCalls: [call('done'), call('error')], content: 'ok', status: 'complete' });
     expect(view.label).toBe('2 steps · 1 error');
-    expect(describeWorkSteps({ toolCalls: [call('running')], content: '', status: 'streaming' }).liveLabel).toBe('Working on it · Creating a todo');
+    expect(describeWorkSteps({ toolCalls: [call('running')], content: '', status: 'streaming' }).mode).toBe('live');
     expect(subscriptionLabel(null)).toMatchObject({ label: 'None', detail: 'No subscription info' });
   });
 
@@ -183,8 +183,12 @@ describe('screens in English', () => {
     await renderScreen(<SettingsTab />);
     expect(screen.getByText('설정')).toBeTruthy();
     expect(screen.getByText('언어 / Language')).toBeTruthy();
+    expect(screen.getByTestId('language-ko').props.accessibilityRole).toBe('radio');
+    expect(screen.getByTestId('language-ko').props.accessibilityState?.checked).toBe(true);
+    expect(screen.getByTestId('language-en').props.accessibilityState?.checked).toBe(false);
     await fireEvent.press(screen.getByTestId('language-en'));
     expect(await screen.findByText('Settings')).toBeTruthy();
+    expect(screen.getByTestId('language-en').props.accessibilityState?.checked).toBe(true);
     expect(screen.getByText('Sign out')).toBeTruthy();
     expect(screen.getByText('Default reminders')).toBeTruthy();
     await waitFor(() => expect(port.value).toBe('en'));

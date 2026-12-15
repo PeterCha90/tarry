@@ -26,6 +26,8 @@ export interface A2uiSurfaceProps {
   onAction?: ActionHandler;
   /** File picker for `FileInput` (e.g. wraps expo-document-picker). */
   pickFile?: FilePicker;
+  /** Encrypts what the user types into IdentityRequest / CaptchaRequest. Without it those cards cannot send. */
+  sealSecret?: (value: unknown) => Promise<string>;
   /** Force light / dark; follows the system by default. */
   colorScheme?: ThemeName;
   /** Text shown when the surface cannot be rendered (GUI-3 fallback). */
@@ -69,6 +71,7 @@ export const A2uiSurface = memo(function A2uiSurface({
   dataProvider,
   onAction,
   pickFile,
+  sealSecret,
   colorScheme,
   fallbackText,
   language = DEFAULT_LANGUAGE,
@@ -89,10 +92,11 @@ export const A2uiSurface = memo(function A2uiSurface({
       surfaceId,
       provider: dataProvider,
       pickFile,
+      sealSecret,
       uiState: uiStateFor(store, surfaceId),
       runAction: createRunAction(store, surfaceId, () => handlerRef.current),
     }),
-    [store, surfaceId, dataProvider, pickFile],
+    [store, surfaceId, dataProvider, pickFile, sealSecret],
   );
 
   const text = fallbackText ?? dictionaries[language].defaultFallback;

@@ -13,16 +13,22 @@ import {
   type TarryClient,
   type ToolCallView,
 } from '@tarry/client';
+import { catalogFromDevice } from './agentCatalog';
+import { createTodoReorder } from './todoReorder';
+import { trimGraph } from '@/features/wiki/graphMath';
 import { qk, runBelongsTo, setTodoDoneOptimistic } from '@tarry/client/react';
 import type { SurfaceStore } from '@tarry/a2ui';
 import {
   MemoryStatusSchema,
   type AgentJob,
   type Bookmark,
+  type StorageFile,
+  type StorageFolder,
   type CalendarEvent,
   type GoogleCalendar,
   type Conversation,
   type Device,
+  type FileTransfer,
   type Message,
   type Profile,
   type Reminder,
@@ -34,15 +40,25 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
+import { createOAuthReturn } from './oauthReturn';
 import { currentPlatform } from '@/native/pairing';
-import { readLocalFile } from '@/native/fileTransfer';
+import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
+import { presetOnlyAgent } from './agentProfile';
+import { createSupportPort } from './supportPort';
+import * as iap from '@/native/iap';
 import {
   summarizePlan,
   type AuthState,
   type BookmarksState,
+  type StorageState,
+  type NotepadHead,
+  type NotepadNote,
+  type NotepadState,
+  type NotepadResult,
   type CalendarState,
   type ChatAttachment,
   type ChatMessage,
+  type SearchHit,
   type CoreStatus,
   type DevicesState,
   type MemoryItem,
@@ -55,6 +71,7 @@ import {
   type TarryPorts,
   type TodosState,
   type ToolCallSummary,
+  type WikiState,
 } from './ports';
 import { derive, fromExternal, queryStore, type Snap } from './queryStore';
 import { createStore, type MutableStore } from './store';
@@ -64,11 +81,14 @@ export interface ClientPortsDeps {
   queryClient: QueryClient;
   /** `devices.id` of this install, kept in sync with the keychain. */
   initialDeviceId?: string | null;
+  /** Deletes a relay blob (`DELETE /files/:id`); absent when no relay is configured. */
+  deleteRelayFile?: (transferId: string) => Promise<void>;
 }
 
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 const okVoid = (): Result => ({ ok: true, value: undefined });
 const fail = (error: string): Result<never> => ({ ok: false, error });
+const cancelled = (): Result<never> => ({ ok: false, error: '', cancelled: true });
 
 async function attempt<T>(fn: () => Promise<T>): Promise<Result<T>> {
   try {
@@ -82,7 +102,15 @@ const isoNow = () => new Date().toISOString();
 
 const GOOGLE_REDIRECT_PATH = 'google-callback';
 
-const KNOWN_TOOLS = ['render_ui', 'create_todo', 'update_todo', 'create_event', 'update_event', 'save_bookmark', 'list_todos', 'list_events', 'list_bookmarks', 'memory_search', 'memory_list', 'memory_delete', 'memory_add'] as const;
+/** The phone draws at most this many pages: a bigger picture would not fit in one bitmap. */
+const WIKI_PHONE_NODES = 200;
+
+function trimWikiGraph<G extends { nodes: { id: string }[]; edges: { from: string; to: string }[] }>(g: G, max: number): G {
+  const t = trimGraph(g.nodes, g.edges, max);
+  return t.nodes === g.nodes ? g : { ...g, ...t };
+}
+
+const KNOWN_TOOLS = ['render_ui', 'create_todo', 'update_todo', 'create_event', 'update_event', 'save_bookmark', 'list_todos', 'list_events', 'list_bookmarks', 'memory_search', 'memory_list', 'memory_delete', 'memory_add', 'search_archive', 'read_archive_item', 'save_note', 'save_to_storage', 'search_wiki', 'read_wiki_page', 'gov_doc_guide', 'request_identity', 'request_captcha', 'browser_fill_secret'] as const;
 function isKnownTool(name: string): name is (typeof KNOWN_TOOLS)[number] {
   return (KNOWN_TOOLS as readonly string[]).includes(name);
 }
@@ -102,8 +130,41 @@ function toToolCall(c: ToolCallView): ToolCallSummary {
 
 const EMPTY: never[] = [];
 
-export function createClientPorts({ client, queryClient: qc, initialDeviceId }: ClientPortsDeps): TarryPorts {
+/**
+ * File rows behind attachment ids: 보관소 notes and agent jobs keep only transfer ids, so names, sizes and
+ * types come from `file_transfers` (`transfers` is null until that list has loaded).
+ */
+export function attachmentFromTransfer(id: string, transfers: ReadonlyMap<string, FileTransfer> | null, now: number): ChatAttachment {
+  const row = transfers?.get(id);
+  const mimeType = row?.mime_type ?? null;
+  // a row that is gone (purged after expiry) or past expires_at can no longer be downloaded
+  const expired = transfers !== null && (!row || Date.parse(row.expires_at) <= now);
+  return {
+    id,
+    name: row?.file_name ?? t('chat.attachment'),
+    mimeType,
+    size: row?.size ?? null,
+    kind: mimeType?.startsWith('image/') ? 'image' : 'file',
+    uri: null,
+    transfer: expired ? 'expired' : 'ready',
+  };
+}
+
+export function createClientPorts({ client, queryClient: qc, initialDeviceId, deleteRelayFile }: ClientPortsDeps): TarryPorts {
   const supabase = client.supabase;
+
+  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay's TTL removes what is left. */
+  const dropRelayFile = async (transferId: string): Promise<void> => {
+    if (!deleteRelayFile) return;
+    try {
+      await deleteRelayFile(transferId);
+    } catch {
+      // see above
+    }
+  };
+
+  // pending sends that can still be cancelled, by the id of their local bubble
+  const pendingSends = new Map<string, AbortController>();
 
   // ---- auth ------------------------------------------------------------------------------------------------
 
@@ -140,7 +201,32 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const todoCatsQ = queryStore(qc, { queryKey: qk.todoCategories, queryFn: () => client.todos.listCategories() });
   const bookmarksQ = queryStore<Bookmark[]>(qc, { queryKey: qk.bookmarkList, queryFn: () => client.bookmarks.list() });
   const bookmarkCatsQ = queryStore(qc, { queryKey: qk.bookmarkCategories, queryFn: () => client.bookmarks.listCategories() });
-  /** Conversation list with the account's 메모장 (notes) always present and first; it is created on first load. */
+  // realtime changes to storage_folders / storage_files invalidate qk.storage (see keys.ts), so both refetch on their own
+  const storageFoldersQ = queryStore<StorageFolder[]>(qc, { queryKey: qk.storageFolders, queryFn: () => client.storage.listFolders() });
+  const storageFilesQ = queryStore<StorageFile[]>(qc, { queryKey: qk.storageFiles, queryFn: () => client.storage.listFiles() });
+  // realtime changes to notepad_notes invalidate qk.notepad, so the list (and, through it, an open note) refetches on its own
+  const notepadQ = queryStore<NotepadHead[]>(qc, { queryKey: qk.notepadList, queryFn: () => client.notepad.list() });
+  /**
+   * A notepad write. The list cache takes the stored row at once (the list must show the new title the moment the
+   * user leaves the note, not after a refetch), then is refreshed in the background. A deleted note and an over-long
+   * one are told apart from a plain failure so the editor can react to them.
+   */
+  const notepadWrite = async (write: () => Promise<NotepadNote>): Promise<NotepadResult<NotepadNote>> => {
+    try {
+      const note = await write();
+      const head: NotepadHead = { id: note.id, head: note.head, createdAt: note.createdAt, updatedAt: note.updatedAt };
+      qc.setQueryData<NotepadHead[]>(qk.notepadList, (list) => (list ? [head, ...list.filter((n) => n.id !== note.id)] : list));
+      void qc.invalidateQueries({ queryKey: qk.notepad });
+      return { ok: true, value: note };
+    } catch (e) {
+      const error = describeError(e);
+      if (e instanceof TarryError && e.code === 'note_not_found') return { ok: false, error, reason: 'gone' };
+      if (e instanceof TarryError && e.code === 'validation') return { ok: false, error, reason: 'tooLong' };
+      return { ok: false, error };
+    }
+  };
+
+  /** Conversation list with the account's 보관소 (notes) always present and first; it is created on first load. */
   const loadConversations = async (): Promise<Conversation[]> => {
     const list = await client.chat.listConversations();
     if (list.some((c) => c.kind === 'notes')) return list;
@@ -249,6 +335,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       availableEngines: shared.availableEngines,
       queueLength: Math.max(shared.queueLength, queued),
       memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
+      memoryEnabled: core.core?.memory_enabled ?? false,
+      agentCatalog: catalogFromDevice(core.core),
       lastSeenAt: core.lastSeenAt,
     };
   });
@@ -265,22 +353,26 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const sentAttachments = new Map<string, ChatAttachment[]>();
   const surfaceCache = new Map<string, { sig: string; store: SurfaceStore }>();
   const messageStores = new Map<string, Store<ChatMessage[]>>();
+  // same key as ClientEffects' incoming-file watcher; realtime file_transfers changes invalidate qk.files
+  const transfersQ = queryStore<FileTransfer[]>(qc, { queryKey: [...qk.files, 'list'], queryFn: () => client.files.listTransfers() });
   let ensuring: Promise<Conversation> | null = null;
 
-  const mapItem = (item: ChatItem, jobs: readonly AgentJob[], rows: readonly Message[] = []): ChatMessage => {
-    const editedAt = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId)?.edited_at ?? null : null;
+  const mapItem = (item: ChatItem, jobs: readonly AgentJob[], rows: readonly Message[] = [], transfers: ReadonlyMap<string, FileTransfer> | null = null): ChatMessage => {
+    const row = item.role === 'user' && item.messageId ? rows.find((m) => m.id === item.messageId) : undefined;
+    const editedAt = row?.edited_at ?? null;
+    // 댓글: the agent bubble this message comments on (absent on rows read before the column existed)
+    const replyToId = row?.reply_to_id ?? null;
+    const now = Date.now();
     let attachments: ChatAttachment[] = (item.messageId && sentAttachments.get(item.messageId)) || [];
     if (attachments.length === 0 && item.attachmentTransferIds?.length) {
-      // 메모장 notes keep their files on the message itself (no job)
-      attachments = item.attachmentTransferIds.map((id) => ({ id, name: t('chat.attachment'), mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+      // 보관소 notes keep their files on the message itself (no job)
+      attachments = item.attachmentTransferIds.map((id) => attachmentFromTransfer(id, transfers, now));
     }
     if (attachments.length === 0 && item.messageId && item.role === 'user') {
       const job = jobs.find((j) => j.message_id === item.messageId);
       const ids = (job?.payload as { attachment_transfer_ids?: unknown } | null)?.attachment_transfer_ids;
       if (Array.isArray(ids)) {
-        attachments = ids
-          .filter((x): x is string => typeof x === 'string')
-          .map((id) => ({ id, name: t('chat.attachment'), mimeType: null, size: null, kind: 'file' as const, uri: null, transfer: 'ready' as const }));
+        attachments = ids.filter((x): x is string => typeof x === 'string').map((id) => attachmentFromTransfer(id, transfers, now));
       }
     }
     return {
@@ -296,7 +388,19 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       surfaces: item.surfaces,
       delivery: item.delivery === 'queued' ? 'queued' : item.delivery === 'failed' ? 'failed' : 'sent',
       ...(editedAt ? { editedAt } : {}),
+      ...(replyToId ? { replyToId } : {}),
     };
+  };
+
+  // how far back each conversation's messages are loaded for this session (a search hit older than the first page)
+  const revealedSince = new Map<string, string>();
+  accountResets.push(() => revealedSince.clear());
+  const loadPortData = async (conversationId: string): Promise<PortChatData> => {
+    const since = revealedSince.get(conversationId);
+    const page = await client.chat.listMessages(conversationId, since ? { since } : { limit: 60 });
+    const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
+    const surfaces = ids.length > 0 ? await client.chat.listSurfaces(ids) : [];
+    return { messages: page.messages, surfaces };
   };
 
   const messagesOf = (conversationId: string): Store<ChatMessage[]> => {
@@ -304,15 +408,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
     if (existing) return existing;
     const dataQ = queryStore<PortChatData>(qc, {
       queryKey: [...qk.chat, 'port', conversationId],
-      queryFn: async () => {
-        const page = await client.chat.listMessages(conversationId, { limit: 60 });
-        const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
-        const surfaces = ids.length > 0 ? await client.chat.listSurfaces(ids) : [];
-        return { messages: page.messages, surfaces };
-      },
+      queryFn: () => loadPortData(conversationId),
+      // A chat opened once stays loaded while the app runs. Dropped after the usual ten minutes, coming back to it
+      // (from 보관소, say) showed the empty-chat screen for a moment before its messages returned.
+      gcTime: Infinity,
     });
     const jobsQ = queryStore<AgentJob[]>(qc, { queryKey: qk.jobsFor(conversationId), queryFn: () => client.jobs.listRecent(conversationId) });
-    const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages], ([d, j, l, local]) => {
+    const store = derive<ChatMessage[]>([dataQ, jobsQ, liveStore, localMessages, transfersQ], ([d, j, l, local, f]) => {
       const data = (d as Snap<PortChatData>).data;
       const jobs = (j as Snap<AgentJob[]>).data ?? (EMPTY as AgentJob[]);
       const live = l as ReturnType<typeof client.live.getSnapshot>;
@@ -326,11 +428,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         }
       }
       const items = buildChatItems({ messages: data?.messages ?? [], surfaceRows: data?.surfaces ?? [], runs, runOrder: order, jobs });
+      const transferRows = (f as Snap<FileTransfer[]>).data;
+      const transferMap = transferRows ? new Map(transferRows.map((r) => [r.id, r])) : null;
       // keep SurfaceStore identity across recomputes (their local UI state lives per store)
       const byMessage = new Map<string, UiSurface[]>();
       for (const row of data?.surfaces ?? []) byMessage.set(row.message_id, [...(byMessage.get(row.message_id) ?? []), row]);
       const mapped = items.map((item) => {
-        const msg = mapItem(item, jobs, data?.messages ?? []);
+        const msg = mapItem(item, jobs, data?.messages ?? [], transferMap);
         const rows = item.messageId ? byMessage.get(item.messageId) : undefined;
         if (rows && item.surfaces) {
           const sig = rows.map((r) => `${r.id}:${r.updated_at}`).join('|');
@@ -350,6 +454,15 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
   const invalidateChat = () => Promise.all([qc.invalidateQueries({ queryKey: qk.chat }), qc.invalidateQueries({ queryKey: qk.jobs })]);
 
   // ---- todos ---------------------------------------------------------------------------------------------------------
+
+  /** `rows` in the order of `ids`; a row that is not named keeps its place after them. */
+  const sortByIds = <T extends { id: string }>(rows: readonly T[], ids: readonly string[]): T[] => {
+    const at = new Map(ids.map((id, i) => [id, i]));
+    return [...rows].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length));
+  };
+
+  // shown at once, like the categories: the list must follow the finger, not wait for the server
+  const reorderTodos = createTodoReorder(qc, (ids) => client.todos.reorder(ids));
 
   const todosState = derive<TodosState>([todosQ, todoCatsQ], ([t, c]) => {
     const ts = t as Snap<Todo[]>;
@@ -426,10 +539,30 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
     updatedAt: p.updatedAt ?? null,
   });
 
+  // ---- wiki ----------------------------------------------------------------------------------------------------------
+
+  const wikiEmpty = (status: WikiState['status'], error: string | null = null): WikiState => ({ status, nodes: [], edges: [], stats: null, error });
+  const wikiStore = createStore<WikiState>(wikiEmpty('idle'));
+  let wikiRequest = 0;
+  accountResets.push(() => {
+    wikiRequest += 1;
+    wikiStore.set(wikiEmpty('idle'));
+  });
+  /** Job failures that are a state, not an error: `core_offline` (not reachable) and `memory_unavailable` (wiki cannot run). */
+  const wikiFailure = (e: unknown): WikiState['status'] | null => {
+    if (!(e instanceof TarryError)) return null;
+    if (e.code === 'core_offline') return 'offline';
+    // the Core fails the job with `memory_unavailable` (message `memory_<state>`) when ai-memory is off or not installed
+    // (`memory_unavailable`, or `memory_off` for the wiki's own switch)
+    if (e.code === 'job_failed' && /memory_(unavailable|off)/.test(e.message)) return 'unavailable';
+    return null;
+  };
+
   // ---- profile ---------------------------------------------------------------------------------------------------------
 
   const profileState = derive<ProfileState>([profileQ, userProfileQ], ([a, p]) => {
-    const agent = (a as Snap<ProfileState['agent']>).data;
+    const stored = (a as Snap<ProfileState['agent']>).data;
+    const agent = stored ? presetOnlyAgent(stored) : stored;
     const prof = (p as Snap<Profile | null>).data ?? null;
     return {
       loading: !agent && (a as Snap<unknown>).loading,
@@ -437,6 +570,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
       agent: agent ?? { user_id: '', name: '태리', image_url: null, preset_id: 'dog-01', updated_at: isoNow() },
     };
   });
+
+  const oauthReturn = createOAuthReturn();
 
   return {
     auth: {
@@ -461,10 +596,34 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
             }
           }
         }),
+      signInWithProvider: (provider) =>
+        attempt(async () => {
+          // the same link as the email flows, so Android's deep-link routing lands on a real screen
+          const redirect = Linking.createURL('auth/callback');
+          const flow = await client.auth.startOAuth(provider, { redirectTo: redirect });
+          oauthReturn.begin(flow);
+          try {
+            const res = await WebBrowser.openAuthSessionAsync(flow.url, redirect);
+            if (res.type === 'success') await oauthReturn.complete(res.url);
+            else if (oauthReturn.waiting(flow)) return { cancelled: true }; // sheet closed without coming back
+            else await oauthReturn.result(); // the callback screen got the link first
+          } catch (e) {
+            if (e instanceof TarryError && e.code === 'oauth_cancelled') return { cancelled: true };
+            throw e;
+          } finally {
+            oauthReturn.abandon(flow);
+          }
+          return { cancelled: false };
+        }),
       handleAuthCallbackUrl: (url) =>
         attempt(async () => {
           const params = parseUrlParams(url);
           const err = params.error_description ?? params.error;
+          // a Google / Apple return: only the flow that asked can redeem its code
+          if (params.code || err) {
+            const viaOAuth = oauthReturn.complete(url);
+            if (viaOAuth) return void (await viaOAuth);
+          }
           if (err) throw new TarryError('unknown', err);
           const access = params.access_token;
           const refresh = params.refresh_token;
@@ -550,7 +709,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         // one in flight at a time: remounts / strict-mode effects must not create several empty conversations
         ensuring ??= (async () => {
           const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: loadConversations, staleTime: 0 });
-          // never open 메모장 (notes) by default: the newest chat conversation, else a new one
+          // never open 보관소 (notes) by default: the newest chat conversation, else a new one
           const first = list.find((c) => c.kind !== 'notes');
           if (first) return first;
           const c = await client.chat.createConversation();
@@ -561,7 +720,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         });
         return ensuring;
       },
-      async send({ conversationId, text, engine, attachments }) {
+      async send({ conversationId, text, engine, attachments, replyToId }) {
         const files = attachments ?? [];
         const trimmed = text.trim();
         if (!trimmed && files.length === 0) return fail(t('errors.nothingToSend'));
@@ -587,19 +746,28 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
             attachments: localAtts,
             surfaceIds: [],
             delivery: 'sent',
+            ...(replyToId ? { replyToId } : {}),
           };
           localMessages.update((m) => ({ ...m, [conversationId]: [...(m[conversationId] ?? []), pending] }));
         }
         const dropPending = () =>
           localMessages.update((m) => ({ ...m, [conversationId]: (m[conversationId] ?? []).filter((x) => x.id !== pendingId) }));
+        const controller = new AbortController();
+        const { signal } = controller;
+        if (files.length > 0) pendingSends.set(pendingId, controller);
+        const transferIds: string[] = [];
         try {
-          const transferIds: string[] = [];
           for (const a of files) {
+            if (signal.aborted) break;
             const bytes = await readLocalFile(a.uri);
-            const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}), ...(isNotes(conversationId) ? { retain: true } : {}) });
+            if (signal.aborted) break;
+            const { transferId } = await client.files.send({ data: bytes, fileName: a.name, ...(a.mimeType ? { mimeType: a.mimeType } : {}), ...(isNotes(conversationId) ? { retain: true } : {}), signal });
             transferIds.push(transferId);
           }
-          // 메모장: store the note only (no job, no engine); the agent never answers there
+          if (signal.aborted) throw new Error('aborted');
+          // from here the message is being created: too late to cancel
+          pendingSends.delete(pendingId);
+          // 보관소: store the note only (no job, no engine); the agent never answers there
           const res = isNotes(conversationId)
             ? await client.chat.sendNote({
                 conversationId,
@@ -611,16 +779,53 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
                 text: trimmed || (files.length > 0 ? t('chat.sentFile') : ''),
                 ...(engine ? { engine } : {}),
                 ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
+                ...(replyToId ? { replyToMessageId: replyToId } : {}),
               });
           if (files.length > 0) sentAttachments.set(res.message.id, localAtts.map((a) => ({ ...a, transfer: 'ready' as const })));
           await invalidateChat();
+          pendingSends.delete(pendingId);
           dropPending();
           return ok({ messageId: res.message.id });
         } catch (e) {
+          pendingSends.delete(pendingId);
           dropPending();
+          if (signal.aborted) {
+            // a cancel is not a failure: the files that already landed go, and the caller stays quiet
+            await Promise.all(transferIds.map(dropRelayFile));
+            return cancelled();
+          }
           return fail(describeError(e));
         }
       },
+      cancelSend(pendingMessageId) {
+        const c = pendingSends.get(pendingMessageId);
+        if (!c) return;
+        pendingSends.delete(pendingMessageId);
+        c.abort();
+        // the bubble goes at once; `send` cleans up the relay when its upload call returns
+        localMessages.update((m) => {
+          const next: typeof m = {};
+          for (const [id, list] of Object.entries(m)) next[id] = list.filter((x) => x.id !== pendingMessageId);
+          return next;
+        });
+      },
+      search: (keyword) =>
+        attempt(async () => {
+          const rows = await client.chat.searchMessages(keyword);
+          const hits: SearchHit[] = [];
+          for (const m of rows) {
+            if (m.conversation_id === null) continue;
+            hits.push({ messageId: m.id, conversationId: m.conversation_id, role: m.role === 'user' ? 'user' : 'agent', text: m.content, createdAt: m.created_at });
+          }
+          return hits;
+        }),
+      revealMessage: (conversationId, createdAt) =>
+        attempt(async () => {
+          const known = revealedSince.get(conversationId);
+          if (!known || createdAt < known) revealedSince.set(conversationId, createdAt);
+          // loads now (even with no screen watching it); later refetches keep the same reach
+          await qc.fetchQuery({ queryKey: [...qk.chat, 'port', conversationId], queryFn: () => loadPortData(conversationId), staleTime: 0 });
+        }),
       async editMessage(id, text) {
         const trimmed = text.trim();
         if (!trimmed) return fail(t('errors.enterContent'));
@@ -642,6 +847,43 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
           return fail(describeError(e));
         }
       },
+      async deleteMessage(id) {
+        const prefix = [...qk.chat, 'port'];
+        const snapshots = qc.getQueriesData<PortChatData>({ queryKey: prefix });
+        const fileIds = snapshots.flatMap(([, d]) => d?.messages.find((m) => m.id === id)?.attachment_transfer_ids ?? []);
+        // optimistic: the note leaves the list right away, back on failure
+        for (const [key, data] of snapshots) {
+          if (!data?.messages.some((m) => m.id === id)) continue;
+          qc.setQueryData<PortChatData>(key, { ...data, messages: data.messages.filter((m) => m.id !== id) });
+        }
+        try {
+          await client.chat.deleteMessage(id);
+        } catch (e) {
+          for (const [key, data] of snapshots) qc.setQueryData(key, data);
+          return fail(describeError(e));
+        }
+        // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
+        // stays on the relay for that entry. Best effort: the relay's TTL removes anything left over.
+        try {
+          if (deleteRelayFile && fileIds.length > 0) {
+            const stored = new Set((await client.storage.listFiles()).map((f) => f.transfer_id));
+            for (const fileId of fileIds) {
+              if (stored.has(fileId)) continue;
+              try {
+                await deleteRelayFile(fileId);
+              } catch (e) {
+                const status = (e as { status?: number } | null)?.status;
+                if (status !== 404 && status !== 410) throw e; // already gone is fine
+              }
+            }
+          }
+        } catch {
+          // see above
+        }
+        await qc.invalidateQueries({ queryKey: qk.chat });
+        await qc.invalidateQueries({ queryKey: qk.files });
+        return okVoid();
+      },
       deleteConversation: (id) =>
         attempt(async () => {
           if (isNotes(id)) throw new Error(t('errors.notesUndeletable'));
@@ -654,6 +896,30 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
           await client.chat.deleteMessagesBetween({ from: new Date(0), to: before, conversationId });
           await qc.invalidateQueries({ queryKey: qk.chat });
         }),
+      deleteAttachment: (messageId, attachmentId) =>
+        attempt(async () => {
+          if (deleteRelayFile) {
+            try {
+              await deleteRelayFile(attachmentId);
+            } catch (e) {
+              // already gone (expired / every device took it): only the note needs fixing
+              const status = (e as { status?: number } | null)?.status;
+              if (status !== 404 && status !== 410) throw e;
+            }
+          }
+          await client.chat.removeAttachment(messageId, attachmentId);
+          await qc.invalidateQueries({ queryKey: qk.chat });
+          await qc.invalidateQueries({ queryKey: qk.files });
+        }),
+      hideAttachment: (messageId, a) =>
+        attempt(async () => {
+          // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
+          const stored = (await client.storage.listFiles()).some((f) => f.transfer_id === a.id);
+          if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId: null });
+          await client.chat.removeAttachment(messageId, a.id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          await qc.invalidateQueries({ queryKey: qk.chat });
+        }),
     },
 
     todos: {
@@ -664,6 +930,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
             title: input.title,
             categoryId: input.categoryId,
             dueAt: input.dueAt,
+            ...(input.memo !== undefined ? { memo: input.memo } : {}),
             reminders: offsetsToSpec(input.reminderOffsetsMin),
           });
           await Promise.all([qc.invalidateQueries({ queryKey: qk.todos }), invalidateReminders()]);
@@ -675,6 +942,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
             ...(patch.title !== undefined ? { title: patch.title } : {}),
             ...(patch.categoryId !== undefined ? { category_id: patch.categoryId } : {}),
             ...(patch.dueAt !== undefined ? { due_at: patch.dueAt } : {}),
+            ...(patch.memo !== undefined ? { memo: patch.memo } : {}),
           };
           // an empty update is not a valid PostgREST request (reminder-only edits)
           const todo = Object.keys(fields).length > 0 ? await client.todos.update(id, fields) : await requireTodo(id);
@@ -713,6 +981,21 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
           await client.todos.updateCategory(id, { name });
           await qc.invalidateQueries({ queryKey: qk.todos });
         }),
+      reorderCategories: (ids) =>
+        attempt(async () => {
+          // shown at once: the rows must move under the finger, not after the server answered
+          const before = qc.getQueryData<TodosState['categories']>(qk.todoCategories);
+          if (before) qc.setQueryData(qk.todoCategories, sortByIds(before, ids));
+          try {
+            await client.todos.reorderCategories(ids);
+          } catch (e) {
+            if (before) qc.setQueryData(qk.todoCategories, before);
+            throw e;
+          } finally {
+            await qc.invalidateQueries({ queryKey: qk.todoCategories });
+          }
+        }),
+      reorder: (ids) => attempt(() => reorderTodos(ids)),
       deleteCategory: (id) =>
         attempt(async () => {
           await client.todos.deleteCategory(id);
@@ -783,6 +1066,105 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         attempt(async () => {
           await client.bookmarks.renameCategory(id, name);
           await qc.invalidateQueries({ queryKey: qk.bookmarks });
+        }),
+    },
+
+    storage: {
+      state: derive<StorageState>([storageFoldersQ, storageFilesQ], ([fo, fi]) => {
+        const folders = fo as Snap<StorageFolder[]>;
+        const files = fi as Snap<StorageFile[]>;
+        return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]) };
+      }),
+      createFolder: (name, parentId) =>
+        attempt(async () => {
+          const f = await client.storage.createFolder(name, parentId);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return f;
+        }),
+      renameFolder: (id, name) =>
+        attempt(async () => {
+          await client.storage.renameFolder(id, name);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      deleteFolder: (id) =>
+        attempt(async () => {
+          await client.storage.deleteFolder(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      upload: (file, folderId, opts) =>
+        attempt(async () => {
+          const signal = opts?.signal;
+          const bytes = await readLocalFile(file.uri);
+          // retain: the relay keeps the blob for the full 48 hours even after another device has fetched it
+          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) });
+          // cancelled while the last bytes landed: nothing is filed and the relay copy goes
+          if (signal?.aborted) {
+            await dropRelayFile(transferId);
+            throw new Error('aborted');
+          }
+          // the relay never sends a device its own upload back: keep a copy where openers and thumbnails look
+          try {
+            writeReceivedFile(transferId, file.name, bytes);
+          } catch {
+            // the upload itself worked; only opening it here after 48 hours is affected
+          }
+          const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
+          if (signal?.aborted) {
+            // cancelled while the row was being created: take it back out
+            try {
+              await client.storage.deleteFile(row.id);
+            } catch {
+              // best effort
+            }
+            await dropRelayFile(transferId);
+            await qc.invalidateQueries({ queryKey: qk.storage });
+            throw new Error('aborted');
+          }
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
+        }),
+      addExisting: (file, folderId) =>
+        attempt(async () => {
+          const row = await client.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mimeType, size: file.size, folderId });
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
+        }),
+      moveFile: (id, folderId) =>
+        attempt(async () => {
+          await client.storage.moveFile(id, folderId);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      renameFile: (id, fileName) =>
+        attempt(async () => {
+          await client.storage.renameFile(id, fileName);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      deleteFile: (id) =>
+        attempt(async () => {
+          await client.storage.deleteFile(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      requestRestore: (id) =>
+        attempt(async () => {
+          const row = await client.storage.requestRestore(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+          return row;
+        }),
+    },
+
+    notepad: {
+      state: derive<NotepadState>([notepadQ], ([q]) => {
+        const list = q as Snap<NotepadHead[]>;
+        return { loading: list.loading, notes: list.data ?? (EMPTY as NotepadHead[]) };
+      }),
+      get: (id) => attempt(async () => (await client.notepad.get(id)) ?? null),
+      create: (content) => notepadWrite(() => client.notepad.create(content)),
+      update: (id, content) => notepadWrite(() => client.notepad.update(id, content)),
+      remove: (id) =>
+        attempt(async () => {
+          await client.notepad.remove(id);
+          qc.setQueryData<NotepadHead[]>(qk.notepadList, (list) => list?.filter((n) => n.id !== id));
+          void qc.invalidateQueries({ queryKey: qk.notepad });
         }),
     },
 
@@ -889,18 +1271,52 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
         }),
     },
 
+    wiki: {
+      state: wikiStore,
+      async load() {
+        const core = coreState.getSnapshot();
+        const request = ++wikiRequest;
+        const set = (next: WikiState) => {
+          if (request === wikiRequest) wikiStore.set(next);
+        };
+        const prev = wikiStore.getSnapshot();
+        if (!core.hasCore || !core.online) return set({ ...prev, status: 'offline', error: null });
+        // the wiki does not need ai-memory: only the device's own switch gates it (the Core answers `memory_off` too)
+        if (!core.memoryEnabled) return set(wikiEmpty('unavailable'));
+        set({ ...prev, status: 'loading', error: null });
+        try {
+          const g = trimWikiGraph(await client.wiki.graph({ limit: WIKI_PHONE_NODES }), WIKI_PHONE_NODES);
+          set({ status: 'ready', nodes: g.nodes, edges: g.edges, stats: g.stats, error: null });
+        } catch (e) {
+          const status = wikiFailure(e);
+          if (status === 'offline') return set({ ...prev, status, error: null });
+          if (status) return set(wikiEmpty(status));
+          set({ ...prev, status: 'error', error: describeError(e) });
+        }
+      },
+      page: (id) => attempt(() => client.wiki.page(id)),
+      search: (query) => attempt(() => client.wiki.search(query)),
+      forget: (id) =>
+        attempt(async () => {
+          await client.wiki.forget(id);
+          wikiStore.update((s) => {
+            const gone = s.nodes.find((n) => n.id === id);
+            return {
+              ...s,
+              nodes: s.nodes.filter((n) => n.id !== id),
+              edges: s.edges.filter((e) => e.from !== id && e.to !== id),
+              stats: s.stats && gone ? (gone.kind === 'topic' ? { ...s.stats, topics: Math.max(0, s.stats.topics - 1) } : { ...s.stats, sources: Math.max(0, s.stats.sources - 1) }) : s.stats,
+            };
+          });
+        }),
+    },
+
     profile: {
       state: profileState,
       updateAgent: (input) =>
         attempt(async () => {
           if (input.name !== undefined) await client.profile.setName(input.name);
           if (input.presetId !== undefined) await client.profile.setPreset(input.presetId as never);
-          if (input.imageUri !== undefined) {
-            const bytes = await readLocalFile(input.imageUri);
-            const ext = input.imageUri.split('?')[0]?.split('.').pop()?.toLowerCase();
-            const contentType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-            await client.profile.uploadAvatar({ data: bytes, contentType });
-          }
           await qc.invalidateQueries({ queryKey: qk.profile });
         }),
       updateDisplayName: (name) =>
@@ -926,5 +1342,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId }: 
     subscription: {
       state: derive([subscriptionQ], ([s]) => (s as Snap<ReturnType<typeof deriveSubscriptionStatus>>).data?.subscription ?? null),
     },
+
+    support: createSupportPort(iap),
   };
 }

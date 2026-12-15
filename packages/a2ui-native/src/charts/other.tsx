@@ -14,7 +14,7 @@ import {
   weekdayLabels,
 } from '../format.js';
 import { RenderNode } from '../node.js';
-import { textStyle, themedStyles, toneColors, useTheme } from '../theme.js';
+import { textStyle, themedStyles, toneColors, useTheme, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { ChartFrame, useRows, type Row } from './frame.js';
 import {
@@ -41,11 +41,11 @@ const useStyles = themedStyles((t) => ({
     backgroundColor: t.colors.surface,
   },
   tileLabel: textStyle(t, 'caption', { color: t.colors.textMuted }),
-  tileValue: textStyle(t, 'h2', { fontWeight: '700' }),
-  delta: textStyle(t, 'label', { fontWeight: '600' }),
+  tileValue: textStyle(t, 'h2', { fontFamily: sans.bold }),
+  delta: textStyle(t, 'label', { fontFamily: sans.semibold }),
   group: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4, marginVertical: -4 },
   vega: { gap: spacing.xs, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: t.colors.border, backgroundColor: t.colors.surface },
-  vegaTitle: textStyle(t, 'label', { fontWeight: '600' }),
+  vegaTitle: textStyle(t, 'label', { fontFamily: sans.semibold }),
   vegaNote: textStyle(t, 'caption', { color: t.colors.textMuted }),
 }));
 
@@ -187,7 +187,7 @@ export const PieChart = memo(function PieChart({ c }: NodeProps<'PieChart'>) {
               })
             )}
             {c.donut && c.centerText ? (
-              <SvgText x={cx} y={cy + 5} fontSize={15} fontWeight="700" fill={t.colors.text} textAnchor="middle">
+              <SvgText x={cx} y={cy + 5} fontSize={15} fontFamily={sans.bold} fill={t.colors.text} textAnchor="middle">
                 {c.centerText}
               </SvgText>
             ) : null}
@@ -230,10 +230,10 @@ export const ProgressRing = memo(function ProgressRing({ c }: NodeProps<'Progres
               strokeDasharray={`${(value / 100) * circ} ${circ}`}
               transform={`rotate(-90 ${cx} ${cy})`}
             />
-            <SvgText x={cx} y={cy + 2} fontSize={22} fontWeight="700" fill={t.colors.text} textAnchor="middle">
+            <SvgText x={cx} y={cy + 2} fontSize={22} fontFamily={sans.bold} fill={t.colors.text} textAnchor="middle">
               {`${Math.round(value)}%`}
             </SvgText>
-            <SvgText x={cx} y={cy + 20} fontSize={11} fill={t.colors.textMuted} textAnchor="middle">
+            <SvgText fontFamily={sans.regular} x={cx} y={cy + 20} fontSize={11} fill={t.colors.textMuted} textAnchor="middle">
               {c.label}
             </SvgText>
           </Svg>
@@ -330,14 +330,14 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
           );
           const monthLabels = days.flatMap((col, wi) => {
             const first = col[0] as Date;
-            return first.getDate() <= 7 ? [<SvgText key={`m${wi}`} x={labelW + wi * (size + gap)} y={9} fontSize={9} fill={t.colors.textMuted}>{tx.monthShort(first.getMonth())}</SvgText>] : [];
+            return first.getDate() <= 7 ? [<SvgText fontFamily={sans.regular} key={`m${wi}`} x={labelW + wi * (size + gap)} y={9} fontSize={9} fill={t.colors.textMuted}>{tx.monthShort(first.getMonth())}</SvgText>] : [];
           });
           body = (
             <G>
               {monthLabels}
               {body}
               {[1, 3, 5].map((di) => (
-                <SvgText key={di} x={0} y={top + di * (size + gap) + size - 1} fontSize={8} fill={t.colors.textMuted}>
+                <SvgText fontFamily={sans.regular} key={di} x={0} y={top + di * (size + gap) + size - 1} fontSize={8} fill={t.colors.textMuted}>
                   {weekdayLabels(lang)[di]}
                 </SvgText>
               ))}
@@ -353,11 +353,11 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
             cells.push({ date: d, x, y: 16, size, inRange: true });
             return (
               <G key={key}>
-                <SvgText x={x + size / 2} y={10} fontSize={9} fill={t.colors.textMuted} textAnchor="middle">
+                <SvgText fontFamily={sans.regular} x={x + size / 2} y={10} fontSize={9} fill={t.colors.textMuted} textAnchor="middle">
                   {weekdayLabels(lang)[d.getDay()]}
                 </SvgText>
                 <Rect x={x} y={16} width={size} height={size} rx={4} fill={colorOf(key)} stroke={sel === key ? t.colors.text : 'none'} strokeWidth={1.5} />
-                <SvgText x={x + size / 2} y={16 + size / 2 + 4} fontSize={11} fill={t.colors.text} textAnchor="middle">
+                <SvgText fontFamily={sans.regular} x={x + size / 2} y={16 + size / 2 + 4} fontSize={11} fill={t.colors.text} textAnchor="middle">
                   {d.getDate()}
                 </SvgText>
               </G>
@@ -370,7 +370,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
           body = (
             <G>
               {weekdayLabels(lang).map((w, i) => (
-                <SvgText key={w} x={i * (size + gap) + size / 2} y={10} fontSize={9} fill={t.colors.textMuted} textAnchor="middle">
+                <SvgText fontFamily={sans.regular} key={w} x={i * (size + gap) + size / 2} y={10} fontSize={9} fill={t.colors.textMuted} textAnchor="middle">
                   {w}
                 </SvgText>
               ))}
@@ -384,7 +384,7 @@ export const CalendarHeatmap = memo(function CalendarHeatmap({ c }: NodeProps<'C
                   return inMonth ? (
                     <G key={key}>
                       <Rect x={x} y={y} width={size} height={size} rx={4} fill={colorOf(key)} stroke={sel === key ? t.colors.text : 'none'} strokeWidth={1.5} />
-                      <SvgText x={x + size / 2} y={y + size / 2 + 4} fontSize={11} fill={t.colors.text} textAnchor="middle">
+                      <SvgText fontFamily={sans.regular} x={x + size / 2} y={y + size / 2 + 4} fontSize={11} fill={t.colors.text} textAnchor="middle">
                         {d.getDate()}
                       </SvgText>
                     </G>
@@ -457,7 +457,7 @@ export const TimelineChart = memo(function TimelineChart({ c }: NodeProps<'Timel
               return (
                 <G key={k}>
                   <Line x1={px} x2={px} y1={0} y2={height - 18} stroke={t.colors.border} strokeWidth={1} />
-                  <SvgText x={px} y={height - 5} fontSize={9} fill={t.colors.textMuted} textAnchor={k === 0 ? 'start' : k === ticks ? 'end' : 'middle'}>
+                  <SvgText fontFamily={sans.regular} x={px} y={height - 5} fontSize={9} fill={t.colors.textMuted} textAnchor={k === 0 ? 'start' : k === ticks ? 'end' : 'middle'}>
                     {`${new Date(ms).getMonth() + 1}/${new Date(ms).getDate()}`}
                   </SvgText>
                 </G>
@@ -469,7 +469,7 @@ export const TimelineChart = memo(function TimelineChart({ c }: NodeProps<'Timel
               const y0 = 4 + i * ROW_H;
               return (
                 <G key={`${it.label}-${i}`} opacity={sel === null || sel === i ? 1 : 0.45}>
-                  <SvgText x={Math.min(x0, width - 80)} y={y0 + 11} fontSize={11} fill={t.colors.text}>
+                  <SvgText fontFamily={sans.regular} x={Math.min(x0, width - 80)} y={y0 + 11} fontSize={11} fill={t.colors.text}>
                     {it.label.length > 24 ? `${it.label.slice(0, 23)}…` : it.label}
                   </SvgText>
                   <Rect x={x0} y={y0 + 16} width={x1 - x0} height={14} rx={4} fill={colors[groups.indexOf(it.group)] as string} />

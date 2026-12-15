@@ -1,110 +1,153 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Icon } from '../../components/Icon';
-import { Badge, Banner, Button, ConfirmDialog, EmptyState, IconButton, PageHeader, SearchInput, Spinner, useToast } from '../../components/ui';
-import { useCoreStatus, useMemory } from '../../data/hooks';
-import type { IconName } from '../../components/Icon';
-import type { MemoryItem } from '../../data/ports';
-import { formatWhen } from '../../lib/format';
+import type { WikiNode } from '@tarry/shared';
+import { Banner, Button, ConfirmDialog, EmptyState, IconButton, PageHeader, SearchInput, Segmented, Spinner, useToast } from '../../components/ui';
+import { useCoreStatus, useWiki } from '../../data/hooks';
+import { WikiGraphView } from './WikiGraphView';
+import { WikiList } from './WikiList';
+import { WikiPanel } from './WikiPanel';
+import { forgetBodyKey, KIND_META } from './wikiKinds';
 
-const TRUST = {
-  operator_authored: { label: 'memory.trustOperator', tone: 'success' },
-  tool_result: { label: 'memory.trustTool', tone: 'info' },
-  model_generated: { label: 'memory.trustModel', tone: 'warning' },
-} as const satisfies Record<NonNullable<MemoryItem['trust']>, { label: string; tone: 'success' | 'info' | 'warning' }>;
+type Mode = 'graph' | 'list';
 
-const KIND = {
-  conversation: { label: 'memory.kindConversation', icon: 'chat' },
-  handoff: { label: 'memory.kindHandoff', icon: 'refresh' },
-  note: { label: 'memory.kindNote', icon: 'memory' },
-} as const satisfies Record<MemoryItem['kind'], { label: string; icon: IconName }>;
-
-/** `assistant` is the chat itself; other projects are workspace folders worth naming. */
-const projectLabel = (p: string) => {
-  const name = p.split('/').pop() ?? '';
-  return name && name !== 'assistant' ? name : null;
-};
-
-/** MEM-6: list / search / delete. Memory lives only on the Core PC, so offline = read disabled. */
+/** 기억: the Core PC's wiki as a knowledge graph. It lives only on the Core PC, so offline = read disabled. */
 export function MemoryScreen() {
   const { t } = useTranslation();
   const core = useCoreStatus();
-  const mem = useMemory();
+  const wiki = useWiki();
   const toast = useToast();
-  const [toDelete, setToDelete] = useState<MemoryItem | null>(null);
-  const { view } = mem;
+  const [mode, setMode] = useState<Mode>('graph');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [toForget, setToForget] = useState<WikiNode | null>(null);
+  const { view, graph } = wiki;
+
+  const nodes = useMemo(() => graph?.nodes ?? [], [graph]);
+  const edges = useMemo(() => graph?.edges ?? [], [graph]);
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const topics = useMemo(() => nodes.filter((n) => n.kind === 'topic').length, [nodes]);
+  const matchIds = useMemo(() => (wiki.results ? new Set(wiki.results.map((n) => n.id)) : null), [wiki.results]);
+  const listNodes = wiki.results ? nodes.filter((n) => matchIds?.has(n.id)) : nodes;
+
+  const left = graph?.stats.pending ?? 0;
+  const organizing = !!graph && (graph.stats.syncing || left > 0);
+
+  // the open page goes away with the Core (offline or off): there is nothing to read it from
+  useEffect(() => {
+    if (view.kind === 'offline' || view.kind === 'disabled') setSelectedId(null);
+  }, [view.kind]);
+
+  const ready = view.kind === 'ready' && !!graph;
+  const empty = ready && nodes.length === 0;
 
   return (
-    <div className="page memory-page">
-      <PageHeader title={t('nav.memory')} />
+    <div
+      className="page memory-page"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && selectedId && !toForget) setSelectedId(null);
+      }}
+    >
+      <PageHeader
+        title={t('nav.memory')}
+        actions={<IconButton icon="refresh" label={t('wiki.refresh')} disabled={!wiki.readable || view.kind === 'loading'} onClick={() => void wiki.reload()} />}
+      />
       <div className="toolbar">
-        <div className="grow"><SearchInput value={mem.query} onChange={mem.setQuery} placeholder={t('memory.search')} label={t('memory.search')} disabled={!mem.readable} /></div>
+        <div className="grow"><SearchInput value={wiki.query} onChange={wiki.setQuery} placeholder={t('memory.search')} label={t('memory.search')} disabled={!wiki.readable || empty} /></div>
+        <Segmented
+          label={t('wiki.viewLabel')}
+          value={mode}
+          onChange={setMode}
+          items={[{ id: 'graph', label: t('wiki.mapLabel') }, { id: 'list', label: t('wiki.listLabel') }]}
+        />
+        {ready && !empty && (
+          <span className="wiki-count muted small">{t('wiki.count', { pages: nodes.length, topics })}</span>
+        )}
+        {organizing && (
+          <span className="wiki-sync small" role="status">
+            <Spinner size={12} />
+            {left > 0 ? t('wiki.syncingLeft', { count: left }) : t('wiki.syncing')}
+          </span>
+        )}
       </div>
 
-      <div className="page-scroll">
-        {view.kind === 'offline' && (
+      {view.kind === 'offline' && (
+        <div className="page-scroll">
           <div className="locked" data-testid="memory-offline">
-            <EmptyState
-              icon="wifi-off"
-              title={t('memory.offlineTitle')}
-              hint={t('memory.offlineHint', { device: core.coreDeviceName ?? 'Core PC' })}
-            />
+            <EmptyState icon="wifi-off" title={t('memory.offlineTitle')} hint={t('memory.offlineHint', { device: core.coreDeviceName ?? 'Core PC' })} />
           </div>
-        )}
-        {view.kind === 'disabled' && (
+        </div>
+      )}
+      {view.kind === 'disabled' && (
+        <div className="page-scroll">
           <EmptyState
             icon="memory"
-            title={t('memory.disabledTitle')}
-            hint={t('memory.disabledHint')}
-            action={<Button variant="primary" onClick={() => void core.setMemoryEnabled(true)}>{t('memory.enable')}</Button>}
+            title={core.memoryEnabled ? t('memory.unavailableTitle') : t('memory.disabledTitle')}
+            hint={core.memoryEnabled ? t('memory.unavailableHint') : t('memory.disabledHint')}
+            action={
+              core.memoryEnabled ? (
+                <Button variant="primary" onClick={() => void wiki.reload()}>{t('common.retry')}</Button>
+              ) : (
+                <Button variant="primary" onClick={() => void core.setMemoryEnabled(true)}>{t('memory.enable')}</Button>
+              )
+            }
           />
-        )}
-        {view.kind === 'loading' && <div className="center-pad"><Spinner size={24} /></div>}
-        {view.kind === 'error' && <Banner tone="danger" icon="alert" title={t('memory.loadFailed')} action={<Button size="sm" onClick={() => void mem.reload()}>{t('common.retry')}</Button>}>{view.message}</Banner>}
+        </div>
+      )}
+      {view.kind === 'loading' && <div className="page-scroll"><div className="center-pad"><Spinner size={24} /></div></div>}
+      {view.kind === 'error' && (
+        <div className="page-scroll">
+          <Banner tone="danger" icon="alert" title={t('memory.loadFailed')} action={<Button size="sm" onClick={() => void wiki.reload()}>{t('common.retry')}</Button>}>{view.message}</Banner>
+        </div>
+      )}
+      {empty && <div className="page-scroll"><EmptyState icon="memory" title={t('wiki.emptyTitle')} hint={t('wiki.emptyHint')} /></div>}
 
-        {view.kind === 'ready' && (
-          mem.items.length === 0 ? (
-            <EmptyState icon="memory" title={mem.query ? t('memory.noResults') : t('memory.emptyTitle')} hint={mem.query ? t('memory.tryOther') : t('memory.emptyHint')} />
-          ) : (
-            <ul className="mem-list">
-              {mem.items.map((m) => {
-                const kind = KIND[m.kind];
-                const project = projectLabel(m.project);
-                const when = m.updatedAt ? formatWhen(m.updatedAt) : null;
-                // Tarry writes conversation records itself, so their trust class says nothing to the reader
-                const trust = m.trust && m.kind !== 'conversation' ? TRUST[m.trust] : null;
-                return (
-                  <li key={m.id} className="mem card">
-                    <span className="mem-icon" aria-hidden><Icon name={kind.icon} size={16} /></span>
-                    <div className="mem-main">
-                      <h3 className="mem-title">{m.title}</h3>
-                      {m.content && <p className="mem-content">{m.content}</p>}
-                      <div className="mem-meta small">
-                        <Badge>{t(kind.label)}</Badge>
-                        {project && <Badge tone="info">{project}</Badge>}
-                        {trust && <Badge tone={trust.tone}>{t(trust.label)}</Badge>}
-                        {when && <time className="muted" dateTime={m.updatedAt ?? undefined}>{when}</time>}
-                      </div>
-                    </div>
-                    <IconButton icon="trash" label={t('memory.deleteNamed', { title: m.title })} onClick={() => setToDelete(m)} />
-                  </li>
-                );
-              })}
-            </ul>
-          )
-        )}
-      </div>
+      {ready && !empty && (
+        <div className="wiki-body">
+          <div className="wiki-stage">
+            {mode === 'graph' ? (
+              <WikiGraphView nodes={nodes} edges={edges} selectedId={selectedId} matchIds={matchIds} onSelect={setSelectedId} />
+            ) : (
+              <div className="wiki-list-scroll">
+                {wiki.results && listNodes.length === 0 ? (
+                  <EmptyState icon="search" title={t('wiki.noResults')} hint={t('memory.tryOther')} />
+                ) : (
+                  <WikiList nodes={listNodes} selectedId={selectedId} onSelect={setSelectedId} />
+                )}
+              </div>
+            )}
+            {mode === 'graph' && wiki.results && (
+              <div className="wg-results card" role="region" aria-label={t('wiki.results', { count: wiki.results.length })}>
+                <p className="small muted wg-results-head">{wiki.results.length === 0 ? t('wiki.noResults') : t('wiki.results', { count: wiki.results.length })}</p>
+                <ul>
+                  {wiki.results.map((n) => (
+                    <li key={n.id}>
+                      <button type="button" className="wiki-row" onClick={() => setSelectedId(n.id)}>
+                        <span className="wiki-dot" style={{ background: KIND_META[n.kind].color }} aria-hidden />
+                        <span className="wiki-row-title">{n.title}</span>
+                        <span className="muted small">{t(`wiki.kind.${n.kind}`)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          {selectedId && (
+            <WikiPanel id={selectedId} node={byId.get(selectedId)} onSelect={setSelectedId} onClose={() => setSelectedId(null)} onForget={setToForget} />
+          )}
+        </div>
+      )}
 
       <ConfirmDialog
-        open={!!toDelete}
-        title={t('memory.deleteTitle')}
-        message={toDelete ? t('memory.deleteBody', { title: toDelete.title }) : ''}
-        confirmLabel={t('memory.deleteConfirm')}
-        onClose={() => setToDelete(null)}
+        open={!!toForget}
+        title={t('wiki.forgetTitle')}
+        message={toForget ? t(forgetBodyKey(toForget.kind), { title: toForget.title }) : ''}
+        confirmLabel={t('wiki.forgetConfirm')}
+        onClose={() => setToForget(null)}
         onConfirm={async () => {
-          if (!toDelete) return;
-          await mem.remove(toDelete.id);
-          toast.show(t('memory.deleted'));
+          if (!toForget) return;
+          await wiki.forget(toForget.id);
+          setSelectedId((cur) => (cur === toForget.id ? null : cur));
+          toast.show(t('wiki.forgot'));
         }}
       />
     </div>

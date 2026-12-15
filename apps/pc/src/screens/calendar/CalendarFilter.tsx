@@ -10,7 +10,8 @@ type Setter = (calendarId: string, value: boolean) => Promise<void>;
  * Toolbar dropdown that shows or hides whole calendars. Hiding is view-only (`hidden`): the calendar keeps
  * syncing, so both directions are instant. Checking a calendar that is not synced at all (`selected` off, e.g.
  * Google had it unchecked) also turns its sync on; its events then arrive from Google a moment later.
- * The primary calendar always stays visible.
+ * The person's own (primary) calendar can be hidden like any other, and its sync can be turned off in Settings
+ * (its Tarry-only events then stay).
  */
 export function CalendarFilter({ calendars, setHidden, setSelected }: { calendars: GoogleCalendar[]; setHidden: Setter; setSelected: Setter }) {
   const { t } = useTranslation();
@@ -61,11 +62,10 @@ export function CalendarFilter({ calendars, setHidden, setSelected }: { calendar
           <ul>
             {calendars.map((c) => (
               <li key={c.calendar_id}>
-                <label className="cal-filter-row" title={c.is_primary ? t('calendar.primaryAlways') : undefined}>
+                <label className="cal-filter-row">
                   <input
                     type="checkbox"
                     checked={isCalendarShown(c)}
-                    disabled={c.is_primary}
                     onChange={(e) => toggle(c, e.target.checked)}
                     style={{ '--cal-color': c.color ?? 'var(--c-primary)' } as CSSProperties}
                   />

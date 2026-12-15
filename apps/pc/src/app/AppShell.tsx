@@ -6,6 +6,7 @@ import { useColumnWidth } from '../lib/useColumnWidth';
 import { ResizeHandle } from '../components/ResizeHandle';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, IconButton } from '../components/ui';
+import { UpdateCard } from '../components/UpdateCard';
 import { useAuth, useProfile } from '../data/hooks';
 import { defaultAgentName } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
@@ -36,7 +37,7 @@ export function AppShell() {
     <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'} style={{ '--sidebar-w': `${sidebarW}px` } as CSSProperties}>
       <aside className="sidebar" aria-label={t('shell.mainMenu')} id="app-sidebar">
         <div className="brand">
-          <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={36} alt="" />
+          <Avatar presetId={profile?.agent.preset_id} size={36} alt="" />
           <div className="brand-text">
             <strong>{profile?.agent.name ?? defaultAgentName()}</strong>
             <span className="muted small">{t('shell.myAssistant')}</span>
@@ -59,6 +60,7 @@ export function AppShell() {
           ))}
         </nav>
         <div className="sidebar-foot">
+          <UpdateCard collapsed={collapsed} />
           <div className="user-row">
             <div className="grow truncate small muted" title={email}>{email}</div>
             <button type="button" className="icon-btn" aria-label={theme === 'dark' ? t('shell.toLight') : t('shell.toDark')} title={t('shell.themeToggle')} onClick={() => setPref(theme === 'dark' ? 'light' : 'dark')}>

@@ -314,6 +314,27 @@ const ConfirmAction = def('ConfirmAction', {
   confirm: z.string(),
   cancel: z.string(),
 });
+
+/** Carriers offered for the phone-verification field of IdentityRequest. */
+export const GOV_CARRIERS = ['SKT', 'KT', 'LG U+', '알뜰폰 SKT', '알뜰폰 KT', '알뜰폰 LG U+'] as const;
+
+// Secure cards: values are sealed by the app and sent via `secure.submit`; deliberately no `bind`.
+const IdentityRequest = def('IdentityRequest', {
+  title: z.string(),
+  site: z.string(),
+  document: z.string(),
+  methods: z.array(z.object({ id: z.string(), label: z.string() }).strict()).min(1).max(12),
+  recommended: z.string().optional(),
+  fields: z
+    .array(z.enum(['name', 'birthdate', 'phone', 'carrier']))
+    .min(1)
+    .max(4)
+    .refine((f) => new Set(f).size === f.length, 'fields must not repeat'),
+});
+const CaptchaRequest = def('CaptchaRequest', {
+  title: z.string(),
+  image: z.string().max(280_000).startsWith('data:image/png;base64,'),
+});
 const DailyBriefing = def('DailyBriefing', { date: IsoDateSchema });
 
 /** Component name -> zod schema. */
@@ -330,7 +351,7 @@ export const componentSchemas = {
   CalendarHeatmap, TimelineChart, Histogram, ComboChart, VegaChart,
   TodoCard, TodoList, TodoQuickAdd, BookmarkCard, BookmarkList, LinkPreview, EventCard, AgendaView,
   MiniCalendar, FreeSlotPicker, ConflictNotice, ReminderEditor, FileCard, MemoryCard, HandoffCard,
-  EngineStatus, ToolCallSummary, DiffView, ConfirmAction, DailyBriefing,
+  EngineStatus, ToolCallSummary, DiffView, ConfirmAction, IdentityRequest, CaptchaRequest, DailyBriefing,
 } as const;
 
 export type ComponentName = keyof typeof componentSchemas;
@@ -351,3 +372,36 @@ export const CHART_COMPONENTS = [
 
 /** Components that render `summary` as text on platforms that cannot draw them (GUI-11). */
 export const MOBILE_UNSUPPORTED = ['VegaChart', 'Kbd'] as const satisfies readonly ComponentName[];
+
+const isRealGovDate = (v: string): boolean => {
+  const y = Number(v.slice(0, 4));
+  const m = Number(v.slice(4, 6));
+  const d = Number(v.slice(6, 8));
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (y < 1900 || dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return false;
+  return dt.getTime() <= Date.now();
+};
+
+/**
+ * The one validator of what a user types into IdentityRequest / CaptchaRequest (PC and phone).
+ * Returns the normalized value to seal, or null when the value is not valid.
+ */
+export function cleanGovField(field: 'name' | 'birthdate' | 'phone' | 'carrier' | 'captcha', raw: string): string | null {
+  const v = raw.trim();
+  switch (field) {
+    case 'name':
+      return v.length >= 1 && v.length <= 40 ? v : null;
+    case 'birthdate': {
+      const digits = v.replace(/\D/g, '');
+      return /^\d{8}$/.test(digits) && isRealGovDate(digits) ? digits : null;
+    }
+    case 'phone': {
+      const digits = v.replace(/\D/g, '');
+      return /^01[016789]\d{8}$/.test(digits) ? digits : null; // same prefixes the runtime's phone formats accept
+    }
+    case 'carrier':
+      return (GOV_CARRIERS as readonly string[]).includes(v) ? v : null;
+    case 'captcha':
+      return v.length >= 1 && v.length <= 20 ? v : null;
+  }
+}

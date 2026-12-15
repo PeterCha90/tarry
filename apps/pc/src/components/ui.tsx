@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -16,6 +17,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { t as tr } from '../i18n';
+import { receivedFraction, receiving } from '../lib/receiving';
 import { dogById } from '../assets/dogs';
 import { Icon, type IconName } from './Icon';
 
@@ -190,8 +192,8 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
 
 // ---- Avatar -----------------------------------------------------------------------------
 
-export function Avatar({ presetId, imageUrl, size = 40, alt = '' }: { presetId?: string | null; imageUrl?: string | null; size?: number; alt?: string }) {
-  const src = imageUrl || dogById(presetId)?.src || dogById('dog-01')?.src;
+export function Avatar({ presetId, size = 40, alt = '' }: { presetId?: string | null; size?: number; alt?: string }) {
+  const src = dogById(presetId)?.src || dogById('dog-01')?.src;
   return <img className="avatar" src={src} alt={alt} width={size} height={size} style={{ width: size, height: size }} />;
 }
 
@@ -291,6 +293,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={api}>
       {children}
       <div className="toasts" aria-live="polite">
+        <ReceivingPill />
         {items.map((t) => (
           <div key={t.id} className={cx('toast', `toast-${t.tone}`)} role="status">
             <Icon name={t.tone === 'danger' ? 'alert' : 'check'} size={16} />
@@ -299,6 +302,42 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
       </div>
     </ToastCtx.Provider>
+  );
+}
+
+/** How long a fetch must run before the pill shows: a thumbnail or a small file never flashes it. */
+const RECEIVING_DELAY_MS = 400;
+
+/**
+ * Shown above the toasts while files are fetched from the relay. The fetch runs in the background and the pill
+ * lets clicks through, so the app stays in use: this only says that it is happening and how far it is.
+ */
+function ReceivingPill() {
+  const { t } = useTranslation();
+  const files = useSyncExternalStore(receiving.subscribe, receiving.getSnapshot);
+  const active = files.length > 0;
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setShown(false);
+      return;
+    }
+    const timer = setTimeout(() => setShown(true), RECEIVING_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [active]);
+  const first = files[0];
+  if (!shown || !first) return null;
+  const fraction = receivedFraction(files);
+  const percent = fraction === null ? null : Math.round(fraction * 100);
+  const label = files.length > 1 ? t('storage.receivingMany', { count: files.length }) : first.name ? t('storage.receiving', { name: first.name }) : t('storage.receivingUnnamed');
+  return (
+    <div className="toast receiving-pill" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} {...(percent === null ? {} : { 'aria-valuenow': percent })}>
+      <span className="receiving-name">{label}</span>
+      <span className="upload-bar">
+        <span className="upload-bar-fill" style={{ width: `${percent ?? 0}%` }} />
+      </span>
+      {percent === null ? null : <span className="receiving-percent">{percent}%</span>}
+    </div>
   );
 }
 

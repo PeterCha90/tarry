@@ -86,12 +86,10 @@ export async function uploadFile(request: Request, env: Env, claims: RelayClaims
 /** GET /files/:id */
 export async function downloadFile(request: Request, env: Env, claims: RelayClaims, id: string): Promise<Response> {
   if (!isUuid(id)) throw new HttpError(404, 'not_found', 'transfer not found');
-  const check = await trackerFor(env, claims.user_id, id).prepareDownload(claims.device_id);
+  const check = await trackerFor(env, claims.user_id, id).prepareDownload();
   switch (check.kind) {
     case 'not_found':
       throw new HttpError(404, 'not_found', 'transfer not found');
-    case 'forbidden':
-      throw new HttpError(403, 'forbidden', 'this device is not a recipient of the transfer');
     case 'expired':
       throw new HttpError(410, 'expired', 'transfer expired');
     case 'gone':
@@ -122,8 +120,6 @@ export async function ackFile(env: Env, claims: RelayClaims, id: string): Promis
   switch (outcome.kind) {
     case 'not_found':
       throw new HttpError(404, 'not_found', 'transfer not found');
-    case 'forbidden':
-      throw new HttpError(403, 'forbidden', 'this device is not a recipient of the transfer');
     case 'expired':
       throw new HttpError(410, 'expired', 'transfer expired');
     case 'ok':

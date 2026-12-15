@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { createRelayUploader, readFileKey } from '../storage/relay.js';
+import { openSealedJson } from '@tarry/relay/client';
+import { browserBinary, detectBrowser, type BrowserKind } from '../browser/detect.js';
+import { createBrowserDriver, type BrowserDriver } from '../browser/driver.js';
+import type { SecretVault } from '../secrets/vault.js';
 import { join } from 'node:path';
-import { displayAgentName, EngineSchema, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
+import { displayAgentName, EngineSchema, isOfferedEngine, parseSlashCommand, type Engine, type Json, type JobPayloadMap, type Language } from '@tarry/shared';
 import { LanguageResolver, rt } from '../i18n.js';
 import type { RuntimeConfig } from '../config.js';
-import { resolveStateDir } from '../config.js';
+import { resolveAttachmentsDir, resolveStateDir } from '../config.js';
+import { attachmentsBlock, resolveAttachments } from '../attachments.js';
 import { EventHub, RunEmitter } from '../agui/hub.js';
-import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock } from '../engines/prompt.js';
+import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, replyBlock, turnContextBlock, wikiBlock } from '../engines/prompt.js';
 import { EngineManager } from '../engines/manager.js';
 import { EngineError, type HistoryMessage } from '../engines/types.js';
 import { categorizePrompt, handleLinkDrop, sanitizeForPrompt, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
@@ -16,12 +22,19 @@ import { isNoMemoryRequest, MemoryService, type MemoryScope } from '../memory/se
 import { summarizeWith } from '../memory/summary.js';
 import { extractUrls, isLinkDrop, type OgMetadata } from '../net/og.js';
 import { SessionStore } from '../sessions.js';
+import type { WikiService } from '../wiki/service.js';
 import type { Sb } from '../supabase.js';
 import { systemTimezone } from '../time.js';
+import { TOOL_DEFS } from '../tools/handlers.js';
+import type { GmailService } from '../gmail/service.js';
 import { ConfirmBroker, RenderSession } from '../tools/render.js';
+import { NO_CAPABILITIES, type RunCapabilities } from '../catalog/active.js';
+import { checkMcpServer, mcpReport, type McpCheck, type McpReportRow } from '../catalog/check.js';
+import { expandSkillCommand } from '../catalog/invoke.js';
+import type { Catalog } from '../catalog/registry.js';
 import type { ToolContext } from '../tools/types.js';
 import { resolveWorkspace, WorkspaceError } from '../workspace.js';
-import { JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
+import { eraseSealedContext, JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
 import type { JobRow } from './verify.js';
 
 export interface ProcessorDeps {
@@ -34,11 +47,25 @@ export interface ProcessorDeps {
   engines: EngineManager;
   mcp: McpGateway;
   memory: MemoryService;
+  /** The wiki (기억 screen jobs, per-turn context, tools). Missing: the wiki jobs fail as unavailable. */
+  wiki?: WikiService;
+  /** The Gmail connection (gmail_* tools). */
+  gmail?: GmailService;
   sessions: SessionStore;
   confirm: ConfirmBroker;
+  /** Identity values the user sent from the phone or PC; one per runtime. */
+  vault: SecretVault;
+  /** Which browser this PC can drive and the driver for it (default: look on PATH). Never throws into a run. */
+  /** Override of when the 정부24 tools open (tests). */
+  govOpensAt?: number;
+  /** `egoUsable`: the ego-browser skill is on and writes are allowed. */
+  probeBrowser?: (egoUsable: boolean) => Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }>;
+  catalog: Catalog;
   fetchOg: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   now?: () => Date;
   confirmTimeoutMs?: number;
+  /** How long to wait for attachment copies the PC app is still downloading (default 60 s). */
+  attachmentWaitMs?: number;
 }
 
 type ChatPayload = JobPayloadMap['chat'];
@@ -48,10 +75,19 @@ const HISTORY_LIMIT = 12;
 const STREAM_COALESCE_MS = 250; // measured: 98 -> 19 broadcasts for a ~470-char reply; 4 updates/s still reads as streaming
 const HISTORY_CHARS = 2000;
 
-function isConfirmAction(job: JobRow): boolean {
+const FAST_LANE_ACTIONS = new Set(['confirm.approve', 'confirm.reject', 'secure.submit', 'secure.cancel']);
+
+function isFastLaneAction(job: JobRow): boolean {
   if (job.kind !== 'chat') return false;
   const a = (job.payload as { action?: { action?: unknown } } | null)?.action?.action;
-  return a === 'confirm.approve' || a === 'confirm.reject';
+  return typeof a === 'string' && FAST_LANE_ACTIONS.has(a);
+}
+
+async function defaultProbeBrowser(egoUsable: boolean): Promise<{ browser: BrowserKind | null; driver?: BrowserDriver }> {
+  const browser = await detectBrowser({ egoUsable });
+  if (!browser) return { browser: null };
+  const [egoBin, asideBin] = await Promise.all([browserBinary('ego'), browserBinary('aside')]);
+  return { browser, driver: createBrowserDriver({ egoBin, asideBin }) };
 }
 
 export class JobProcessor {
@@ -72,7 +108,7 @@ export class JobProcessor {
     return this.d.now ? this.d.now() : new Date();
   }
 
-  isFastLane = (job: JobRow): boolean => isConfirmAction(job);
+  isFastLane = (job: JobRow): boolean => isFastLaneAction(job);
 
   private activeJobs = 0;
 
@@ -95,6 +131,13 @@ export class JobProcessor {
       case 'chat': {
         const p = v.payload as ChatPayload;
         if (p.action?.action === 'confirm.approve' || p.action?.action === 'confirm.reject') return this.handleConfirm(p);
+        if (p.action?.action === 'secure.submit' || p.action?.action === 'secure.cancel') {
+          try {
+            return await this.handleSecure(p);
+          } finally {
+            await eraseSealedContext(this.d.sb, this.d.log, v.job.id, p);
+          }
+        }
         await this.assertNotNotes(v.job.conversation_id);
         return this.runChat(v, p, signal);
       }
@@ -116,6 +159,25 @@ export class JobProcessor {
           await this.d.memory.deletePage(p.page_path);
           return { deleted: p.page_path };
         });
+      case 'wiki_graph':
+        return this.wikiJob(async (w) => (await w.graph((v.payload as JobPayloadMap['wiki_graph']).limit)) as unknown as Json);
+      case 'wiki_page':
+        return this.wikiJob(async (w) => {
+          const page = await w.page((v.payload as JobPayloadMap['wiki_page']).id);
+          if (!page) throw new Error('page_not_found');
+          return page as unknown as Json;
+        });
+      case 'wiki_search':
+        return this.wikiJob(async (w) => {
+          const p = v.payload as JobPayloadMap['wiki_search'];
+          return { nodes: await w.search(p.query, p.limit ?? 20) } as unknown as Json;
+        });
+      case 'wiki_delete':
+        return this.wikiJob(async (w) => {
+          const p = v.payload as JobPayloadMap['wiki_delete'];
+          await w.forget(p.id);
+          return { deleted: p.id };
+        });
       case 'handoff':
         await this.assertNotNotes(v.job.conversation_id);
         return this.handoffJob(v);
@@ -123,7 +185,7 @@ export class JobProcessor {
   }
 
   /**
-   * 메모장 (kind 'notes') is notes-to-self: the agent never answers there. Clients do not submit jobs for it,
+   * 보관소 (kind 'notes') is notes-to-self: the agent never answers there. Clients do not submit jobs for it,
    * so a job that names one is a bug or abuse: fail it without touching an engine or writing any message.
    */
   private async assertNotNotes(conversationId: string | null): Promise<void> {
@@ -141,6 +203,16 @@ export class JobProcessor {
     if (!this.d.memory.ready) throw new JobFailure(`memory_${this.d.memory.current}`, 'memory_unavailable');
     try {
       return { result: await fn() };
+    } catch (e) {
+      throw new JobFailure(errMessage(e), 'memory_failed');
+    }
+  }
+
+  private async wikiJob(fn: (w: WikiService) => Promise<Json>): Promise<JobHandlerResult> {
+    const w = this.d.wiki;
+    if (!w?.enabled) throw new JobFailure('memory_off', 'memory_unavailable');
+    try {
+      return { result: await fn(w) };
     } catch (e) {
       throw new JobFailure(errMessage(e), 'memory_failed');
     }
@@ -169,10 +241,47 @@ export class JobProcessor {
     return { result: { surface_id: a.surfaceId, approved, resolved, stale: !resolved } };
   }
 
+  // ---- sealed identity values (정부24) -------------------------------------
+
+  /** Opens a sealed submission into the vault. The seal is only opened while a tool call waits for it; values never leave the vault. */
+  private async handleSecure(p: ChatPayload): Promise<JobHandlerResult> {
+    const a = p.action!;
+    const id = a.surfaceId;
+    if (a.action === 'secure.cancel') {
+      const resolved = this.d.vault.cancel(id);
+      return { result: { surface_id: id, ...(resolved ? { cancelled: true } : {}), resolved, stale: !resolved } };
+    }
+    if (!this.d.vault.isWaiting(id)) return { result: { surface_id: id, resolved: false, stale: true } };
+    const sealed = (a.context as { sealed?: unknown } | null | undefined)?.sealed;
+    let opened: { method?: string | null; values: Record<string, string> } | null = null;
+    try {
+      if (typeof sealed !== 'string') throw new Error('no seal');
+      const key = await readFileKey(this.d.sb);
+      if (!key) throw new Error('no file key');
+      const v = (await openSealedJson(key, sealed)) as { method?: unknown; values?: unknown } | null;
+      if (v && typeof v === 'object' && v.values && typeof v.values === 'object' && !Array.isArray(v.values)) {
+        opened = { method: typeof v.method === 'string' ? v.method : null, values: v.values as Record<string, string> };
+      }
+    } catch {
+      opened = null; // never log: the error may carry nothing, but the seal is not worth a trace
+    }
+    if (!opened) {
+      const resolved = this.d.vault.invalid(id);
+      return { result: { surface_id: id, resolved, invalid: true, ...(resolved ? {} : { stale: true }) } };
+    }
+    const resolved = this.d.vault.submit(id, opened);
+    return { result: { surface_id: id, resolved, stale: !resolved } };
+  }
+
+  /**
+   * The job row is the only place the sealed values were kept: once handled (opened, stale or invalid), the seal is
+   * dropped from it so nothing about the identity stays on the server, not even as ciphertext.
+   */
   // ---- chat ----------------------------------------------------------------
 
   private pickEngine(requested: Engine | undefined): Engine | null {
-    if (requested) return requested;
+    // a request for an engine Tarry no longer offers (Ollama) falls back instead of failing the chat
+    if (requested && isOfferedEngine(requested)) return requested;
     return this.d.engines.current;
   }
 
@@ -191,7 +300,7 @@ export class JobProcessor {
     if (!conversationId) return;
     const conv = await this.d.sb.from('conversations').select('title, kind').eq('id', conversationId).maybeSingle();
     if (conv.error || !conv.data) return;
-    if ((conv.data as { kind?: string }).kind === 'notes') return; // 메모장 keeps its fixed name
+    if ((conv.data as { kind?: string }).kind === 'notes') return; // 보관소 keeps its fixed name
     const current = (conv.data.title as string | null) ?? null;
     const rows = await this.d.sb
       .from('messages')
@@ -235,6 +344,19 @@ export class JobProcessor {
     return parts.join('\n\n');
   }
 
+  /**
+   * The bubble the user commented on. It only counts when it is a text message of this same user and conversation,
+   * so a forged id in a payload cannot pull in someone else's (or another chat's) text. Anything off means no block.
+   */
+  private async loadReplyTarget(id: string | undefined, job: JobRow): Promise<{ text: string; by: 'agent' | 'user' } | null> {
+    if (!id) return null;
+    let q = this.d.sb.from('messages').select('role,content').eq('id', id).eq('user_id', this.d.userId);
+    q = job.conversation_id ? q.eq('conversation_id', job.conversation_id) : q.is('conversation_id', null);
+    const { data } = await q.maybeSingle();
+    if (!data || (data.role !== 'agent' && data.role !== 'user') || !data.content?.trim()) return null;
+    return { text: data.content, by: data.role };
+  }
+
   private async loadHistory(conversationId: string, job: JobRow, limit: number | null = HISTORY_LIMIT): Promise<HistoryMessage[]> {
     let q = this.d.sb
       .from('messages')
@@ -245,10 +367,22 @@ export class JobProcessor {
       .limit(limit ?? HISTORY_LIMIT);
     if (job.message_id) q = q.neq('id', job.message_id);
     const { data } = await q;
-    return (data ?? [])
-      .filter((m) => m.status === 'complete' && m.content.trim() !== '')
-      .reverse()
-      .map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('assistant' as const), content: m.content.slice(0, HISTORY_CHARS) }));
+    const rows = (data ?? []).filter((m) => m.status === 'complete' && m.content.trim() !== '').reverse();
+    // `/mcp` and its reply are runtime output, not conversation the engine should see.
+    const out: HistoryMessage[] = [];
+    let skipReply = false;
+    for (const m of rows) {
+      if (m.role === 'user') {
+        const cmd = parseSlashCommand(m.content);
+        skipReply = cmd?.name === 'mcp' && cmd.rest === '';
+        if (skipReply) continue;
+      } else if (skipReply) {
+        skipReply = false;
+        continue;
+      }
+      out.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.slice(0, HISTORY_CHARS) });
+    }
+    return out;
   }
 
   private async lastEngineOf(conversationId: string): Promise<Engine | undefined> {
@@ -301,7 +435,11 @@ export class JobProcessor {
     const config = this.d.getConfig();
     const lang = await this.langs.get();
     const userText = this.userText(p, lang);
-    const linkDrop = p.prompt !== undefined && !p.action && isLinkDrop(p.prompt);
+    // a message with files is always a question for the engine: never the /mcp report or a bookmark drop
+    const hasFiles = (p.attachment_transfer_ids?.length ?? 0) > 0;
+    const slash = p.prompt !== undefined && !p.action && !hasFiles ? parseSlashCommand(p.prompt) : null;
+    if (slash?.name === 'mcp' && slash.rest === '') return this.runMcpCommand(v, lang, signal);
+    const linkDrop = p.prompt !== undefined && !p.action && !hasFiles && isLinkDrop(p.prompt);
     const requested = p.engine ?? (EngineSchema.safeParse(job.engine).success ? (job.engine as Engine) : undefined);
     const engine = this.pickEngine(requested);
 
@@ -356,9 +494,18 @@ export class JobProcessor {
       signal,
       render,
       confirm: this.d.confirm,
+      vault: this.d.vault,
+      ...(this.d.govOpensAt !== undefined ? { govOpensAt: this.d.govOpensAt } : {}),
+      stateDir,
+      catalog: this.d.catalog,
       fetchOg: this.d.fetchOg,
       confirmTimeoutMs: this.d.confirmTimeoutMs ?? 10 * 60_000,
       lang,
+      attachmentsDir: resolveAttachmentsDir(config),
+      workDir: ws.cwd,
+      ...(config.relayUrl ? { storage: createRelayUploader({ baseUrl: config.relayUrl, sb: this.d.sb, deviceId: this.d.deviceId }) } : {}),
+      ...(this.d.wiki ? { wiki: this.d.wiki } : {}),
+      ...(this.d.gmail ? { gmail: this.d.gmail } : {}),
     };
     const mcpHandle = !linkDrop && engine && engine !== 'ollama' ? this.d.mcp.register(toolCtx) : null;
 
@@ -408,6 +555,78 @@ export class JobProcessor {
     } finally {
       mcpHandle?.dispose();
       this.d.confirm.abortAll();
+      this.d.vault.abortRun(runId);
+    }
+  }
+
+  /** `/mcp`: the runtime answers by itself. Checks run in parallel; one failing server never fails the reply. */
+  private async runMcpCommand(v: VerifiedJob, lang: Language, signal: AbortSignal): Promise<JobHandlerResult> {
+    const convId = v.job.conversation_id;
+    const runId = randomUUID();
+    const messageId = randomUUID();
+    const ins = await this.d.sb.from('messages').insert({
+      id: messageId,
+      user_id: this.d.userId,
+      conversation_id: convId,
+      role: 'agent',
+      content: '',
+      engine: null,
+      device_id: this.d.deviceId,
+      run_id: runId,
+      status: 'streaming',
+      surface_ids: [],
+    });
+    if (ins.error) throw new JobFailure(rt(lang, 'replyNotCreated', { error: ins.error.message }), 'persist_failed');
+
+    const emitter = new RunEmitter(this.d.hub, { runId, threadId: convId ?? v.job.id, messageId }, { coalesceMs: STREAM_COALESCE_MS });
+    const render = new RenderSession(emitter);
+    render.lang = lang;
+    emitter.runStarted();
+    try {
+      const report = await this.mcpStatusReport(lang, signal);
+      if (signal.aborted) throw new EngineError('aborted', 'aborted');
+      emitter.appendText(report);
+      await this.finalize(messageId, emitter.fullText, render, 'complete');
+      emitter.runFinished({ messageId, engine: null, surfaces: [], uiFallback: false });
+      return { result: { run_id: runId, message_id: messageId, engine: null, surfaces: [], ui_fallback: false, intent: 'command' } };
+    } catch (e) {
+      const aborted = e instanceof EngineError && e.code === 'aborted';
+      const msg = aborted ? rt(lang, 'runtimeAborted') : errMessage(e);
+      await this.finalize(messageId, emitter.fullText, render, 'error').catch(() => undefined);
+      emitter.runError(msg, aborted ? 'aborted' : 'failed');
+      throw new JobFailure(msg, aborted ? 'aborted' : 'failed');
+    }
+  }
+
+  private async mcpStatusReport(lang: Language, signal: AbortSignal): Promise<string> {
+    // Tarry's own server lists exactly TOOL_DEFS (see McpGateway.buildServer).
+    const rows: McpReportRow[] = [{ name: 'tarry', type: 'builtin', enabled: true, check: { ok: true, tools: TOOL_DEFS.length } }];
+    const view = await this.d.catalog.list().catch((e) => {
+      this.d.log.warn('could not list MCP servers for /mcp', { error: errMessage(e) });
+      return null;
+    });
+    const specs = (await this.prepareCapabilities()).mcpServers;
+    const checks = await Promise.all(
+      (view?.mcp ?? []).map(async (m): Promise<McpCheck | undefined> => {
+        if (!m.enabled) return undefined;
+        const spec = specs[m.name];
+        return spec ? checkMcpServer(spec, undefined, signal) : { ok: false, reason: 'unavailable' };
+      }),
+    );
+    (view?.mcp ?? []).forEach((m, i) => {
+      const check = checks[i];
+      rows.push({ name: m.name, type: m.type, enabled: m.enabled, ...(check ? { check } : {}) });
+    });
+    return mcpReport(rows, lang);
+  }
+
+  /** A registry problem never fails a chat run: it goes ahead without skills or MCP servers. */
+  private async prepareCapabilities(): Promise<RunCapabilities> {
+    try {
+      return await this.d.catalog.prepareRun();
+    } catch (e) {
+      this.d.log.warn('could not prepare skills and MCP servers for this run', { error: errMessage(e) });
+      return NO_CAPABILITIES;
     }
   }
 
@@ -430,9 +649,12 @@ export class JobProcessor {
     const noMemory = isNoMemoryRequest(a.userText);
     const useMemory = this.d.memory.ready && !noMemory;
 
-    // MEM-3: relevant memories, labelled as untrusted.
-    const hits = useMemory ? await this.d.memory.query(a.userText, scope) : [];
+    // MEM-3: relevant memories, labelled as untrusted. A message that is only files has no text to search with.
+    const hits = useMemory && a.userText.trim() !== '' ? await this.d.memory.query(a.userText, scope) : [];
     const memory = memoryBlock(hits.map((h) => ({ path: h.path, text: h.text, trust: h.trust })), a.lang);
+    // the wiki (보관소 and what was remembered): not for "don't remember" requests, files-only messages or when it is off
+    const wikiItems = this.d.wiki?.enabled && !noMemory && a.userText.trim() !== '' ? await this.d.wiki.context(a.userText) : [];
+    const wiki = wikiBlock(wikiItems, a.lang);
 
     const history = convId ? await this.loadHistory(convId, job) : [];
 
@@ -450,19 +672,48 @@ export class JobProcessor {
     }
 
     const sessionId = convId ? this.d.sessions.sessionFor(convId, a.engine, a.ws.cwd) : null;
+    const agentName = await this.agentName(a.lang);
+    const now = this.now();
+    const base = await this.prepareCapabilities();
+    let probe: { browser: BrowserKind | null; driver?: BrowserDriver } = { browser: null };
+    try {
+      // ego counts only when its skill is on and the engine may run it (writes allowed); otherwise Aside
+      const egoUsable = base.egoBrowser && this.d.getConfig().engines.allowWrites;
+      probe = await (this.d.probeBrowser ?? defaultProbeBrowser)(egoUsable);
+    } catch (e) {
+      this.d.log.warn('browser detection failed', { error: errMessage(e) });
+    }
+    a.toolCtx.browser = probe.browser;
+    if (probe.driver) a.toolCtx.driver = probe.driver;
+    const capabilities: RunCapabilities = probe.browser === 'aside' ? { ...base, asideInstalled: true } : base;
     const systemPrompt = buildSystemPrompt({
-      agentName: await this.agentName(a.lang),
-      now: this.now(),
+      agentName,
+      now,
       timezone: a.timezone,
       workspaceName: a.ws.name,
       memoryEnabled: useMemory,
       lang: a.lang,
+      ...(a.engine === 'ollama' ? { skills: capabilities.skills } : {}),
+      egoHint: !capabilities.egoInstalled && a.v.deviceId === this.d.deviceId,
     });
-    const prompt = composePrompt({ handoff, memory, user: a.userText });
+    // the name and the clock also ride with the message: a resumed session never sees a new system prompt
+    const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });
+    // the engine acts on the rewritten text; memory and history keep what the user typed
+    // files travel with the prompt only: history and memory keep what the user typed
+    const attachmentIds = a.p.attachment_transfer_ids ?? [];
+    const { found, missing } = attachmentIds.length
+      ? await resolveAttachments(resolveAttachmentsDir(this.d.getConfig()), attachmentIds, { waitMs: this.d.attachmentWaitMs, signal: a.signal })
+      : { found: [], missing: [] };
+    if (missing.length) this.d.log.warn('attachments not received', { missing: missing.length });
+    const attachments = attachmentsBlock(found, missing, a.lang);
+    // like files, the quoted bubble rides with the prompt only: history and memory keep what the user typed
+    const target = await this.loadReplyTarget(a.p.reply_to_message_id, job);
+    const reply = target ? replyBlock(target.text, a.lang, target.by) : '';
+    const prompt = composePrompt({ handoff, memory, wiki, context, attachments, reply, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
 
     const res = await this.d.engines.run(
       a.engine,
-      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang },
+      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang, capabilities, ...(found.length ? { attachments: found } : {}) },
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
@@ -470,7 +721,7 @@ export class JobProcessor {
 
     // MEM-5: Tarry's engines run without ai-memory hooks (and Claude's own auto-memory is off), so Tarry
     // records the exchange itself, whichever engine answered.
-    if (useMemory && a.emitter.fullText.trim()) {
+    if (useMemory && a.userText.trim() !== '' && a.emitter.fullText.trim()) {
       const day = this.now().toISOString().slice(0, 10);
       const path = `conversations/${day}/${a.emitter.ids.runId}.md`;
       const rest = `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`;
@@ -488,6 +739,8 @@ export class JobProcessor {
   ): Promise<void> {
     const fallbackTitle = m.userText.trim().split('\n')[0]!.slice(0, 80);
     const wrote = await this.d.memory.writePage(scope, { path: m.path, kind: 'conversation', title: fallbackTitle, abstract: m.userText.slice(0, 120), body: m.rest });
+    // a remembered exchange is a new source for the wiki
+    if (wrote && this.d.wiki?.enabled) this.d.wiki.requestSync();
     if (!wrote || !this.d.engines.isAvailable(m.engine)) return;
     try {
       const text = `${rt(m.lang, 'memoryUser')}: ${sanitizeForPrompt(m.userText, 600)}\n${rt(m.lang, 'memoryAssistant')}: ${sanitizeForPrompt(m.answer, 1200)}`;

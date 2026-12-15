@@ -1,17 +1,25 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { A2uiSurfaceSlot } from '../../components/SurfaceSlot';
 import { Icon } from '../../components/Icon';
 import { Button, ConfirmDialog, IconButton, errMessage, useToast } from '../../components/ui';
 import { OverlayScrollbar } from '../../components/OverlayScrollbar';
-import type { AttachmentRef, ChatMessage, ToolCallSummary } from '../../data/ports';
-import { toolStepsView } from '../../lib/toolSteps';
+import type { AttachmentRef, ChatMessage } from '../../data/ports';
+import { isThumbImage, resetAttachmentCache, useAttachmentDownload, useLocalEntry } from '../../lib/attachmentLocal';
 import { formatBytes, formatTime } from '../../lib/format';
-import { MarkdownText } from '@tarry/a2ui-react';
-import { useNative, useTarryClient } from '../../data/provider';
+import { MarkdownInline, MarkdownText } from '@tarry/a2ui-react';
+import { useNative } from '../../data/provider';
+import { t as tr } from '../../i18n';
+import { fitTextarea } from '../../lib/fitTextarea';
 import { useTheme } from '../../theme/ThemeProvider';
+import { FilePreview } from '../storage/FilePreview';
+import { previewKind } from '../storage/previewKind';
 
+/** The jump button shows once the newest message is further than this below the visible area. */
+const JUMP_DISTANCE = 200;
+/** How long a message found by search stays marked. */
+const HIT_MS = 1600;
 const FALLBACK_HEIGHT = 640;
 const FALLBACK_WIDTH = 760;
 
@@ -27,47 +35,6 @@ function observeRect(instance: Virtualizer<HTMLDivElement, Element>, cb: (r: { w
   return () => ro.disconnect();
 }
 
-function stepIcon(c: ToolCallSummary) {
-  if (c.status === 'running') return <span className="spinner" style={{ width: 11, height: 11 }} />;
-  return <Icon name={c.status === 'error' ? 'alert' : 'wrench'} size={12} />;
-}
-
-/** One quiet line while the agent works and has not started answering. */
-function WorkingLine({ latest }: { latest: string | null }) {
-  const { t } = useTranslation();
-  return (
-    <p className="work-live" role="status">
-      <span className="spinner" style={{ width: 11, height: 11 }} aria-hidden="true" />
-      <span className="work-live-text">{t('chat.working')}{latest ? ` · ${latest}` : ''}</span>
-    </p>
-  );
-}
-
-/** Collapsed list of everything the agent did, under the final message. */
-function WorkSteps({ calls, label, defaultOpen, id }: { calls: ToolCallSummary[]; label: string; defaultOpen: boolean; id: string }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(defaultOpen);
-  const panel = `steps-${id}`;
-  return (
-    <div className="work-steps" data-open={open ? '' : undefined}>
-      <button type="button" className="work-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}>
-        <Icon name="chevron-right" size={13} className="work-chevron" />
-        <span>{label}</span>
-      </button>
-      {open && (
-        <ul id={panel} className="work-list" aria-label={t('chat.workLog')}>
-          {calls.map((c) => (
-            <li key={c.id} className={`work-step work-${c.status}`} title={c.summary}>
-              {stepIcon(c)}
-              <span className="work-step-text">{c.summary}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 /** The bubble turned into a small editor: Enter saves, Shift+Enter newline, Esc cancels. */
 function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; width: number; onSave: (text: string) => Promise<void>; onCancel: () => void }) {
   const { t } = useTranslation();
@@ -78,8 +45,8 @@ function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; w
   const grow = () => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+    // the same limit as the stylesheet (max-height: 40vh)
+    fitTextarea(el, window.innerHeight * 0.4);
   };
   useLayoutEffect(grow, [text]);
   useEffect(() => {
@@ -126,78 +93,171 @@ function BubbleEditor({ initial, width, onSave, onCancel }: { initial: string; w
   );
 }
 
+/** Tests reset the shared thumbnail cache between runs. */
+export { resetAttachmentCache };
+
 const HOUR_MS = 3600_000;
 
 type DeleteFile = (messageId: string, a: AttachmentRef) => Promise<void>;
 
 /**
- * A file chip: click to download. Files stay on the relay for 72 h after upload, then the chip reads "만료됨".
- * With `onDelete` (메모장) a small × removes the file after a confirmation.
+ * A file: click to look at it in the viewer, which holds the download button. Images become a thumbnail, everything else a chip.
+ * Files stay on the relay for 48 h after upload, then the chip reads "만료됨" and a click says the download period
+ * is over, unless this PC kept its own copy.
+ * With `onDelete` (보관소) a small × removes the file after a confirmation; with `onHide` a second small button
+ * takes it out of the note at once and leaves it in 저장소.
  */
-function AttachmentChip({ a, onDelete }: { a: AttachmentRef; onDelete?: (() => Promise<void>) | undefined }) {
+function AttachmentChip({ a, onDelete, onHide }: { a: AttachmentRef; onDelete?: (() => Promise<void>) | undefined; onHide?: (() => Promise<void>) | undefined }) {
   const { t } = useTranslation();
-  const client = useTarryClient();
-  const native = useNative();
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
+  const { busy, download: fetchAndSave } = useAttachmentDownload();
   const [confirming, setConfirming] = useState(false);
+  const [hiding, setHiding] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const expMs = a.expiresAt ? Date.parse(a.expiresAt) : NaN;
-  const expired = Number.isFinite(expMs) && expMs <= Date.now();
+  const relayExpired = Number.isFinite(expMs) && expMs <= Date.now();
+  const generic = a.name === tr('chat.attachment');
+  const imageLike = !generic && isThumbImage(a.name, a.mime);
+  const { entry, loading } = useLocalEntry(a, relayExpired, imageLike || generic || relayExpired);
+  const name = generic && entry ? entry.name : a.name;
+  const expired = relayExpired && !entry?.local;
   const hours = Number.isFinite(expMs) ? Math.max(1, Math.ceil((expMs - Date.now()) / HOUR_MS)) : null;
-  const download = async () => {
-    if (busy || expired) return;
-    setBusy(true);
-    try {
-      const file = await client.chat.fetchAttachment(a);
-      await native.saveDownload(file.name, file.bytes);
-      toast.show(t('chat.fileSaved', { name: file.name }));
-    } catch (e) {
-      toast.show(errMessage(e, t('chat.downloadFailed')), 'danger');
-    } finally {
-      setBusy(false);
-    }
+  const sayExpired = () => toast.show(t('chat.downloadExpired'), 'danger');
+  const download = () => {
+    if (busy) return;
+    if (expired) sayExpired();
+    else void fetchAndSave(a);
   };
-  const chip = (
+  // nothing to look at once the bytes are gone: the click says so
+  const open = () => (expired ? sayExpired() : setPreviewing(true));
+  const chip = imageLike && loading ? (
+    <span className="attach-thumb attach-thumb-loading" aria-hidden="true" />
+  ) : entry?.url ? (
+    <button
+      type="button"
+      className="attach-thumb"
+      aria-label={t('storage.openFile', { name })}
+      title={t('storage.openFile', { name })}
+      onClick={open}
+    >
+      <img src={entry.url} alt={name} />
+    </button>
+  ) : (
     <button
       type="button"
       className={`attach-chip attach-chip-btn${expired ? ' is-expired' : ''}`}
-      disabled={expired || busy}
-      aria-label={t('chat.downloadFile', { name: a.name })}
-      title={expired ? t('chat.fileExpired') : hours !== null ? t('chat.fileAvailable', { hours }) : undefined}
-      onClick={() => void download()}
+      aria-label={t('storage.openFile', { name })}
+      title={expired ? t('chat.fileExpired') : hours !== null && !entry?.local ? t('chat.fileAvailable', { hours }) : undefined}
+      onClick={open}
     >
-      <Icon name="paperclip" size={13} /> {a.name}{' '}
+      <Icon name="paperclip" size={13} /> {name}{' '}
       <span className="muted">{expired ? t('chat.fileExpired') : formatBytes(a.size)}</span>
     </button>
   );
-  if (!onDelete) return chip;
+  const main = (
+    <>
+      {chip}
+      {previewing && <FilePreview name={name} mime={a.mime} file={a} kind={previewKind(name, a.mime)} downloading={busy} onDownload={download} onClose={() => setPreviewing(false)} />}
+    </>
+  );
+  if (!onDelete) return main;
   return (
     <span className="attach-item">
-      {chip}
-      <IconButton icon="x" size={11} className="attach-del" label={t('chat.deleteFile', { name: a.name })} onClick={() => setConfirming(true)} />
+      {main}
+      {onHide && (
+        <IconButton
+          icon="eyeOff"
+          size={11}
+          className="attach-del attach-hide"
+          label={t('chat.hideFile', { name })}
+          disabled={hiding}
+          onClick={() => {
+            setHiding(true);
+            void onHide()
+              .then(() => toast.show(t('chat.fileHidden', { name })))
+              .catch((e: unknown) => {
+                setHiding(false);
+                toast.show(e instanceof Error && e.message ? e.message : t('chat.hideFailed'), 'danger');
+              });
+          }}
+        />
+      )}
+      <IconButton icon="x" size={11} className="attach-del" label={t('chat.deleteFile', { name })} onClick={() => setConfirming(true)} />
       <ConfirmDialog
         open={confirming}
         title={t('chat.deleteFileTitle')}
-        message={t('chat.deleteFileBody', { name: a.name })}
+        message={t('chat.deleteFileBody', { name })}
         confirmLabel={t('common.delete')}
         onClose={() => setConfirming(false)}
         onConfirm={async () => {
           await onDelete();
-          toast.show(t('chat.fileDeleted', { name: a.name }));
+          toast.show(t('chat.fileDeleted', { name }));
         }}
       />
     </span>
   );
 }
 
-const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m: ChatMessage; agentName: string; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile | undefined }) {
+/** What a comment quotes: the original's label and a short plain-text excerpt (null excerpt = not loaded here). */
+type Quote = { label: string; text: string | null };
+
+const QUOTE_CHARS = 400;
+
+/** Compact quote of the bubble a user message comments on; a button that jumps to it when it is in the list. */
+function ReplyQuote({ quote, onJump }: { quote: Quote; onJump: (() => void) | undefined }) {
+  const { t } = useTranslation();
+  const body = (
+    <>
+      <span className="reply-quote-label">{quote.label}</span>
+      {quote.text !== null && <span className="reply-quote-text"><MarkdownInline content={quote.text} /></span>}
+    </>
+  );
+  if (!onJump) return <div className="reply-quote">{body}</div>;
+  return (
+    <button type="button" className="reply-quote reply-quote-btn" aria-label={t('chat.replyJump')} onClick={onJump}>
+      {body}
+    </button>
+  );
+}
+
+/** How long the check stays after a copy. */
+const COPIED_MS = 1500;
+
+/** Copies an answer's text (the Markdown as the agent wrote it); a small text button next to the time under the bubble. */
+function CopyAnswerButton({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(id);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      toast.show(t('chat.copyFailed'), 'danger');
+    }
+  };
+  const label = copied ? t('chat.copied') : t('chat.copyAnswer');
+  return (
+    <button type="button" className={`msg-action${copied ? ' is-copied' : ''}`} aria-label={label} title={label} onClick={() => void copy()}>
+      <Icon name={copied ? 'check' : 'copy'} size={12} />
+      {copied ? t('chat.copied') : t('common.copy')}
+    </button>
+  );
+}
+
+const Bubble = memo(function Bubble({ m, agentName, quote, hit, onJump, onEdit, onDeleteNote, onDeleteFile, onHideFile }: { m: ChatMessage; agentName: string; quote?: Quote | null; hit?: boolean; onJump?: ((id: string) => void) | undefined; onEdit?: (id: string, text: string) => Promise<void>; onDeleteNote?: ((id: string) => Promise<void>) | undefined; onDeleteFile?: DeleteFile | undefined; onHideFile?: DeleteFile | undefined }) {
   const { t, i18n } = useTranslation();
   const isUser = m.role === 'user';
   const streaming = m.status === 'streaming';
   const native = useNative();
   const { theme } = useTheme();
-  const steps = isUser ? null : toolStepsView(m);
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editWidth, setEditWidth] = useState(280);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const pencilRef = useRef<HTMLButtonElement>(null);
@@ -207,15 +267,24 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
     if (wasEditing.current && !editing) pencilRef.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
+  // a user's files sit above their words (a picture with its caption); the agent's come after its answer
+  const files = m.attachments.length > 0 && (
+    <ul className="attach-list">
+      {m.attachments.map((a) => (
+        <li key={a.id}><AttachmentChip a={a} onDelete={onDeleteFile && isUser ? () => onDeleteFile(m.id, a) : undefined} onHide={onHideFile && isUser ? () => onHideFile(m.id, a) : undefined} /></li>
+      ))}
+    </ul>
+  );
   return (
-    <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}`} data-status={m.status}>
+    <div className={`msg ${isUser ? 'msg-user' : 'msg-agent'}${hit ? ' msg-hit' : ''}`} data-status={m.status}>
       <div className="msg-col">
         {!isUser && (
           <div className="msg-meta">
             <strong>{agentName}</strong>
           </div>
         )}
-        {steps?.mode === 'live' && <WorkingLine latest={steps.latest} />}
+        {isUser && files}
+        {isUser && quote && <ReplyQuote quote={quote} onJump={onJump && m.replyToId ? () => onJump(m.replyToId!) : undefined} />}
         {editing && canEdit ? (
           <BubbleEditor
             initial={m.content}
@@ -241,6 +310,9 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
               }}
             />
           )}
+          {isUser && onDeleteNote && (
+            <IconButton icon="trash" size={14} label={t('chat.deleteNote')} className="bubble-edit-btn" onClick={() => setDeleting(true)} />
+          )}
           <div ref={bubbleRef} className={`bubble ${isUser ? 'bubble-user' : 'bubble-agent'}${streaming ? ' bubble-streaming' : ''}`}>
             {m.content
               ? isUser
@@ -253,29 +325,42 @@ const Bubble = memo(function Bubble({ m, agentName, onEdit, onDeleteFile }: { m:
           </div>
           </div>
         )}
-        {steps?.mode === 'accordion' && <WorkSteps calls={m.toolCalls} label={steps.label} defaultOpen={steps.defaultOpen} id={m.id} />}
-        {m.attachments.length > 0 && (
-          <ul className="attach-list">
-            {m.attachments.map((a) => (
-              <li key={a.id}><AttachmentChip a={a} onDelete={onDeleteFile && isUser ? () => onDeleteFile(m.id, a) : undefined} /></li>
-            ))}
-          </ul>
+        {!isUser && files}
+        {isUser && onDeleteNote && (
+          <ConfirmDialog
+            open={deleting}
+            title={t('chat.deleteNoteTitle')}
+            message={t('chat.deleteNoteBody')}
+            confirmLabel={t('common.delete')}
+            onClose={() => setDeleting(false)}
+            onConfirm={async () => {
+              try {
+                await onDeleteNote(m.id);
+              } catch (e) {
+                // the dialog shows the message and stays open; the note is back in the list
+                throw new Error(errMessage(e, t('chat.deleteNoteFailed')));
+              }
+            }}
+          />
         )}
         {m.surface_ids.map((sid) => (
           <A2uiSurfaceSlot key={sid} surfaceId={sid} messageId={m.id} store={m.surfaces ?? null} conversationId={m.conversation_id} />
         ))}
         {m.status === 'error' && <p className="field-error">{m.error || t('chat.responseFailed')}</p>}
         {isUser && m.delivery === 'failed' && <p className="field-error">{t('chat.deliveryFailed')}{m.error ? `: ${m.error}` : ''}</p>}
-        <span className="msg-time muted">
-          {formatTime(new Date(m.created_at))}
-          {isUser && m.edited_at && <span className="msg-edited"> · {t('chat.edited')}</span>}
-        </span>
+        <div className="msg-foot">
+          <span className="msg-time muted">
+            {formatTime(new Date(m.created_at))}
+            {isUser && m.edited_at && <span className="msg-edited"> · {t('chat.edited')}</span>}
+          </span>
+          {!isUser && !streaming && m.content.trim() && <CopyAnswerButton text={m.content} />}
+        </div>
       </div>
     </div>
   );
 });
 
-export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { messages: ChatMessage[]; agentName: string; onEdit?: (id: string, text: string) => Promise<void>; onDeleteFile?: DeleteFile }) {
+export function MessageList({ messages, agentName, target = null, onTargetHandled, onEdit, onDeleteNote, onDeleteFile, onHideFile }: { messages: ChatMessage[]; agentName: string; target?: string | null; onTargetHandled?: () => void; onEdit?: (id: string, text: string) => Promise<void>; onDeleteNote?: (id: string) => Promise<void>; onDeleteFile?: DeleteFile; onHideFile?: DeleteFile }) {
   const { t } = useTranslation();
   const toast = useToast();
   const edit = useCallback(
@@ -290,7 +375,18 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
     [onEdit, toast, t],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  const indexById = useMemo(() => new Map(messages.map((x, i) => [x.id, i])), [messages]);
+  // the original is looked up in the messages already loaded; an older page that is not loaded gives the neutral label
+  const quoteOf = (m: ChatMessage): Quote | null => {
+    if (m.role !== 'user' || !m.replyToId) return null;
+    const orig = messages[indexById.get(m.replyToId) ?? -1];
+    if (!orig) return { label: t('chat.replyOriginal'), text: null };
+    // the Markdown as written: the quote draws it as running text, and its two-line clamp does the visible cut
+    const plain = orig.content.trim();
+    return { label: orig.role === 'agent' ? agentName : orig.role === 'user' ? t('chat.replyMe') : t('chat.replyOriginal'), text: plain.length > QUOTE_CHARS ? `${plain.slice(0, QUOTE_CHARS)}…` : plain };
+  };
   const stick = useRef(true);
+  const [showJump, setShowJump] = useState(false);
 
   const virt = useVirtualizer({
     count: messages.length,
@@ -301,6 +397,27 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
     observeElementRect: observeRect,
   });
 
+  const jumpTo = useCallback((id: string) => {
+    const i = indexById.get(id);
+    if (i === undefined) return;
+    stick.current = false;
+    virt.scrollToIndex(i, { align: 'center' });
+  }, [indexById, virt]);
+
+  // A search result asked for this message: bring it to the middle, mark it for a moment, then forget the request.
+  const [hitId, setHitId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!target || !indexById.has(target)) return;
+    jumpTo(target);
+    setHitId(target);
+    onTargetHandled?.();
+  }, [target, indexById, jumpTo, onTargetHandled]);
+  useEffect(() => {
+    if (!hitId) return;
+    const timer = setTimeout(() => setHitId(null), HIT_MS);
+    return () => clearTimeout(timer);
+  }, [hitId]);
+
   const last = messages[messages.length - 1];
   const tick = `${messages.length}:${last?.content.length ?? 0}:${last?.toolCalls.length ?? 0}`;
 
@@ -309,15 +426,33 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
 
+  const measureJump = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > JUMP_DISTANCE);
+  }, []);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
       stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      measureJump();
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [measureJump]);
+
+  // new content can push the bottom away without any scroll event
+  useLayoutEffect(measureJump, [tick, measureJump]);
+
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // re-arm the auto-scroll: streaming replies keep following from here
+    stick.current = true;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  };
 
   return (
     <>
@@ -328,13 +463,24 @@ export function MessageList({ messages, agentName, onEdit, onDeleteFile }: { mes
             if (!m) return null;
             return (
               <div key={v.key} data-index={v.index} ref={virt.measureElement} className="msg-row" style={{ transform: `translateY(${v.start}px)` }}>
-                <Bubble m={m} agentName={agentName} onEdit={onEdit ? edit : undefined} onDeleteFile={onDeleteFile} />
+                <Bubble m={m} agentName={agentName} quote={quoteOf(m)} hit={m.id === hitId} onJump={m.replyToId && indexById.has(m.replyToId) ? jumpTo : undefined} onEdit={onEdit ? edit : undefined} onDeleteNote={onDeleteNote} onDeleteFile={onDeleteFile} onHideFile={onHideFile} />
               </div>
             );
           })}
         </div>
       </div>
       <OverlayScrollbar scrollRef={scrollRef} />
+      <button
+        type="button"
+        className="jump-latest"
+        data-visible={showJump || undefined}
+        aria-label={t('chat.jumpToLatest')}
+        aria-hidden={showJump ? undefined : true}
+        disabled={!showJump}
+        onClick={jumpToLatest}
+      >
+        <Icon name="chevron-down" size={18} />
+      </button>
     </>
   );
 }

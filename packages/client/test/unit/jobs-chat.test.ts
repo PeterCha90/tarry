@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, verifyJobSignature, type AgentJob } from '@tarry/shared';
-import { createChatApi } from '../../src/chat.js';
+import { createChatApi, likePattern, MESSAGE_SINCE_MAX, SEARCH_LIMIT } from '../../src/chat.js';
 import { TarryError } from '../../src/errors.js';
 import { createJobsApi } from '../../src/jobs.js';
 import { fakeSupabase, makeCtx, memoryKeyStore, op, registeredKeyStore, type Call } from '../helpers/fake-supabase.js';
@@ -122,6 +122,36 @@ describe('chat api', () => {
     expect(job!.payload).toEqual({ prompt: '안녕', engine: 'codex', attachment_transfer_ids: ['t1'] });
   });
 
+  it('sendMessage also keeps the file ids on the message row', async () => {
+    const fake = fakeSupabase(echoInsert);
+    const ctx = makeCtx(fake);
+    const { message } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'conv-1', text: 'hi', attachmentTransferIds: ['t1'] });
+    expect(message.attachment_transfer_ids).toEqual(['t1']);
+  });
+
+  it('sendMessage with a reply puts the reference on the row and in the job payload', async () => {
+    const fake = fakeSupabase(echoInsert);
+    const ctx = makeCtx(fake);
+    const { message, job } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'conv-1', text: '이 부분이요', replyToMessageId: 'agent-msg-1' });
+    expect(message).toMatchObject({ reply_to_id: 'agent-msg-1' });
+    expect(job!.payload).toEqual({ prompt: '이 부분이요', reply_to_message_id: 'agent-msg-1' });
+  });
+
+  it('sendMessage without a reply never mentions the reply column or payload key', async () => {
+    const fake = fakeSupabase(echoInsert);
+    const ctx = makeCtx(fake);
+    const { message, job } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'conv-1', text: '안녕' });
+    expect('reply_to_id' in message).toBe(false);
+    expect('reply_to_message_id' in (job!.payload as object)).toBe(false);
+  });
+
+  it('sendNote ignores a reply', async () => {
+    const fake = fakeSupabase((call) => (call.name === 'conversations' ? { data: { kind: 'notes' } } : echoInsert(call)));
+    const ctx = makeCtx(fake);
+    const { message } = await createChatApi(ctx, createJobsApi(ctx)).sendMessage({ conversationId: 'n1', text: '메모', replyToMessageId: 'x' });
+    expect('reply_to_id' in message).toBe(false);
+  });
+
   it('rolls the message back when the job insert fails', async () => {
     const fake = fakeSupabase((call) => {
       if (call.name === 'agent_jobs') return { error: { message: 'new row violates row-level security policy: device_not_active' } };
@@ -160,6 +190,37 @@ describe('chat api', () => {
     expect(op(call, 'limit')).toEqual([4]);
     await chat.listMessages('conv-1', { limit: 3, before: page.nextCursor });
     expect(op(fake.calls[1] as Call, 'lt')).toEqual(['created_at', '2026-12-05T10:02:00Z']);
+  });
+
+  it('listMessages with since asks for everything from that moment, up to the larger cap', async () => {
+    const fake = fakeSupabase(() => ({ data: [{ id: 'b', created_at: '2026-12-05T11:00:00Z' }, { id: 'a', created_at: '2026-12-05T10:00:00Z' }] }));
+    const ctx = makeCtx(fake);
+    const page = await createChatApi(ctx, createJobsApi(ctx)).listMessages('conv-1', { since: '2026-12-05T10:00:00Z' });
+    expect(page.messages.map((m) => m.id)).toEqual(['a', 'b']);
+    const call = fake.calls[0] as Call;
+    expect(op(call, 'gte')).toEqual(['created_at', '2026-12-05T10:00:00Z']);
+    expect(op(call, 'limit')).toEqual([MESSAGE_SINCE_MAX + 1]);
+  });
+
+  it('searchMessages looks for the keyword anywhere, newest first, with wildcards escaped', async () => {
+    const fake = fakeSupabase(() => ({ data: [{ id: 'm1', content: '50% 할인_쿠폰' }] }));
+    const ctx = makeCtx(fake);
+    const chat = createChatApi(ctx, createJobsApi(ctx));
+    const hits = await chat.searchMessages('  50%_\\ ');
+    expect(hits.map((m) => m.id)).toEqual(['m1']);
+    const call = fake.calls[0] as Call;
+    expect(call.name).toBe('messages');
+    expect(op(call, 'ilike')).toEqual(['content', '%50\\%\\_\\\\%']);
+    expect(op(call, 'order')).toEqual(['created_at', { ascending: false }]);
+    expect(op(call, 'limit')).toEqual([SEARCH_LIMIT]);
+    expect(likePattern('회의')).toBe('%회의%');
+  });
+
+  it('searchMessages with a blank keyword does not ask the server', async () => {
+    const fake = fakeSupabase(() => ({ data: [] }));
+    const ctx = makeCtx(fake);
+    expect(await createChatApi(ctx, createJobsApi(ctx)).searchMessages('   ')).toEqual([]);
+    expect(fake.calls).toHaveLength(0);
   });
 
   it('listMessages without more rows has no cursor; null conversation uses is(null)', async () => {
@@ -202,7 +263,7 @@ describe('chat api', () => {
   });
 });
 
-describe('메모장 (notes conversation)', () => {
+describe('보관소 (notes conversation)', () => {
   const conv = (kind: 'chat' | 'notes', id = kind === 'notes' ? 'n1' : 'c1') => ({ id, kind, title: null, updated_at: '2026-12-05T10:00:00Z' });
 
   it('listConversations puts the notes conversation first', async () => {
@@ -225,7 +286,7 @@ describe('메모장 (notes conversation)', () => {
     const fake = fakeSupabase((call) => (op(call, 'insert') ? echoInsert(call) : { data: null }));
     const ctx = makeCtx(fake);
     const c = await createChatApi(ctx, createJobsApi(ctx)).getOrCreateNotesConversation();
-    expect(c).toMatchObject({ user_id: 'user-1', kind: 'notes', title: '메모장' });
+    expect(c).toMatchObject({ user_id: 'user-1', kind: 'notes', title: '보관소' });
   });
 
   it('getOrCreateNotesConversation re-reads the winner when the unique index rejects the insert (race)', async () => {
@@ -312,5 +373,15 @@ describe('메모장 (notes conversation)', () => {
     expect(op(call, 'update')?.[0]).toEqual({ content: '고친 문장' });
     expect(call.ops.filter((o) => o.m === 'eq').map((o) => o.a)).toEqual([['id', 'm1'], ['role', 'user']]);
     expect(m.edited_at).toBe('2026-12-07T09:00:00Z');
+  });
+
+  it('deleteMessage deletes the row of the user\'s own message only', async () => {
+    const fake = fakeSupabase(() => ({ data: null }));
+    const ctx = makeCtx(fake);
+    await createChatApi(ctx, createJobsApi(ctx)).deleteMessage('m1');
+    const call = fake.calls[0] as Call;
+    expect(call.name).toBe('messages');
+    expect(op(call, 'delete')).toBeTruthy();
+    expect(call.ops.filter((o) => o.m === 'eq').map((o) => o.a)).toEqual([['id', 'm1'], ['role', 'user']]);
   });
 });

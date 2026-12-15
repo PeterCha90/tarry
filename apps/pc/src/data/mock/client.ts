@@ -8,19 +8,28 @@ import {
   DEFAULT_REMINDER_OFFSETS_MIN,
   MAX_REMINDERS_PER_ITEM,
   planReminders,
+  type AgentCatalog,
   type AgentProfile,
   type Bookmark,
   type BookmarkCategory,
   type CalendarEvent,
+  type CatalogView,
   type Conversation,
   type Device,
   type Engine,
+  type McpView,
   type Reminder,
+  type StorageFile,
+  type StorageFolder,
   type ReminderDefaults,
   type Subscription,
   type Todo,
   type TodoCategory,
 } from '@tarry/shared';
+import { NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { solidPng } from './png';
+import { createMockWiki } from './wiki';
+import { cleanMemo, withReorder } from '../../screens/todo/todoLogic';
 import type {
   AuthState,
   AuthUser,
@@ -28,14 +37,18 @@ import type {
   CalendarState,
   ChatMessage,
   ChatState,
+  SearchHit,
   CoreStatus,
   DevicesState,
-  MemoryItem,
   ProfileState,
   RemindersState,
   SettingsState,
+  StorageState,
+  NotepadState,
+  NotepadNoteState,
   TarryClient,
   TodosState,
+  GmailStatus,
 } from '../ports';
 import { createStore } from '../store';
 import {
@@ -46,11 +59,27 @@ import {
   seedDevices,
   seedCalendars,
   seedEvents,
-  seedMemories,
+  seedNotepadNotes,
+  seedStorageFiles,
+  seedStorageFolders,
   seedTodoCategories,
   seedTodos,
   uid,
 } from './seed';
+
+const MOCK_GMAIL = 'tarry.demo@gmail.com';
+
+const SAMPLE_AGENT_CATALOG: AgentCatalog = {
+  v: 1,
+  commands: [{ name: 'mcp', description: 'List connected MCP servers' }],
+  skills: [
+    { name: 'pdf', description: 'Read, merge and fill PDF files', enabled: true },
+    { name: 'docx', description: 'Write and edit Word documents', enabled: true },
+    { name: 'summarize', description: 'Summarize long text or web pages', enabled: true },
+    { name: 'legacy-export', description: 'Old export helper', enabled: false },
+  ],
+  mcp: [],
+};
 
 export interface MockOptions {
   /** Account language to start with (`profiles.locale`); `null` = never set. */
@@ -61,7 +90,8 @@ export interface MockOptions {
    * `none`: no Core yet (onboarding), `online`/`offline`: this PC is Core,
    * `elsewhere`: another PC is the Core (this one is an additional PC). Default `none`.
    */
-  core?: 'none' | 'online' | 'offline' | 'elsewhere';
+  /** `elsewhere`: the Core is another PC and this one is linked to it. `unlinked`: the Core is another PC and this one is not registered yet. */
+  core?: 'none' | 'online' | 'offline' | 'elsewhere' | 'unlinked';
   /** Seed demo data (default true). */
   demo?: boolean;
   /** Milliseconds between streamed chunks (default 28; 0 streams instantly). */
@@ -70,11 +100,15 @@ export interface MockOptions {
   latencyMs?: number;
   now?: () => Date;
   googleConnected?: boolean;
+  /** Gmail in the settings: connected with a demo address by default. */
+  gmail?: 'connected' | 'disconnected' | 'unconfigured' | 'reconnect' | 'unavailable';
   /** false: the Google connection lacks the calendar-list permission (default true). */
   canListCalendars?: boolean;
   /** Code accepted for email OTP / re-auth (default 123456). */
   otpCode?: string;
   password?: string;
+  /** Sources the mock Core still has to read for the wiki (shows the "organizing" indicator). */
+  wikiPending?: number;
 }
 
 const iso = (d: Date) => d.toISOString();
@@ -85,6 +119,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const latency = opts.latencyMs ?? 0;
   const streamDelay = opts.streamDelayMs ?? 28;
   const OTP = opts.otpCode ?? '123456';
+  /** The one pairing code the mock accepts when this PC is linked as an extra device. */
+  const MOCK_PAIRING_CODE = '123456';
   const demo = opts.demo ?? true;
   const wait = () => (latency > 0 ? sleep(latency) : Promise.resolve());
   const ts = () => iso(now());
@@ -99,22 +135,27 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const validEmail = (e: string) => /^\S+@\S+\.\S+$/.test(e);
 
   // ---- core / devices -----------------------------------------------------------------
-  const coreMode = opts.core ?? 'none';
+  const unlinked = opts.core === 'unlinked';
+  // an unlinked PC sees the same account as `elsewhere`, minus its own device row
+  const coreMode = unlinked ? 'elsewhere' : (opts.core ?? 'none');
   const deviceStore = createStore<DevicesState>({
-    devices: coreMode === 'none' || !demo ? [] : seedDevices(now(), coreMode !== 'elsewhere'),
-    thisDeviceId: coreMode === 'none' ? null : THIS_DEVICE_ID,
+    devices: (coreMode === 'none' || !demo ? [] : seedDevices(now(), coreMode !== 'elsewhere')).filter((d) => !unlinked || d.id !== THIS_DEVICE_ID),
+    thisDeviceId: coreMode === 'none' || unlinked ? null : THIS_DEVICE_ID,
     loading: false,
   });
   const coreStore = createStore<CoreStatus>({
     registered: coreMode !== 'none',
     isThisDeviceCore: coreMode !== 'none' && coreMode !== 'elsewhere',
+    thisDeviceLinked: coreMode !== 'none' && !unlinked,
     coreOnline: coreMode === 'online' || coreMode === 'elsewhere',
     engine: coreMode === 'none' ? null : 'claude-code',
     availableEngines: coreMode === 'none' ? [] : ['claude-code', 'codex'],
     queueLength: 0,
     memoryStatus: coreMode === 'none' ? 'off' : 'ready',
+    memoryEnabled: coreMode !== 'none',
     coreDeviceName: coreMode === 'none' ? null : coreMode === 'elsewhere' ? tr('mock.officePc') : tr('mock.thisPc'),
     lastSeenAt: coreMode === 'none' ? null : ts(),
+    agentCatalog: coreMode === 'none' ? null : SAMPLE_AGENT_CATALOG,
   });
   function syncCoreFromDevices() {
     const core = deviceStore.getSnapshot().devices.find((d) => d.is_core && !d.revoked_at);
@@ -122,6 +163,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       ...c,
       registered: !!core,
       isThisDeviceCore: core?.id === deviceStore.getSnapshot().thisDeviceId,
+      thisDeviceLinked: deviceStore.getSnapshot().devices.some((d) => d.id === deviceStore.getSnapshot().thisDeviceId),
       coreDeviceName: core?.name ?? null,
       coreOnline: core ? c.coreOnline : false,
       lastSeenAt: core?.last_seen_at ?? null,
@@ -174,15 +216,181 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     loading: false,
   });
 
+  // ---- 저장소 (storage) ---------------------------------------------------------------
+  /** Files uploaded in this session, by transfer id: opening one shows what was really uploaded. */
+  const uploadedFiles = new Map<string, File>();
+  const storageStore = createStore<StorageState>({
+    folders: demo ? seedStorageFolders(now()) : [],
+    files: demo ? seedStorageFiles(now()) : [],
+    loading: false,
+  });
+  const byName = (a: StorageFolder, b: StorageFolder) => a.name.localeCompare(b.name);
+  const cleanName = (raw: string, max: number, message: string): string => {
+    const n = raw.trim();
+    if (n.length < 1 || n.length > max) throw new Error(message);
+    return n;
+  };
+  const patchFile = (id: string, patch: Partial<StorageFile>): void => {
+    if (!storageStore.getSnapshot().files.some((f) => f.id === id)) throw new Error(tr('mock.storage.notFound'));
+    storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, ...patch, updated_at: ts() } : f)) }));
+  };
+  const checkFolderName = (name: string, parentId: string | null, selfId: string | null) => {
+    if (storageStore.getSnapshot().folders.some((f) => f.parent_id === parentId && f.id !== selfId && f.name === name)) throw new Error(tr('mock.storage.nameTaken'));
+  };
+  const storageApi: TarryClient['storage'] = {
+    ...storageStore,
+    async createFolder(name, parentId) {
+      await wait();
+      const clean = cleanName(name, STORAGE_FOLDER_NAME_MAX, tr('mock.storage.nameLength'));
+      const { folders } = storageStore.getSnapshot();
+      if (storageFolderDepth(folders, parentId) >= STORAGE_MAX_DEPTH) throw new Error(tr('mock.storage.tooDeep'));
+      checkFolderName(clean, parentId, null);
+      const t = ts();
+      const row: StorageFolder = { id: uid(), user_id: MOCK_USER_ID, parent_id: parentId, name: clean, created_at: t, updated_at: t };
+      storageStore.update((s) => ({ ...s, folders: [...s.folders, row].sort(byName) }));
+      return row;
+    },
+    async renameFolder(id, name) {
+      await wait();
+      const clean = cleanName(name, STORAGE_FOLDER_NAME_MAX, tr('mock.storage.nameLength'));
+      const cur = storageStore.getSnapshot().folders.find((f) => f.id === id);
+      if (!cur) throw new Error(tr('mock.storage.notFound'));
+      checkFolderName(clean, cur.parent_id, id);
+      storageStore.update((s) => ({ ...s, folders: s.folders.map((f) => (f.id === id ? { ...f, name: clean, updated_at: ts() } : f)).sort(byName) }));
+    },
+    async deleteFolder(id) {
+      await wait();
+      const { folders } = storageStore.getSnapshot();
+      // the folder and everything below it; files inside move to the top level, as on the server
+      const gone = new Set<string>([id]);
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const f of folders) if (f.parent_id && gone.has(f.parent_id) && !gone.has(f.id)) {
+            gone.add(f.id);
+            grew = true;
+          }
+      }
+      storageStore.update((s) => ({
+        ...s,
+        folders: s.folders.filter((f) => !gone.has(f.id)),
+        files: s.files.map((f) => (f.folder_id && gone.has(f.folder_id) ? { ...f, folder_id: null, updated_at: ts() } : f)),
+      }));
+    },
+    async upload(file, folderId, onProgress, signal) {
+      onProgress?.({ sent: 0, total: file.size });
+      await wait();
+      if (signal?.aborted) throw new Error('upload cancelled');
+      onProgress?.({ sent: file.size, total: file.size });
+      const t = ts();
+      const row: StorageFile = {
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: uid(),
+        file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
+        mime_type: file.type || null, size: file.size, created_at: t, updated_at: t,
+      };
+      uploadedFiles.set(row.transfer_id, file);
+      storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+      return row;
+    },
+    async addExisting(file, folderId) {
+      await wait();
+      // the real table has a unique constraint on the transfer id
+      if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) throw new Error(tr('mock.storage.alreadyStored'));
+      const t = ts();
+      const row: StorageFile = {
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: file.transferId,
+        file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
+        mime_type: file.mime, size: file.size, created_at: t, updated_at: t,
+      };
+      storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+      return row;
+    },
+    async moveFile(id, folderId) {
+      await wait();
+      patchFile(id, { folder_id: folderId });
+    },
+    async renameFile(id, name) {
+      await wait();
+      patchFile(id, { file_name: cleanName(name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')) });
+    },
+    async deleteFile(id) {
+      await wait();
+      storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
+    },
+    async requestRestore(id) {
+      await wait();
+      // nothing answers in sample mode: the request just stays on the entry
+      patchFile(id, { restore_requested_at: ts() });
+    },
+  };
+
+  // ---- 메모장 (notepad) ---------------------------------------------------------------
+  const notepadStore = createStore<{ notes: NotepadNote[] }>({ notes: demo ? seedNotepadNotes(now()) : [] });
+  const toHead = (n: NotepadNote): NotepadNoteHead => ({ id: n.id, head: n.head, createdAt: n.createdAt, updatedAt: n.updatedAt });
+  const notepadView = (): NotepadState => ({ notes: notepadStore.getSnapshot().notes.map(toHead), loading: false });
+  // `getSnapshot` must hand back the same object until the notes change
+  let notepadSnap: { src: unknown; view: NotepadState } | null = null;
+  const writeNote = (id: string, content: string): NotepadNote => {
+    const cur = notepadStore.getSnapshot().notes.find((n) => n.id === id);
+    if (!cur) throw new TarryError('note_not_found', tr('mock.notepad.notFound'));
+    // strictly later than the last write, so a change made in the same millisecond still counts as newer
+    const at = new Date(Math.max(Date.now(), Date.parse(cur.updatedAt) + 1)).toISOString();
+    const next: NotepadNote = { ...cur, content, head: content.slice(0, 240), updatedAt: at };
+    notepadStore.update((s) => ({ notes: [next, ...s.notes.filter((n) => n.id !== id)] }));
+    return next;
+  };
+  const dropNote = (id: string) => notepadStore.update((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
+  const notepadApi: TarryClient['notepad'] = {
+    subscribe: notepadStore.subscribe,
+    getSnapshot() {
+      const src = notepadStore.getSnapshot();
+      if (!notepadSnap || notepadSnap.src !== src) notepadSnap = { src, view: notepadView() };
+      return notepadSnap.view;
+    },
+    note(id) {
+      let snap: { src: unknown; view: NotepadNoteState } | null = null;
+      return {
+        subscribe: notepadStore.subscribe,
+        getSnapshot() {
+          const src = notepadStore.getSnapshot();
+          if (!snap || snap.src !== src) {
+            const note = src.notes.find((n) => n.id === id) ?? null;
+            // keep the same object while this note did not change, so a keystroke elsewhere does not re-render the editor
+            snap = snap && snap.view.note === note ? { src, view: snap.view } : { src, view: { note, loading: false } };
+          }
+          return snap.view;
+        },
+      };
+    },
+    async create(content = '') {
+      await wait();
+      const t = ts();
+      const note: NotepadNote = { id: uid(), head: content.slice(0, 240), content, createdAt: t, updatedAt: t };
+      notepadStore.update((s) => ({ notes: [note, ...s.notes] }));
+      return note;
+    },
+    async update(id, content) {
+      await wait();
+      if (content.length > NOTEPAD_MAX_CHARS) throw new TarryError('validation', tr('mock.notepad.tooLong'));
+      return writeNote(id, content);
+    },
+    async remove(id) {
+      await wait();
+      dropNote(id);
+    },
+  };
+
   // ---- calendar -----------------------------------------------------------------------
   const canList = opts.canListCalendars ?? true;
   // `allEvents` also holds the events of hidden calendars; the store only shows selected ones
   let allEvents: CalendarEvent[] = demo ? seedEvents(now()) : [];
+  // the own calendar's Google events while its sync is off (the real server pulls them again on turn-on)
+  let primaryFromGoogle: CalendarEvent[] = [];
   let calendarList = demo ? seedCalendars(now()) : [];
   // without the calendar-list permission only the primary calendar syncs
   const visibleEvents = () => {
     const off = new Set(calendarList.filter((c) => !c.selected).map((c) => c.calendar_id));
-    return allEvents.filter((e) => !off.has(e.calendar_id) && (canList || e.calendar_id === 'primary'));
+    // the own calendar keeps its Tarry-only events while its sync is off
+    return allEvents.filter((e) => (!off.has(e.calendar_id) || (e.calendar_id === 'primary' && e.google_event_id === null)) && (canList || e.calendar_id === 'primary'));
   };
   const visibleCalendars = () => (canList ? calendarList : calendarList.filter((c) => c.is_primary));
   const calendarStore = createStore<CalendarState>({
@@ -195,13 +403,13 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   });
   const publishCalendar = () => calendarStore.update((s) => ({ ...s, events: visibleEvents(), calendars: s.googleConnected ? visibleCalendars() : [] }));
 
-  // ---- memory -------------------------------------------------------------------------
-  let memories: MemoryItem[] = demo ? seedMemories(now()) : [];
+  // ---- wiki (기억) ----------------------------------------------------------------------
   const requireCore = () => {
     const c = coreStore.getSnapshot();
     if (!c.coreOnline) throw new Error(tr('mock.pcOffline'));
-    if (c.memoryStatus !== 'ready') throw new Error(tr('mock.memoryOff'));
+    if (!c.memoryEnabled) throw new Error(tr('mock.memoryOff'));
   };
+  const wikiPort = createMockWiki({ demo, now, wait, requireCore, pending: opts.wikiPending });
 
   // ---- subscription / settings --------------------------------------------------------
   const subscriptionStore = createStore<Subscription | null>({
@@ -216,7 +424,42 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const settingsStore = createStore<SettingsState>({
     workspaceFolders: demo ? ['/Users/peter/projects/tarry'] : [],
     autoStartOnLogin: false,
+    allowWrites: true,
   });
+
+  // ---- skills and MCP (in memory; the live runtime owns the real registry) -------------
+  let catalog: CatalogView = {
+    builtin: [
+      { name: 'todos', description: tr('mock.catalog.todos') },
+      { name: 'calendar', description: tr('mock.catalog.calendar') },
+      { name: 'bookmarks', description: tr('mock.catalog.bookmarks') },
+    ],
+    skills: [
+      { name: 'meeting-notes', description: tr('mock.catalog.meetingNotes'), enabled: true, source: 'local', origin: '/Users/peter/.tarry/agent/skills/meeting-notes' },
+      { name: 'ego-browser', description: tr('mock.catalog.egoBrowser'), enabled: true, source: 'ego', origin: '/Applications/ego lite.app' },
+      { name: 'old-skill', description: tr('mock.catalog.oldSkill'), enabled: false, source: 'github', origin: 'https://github.com/acme/old-skill', missing: true },
+    ],
+    mcp: [
+      { name: 'ha', type: 'http', enabled: true, source: 'manual', target: 'http://homeassistant.local:8123/mcp', codex: true },
+      { name: 'files', type: 'stdio', enabled: false, source: 'claude-code', target: 'npx -y @acme/files', codex: false },
+    ],
+    found: {
+      skills: [{ name: 'pdf-tools', description: tr('mock.catalog.pdfTools'), path: '/Users/peter/.claude/skills/pdf-tools', from: 'claude-code' }],
+      mcp: [{ name: 'github', type: 'http', from: 'claude-code' }],
+    },
+  };
+  // Gmail: a fake connection that connect/disconnect toggle
+  const gmailMode = opts.gmail ?? 'connected';
+  let gmailState: GmailStatus | null =
+    gmailMode === 'unavailable' ? null
+    : gmailMode === 'unconfigured' ? { configured: false, connected: false }
+    : gmailMode === 'disconnected' ? { configured: true, connected: false }
+    : gmailMode === 'reconnect' ? { configured: true, connected: true, email: MOCK_GMAIL, needsReconnect: true }
+    : { configured: true, connected: true, email: MOCK_GMAIL };
+  const gmailListeners = new Set<(s: GmailStatus) => void>();
+  const setGmail = (s: GmailStatus) => { gmailState = s; for (const cb of gmailListeners) cb(s); };
+  const catalogWait = () => wait();
+  const nameTaken = (name: string) => catalog.skills.some((s) => s.name === name) || catalog.mcp.some((m) => m.name === name);
 
   // ---- chat ---------------------------------------------------------------------------
   const conversationStore = createStore<Conversation[]>([]);
@@ -234,7 +477,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
 
   function addConversation(title: string | null): Conversation {
     const c: Conversation = { id: uid(), user_id: MOCK_USER_ID, title, kind: 'chat', created_at: ts(), updated_at: ts() };
-    // 메모장 always stays first
+    // 보관소 always stays first
     conversationStore.update((l) => {
       const at = l.findIndex((x) => x.kind !== 'notes');
       return at < 0 ? [...l, c] : [...l.slice(0, at), c, ...l.slice(at)];
@@ -342,7 +585,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async create(draft) {
       await wait();
       const t = ts();
-      const todo: Todo = { id: uid(), user_id: MOCK_USER_ID, category_id: draft.categoryId, title: draft.title.trim(), due_at: draft.dueAt, done: false, done_at: null, created_at: t, updated_at: t };
+      const todo: Todo = { id: uid(), user_id: MOCK_USER_ID, category_id: draft.categoryId, title: draft.title.trim(), due_at: draft.dueAt, memo: cleanMemo(draft.memo), done: false, done_at: null, created_at: t, updated_at: t, sort_order: -Date.parse(t) };
       todoStore.update((s) => ({ ...s, todos: [todo, ...s.todos] }));
       let skipped = 0;
       let remainingText: string | null = null;
@@ -357,7 +600,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
     async update(id, patch) {
       await wait();
-      todoStore.update((s) => ({ ...s, todos: s.todos.map((x) => (x.id === id ? { ...x, ...patch, updated_at: ts() } : x)) }));
+      todoStore.update((s) => ({ ...s, todos: s.todos.map((x) => (x.id === id ? { ...x, ...patch, ...(patch.memo !== undefined ? { memo: cleanMemo(patch.memo) } : {}), updated_at: ts() } : x)) }));
     },
     async setDone(id, done) {
       await wait();
@@ -376,6 +619,16 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
     async renameCategory(id, name) {
       todoStore.update((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, name: name.trim(), updated_at: ts() } : c)) }));
+    },
+    async reorderCategories(ids) {
+      const at = new Map(ids.map((id, i) => [id, i]));
+      todoStore.update((s) => ({
+        ...s,
+        categories: [...s.categories].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length)).map((c, i) => ({ ...c, sort_order: i })),
+      }));
+    },
+    async reorder(ids) {
+      todoStore.update((s) => ({ ...s, todos: withReorder(s.todos, ids) }));
     },
     async removeCategory(id) {
       todoStore.update((s) => ({
@@ -444,6 +697,16 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async setCalendarSelected(calendarId, selected) {
       await wait();
       calendarList = calendarList.map((c) => (c.calendar_id === calendarId ? { ...c, selected } : c));
+      if (calendarId === 'primary') {
+        // off: Google's events leave Tarry, Tarry-only ones stay; on: those get pushed to Google and Google's come back
+        if (selected) {
+          allEvents = [...primaryFromGoogle, ...allEvents.map((e) => (e.calendar_id === 'primary' && e.google_event_id === null ? { ...e, google_event_id: `g-${e.id}` } : e))];
+          primaryFromGoogle = [];
+        } else {
+          primaryFromGoogle = [...primaryFromGoogle, ...allEvents.filter((e) => e.calendar_id === 'primary' && e.google_event_id !== null)];
+          allEvents = allEvents.filter((e) => e.calendar_id !== 'primary' || e.google_event_id === null);
+        }
+      }
       publishCalendar();
     },
     async setCalendarHidden(calendarId, hidden) {
@@ -515,6 +778,11 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         if (code !== OTP) throw new Error(tr('mock.badCode'));
         signIn(email);
       },
+      async signInWithProvider(provider) {
+        await sleep(latency > 0 ? latency : 300);
+        signIn(`${provider}.demo@example.com`);
+        return { cancelled: false };
+      },
       async signOut() {
         authStore.set({ status: 'signedOut' });
       },
@@ -540,7 +808,19 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           memory_enabled: true, memory_status: 'ready', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
         };
         deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [me, ...s.devices.filter((d) => d.id !== THIS_DEVICE_ID)] }));
-        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off' }));
+        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, thisDeviceLinked: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off', memoryEnabled: false }));
+      },
+      async linkThisDevice({ code, name }) {
+        await wait();
+        // the mock accepts one fixed code, like the mock sign-in accepts one password
+        if (code.replace(/\D/g, '') !== MOCK_PAIRING_CODE) throw new Error(tr('mock.badPairingCode'));
+        const t = ts();
+        const me: Device = {
+          id: THIS_DEVICE_ID, user_id: MOCK_USER_ID, type: 'pc', name, is_core: false, push_token: null, last_seen_at: t,
+          memory_enabled: false, memory_status: 'off', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
+        };
+        deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [...s.devices.filter((d) => d.id !== THIS_DEVICE_ID), me] }));
+        syncCoreFromDevices();
       },
       async setEngines({ available, defaultEngine }) {
         coreStore.update((c) => ({ ...c, availableEngines: available, engine: defaultEngine }));
@@ -549,7 +829,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         coreStore.update((c) => ({ ...c, engine }));
       },
       async setMemoryEnabled(enabled) {
-        coreStore.update((c) => ({ ...c, memoryStatus: enabled ? 'ready' : 'off' }));
+        coreStore.update((c) => ({ ...c, memoryStatus: enabled ? 'ready' : 'off', memoryEnabled: enabled }));
       },
       async createPairingCode() {
         await wait();
@@ -583,17 +863,6 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async setPreset(presetId) {
         profileStore.update((p) => p && { ...p, agent: { ...p.agent, preset_id: presetId, image_url: null, updated_at: ts() } });
-      },
-      async uploadImage(file) {
-        if (!file.type.startsWith('image/')) throw new Error(tr('mock.imageOnly'));
-        if (file.size > 5 * 1024 * 1024) throw new Error(tr('live.imageSize'));
-        const url = await new Promise<string>((resolve, reject) => {
-          const r = new FileReader();
-          r.onload = () => resolve(String(r.result));
-          r.onerror = () => reject(new Error(tr('mock.imageRead')));
-          r.readAsDataURL(file);
-        });
-        profileStore.update((p) => p && { ...p, agent: { ...p.agent, image_url: url, preset_id: null, updated_at: ts() } });
       },
       async setDisplayName(name) {
         profileStore.update((p) => p && { ...p, displayName: name.trim() || null });
@@ -631,17 +900,22 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async send(conversationId, input) {
         const text = input.text.trim();
-        if (!text && !(input.attachments?.length)) return;
+        if (!text && !(input.attachments?.length) && !(input.uploaded?.length)) return;
         (input.attachments ?? []).forEach((f, index) => {
           input.onUploadProgress?.({ index, sent: 0, total: f.size });
           input.onUploadProgress?.({ index, sent: f.size, total: f.size });
         });
         const st = chatStore(conversationId);
         const um = baseMessage(conversationId, 'user', text, input.engine);
-        um.attachments = (input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null, expiresAt: new Date(Date.now() + 72 * 3600_000).toISOString() }));
+        if (input.replyToId) { um.reply_to_id = input.replyToId; um.replyToId = input.replyToId; }
+        const expiresAt = new Date(Date.now() + 48 * 3600_000).toISOString();
+        um.attachments = [
+          ...(input.uploaded ?? []).map((a) => ({ ...a, expiresAt })),
+          ...(input.attachments ?? []).map((f) => ({ id: uid(), name: f.name, size: f.size, mime: f.type || null, expiresAt })),
+        ];
         const first = st.getSnapshot().messages.length === 0;
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
-        // 메모장: only store the note, the agent never answers
+        // 보관소: only store the note, the agent never answers
         if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') return;
         if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || tr('chat.newConversation') } : c)));
         if (!coreStore.getSnapshot().coreOnline) {
@@ -652,7 +926,27 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         }
         void runReply(conversationId, text, input.engine);
       },
+      async uploadAttachment(_conversationId, file, onProgress, signal) {
+        onProgress?.(0, file.size);
+        await wait();
+        if (signal?.aborted) throw new Error('upload cancelled');
+        onProgress?.(file.size, file.size);
+        const a = { id: uid(), name: file.name, size: file.size, mime: file.type || null };
+        uploadedFiles.set(a.id, file);
+        return a;
+      },
+      async discardAttachment(a) {
+        uploadedFiles.delete(a.id);
+      },
       async fetchAttachment(a) {
+        const kept = uploadedFiles.get(a.id);
+        if (kept) return { bytes: new Uint8Array(await kept.arrayBuffer()), name: a.name };
+        // a real (tiny) picture for image names, so the browser preview shows thumbnails
+        if (/\.(png|jpe?g|gif|webp)$/i.test(a.name)) {
+          let h = 0;
+          for (const ch of a.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+          return { bytes: solidPng(48, 36, [90 + (h % 120), 90 + ((h >> 8) % 120), 90 + ((h >> 16) % 120)]), name: a.name };
+        }
         return { bytes: new TextEncoder().encode(`mock file ${a.name}`), name: a.name };
       },
       async deleteAttachment(messageId, a) {
@@ -668,12 +962,51 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           }));
         }
       },
+      async hideAttachment(messageId, a) {
+        if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
+          const t = ts();
+          const row: StorageFile = { id: uid(), user_id: MOCK_USER_ID, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mime, size: a.size, created_at: t, updated_at: t };
+          storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+        }
+        for (const [, st] of chatStores) {
+          st.update((s) => ({
+            ...s,
+            messages: s.messages.flatMap((m) => {
+              if (m.id !== messageId) return [m];
+              const attachments = m.attachments.filter((x) => x.id !== a.id);
+              if (attachments.length === 0 && !m.content) return [];
+              return [{ ...m, attachments, attachment_transfer_ids: attachments.map((x) => x.id) }];
+            }),
+          }));
+        }
+      },
+      async search(keyword) {
+        const word = keyword.trim().toLowerCase();
+        if (!word) return [];
+        const hits: SearchHit[] = [];
+        for (const [conversationId, st] of chatStores) {
+          for (const m of st.getSnapshot().messages) {
+            if (m.content.toLowerCase().includes(word)) hits.push({ messageId: m.id, conversationId, role: m.role, text: m.content, createdAt: m.created_at });
+          }
+        }
+        return hits.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 50);
+      },
+      async revealMessage() {
+        // the mock keeps every message loaded
+      },
       async editMessage(id, text) {
         const next = text.trim();
         if (!next) throw new Error(tr('mock.needContent'));
         for (const [, st] of chatStores) {
           if (st.getSnapshot().messages.some((m) => m.id === id && m.role === 'user')) {
             st.update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === id ? { ...m, content: next, edited_at: ts(), updated_at: ts() } : m)) }));
+          }
+        }
+      },
+      async deleteMessage(id) {
+        for (const [, st] of chatStores) {
+          if (st.getSnapshot().messages.some((m) => m.id === id && m.role === 'user')) {
+            st.update((s) => ({ ...s, messages: s.messages.filter((m) => m.id !== id) }));
           }
         }
       },
@@ -693,25 +1026,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
     },
     bookmarks: bookmarkApi,
+    storage: storageApi,
+    notepad: notepadApi,
     calendar: calendarApi,
-    memory: {
-      async list() {
-        await wait();
-        requireCore();
-        return [...memories].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
-      },
-      async search(q) {
-        await wait();
-        requireCore();
-        const needle = q.trim().toLowerCase();
-        return memories.filter((m) => !needle || `${m.title} ${m.content} ${m.project}`.toLowerCase().includes(needle));
-      },
-      async remove(id) {
-        await wait();
-        requireCore();
-        memories = memories.filter((m) => m.id !== id);
-      },
-    },
+    wiki: wikiPort,
     subscription: subscriptionStore,
     language: {
       async get() {
@@ -734,9 +1052,90 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async setAutoStart(v) {
         settingsStore.update((s) => ({ ...s, autoStartOnLogin: v }));
       },
+      async setAllowWrites(v) {
+        settingsStore.update((s) => ({ ...s, allowWrites: v }));
+      },
+    },
+    gmail: {
+      async status() {
+        await wait();
+        return gmailState ? { ...gmailState } : null;
+      },
+      async connect() {
+        await wait();
+        setGmail({ configured: true, connected: true, email: MOCK_GMAIL });
+      },
+      async disconnect() {
+        await wait();
+        setGmail({ configured: true, connected: false });
+      },
+      subscribe(cb) {
+        gmailListeners.add(cb);
+        return () => { gmailListeners.delete(cb); };
+      },
+    },
+    catalog: {
+      async get() {
+        await catalogWait();
+        return structuredClone(catalog);
+      },
+      async installSkill(source, replace) {
+        await catalogWait();
+        const src = source.trim();
+        const name = (src.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '-');
+        if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error(tr('mock.catalog.badSource'));
+        if (nameTaken(name) && !replace) throw new Error(tr('mock.catalog.nameTaken', { name }));
+        catalog = {
+          ...catalog,
+          skills: [...catalog.skills.filter((s) => s.name !== name), { name, description: '', enabled: true, source: /^https?:/.test(src) ? 'github' : 'local', origin: src }],
+        };
+      },
+      async removeSkill(name) {
+        await catalogWait();
+        catalog = { ...catalog, skills: catalog.skills.filter((s) => s.name !== name) };
+      },
+      async addMcp(name, server, replace) {
+        await catalogWait();
+        if (nameTaken(name) && !replace) throw new Error(tr('mock.catalog.nameTaken', { name }));
+        // env and headers stay out of the view, as in the runtime
+        const view: McpView = { name, type: server.type, enabled: true, source: 'manual', target: server.type === 'stdio' ? [server.command, ...(server.args ?? [])].join(' ') : server.url, codex: true };
+        catalog = { ...catalog, mcp: [...catalog.mcp.filter((m) => m.name !== name), view] };
+      },
+      async removeMcp(name) {
+        await catalogWait();
+        catalog = { ...catalog, mcp: catalog.mcp.filter((m) => m.name !== name) };
+      },
+      async setEnabled(kind, name, enabled) {
+        await catalogWait();
+        catalog = kind === 'skill'
+          ? { ...catalog, skills: catalog.skills.map((s) => (s.name === name ? { ...s, enabled } : s)) }
+          : { ...catalog, mcp: catalog.mcp.map((m) => (m.name === name ? { ...m, enabled } : m)) };
+      },
+      async importFound(kind, name) {
+        await catalogWait();
+        if (kind === 'skill') {
+          const f = catalog.found.skills.find((x) => x.name === name);
+          if (!f) throw new Error(tr('mock.catalog.notFound', { name }));
+          catalog = {
+            ...catalog,
+            skills: [...catalog.skills, { name, description: f.description, enabled: true, source: 'claude-code', origin: f.path }],
+            found: { ...catalog.found, skills: catalog.found.skills.filter((x) => x.name !== name) },
+          };
+        } else {
+          const f = catalog.found.mcp.find((x) => x.name === name);
+          if (!f) throw new Error(tr('mock.catalog.notFound', { name }));
+          catalog = {
+            ...catalog,
+            mcp: [...catalog.mcp, { name, type: f.type, enabled: true, source: 'claude-code', target: 'https://github.example/mcp', codex: true }],
+            found: { ...catalog.found, mcp: catalog.found.mcp.filter((x) => x.name !== name) },
+          };
+        }
+      },
     },
     mockControls: {
       setCoreOnline,
+      editNotepadElsewhere: (id, content) => void writeNote(id, content),
+      deleteNotepadElsewhere: dropNote,
       setGoogleConnected: (v) => { calendarStore.update((s) => ({ ...s, googleConnected: v, googleEmail: v ? 'peter@gmail.com' : null })); publishCalendar(); },
     },
     dispose() {

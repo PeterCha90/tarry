@@ -4,12 +4,15 @@ import { OPEN_SCREEN_EVENT } from '../data/live/events';
 import { Spinner } from '../components/ui';
 import { useAuth, useCoreStatus } from '../data/hooks';
 import { useAppIconSync } from '../native/useAppIconSync';
+import { useZoomShortcuts } from '../native/useZoomShortcuts';
 import { AuthScreen } from '../screens/auth/AuthScreen';
 import { BookmarkScreen } from '../screens/bookmark/BookmarkScreen';
 import { CalendarScreen } from '../screens/calendar/CalendarScreen';
 import { ChatScreen } from '../screens/chat/ChatScreen';
 import { MemoryScreen } from '../screens/memory/MemoryScreen';
+import { LinkDeviceScreen } from '../screens/onboarding/LinkDeviceScreen';
 import { Onboarding } from '../screens/onboarding/Onboarding';
+import { FoundScreen } from '../screens/settings/FoundScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { TodoScreen } from '../screens/todo/TodoScreen';
 import { AppShell } from './AppShell';
@@ -38,6 +41,18 @@ function RequireCore() {
   const core = useCoreStatus();
   if (core.loading) return <Loading />;
   if (!core.registered || isOnboardingInProgress()) return <Navigate to="/onboarding" replace />;
+  // The account has a Core, but it is another PC and this one is not one of the account's devices yet: nothing
+  // can be sent from here until it is linked (every write is signed as a device).
+  if (!core.thisDeviceLinked) return <Navigate to="/link" replace />;
+  return <Outlet />;
+}
+
+/** The link screen is only for a PC that is not registered while the account has a Core elsewhere. */
+function RequireUnlinked() {
+  const core = useCoreStatus();
+  if (core.loading) return <Loading />;
+  if (!core.registered || isOnboardingInProgress()) return <Navigate to="/onboarding" replace />;
+  if (core.thisDeviceLinked) return <Navigate to="/" replace />;
   return <Outlet />;
 }
 
@@ -66,6 +81,7 @@ function useOpenScreen() {
 export function App() {
   useOpenScreen();
   useAppIconSync();
+  useZoomShortcuts();
   return (
     <>
     <TitlebarDrag />
@@ -75,6 +91,9 @@ export function App() {
       </Route>
       <Route element={<RequireAuth />}>
         <Route path="/onboarding" element={<Onboarding />} />
+        <Route element={<RequireUnlinked />}>
+          <Route path="/link" element={<LinkDeviceScreen />} />
+        </Route>
         <Route element={<RequireCore />}>
           <Route element={<AppShell />}>
             <Route index element={<Navigate to="/chat" replace />} />
@@ -84,6 +103,7 @@ export function App() {
             <Route path="/calendar" element={<CalendarScreen />} />
             <Route path="/memory" element={<MemoryScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
+            <Route path="/settings/found" element={<FoundScreen />} />
           </Route>
         </Route>
       </Route>

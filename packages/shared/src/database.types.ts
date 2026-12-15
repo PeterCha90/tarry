@@ -342,6 +342,7 @@ export type Database = {
       }
       devices: {
         Row: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -359,6 +360,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          agent_catalog?: Json | null
           created_at?: string
           id?: string
           is_core?: boolean
@@ -376,6 +378,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          agent_catalog?: Json | null
           created_at?: string
           id?: string
           is_core?: boolean
@@ -586,6 +589,7 @@ export type Database = {
           edited_at: string | null
           engine: string | null
           id: string
+          reply_to_id: string | null
           role: string
           run_id: string | null
           status: string
@@ -602,6 +606,7 @@ export type Database = {
           edited_at?: string | null
           engine?: string | null
           id?: string
+          reply_to_id?: string | null
           role: string
           run_id?: string | null
           status?: string
@@ -618,6 +623,7 @@ export type Database = {
           edited_at?: string | null
           engine?: string | null
           id?: string
+          reply_to_id?: string | null
           role?: string
           run_id?: string | null
           status?: string
@@ -641,6 +647,33 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      notepad_notes: {
+        Row: {
+          content: string
+          created_at: string
+          head: string | null
+          id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content?: string
+          created_at?: string
+          head?: never
+          id?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          head?: never
+          id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       notifications: {
         Row: {
@@ -848,6 +881,91 @@ export type Database = {
         }
         Relationships: []
       }
+      storage_files: {
+        Row: {
+          created_at: string
+          file_name: string
+          folder_id: string | null
+          id: string
+          mime_type: string | null
+          restore_requested_at: string | null
+          restored_at: string | null
+          size: number
+          transfer_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          file_name: string
+          folder_id?: string | null
+          id?: string
+          mime_type?: string | null
+          restore_requested_at?: string | null
+          restored_at?: string | null
+          size?: number
+          transfer_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          file_name?: string
+          folder_id?: string | null
+          id?: string
+          mime_type?: string | null
+          restore_requested_at?: string | null
+          restored_at?: string | null
+          size?: number
+          transfer_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "storage_files_folder_id_fkey"
+            columns: ["folder_id"]
+            isOneToOne: false
+            referencedRelation: "storage_folders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      storage_folders: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          parent_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          parent_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          parent_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "storage_folders_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "storage_folders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subscriptions: {
         Row: {
           created_at: string
@@ -913,6 +1031,8 @@ export type Database = {
           done_at: string | null
           due_at: string | null
           id: string
+          memo: string | null
+          sort_order: number
           title: string
           updated_at: string
           user_id: string
@@ -924,6 +1044,8 @@ export type Database = {
           done_at?: string | null
           due_at?: string | null
           id?: string
+          memo?: string | null
+          sort_order?: number
           title: string
           updated_at?: string
           user_id: string
@@ -935,6 +1057,8 @@ export type Database = {
           done_at?: string | null
           due_at?: string | null
           id?: string
+          memo?: string | null
+          sort_order?: number
           title?: string
           updated_at?: string
           user_id?: string

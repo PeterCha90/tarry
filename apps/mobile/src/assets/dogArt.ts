@@ -23,6 +23,7 @@ const SOURCES: Record<string, [number, number]> = {
   'dog-08': [require('../../assets/dogs/dog-08.webp'), require('../../assets/dogs/dog-08-base.webp')],
   'dog-09': [require('../../assets/dogs/dog-09.webp'), require('../../assets/dogs/dog-09-base.webp')],
   'dog-10': [require('../../assets/dogs/dog-10.webp'), require('../../assets/dogs/dog-10-base.webp')],
+  'dog-11': [require('../../assets/dogs/dog-11.webp'), require('../../assets/dogs/dog-11-base.webp')],
 };
 
 export const DOG_ART: readonly DogArt[] = DOG_PRESET_META.map((m) => {

@@ -1,6 +1,6 @@
 /** Tarry-specific components. Agents send ids; live data comes from the injected TarryDataProvider. */
-import { useId, useState, type ReactNode } from 'react';
-import type { Action, ComponentOf } from '@tarry/a2ui';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { GOV_CARRIERS, cleanGovField, type Action, type ComponentOf } from '@tarry/a2ui';
 import { offsetFromInput, canAddReminder, MAX_REMINDERS_PER_ITEM, DEFAULT_REMINDER_OFFSETS_MIN } from '@tarry/shared';
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
 import { useBinding, useEnv, useFireAction } from '../env.js';
@@ -822,6 +822,218 @@ export function ConfirmAction({ c }: { c: ComponentOf<'ConfirmAction'> }) {
           <UiButton label={c.confirm} variant={c.risk === 'high' ? 'danger' : 'primary'} onClick={() => decide('approved')} />
           <UiButton label={c.cancel} variant="secondary" onClick={() => decide('rejected')} />
         </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- secure cards (identity, captcha)
+
+type SecureField = ComponentOf<'IdentityRequest'>['fields'][number];
+
+/**
+ * Seals the typed values with the host's `sealSecret` and raises `secure.submit` with the sealed string only.
+ * Typed values live in the callers' component state: never in the data model, never in an action context.
+ */
+function useSecureSend(componentId: string) {
+  const { tx } = useI18n();
+  const { sealSecret } = useEnv();
+  const fire = useFireAction(componentId);
+  const busy = useRef(false);
+  const [state, setState] = useState<SecureState>('idle');
+  const send = async (payload: unknown): Promise<boolean> => {
+    if (busy.current || !sealSecret) return false;
+    busy.current = true; // set before awaiting so a double click seals once
+    setState('sending');
+    try {
+      const sealed = await sealSecret(payload);
+      await fire(act('secure.submit', { sealed })); // a failed send keeps the card (and the typed values) for a retry
+      setState('sent');
+      return true;
+    } catch {
+      busy.current = false;
+      setState('failed');
+      return false;
+    }
+  };
+  /** True when the card was cancelled (the caller then clears what was typed). */
+  const cancel = (): boolean => {
+    if (busy.current) return false;
+    busy.current = true;
+    setState('cancelled');
+    void fire({ event: { name: 'secure.cancel' } });
+    return true;
+  };
+  return { tx, canSend: Boolean(sealSecret), state, send, cancel };
+}
+
+type SecureState = 'idle' | 'sending' | 'sent' | 'cancelled' | 'failed';
+
+function SecureFooter({ send, canSend, state, cancel, ready }: { send: () => void; canSend: boolean; state: SecureState; cancel: () => void; ready: boolean }) {
+  const { tx } = useI18n();
+  return (
+    <>
+      {!canSend && (
+        <p role="note" className="a2-caption a2-muted">
+          {tx.secureNoSeal}
+        </p>
+      )}
+      {state === 'failed' && (
+        <p role="alert" className="a2-caption">
+          {tx.secureFailed}
+        </p>
+      )}
+      <div className="a2-row a2-gap-sm">
+        <UiButton label={tx.secureSend} variant="primary" isDisabled={!canSend || !ready || state === 'sending'} onClick={send} />
+        <UiButton label={tx.secureCancel} variant="secondary" isDisabled={state === 'sending'} onClick={cancel} />
+      </div>
+    </>
+  );
+}
+
+export function IdentityRequest({ c }: { c: ComponentOf<'IdentityRequest'> }) {
+  const titleId = useId();
+  const baseId = useId();
+  const { tx, canSend, state, send, cancel } = useSecureSend(c.id);
+  const known = c.recommended !== undefined && c.methods.some((m) => m.id === c.recommended);
+  const methods = known ? [...c.methods.filter((m) => m.id === c.recommended), ...c.methods.filter((m) => m.id !== c.recommended)] : c.methods;
+  // preselect only a recommended method; otherwise the user picks one before send turns on
+  const [method, setMethod] = useState(known ? (c.recommended as string) : '');
+  const [values, setValues] = useState<Partial<Record<SecureField, string>>>({});
+  const labels: Record<SecureField, string> = { name: tx.fieldName, birthdate: tx.fieldBirthdate, phone: tx.fieldPhone, carrier: tx.fieldCarrier };
+  const cleaned = c.fields.map((f) => [f, cleanGovField(f, values[f] ?? '')] as const);
+  const ready = method !== '' && cleaned.every(([, v]) => v !== null);
+  const set = (f: SecureField, v: string) => setValues((cur) => ({ ...cur, [f]: v }));
+  const submit = async () => {
+    if (!ready) return;
+    const out: Record<string, string> = {};
+    for (const [f, v] of cleaned) out[f] = v as string;
+    if (await send({ method, values: out })) setValues({});
+  };
+  const done = state === 'sent' || state === 'cancelled';
+  return (
+    <section className="a2-card a2-secure" role="group" aria-labelledby={titleId} data-site={c.site}>
+      <h3 id={titleId} className="a2-card-title">
+        {c.title}
+      </h3>
+      <p className="a2-caption a2-muted">{c.document}</p>
+      {done ? (
+        <p role="status" className="a2-label">
+          {state === 'sent' ? tx.secureSent : tx.rejected}
+        </p>
+      ) : (
+        <form
+          className="a2-col a2-gap-sm"
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <p className="a2-caption a2-muted">{tx.secureNote}</p>
+          <div className="a2-col a2-gap-xs" role="radiogroup" aria-label={tx.secureMethod}>
+            {methods.map((m) => (
+              <label key={m.id} className="a2-row a2-gap-xs a2-align-center">
+                <input type="radio" name={`${baseId}-method`} value={m.id} checked={method === m.id} onChange={() => setMethod(m.id)} />
+                <span>{m.label}</span>
+                {known && m.id === c.recommended && <UiBadge text={tx.secureRecent} tone="info" />}
+              </label>
+            ))}
+          </div>
+          {c.fields.map((f) => {
+            const id = `${baseId}-${f}`;
+            return (
+              <div key={f} className="a2-field">
+                <label htmlFor={id} className="a2-label">
+                  {labels[f]}
+                </label>
+                {f === 'carrier' ? (
+                  <select id={id} className="a2-input" value={values.carrier ?? ''} onChange={(e) => set('carrier', e.target.value)}>
+                    <option value="">{tx.selectPlaceholder}</option>
+                    {GOV_CARRIERS.map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id={id}
+                    className="a2-input"
+                    type="text"
+                    autoComplete="off"
+                    value={values[f] ?? ''}
+                    inputMode={f === 'phone' ? 'tel' : f === 'birthdate' ? 'numeric' : 'text'}
+                    {...(f === 'birthdate' ? { maxLength: 8 } : {})}
+                    onChange={(e) => set(f, e.target.value)}
+                  />
+                )}
+              </div>
+            );
+          })}
+          <SecureFooter
+            send={() => void submit()}
+            canSend={canSend}
+            state={state}
+            cancel={() => {
+              if (cancel()) setValues({});
+            }}
+            ready={ready}
+          />
+        </form>
+      )}
+    </section>
+  );
+}
+
+export function CaptchaRequest({ c }: { c: ComponentOf<'CaptchaRequest'> }) {
+  const titleId = useId();
+  const inputId = useId();
+  const { tx, canSend, state, send, cancel } = useSecureSend(c.id);
+  const [code, setCode] = useState('');
+  const pngOk = c.image.startsWith('data:image/png;base64,');
+  const cleanedCode = cleanGovField('captcha', code);
+  const ready = pngOk && cleanedCode !== null;
+  const submit = async () => {
+    if (!ready || cleanedCode === null) return;
+    if (await send({ values: { captcha: cleanedCode } })) setCode('');
+  };
+  const done = state === 'sent' || state === 'cancelled';
+  return (
+    <section className="a2-card a2-secure" role="group" aria-labelledby={titleId}>
+      <h3 id={titleId} className="a2-card-title">
+        {c.title}
+      </h3>
+      {done ? (
+        <p role="status" className="a2-label">
+          {state === 'sent' ? tx.secureSent : tx.rejected}
+        </p>
+      ) : (
+        <form
+          className="a2-col a2-gap-sm"
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          {pngOk && <img src={c.image} alt={tx.captchaAlt} style={{ maxWidth: '100%', height: 'auto' }} />}
+          <div className="a2-field">
+            <label htmlFor={inputId} className="a2-label">
+              {tx.captchaInput}
+            </label>
+            <input id={inputId} className="a2-input" type="text" autoComplete="off" value={code} disabled={!pngOk} onChange={(e) => setCode(e.target.value)} />
+          </div>
+          <SecureFooter
+            send={() => void submit()}
+            canSend={canSend}
+            state={state}
+            cancel={() => {
+              if (cancel()) setCode('');
+            }}
+            ready={ready}
+          />
+        </form>
       )}
     </section>
   );

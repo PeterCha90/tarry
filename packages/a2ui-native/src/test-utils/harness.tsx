@@ -42,6 +42,7 @@ export async function renderSurface(
     /** Reuse an existing store (to test remounting). */
     store?: SurfaceStore;
     pickFile?: React.ComponentProps<typeof A2uiSurface>['pickFile'];
+    sealSecret?: React.ComponentProps<typeof A2uiSurface>['sealSecret'];
   } = {},
 ): Promise<Harness> {
   const store = opts.store ?? makeStore(components, opts.data);
@@ -59,6 +60,7 @@ export async function renderSurface(
       {...(opts.colorScheme ? { colorScheme: opts.colorScheme } : {})}
       {...(opts.language ? { language: opts.language } : {})}
       {...(opts.pickFile ? { pickFile: opts.pickFile } : {})}
+      {...(opts.sealSecret ? { sealSecret: opts.sealSecret } : {})}
     />
   );
   const r = await render(element);

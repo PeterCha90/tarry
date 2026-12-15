@@ -6,7 +6,7 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { TarryClient as Sdk } from '@tarry/client';
-import { userChannel, type FileTransfer } from '@tarry/shared';
+import { userChannel, type FileTransfer, type StorageFile } from '@tarry/shared';
 import { t as tr } from '../../i18n';
 import { remainingText } from '../../i18n/sharedText';
 import type { NativeApi } from '../../native/bridge';
@@ -90,6 +90,8 @@ export interface ServicesDeps {
   anonKey: string;
   getDeviceId(): string | null;
   relay: EncryptedRelay | null;
+  /** Called after this PC uploaded a 저장소 file again, so the file list can be read anew. */
+  onRestored?: () => void;
   /** Tests inject a fake client for the notification channel. */
   notifyClient?: SupabaseClient;
   now?: () => number;
@@ -101,6 +103,8 @@ export interface Services {
   stop(): Promise<void>;
   catchUpNotifications(): Promise<number>;
   sweepIncomingFiles(): Promise<number>;
+  /** Uploads again every 저장소 file another device asked for that this PC still has a copy of. Resolves to how many. */
+  answerRestoreRequests(): Promise<number>;
 }
 
 export function createServices(deps: ServicesDeps): Services {
@@ -111,6 +115,9 @@ export function createServices(deps: ServicesDeps): Services {
   let offHub: (() => void) | null = null;
   let running = false;
   const inFlight = new Set<string>();
+  // one pass over the restore requests at a time; a call that arrives meanwhile asks for one more pass
+  let restorePass: Promise<number> | null = null;
+  let restoreAgain = false;
 
   async function show(title: string, body: string, id: string): Promise<boolean> {
     if (!shown.claim(id)) return false;
@@ -169,9 +176,10 @@ export function createServices(deps: ServicesDeps): Services {
       if (inFlight.has(t.id)) continue;
       inFlight.add(t.id);
       try {
-        const file = await relay.fetchFile(t.id);
+        const file = await relay.fetchFile(t.id, { size: t.size, ...(t.file_name ? { name: t.file_name } : {}) });
         const name = t.file_name ?? file.fileName ?? `tarry-${t.id.slice(0, 8)}`;
         await native.saveDownload(name, file.bytes); // FILE-2: store locally first ...
+        await native.saveAttachment(t.id, name, file.bytes); // ... also where the agent and the chat read it from ...
         await relay.ack(t.id, deviceId); // ... then acknowledge
         settings.patch({ receivedTransferIds: [...settings.getSnapshot().receivedTransferIds, t.id].slice(-MAX_REMEMBERED_IDS) });
         await native.notify(tr('notify.fileReceived'), `${name} · Downloads/Tarry`).catch(() => undefined);
@@ -183,6 +191,53 @@ export function createServices(deps: ServicesDeps): Services {
       }
     }
     return saved;
+  }
+
+  /**
+   * 저장소 files outlive the relay's 48 hours only as copies on devices. When another device asks for one
+   * (`restore_requested_at`), upload the copy this PC kept as a new transfer and point the entry at it. A file
+   * this PC has no copy of is left alone: the request stays for a PC that has one.
+   */
+  function answerRestoreRequests(): Promise<number> {
+    if (restorePass) {
+      restoreAgain = true;
+      return restorePass;
+    }
+    restorePass = restoreOnce().finally(() => {
+      restorePass = null;
+      if (restoreAgain) {
+        restoreAgain = false;
+        void answerRestoreRequests();
+      }
+    });
+    return restorePass;
+  }
+
+  async function restoreOnce(): Promise<number> {
+    if (!deps.relay) return 0;
+    let files: StorageFile[];
+    try {
+      files = await sdk.storage.listFiles();
+    } catch {
+      return 0;
+    }
+    let done = 0;
+    for (const f of files) {
+      if (!f.restore_requested_at) continue;
+      try {
+        const copy = await native.readAttachment(f.transfer_id).catch(() => null);
+        if (!copy) continue;
+        const { transferId } = await sdk.files.send({ data: copy.bytes, fileName: f.file_name, ...(f.mime_type ? { mimeType: f.mime_type } : {}), retain: true });
+        // the copy is looked up by transfer id: keep it under the new one as well, for the next time
+        await native.saveAttachment(transferId, f.file_name, copy.bytes);
+        await sdk.storage.completeRestore(f.id, transferId);
+        done++;
+      } catch {
+        /* tried again on the next change, reconnect or start */
+      }
+    }
+    if (done > 0) deps.onRestored?.();
+    return done;
   }
 
   function openNotifyChannel(userId: string) {
@@ -206,6 +261,7 @@ export function createServices(deps: ServicesDeps): Services {
   return {
     catchUpNotifications,
     sweepIncomingFiles,
+    answerRestoreRequests,
 
     async start(userId) {
       if (running) return;
@@ -222,14 +278,17 @@ export function createServices(deps: ServicesDeps): Services {
       offHub = sdk.realtime.addListener({
         onDbChange: (c) => {
           if (c.table === 'file_transfers') sweepSoon();
+          if (c.table === 'storage_files') void answerRestoreRequests();
         },
         onSubscribed: () => {
           void catchUpNotifications();
           sweepSoon();
+          void answerRestoreRequests();
         },
       });
       void catchUpNotifications();
       void sweepIncomingFiles();
+      void answerRestoreRequests();
     },
 
     async stop() {

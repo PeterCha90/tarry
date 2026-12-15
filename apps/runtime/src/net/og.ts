@@ -115,10 +115,26 @@ export function extractUrls(text: string): string[] {
   return out;
 }
 
-/** True when the message is essentially "just links" (BM-1): little text besides the URLs. */
+/** Words that ask to keep a link: save it, bookmark it, remember it, "I'll read it later". */
+const SAVE_RE =
+  /(저장|북마크|즐겨찾기|스크랩|기억|담아\s*(둬|놔|줘|두)|킵해|(나중에|이따가?)\s*(볼|봐|읽|확인|다시)|읽을\s*(거|것|글)|\b(bookmark|save|keep|remember|stash)\b|\b(read|watch|check|for)\s+(it\s+|this\s+|that\s+)?later\b|\breading list\b)/i;
+/** A save word inside a question or a refusal ("did I save this?", "저장하지 마") is not a request to save. */
+const NOT_A_REQUEST_RE =
+  /[?？]|지\s*마|말고|말아|않|\bdon'?t\b|\bdo not\b|\bnever\b|\bnot\b|(나|니|까|냐|죠|지)$|^(did|is|was|were|are|have|has|had|can|could|should|would|will|do|does|what|why|how|who|when|where|which)\b/i;
+const TRAILING_PUNCT_RE = /[)\].,;:!?。、」』）]+$/u;
+const MAX_SAVE_REQUEST = 60;
+
+/**
+ * True when a message with links should be saved as bookmarks right away, without asking the assistant (BM-1):
+ * the links come alone, or with a short request to keep them ("저장해줘", "나중에 볼게", "read later").
+ * Anything else, a question about the link above all, goes to the assistant, which can still save the link
+ * with its save_bookmark tool when that is what the person asks for.
+ */
 export function isLinkDrop(text: string): boolean {
-  const urls = extractUrls(text);
-  if (urls.length === 0) return false;
-  const rest = text.replace(URL_RE, ' ').replace(/[\s\p{P}\p{S}]+/gu, ' ').trim();
-  return rest.length <= 20 || /(저장|북마크|나중에|읽을|bookmark|save)/i.test(rest) && rest.length <= 60;
+  if (extractUrls(text).length === 0) return false;
+  // what the person wrote around the links (a "?" stuck to the end of a link belongs to the sentence)
+  const around = text.replace(URL_RE, (m) => ` ${TRAILING_PUNCT_RE.exec(m)?.[0] ?? ''} `);
+  const words = around.replace(/[\s\p{P}\p{S}]+/gu, ' ').trim();
+  if (words === '') return true;
+  return words.length <= MAX_SAVE_REQUEST && SAVE_RE.test(words) && !NOT_A_REQUEST_RE.test(around.trim()) && !NOT_A_REQUEST_RE.test(words);
 }

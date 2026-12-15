@@ -1,4 +1,4 @@
-import type { Engine } from '@tarry/shared';
+import { OFFERED_ENGINES, type Engine } from '@tarry/shared';
 import { t } from '@/i18n';
 
 export const ENGINE_LABELS: Record<Engine, string> = {
@@ -12,7 +12,8 @@ export function engineDescription(engine: Engine): string {
   return t(key[engine]);
 }
 
-export const ALL_ENGINES: Engine[] = ['claude-code', 'codex', 'ollama'];
+/** Engines shown in the picker: only the offered ones (Ollama is hidden). */
+export const ALL_ENGINES: readonly Engine[] = OFFERED_ENGINES;
 
 export function engineLabel(engine: string | null | undefined): string {
   if (!engine) return t('engines.none');

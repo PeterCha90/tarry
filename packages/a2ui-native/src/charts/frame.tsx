@@ -3,7 +3,7 @@ import { Pressable, Text, View, type GestureResponderEvent, type LayoutChangeEve
 import { MAX_CHART_ROWS } from '@tarry/a2ui';
 import { chartHeight, radius, spacing } from '@tarry/shared/tokens';
 import { useDyn } from '../context.js';
-import { textStyle, themedStyles } from '../theme.js';
+import { textStyle, themedStyles, sans } from '../theme.js';
 
 export type Row = Record<string, unknown>;
 
@@ -16,8 +16,8 @@ const useStyles = themedStyles((t) => ({
     borderColor: t.colors.border,
     backgroundColor: t.colors.surface,
   },
-  title: textStyle(t, 'label', { fontWeight: '600' }),
-  readout: textStyle(t, 'caption', { color: t.colors.primary, fontWeight: '600', minHeight: 16 }),
+  title: textStyle(t, 'label', { fontFamily: sans.semibold }),
+  readout: textStyle(t, 'caption', { color: t.colors.primary, fontFamily: sans.semibold, minHeight: 16 }),
   summary: textStyle(t, 'caption', { color: t.colors.textMuted }),
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, paddingTop: spacing.xs },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

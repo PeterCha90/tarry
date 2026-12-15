@@ -13,6 +13,12 @@ const waitFor = async (cond: () => boolean, ms = 500) => {
 };
 
 describe('mock auth', () => {
+  it('signs in through a provider after a short delay', async () => {
+    const c = createMockClient({ signedIn: false });
+    await expect(c.auth.signInWithProvider('google')).resolves.toEqual({ cancelled: false });
+    expect(c.auth.getSnapshot().status).toBe('signedIn');
+  });
+
   it('rejects bad credentials and accepts valid ones', async () => {
     const c = mk({ signedIn: false });
     await expect(c.auth.signInWithPassword('nope', 'password1')).rejects.toThrow('이메일 형식');
@@ -27,6 +33,29 @@ describe('mock auth', () => {
     await expect(c.auth.verifyOtp('a@b.co', '000000')).rejects.toThrow('인증 코드');
     await c.auth.verifyOtp('a@b.co', '123456');
     expect(c.auth.getSnapshot().status).toBe('signedIn');
+  });
+});
+
+describe('todo reorder', () => {
+  it('gives the named tasks the places they held, in the new order, and leaves the rest', async () => {
+    const c = mk();
+    const before = c.todos.getSnapshot().todos;
+    const place = (id: string) => c.todos.getSnapshot().todos.find((t) => t.id === id)!.sort_order!;
+    const [a, b, e] = ['d1000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000002', 'd1000000-0000-4000-8000-000000000005'];
+    const slots = [a!, b!, e!].map(place);
+    const other = before.find((t) => ![a, b, e].includes(t.id))!;
+    await c.todos.reorder([e!, a!, b!]);
+    expect([e!, a!, b!].map(place)).toEqual(slots);
+    expect(place(e!)).toBeLessThan(place(a!));
+    expect(place(a!)).toBeLessThan(place(b!));
+    expect(place(other.id)).toBe(other.sort_order);
+  });
+
+  it('puts a new task on top', async () => {
+    const c = mk();
+    const { todo } = await c.todos.create({ title: 'fresh', categoryId: null, dueAt: null });
+    const min = Math.min(...c.todos.getSnapshot().todos.filter((t) => t.id !== todo.id).map((t) => t.sort_order!));
+    expect(todo.sort_order!).toBeLessThan(min);
   });
 });
 
@@ -47,6 +76,20 @@ describe('todos + reminders (NOTI-9)', () => {
     const r = await c.todos.create({ title: '여유', categoryId: null, dueAt: due });
     expect(r.skippedReminders).toBe(0);
     expect(c.reminders.getSnapshot().reminders.some((x) => x.target_id === r.todo.id && x.offset_min === 120)).toBe(true);
+  });
+
+  it('stores a trimmed memo, and blank memo becomes null', async () => {
+    const c = mk();
+    const r = await c.todos.create({ title: '메모 있음', categoryId: null, dueAt: null, memo: '  내용  ' });
+    expect(r.todo.memo).toBe('내용');
+    const r2 = await c.todos.create({ title: '메모 없음', categoryId: null, dueAt: null, memo: '   ' });
+    expect(r2.todo.memo).toBeNull();
+    await c.todos.update(r2.todo.id, { memo: ' 새 메모 ' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBe('새 메모');
+    await c.todos.update(r2.todo.id, { memo: '' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBeNull();
+    await c.todos.update(r2.todo.id, { title: '제목만' });
+    expect(c.todos.getSnapshot().todos.find((t) => t.id === r2.todo.id)?.memo).toBeNull();
   });
 
   it('caps reminders at 5', async () => {
@@ -100,21 +143,31 @@ describe('chat', () => {
   });
 });
 
-describe('메모장 (notes conversation)', () => {
+describe('보관소 (notes conversation)', () => {
   it('exists first in the list, is never opened by ensureConversation and cannot be deleted', async () => {
     const c = mk();
     const list = c.chat.conversations.getSnapshot();
-    expect(list[0]).toMatchObject({ kind: 'notes', title: '메모장' });
+    expect(list[0]).toMatchObject({ kind: 'notes', title: '보관소' });
     const opened = await c.chat.ensureConversation();
     expect(opened.kind).toBe('chat');
     const created = await c.chat.createConversation();
     expect(c.chat.conversations.getSnapshot()[0]!.kind).toBe('notes');
     expect(c.chat.conversations.getSnapshot()[1]!.id).toBe(created.id);
-    await expect(c.chat.deleteConversation(list[0]!.id)).rejects.toThrow('메모장');
+    await expect(c.chat.deleteConversation(list[0]!.id)).rejects.toThrow('보관소');
     expect(c.chat.conversations.getSnapshot().some((x) => x.kind === 'notes')).toBe(true);
   });
 
-  it('ensureConversation creates a chat (not a second notes) when only 메모장 exists', async () => {
+  it('deleteMessage removes one user message and leaves the others', async () => {
+    const c = mk({ demo: false });
+    const notes = c.chat.conversations.getSnapshot()[0]!;
+    await c.chat.send(notes.id, { text: '하나', engine: null });
+    await c.chat.send(notes.id, { text: '둘', engine: null });
+    const [first, second] = c.chat.messages(notes.id).getSnapshot().messages;
+    await c.chat.deleteMessage(first!.id);
+    expect(c.chat.messages(notes.id).getSnapshot().messages.map((m) => m.id)).toEqual([second!.id]);
+  });
+
+  it('ensureConversation creates a chat (not a second notes) when only 보관소 exists', async () => {
     const c = mk({ demo: false });
     expect(c.chat.conversations.getSnapshot().map((x) => x.kind)).toEqual(['notes']);
     const a = await c.chat.ensureConversation();
@@ -132,7 +185,7 @@ describe('메모장 (notes conversation)', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(store.getSnapshot().messages.map((m) => m.role)).toEqual(['user']);
     expect(store.getSnapshot().streaming).toBe(false);
-    expect(c.chat.conversations.getSnapshot()[0]!.title).toBe('메모장');
+    expect(c.chat.conversations.getSnapshot()[0]!.title).toBe('보관소');
   });
 });
 
@@ -154,19 +207,32 @@ describe('devices', () => {
   });
 });
 
-describe('memory', () => {
+describe('wiki', () => {
   it('is unreadable while the Core is offline', async () => {
     const c = mk({ core: 'offline' });
-    await expect(c.memory.list()).rejects.toThrow('오프라인');
+    await expect(c.wiki.graph()).rejects.toThrow('오프라인');
   });
 
-  it('lists, searches and deletes when online', async () => {
+  it('serves a linked graph, pages with backlinks, search and forget', async () => {
     const c = mk();
-    const all = await c.memory.list();
-    expect(all.length).toBeGreaterThan(2);
-    expect((await c.memory.search('아침')).map((m) => m.title)).toEqual(['아침 회의는 싫어해요']);
-    await c.memory.remove(all[0]!.id);
-    expect((await c.memory.list()).length).toBe(all.length - 1);
+    const g = await c.wiki.graph();
+    expect(g.nodes.length).toBeGreaterThanOrEqual(24);
+    expect(new Set(g.nodes.map((n) => n.kind))).toEqual(new Set(['topic', 'memo', 'journal', 'file', 'chat']));
+    const ids = new Set(g.nodes.map((n) => n.id));
+    expect(g.edges.every((e) => ids.has(e.from) && ids.has(e.to))).toBe(true);
+    const page = await c.wiki.page('topics/tokyo-trip');
+    expect(page.backlinks.length).toBeGreaterThan(3);
+    expect((await c.wiki.search('도쿄')).length).toBeGreaterThan(1);
+    await c.wiki.forget('topics/tokyo-trip');
+    const after = await c.wiki.graph();
+    expect(after.nodes.some((n) => n.id === 'topics/tokyo-trip')).toBe(false);
+    expect(after.edges.some((e) => e.to === 'topics/tokyo-trip')).toBe(false);
+  });
+
+  it('starts empty without demo data', async () => {
+    const g = await mk({ demo: false }).wiki.graph();
+    expect(g.nodes).toEqual([]);
+    expect(g.stats.lastSyncAt).toBeNull();
   });
 });
 
@@ -180,5 +246,53 @@ describe('bookmarks', () => {
     const s = c.bookmarks.getSnapshot();
     expect(s.categories.find((x) => x.id === a!.id)).toBeUndefined();
     expect(s.bookmarks.some((x) => x.category_id === a!.id)).toBe(false);
+  });
+});
+
+describe('mock settings and catalog', () => {
+  it('setAllowWrites updates the settings snapshot', async () => {
+    const c = mk();
+    expect(c.settings.getSnapshot().allowWrites).toBe(true);
+    await c.settings.setAllowWrites(false);
+    expect(c.settings.getSnapshot().allowWrites).toBe(false);
+  });
+
+  it('keeps a catalog with items in every group and applies changes', async () => {
+    const c = mk();
+    const v = await c.catalog.get();
+    expect(v.builtin.length).toBeGreaterThan(0);
+    expect(v.skills.length).toBeGreaterThan(0);
+    expect(v.mcp.length).toBeGreaterThan(0);
+    expect(v.found.skills.length + v.found.mcp.length).toBeGreaterThan(0);
+    await c.catalog.setEnabled('mcp', 'ha', false);
+    expect((await c.catalog.get()).mcp.find((m) => m.name === 'ha')?.enabled).toBe(false);
+    await c.catalog.addMcp('docs', { type: 'http', url: 'https://x.test/mcp', headers: { A: 'b' } });
+    const added = (await c.catalog.get()).mcp.find((m) => m.name === 'docs');
+    expect(added).toMatchObject({ type: 'http', target: 'https://x.test/mcp' });
+    expect(JSON.stringify(await c.catalog.get())).not.toContain('"b"');
+    await expect(c.catalog.addMcp('docs', { type: 'http', url: 'https://y.test' })).rejects.toThrow();
+    await c.catalog.importFound('mcp', 'github');
+    expect((await c.catalog.get()).found.mcp.some((m) => m.name === 'github')).toBe(false);
+  });
+});
+
+describe('message search', () => {
+  it('finds messages in every conversation and the notes, newest first, case-insensitively', async () => {
+    const c = mk();
+    const notes = c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!;
+    await c.chat.send(notes.id, { text: 'Remember the PASSPORT', engine: null });
+    const hits = await c.chat.search('passport');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ conversationId: notes.id, role: 'user', text: 'Remember the PASSPORT' });
+    const wide = await c.chat.search('정리');
+    expect(wide.length).toBeGreaterThanOrEqual(2);
+    expect(wide.map((h) => h.createdAt)).toEqual([...wide.map((h) => h.createdAt)].sort().reverse());
+    expect(wide.some((h) => h.role === 'agent')).toBe(true);
+  });
+
+  it('returns nothing for a blank keyword and resolves revealMessage at once', async () => {
+    const c = mk();
+    await expect(c.chat.search('   ')).resolves.toEqual([]);
+    await expect(c.chat.revealMessage('any', new Date().toISOString())).resolves.toBeUndefined();
   });
 });

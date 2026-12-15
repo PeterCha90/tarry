@@ -1,21 +1,25 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { isWritableCalendar, type Engine } from '@tarry/shared';
 import { EngineKeyField } from '../../components/EngineKeyField';
 import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
-import { useAuth, useCalendar, useCoreStatus, useMockControls, useProfile, useReminders, useSettings, useSubscription } from '../../data/hooks';
+import { useAuth, useCalendar, useCoreStatus, useGmail, useMockControls, useProfile, useReminders, useSettings } from '../../data/hooks';
+import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { useAppLanguage } from '../../i18n/LanguageProvider';
 import { defaultAgentName, type Lang } from '../../i18n';
-import { formatDate } from '../../lib/format';
 import { useTheme, type ThemePref } from '../../theme/ThemeProvider';
 import { ReconnectBanner } from '../calendar/CalendarScreen';
 import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
+import { useAppUpdate } from '../../lib/appUpdate';
+import { SUPPORT_URL } from '../../lib/support';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
+import { SkillsSection } from './SkillsSection';
 
 function Section({ icon, title, desc, children, id }: { icon: IconName; title: string; desc?: string; children: ReactNode; id: string }) {
   return (
@@ -37,15 +41,18 @@ const NAV = [
   { id: 's-devices', label: 'settings.nav.devices' },
   { id: 's-engine', label: 'settings.nav.engine' },
   { id: 's-core', label: 'settings.nav.core' },
+  { id: 's-skills', label: 'settings.nav.skills' },
   { id: 's-gcal', label: 'settings.nav.gcal' },
+  { id: 's-gmail', label: 'settings.nav.gmail' },
   { id: 's-notify', label: 'settings.nav.notify' },
   { id: 's-keys', label: 'settings.nav.keys' },
   { id: 's-folders', label: 'settings.nav.folders' },
   { id: 's-history', label: 'settings.nav.history' },
-  { id: 's-plan', label: 'settings.nav.plan' },
   { id: 's-language', label: 'settings.nav.language' },
   { id: 's-account', label: 'settings.nav.account' },
 ] as const;
+
+const CORE_ONLY_NAV = new Set<string>(['s-skills']);
 
 export function SettingsScreen() {
   const { t } = useTranslation();
@@ -53,26 +60,33 @@ export function SettingsScreen() {
   const mock = useMockControls();
   const cal = useCalendar();
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // coming back from a page one level down (e.g. "found on this computer"): land on the section it belongs to
+  const returnTo = (useLocation().state as { section?: string } | null)?.section;
+  useEffect(() => {
+    if (returnTo) document.getElementById(returnTo)?.scrollIntoView?.({ block: 'start' });
+  }, [returnTo, core.isThisDeviceCore]);
   return (
     <div className="page">
       <PageHeader title={t('nav.settings')} />
       <div className="settings">
         <nav className="settings-nav" aria-label={t('settings.shortcuts')}>
-          {NAV.map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{t(n.label)}</button>)}
+          {NAV.filter((n) => !CORE_ONLY_NAV.has(n.id) || core.isThisDeviceCore).map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{t(n.label)}</button>)}
         </nav>
         <div className="settings-main">
           <Section id="s-profile" icon="user" title={t('settings.profile.title')} desc={t('settings.profile.desc')}><ProfileSection /></Section>
           <Section id="s-devices" icon="device" title={t('settings.devices.title')} desc={t('settings.devices.desc')}><DevicesSection /></Section>
           <Section id="s-engine" icon="sparkle" title={t('settings.engine.title')} desc={t('settings.engine.desc')}><EngineSection /></Section>
           {core.isThisDeviceCore && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}
+          {core.isThisDeviceCore && <Section id="s-skills" icon="sparkle" title={t('settings.skills.title')} desc={t('settings.skills.desc')}><SkillsSection /></Section>}
           <Section id="s-gcal" icon="calendar" title={t('settings.gcal.title')} desc={t('settings.gcal.desc')}><GoogleCalendars /></Section>
+          <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection /></Section>
           <Section id="s-notify" icon="bell" title={t('settings.notify.title')} desc={t('settings.notify.desc')}><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>
           <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>
           <Section id="s-history" icon="clock" title={t('settings.history.title')} desc={t('settings.history.desc')}><HistorySection /></Section>
-          <Section id="s-plan" icon="card" title={t('settings.plan.title')}><PlanSection /></Section>
           <Section id="s-appearance" icon="sun" title={t('settings.appearance.title')}><Appearance /></Section>
           <Section id="s-language" icon="globe" title="언어 / Language"><LanguageSection /></Section>
+          <Section id="s-version" icon="download" title={t('settings.version.title')}><VersionSection /></Section>
           {mock && (
             <Section id="s-dev" icon="wrench" title={t('settings.dev.title')} desc={t('settings.dev.desc')}>
               <label className="setting-row">
@@ -85,6 +99,7 @@ export function SettingsScreen() {
               </label>
             </Section>
           )}
+          <Section id="s-support" icon="heart" title={t('settings.support.title')} desc={t('settings.support.desc')}><SupportSection /></Section>
           <Section id="s-account" icon="shield" title={t('settings.account.title')}><AccountSection /></Section>
         </div>
       </div>
@@ -117,10 +132,11 @@ function GoogleCalendars() {
             <span className="cal-dot" style={c.color ? ({ '--cal-color': c.color } as CSSProperties) : undefined} aria-hidden="true" />
             <span className="cal-name grow truncate" title={c.summary}>{c.is_primary ? t('calendar.myCalendar') : c.summary}</span>
             {!isWritableCalendar(c) && <span className="cal-tag">{t('settings.gcal.readOnly')}</span>}
-            <Switch label={c.summary} checked={c.selected} disabled={c.is_primary || busyId === c.calendar_id} onChange={(v) => void toggle(c.calendar_id, v)} />
+            <Switch label={c.summary} checked={c.selected} disabled={busyId === c.calendar_id} onChange={(v) => void toggle(c.calendar_id, v)} />
           </li>
         ))}
       </ul>
+      {cal.calendars.some((c) => c.is_primary && !c.selected) && <p className="muted small">{t('settings.gcal.primaryOffHint')}</p>}
       <div className="row">
         <Button
           icon="refresh"
@@ -139,20 +155,90 @@ function GoogleCalendars() {
   );
 }
 
+function GmailSection() {
+  const { t } = useTranslation();
+  const gmail = useGmail();
+  const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const { status, waiting, timedOut } = gmail;
+  if (status === undefined || status === null) {
+    return <p className="muted small">{status === null ? t('settings.gmail.unavailable') : t('common.loading')}</p>;
+  }
+  if (!status.configured) {
+    return <p className="muted small">{t('settings.gmail.notReady')}</p>;
+  }
+  const start = async () => {
+    try { await gmail.connect(); }
+    catch (e) { toast.show(errMessage(e), 'danger'); }
+  };
+  const waitingRow = (
+    <div className="stack">
+      <p className="muted small" role="status">{t('settings.gmail.waiting')}</p>
+      <div className="row"><Button variant="ghost" onClick={gmail.cancel}>{t('settings.gmail.cancel')}</Button></div>
+    </div>
+  );
+  const privacy = <p className="muted small">{t('settings.gmail.privacy')}</p>;
+  if (status.connected && status.needsReconnect) {
+    return (
+      <div className="stack">
+        <p className="small" role="alert">{t('settings.gmail.reconnectBody', { email: status.email ?? '' })}</p>
+        {waiting ? waitingRow : <div className="row"><Button variant="primary" icon="refresh" onClick={() => void start()}>{t('settings.gmail.reconnect')}</Button></div>}
+        {timedOut && <p className="muted small">{t('settings.gmail.timedOut')}</p>}
+      </div>
+    );
+  }
+  if (status.connected) {
+    return (
+      <div className="stack">
+        <p className="muted small">{t('settings.gmail.connectedAs', { email: status.email ?? '' })}</p>
+        {privacy}
+        <div className="row"><Button variant="danger" onClick={() => setConfirm(true)}>{t('settings.gmail.disconnect')}</Button></div>
+        <ConfirmDialog
+          open={confirm}
+          title={t('settings.gmail.confirmTitle')}
+          message={t('settings.gmail.confirmBody')}
+          confirmLabel={t('settings.gmail.disconnect')}
+          onConfirm={() => gmail.disconnect()}
+          onClose={() => setConfirm(false)}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="stack">
+      <p className="muted small">{t('settings.gmail.explain')}</p>
+      {privacy}
+      {waiting ? waitingRow : <div className="row"><Button variant="primary" icon="send" onClick={() => void start()}>{t('settings.gmail.connect')}</Button></div>}
+      {timedOut && <p className="muted small">{t('settings.gmail.timedOut')}</p>}
+    </div>
+  );
+}
+
 function EngineSection() {
   const { t } = useTranslation();
   const core = useCoreStatus();
+  const s = useSettings();
+  const toast = useToast();
   return (
-    <div className="setting-row">
-      <div className="grow">
-        <strong>{t('settings.engine.use')}</strong>
-        <p className="muted small">{t('settings.engine.installedOnly')}</p>
+    <>
+      <div className="setting-row">
+        <div className="grow">
+          <strong>{t('settings.engine.use')}</strong>
+          <p className="muted small">{t('settings.engine.installedOnly')}</p>
+        </div>
+        <Select aria-label={t('settings.engine.title')} className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
+          {core.availableEngines.length === 0 && <option value="">{t('settings.engine.none')}</option>}
+          {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
+        </Select>
       </div>
-      <Select aria-label={t('settings.engine.title')} className="select-w" value={core.engine ?? ''} disabled={core.availableEngines.length === 0} onChange={(e) => void core.selectEngine(e.target.value as Engine)}>
-        {core.availableEngines.length === 0 && <option value="">{t('settings.engine.none')}</option>}
-        {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
-      </Select>
-    </div>
+      <div className="setting-row">
+        <div className="grow">
+          <strong>{t('settings.engine.allowWrites')}</strong>
+          <p className="muted small">{t('settings.engine.allowWritesHint')}</p>
+        </div>
+        <Switch label={t('settings.engine.allowWrites')} checked={s.allowWrites} onChange={(v) => void s.setAllowWrites(v).catch((e) => toast.show(errMessage(e), 'danger'))} />
+      </div>
+    </>
   );
 }
 
@@ -165,7 +251,7 @@ function ProfileSection() {
   return (
     <div className="stack-lg">
       <div className="profile-preview">
-        <Avatar presetId={profile?.agent.preset_id} imageUrl={profile?.agent.image_url} size={72} alt="" />
+        <Avatar presetId={profile?.agent.preset_id} size={72} alt="" />
         <div className="grow stack">
           <Field label={t('onboarding.profile.nameLabel')} htmlFor="set-agent-name" hint={t('settings.profile.nameHint', { name: defaultAgentName() })}>
             <div className="row">
@@ -187,8 +273,21 @@ function ProfileSection() {
 }
 
 function ReminderDefaults() {
+  const { t } = useTranslation();
   const rem = useReminders();
-  return <RemindersEditor offsets={rem.defaults.offsets_min} onChange={(o) => void rem.setDefaults(o)} />;
+  const native = useNative();
+  return (
+    <div className="stack">
+      <RemindersEditor offsets={rem.defaults.offsets_min} onChange={(o) => void rem.setDefaults(o)} />
+      {/* the one way to see that this computer is allowed to show Tarry's notifications at all */}
+      <div className="row">
+        <Button variant="secondary" icon="bell" onClick={() => void native.notify(t('settings.notify.testTitle'), t('settings.notify.testBody')).catch(() => undefined)}>
+          {t('settings.notify.test')}
+        </Button>
+        <span className="muted small">{t('settings.notify.testHint')}</span>
+      </div>
+    </div>
+  );
 }
 
 function ApiKeys() {
@@ -202,7 +301,6 @@ function ApiKeys() {
           <EngineKeyField engine={e} />
         </div>
       ))}
-      <p className="muted small">{t('settings.keys.ollama')}</p>
     </div>
   );
 }
@@ -234,28 +332,6 @@ function Workspace() {
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-const PLAN_STATUS = {
-  active: { tone: 'success', text: 'settings.plan.active' },
-  trial: { tone: 'info', text: 'settings.plan.trial' },
-  expired: { tone: 'danger', text: 'settings.plan.expired' },
-} as const;
-
-function PlanSection() {
-  const { t } = useTranslation();
-  const sub = useSubscription();
-  if (!sub) return <p className="muted">{t('settings.plan.loading')}</p>;
-  const st = PLAN_STATUS[sub.status];
-  return (
-    <div className="setting-row">
-      <div className="grow">
-        <div className="row"><strong>{t('settings.plan.name')}</strong><Badge tone={st.tone}>{t(st.text)}</Badge></div>
-        <p className="muted small">{sub.expires_at ? t(sub.status === 'trial' ? 'settings.plan.untilTrial' : 'settings.plan.until', { date: formatDate(new Date(sub.expires_at), false) }) : t('settings.plan.noExpiry')}</p>
-      </div>
-      <Button disabled title={t('settings.plan.soon')}>{t('settings.plan.manage')}</Button>
     </div>
   );
 }
@@ -312,6 +388,67 @@ function HistorySection() {
       </div>
       <Button variant="ghost" onClick={() => setOpen(true)}>{t('settings.history.choose')}</Button>
       <PeriodDeleteDialog open={open} onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
+/** A tip for the developer: opens the Buy Me a Coffee page in the browser. Nothing in the app depends on it. */
+function SupportSection() {
+  const { t } = useTranslation();
+  const native = useNative();
+  const toast = useToast();
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>{t('settings.support.hintFree')}</strong>
+      </div>
+      <Button variant="primary" icon="coffee" onClick={() => void native.openExternal(SUPPORT_URL).catch((e) => toast.show(errMessage(e), 'danger'))}>
+        {t('settings.support.button')}
+      </Button>
+    </div>
+  );
+}
+
+/** The app's version, whether a newer one is out, and the button that installs it. */
+function VersionSection() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const { state, updater } = useAppUpdate();
+  const [checking, setChecking] = useState(false);
+  const update = state.available;
+  const working = state.phase === 'downloading' || state.phase === 'installing';
+  const percent = state.progress === null ? null : Math.round(state.progress * 100);
+  // the version is asked for with the first check: opening Settings should not wait for the timer
+  useEffect(() => {
+    if (updater.getSnapshot().status === 'idle') void updater.check();
+  }, [updater]);
+  const checkNow = async () => {
+    setChecking(true);
+    const next = await updater.check();
+    setChecking(false);
+    if (next.status === 'failed') toast.show(t('update.checkFailed'), 'danger');
+    else if (!next.available) toast.show(t('update.latest'));
+  };
+  const hint =
+    state.phase === 'installing' ? t('update.installing')
+    : state.phase === 'downloading' ? (percent === null ? t('update.downloading') : t('update.downloadingPercent', { percent }))
+    : state.phase === 'failed' ? t('update.failed')
+    : update ? t('update.available', { version: update.version })
+    : state.status === 'ok' ? t('update.latest')
+    : t('settings.version.hint');
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>{t('settings.version.current', { version: state.current ?? '…' })}</strong>
+        <p className="muted small" role="status">{hint}</p>
+        {update?.notes && !working ? <p className="small update-notes">{update.notes}</p> : null}
+        {update && !working ? <p className="muted small">{t('update.restartHint')}</p> : null}
+      </div>
+      {update ? (
+        <Button variant="primary" loading={working} onClick={() => void updater.install()}>{state.phase === 'failed' ? t('update.retry') : t('update.now')}</Button>
+      ) : (
+        <Button variant="ghost" loading={checking} onClick={() => void checkNow()}>{t('update.check')}</Button>
+      )}
     </div>
   );
 }

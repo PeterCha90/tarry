@@ -6,6 +6,12 @@ import { normalizeDateTime, ymdInTz } from '../time.js';
 import { normalizeCategory, saveBookmark } from './bookmarks.js';
 import { defineTool, fail, ok, type ToolContext, type ToolDef } from './types.js';
 import { rt } from '../i18n.js';
+import { catalogTools } from './catalogTools.js';
+import { askApproval } from './approval.js';
+import { archiveTools } from './archive.js';
+import { storageTools } from './storage.js';
+import { gmailTools } from './gmail.js';
+import { govTools } from './gov.js';
 
 // ---- shared arg helpers ---------------------------------------------------
 
@@ -107,6 +113,7 @@ const createTodo = defineTool({
     title: z.string().trim().min(1).max(200),
     due_at: dateTimeArg.optional(),
     category: z.string().trim().min(1).max(40).optional().describe('카테고리 이름 (없으면 새로 만든다)'),
+    memo: z.string().trim().max(4000).optional().describe('할 일에 붙이는 메모 (세부 내용, 준비물 등)'),
   }),
   async handler(ctx, a) {
     let dueIso: string | null = null;
@@ -118,12 +125,13 @@ const createTodo = defineTool({
     const categoryId = a.category ? await ensureTodoCategory(ctx, a.category) : null;
     const { data, error } = await ctx.sb
       .from('todos')
-      .insert({ user_id: ctx.userId, title: a.title, due_at: dueIso, category_id: categoryId })
+      // the memo is only sent when there is one, so a to-do without it never names the column
+      .insert({ user_id: ctx.userId, title: a.title, due_at: dueIso, category_id: categoryId, ...(a.memo ? { memo: a.memo } : {}) })
       .select('id,title,due_at')
       .single();
     if (error) return fail(rt(ctx.lang, 'todoSaveFailed', { error: error.message }));
     const reminders = dueIso ? await applyDefaultReminders(ctx, { type: 'todo', id: data.id, at: dueIso, kind: 'due' }) : 0;
-    return ok(json({ id: data.id, title: data.title, due_at: data.due_at, category: a.category ?? null, reminders }));
+    return ok(json({ id: data.id, title: data.title, due_at: data.due_at, category: a.category ?? null, ...(a.memo ? { memo: a.memo } : {}), reminders }));
   },
 });
 
@@ -137,7 +145,7 @@ const listTodos = defineTool({
     limit: limitArg(30),
   }),
   async handler(ctx, a) {
-    let q = ctx.sb.from('todos').select('id,title,due_at,done,category_id').eq('user_id', ctx.userId);
+    let q = ctx.sb.from('todos').select('id,title,due_at,done,category_id,memo').eq('user_id', ctx.userId);
     if (a.status !== 'all') q = q.eq('done', a.status === 'done');
     if (a.due_before) {
       const r = dt(ctx, a.due_before, 'due_before');
@@ -159,6 +167,7 @@ const listTodos = defineTool({
       due_at: t.due_at,
       done: t.done,
       category: t.category_id ? (names.get(t.category_id) ?? null) : null,
+      ...(t.memo ? { memo: t.memo } : {}),
     }));
     return ok(json({ count: todos.length, todos }));
   },
@@ -279,7 +288,7 @@ const listEvents = defineTool({
     if ('error' in toIso) return fail(toIso.error);
     const { data, error } = await ctx.sb
       .from('calendar_events')
-      .select('id,title,start_at,end_at,all_day,location')
+      .select('id,title,start_at,end_at,all_day,location,description')
       .eq('user_id', ctx.userId)
       .gte('end_at', fromIso.iso)
       .lte('start_at', toIso.iso)
@@ -295,7 +304,7 @@ const listEvents = defineTool({
 const saveBookmarkTool = defineTool({
   name: 'save_bookmark',
   description:
-    '링크를 북마크로 저장한다. 제목/설명/썸네일은 자동으로 가져온다. category는 "개발 > React"처럼 짧게(40자 이내); 없으면 "미분류".',
+    '링크를 북마크로 저장한다. 사용자가 저장/북마크/기억을 부탁했거나 나중에 보겠다고 했을 때만 쓴다(링크에 대한 질문에는 쓰지 않는다). 제목/설명/썸네일은 자동으로 가져온다. category는 "개발 > React"처럼 짧게(40자 이내); 없으면 "미분류".',
   schema: z.object({
     url: z.url({ protocol: /^https?$/ }),
     title: z.string().trim().min(1).max(300).optional(),
@@ -386,17 +395,19 @@ const confirmAction = defineTool({
     risk: z.enum(['low', 'medium', 'high']).default('medium'),
     confirm_label: z.string().trim().min(1).max(20).optional().describe('button label, default "승인" / "Approve" in the user\'s language'),
     cancel_label: z.string().trim().min(1).max(20).optional().describe('button label, default "취소" / "Cancel" in the user\'s language'),
+    timeout_sec: z.number().int().min(30).max(600).optional().describe('how long to wait for the user, in seconds (30..600); default is the usual wait'),
   }),
   async handler(ctx, a) {
-    const { surfaceId, result } = ctx.render.confirmSurface({
+    const asked = await askApproval(ctx, {
       title: a.title,
       description: a.description,
       risk: a.risk,
-      confirm: a.confirm_label ?? rt(ctx.lang, 'confirmApprove'),
-      cancel: a.cancel_label ?? rt(ctx.lang, 'confirmCancel'),
+      confirm: a.confirm_label,
+      cancel: a.cancel_label,
+      timeoutMs: a.timeout_sec === undefined ? undefined : a.timeout_sec * 1000,
     });
-    if (result.isError) return fail(rt(ctx.lang, 'confirmCardFailed', { error: result.text }));
-    const decision = await ctx.confirm.wait(surfaceId, ctx.confirmTimeoutMs, ctx.signal);
+    if ('error' in asked) return fail(rt(ctx.lang, 'confirmCardFailed', { error: asked.error }));
+    const { decision, surfaceId } = asked;
     return decision === 'approved'
       ? ok(json({ decision: 'approved', surfaceId }))
       : fail(json({ decision, surfaceId, instruction: rt(ctx.lang, 'doNotRun') }));
@@ -413,6 +424,11 @@ export const TOOL_DEFS: ReadonlyArray<ToolDef<z.ZodType>> = [
   saveBookmarkTool,
   listBookmarks,
   confirmAction,
+  ...catalogTools,
+  ...archiveTools,
+  ...storageTools,
+  ...gmailTools,
+  ...govTools,
 ] as unknown as ReadonlyArray<ToolDef<z.ZodType>>;
 
 export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);

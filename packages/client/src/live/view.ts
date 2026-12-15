@@ -29,7 +29,7 @@ export interface ChatItem {
   surfaceIds: string[];
   /** User messages: state of the job that answers it (offline queue notice). */
   delivery: DeliveryStatus | null;
-  /** Persisted `messages.attachment_transfer_ids` (메모장 notes carry their files here; chat uses the job payload). */
+  /** Persisted `messages.attachment_transfer_ids` (보관소 notes carry their files here; chat uses the job payload). */
   attachmentTransferIds?: string[];
   error: string | null;
   /** True while the text comes from the live stream rather than the DB row. */
@@ -80,6 +80,16 @@ function deliveryOf(job: AgentJob | undefined): DeliveryStatus | null {
  *  - tool-call summaries only exist live, so they are attached to the persisted message while the run is in memory;
  *  - live runs without a persisted message appear as a trailing streaming bubble.
  */
+/**
+ * A user message's files: the row's own ids, else the ones in its job payload (messages sent before the row kept them,
+ * or from an older phone build).
+ */
+function userAttachmentIds(m: Message, job: AgentJob | undefined): string[] {
+  if (m.attachment_transfer_ids?.length) return m.attachment_transfer_ids;
+  const raw = (job?.payload as { attachment_transfer_ids?: unknown } | null | undefined)?.attachment_transfer_ids;
+  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+}
+
 export function buildChatItems(input: BuildChatItemsInput): ChatItem[] {
   const surfacesByMessage = new Map<string, UiSurface[]>();
   for (const row of input.surfaceRows) {
@@ -95,6 +105,7 @@ export function buildChatItems(input: BuildChatItemsInput): ChatItem[] {
 
   for (const m of input.messages) {
     if (m.role === 'user') {
+      const files = userAttachmentIds(m, jobByMessage.get(m.id));
       items.push({
         key: m.id,
         role: 'user',
@@ -107,7 +118,7 @@ export function buildChatItems(input: BuildChatItemsInput): ChatItem[] {
         surfaces: null,
         surfaceIds: [],
         delivery: deliveryOf(jobByMessage.get(m.id)),
-        ...(m.attachment_transfer_ids?.length ? { attachmentTransferIds: m.attachment_transfer_ids } : {}),
+        ...(files.length ? { attachmentTransferIds: files } : {}),
         error: jobByMessage.get(m.id)?.status === 'failed' ? (jobByMessage.get(m.id)?.error ?? null) : null,
         live: false,
       });

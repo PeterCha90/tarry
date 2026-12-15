@@ -52,11 +52,30 @@ export function ReconnectBanner() {
   );
 }
 
+const VIEW_KEY = 'tarry.pc.calendarView';
+
+function loadView(): CalendarView {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === 'month' || v === 'week' || v === 'day' ? v : 'month';
+  } catch {
+    return 'month';
+  }
+}
+
+function saveView(v: CalendarView): void {
+  try {
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    // not persisted; still applied for this session
+  }
+}
+
 export function CalendarScreen() {
   const { t } = useTranslation();
   const cal = useCalendar();
   const toast = useToast();
-  const [view, setView] = useState<CalendarView>('month');
+  const [view, setView] = useState<CalendarView>(loadView);
   const [anchor, setAnchor] = useState(() => new Date());
   const [editing, setEditing] = useState<{ event: CalendarEvent | null; start: Date } | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -123,12 +142,12 @@ export function CalendarScreen() {
         <h2 className="cal-range" aria-live="polite">{rangeLabel(view, anchor)}</h2>
         <div className="grow" />
         {cal.calendars.length > 1 && <CalendarFilter calendars={cal.calendars} setHidden={cal.setCalendarHidden} setSelected={cal.setCalendarSelected} />}
-        <Segmented label={t('calendar.view')} value={view} onChange={setView} items={[{ id: 'month', label: t('calendar.month') }, { id: 'week', label: t('calendar.week') }, { id: 'day', label: t('calendar.day') }]} />
+        <Segmented label={t('calendar.view')} value={view} onChange={(v) => { setView(v); saveView(v); }} items={[{ id: 'month', label: t('calendar.month') }, { id: 'week', label: t('calendar.week') }, { id: 'day', label: t('calendar.day') }]} />
       </div>
 
       <div className="cal-body">
         {view === 'month' ? (
-          <MonthView anchor={anchor} events={events} calendars={cal.calendars} onDay={(d) => openNew(d)} onEvent={(e) => setEditing({ event: e, start: new Date(e.start_at) })} onMore={(d) => { setAnchor(d); setView('day'); }} />
+          <MonthView anchor={anchor} events={events} calendars={cal.calendars} onDay={(d) => openNew(d)} onEvent={(e) => setEditing({ event: e, start: new Date(e.start_at) })} onMore={(d) => { setAnchor(d); setView('day'); /* a jump, not a preference: not saved */ }} />
         ) : (
           <TimeGrid days={view === 'week' ? weekDays(anchor) : [startOfDay(anchor)]} events={events} calendars={cal.calendars} onSlot={(d, h) => openNew(d, h)} onEvent={(e) => setEditing({ event: e, start: new Date(e.start_at) })} />
         )}
@@ -344,7 +363,7 @@ function EventEditor({ event, start, onClose }: { event: CalendarEvent | null; s
         {!event && writableCals.length > 1 && (
           <Field label={t('calendar.calendar')} htmlFor="ev-cal">
             <Select id="ev-cal" value={calendarId} onChange={(ev) => setCalendarId(ev.target.value)}>
-              {writableCals.map((c) => <option key={c.calendar_id} value={c.calendar_id}>{c.is_primary ? t('calendar.myCalendar') : c.summary}</option>)}
+              {writableCals.map((c) => <option key={c.calendar_id} value={c.calendar_id}>{c.is_primary ? t(c.selected ? 'calendar.myCalendar' : 'calendar.tarryOnly') : c.summary}</option>)}
             </Select>
           </Field>
         )}

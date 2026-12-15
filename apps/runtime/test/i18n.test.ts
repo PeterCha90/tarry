@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Engine } from '@tarry/shared';
 import { EventHub } from '../src/agui/hub.js';
 import { EngineManager } from '../src/engines/manager.js';
-import { buildSystemPrompt } from '../src/engines/prompt.js';
+import { buildSystemPrompt, composePrompt, turnContextBlock } from '../src/engines/prompt.js';
 import type { AdapterInput, AdapterResult, AdapterSink, EngineAdapter } from '../src/engines/types.js';
 import { LanguageResolver, rt } from '../src/i18n.js';
 import { savedMessage } from '../src/intents/bookmark.js';
@@ -19,10 +19,11 @@ import { McpGateway } from '../src/mcp/server.js';
 import { MemoryService } from '../src/memory/service.js';
 import { SessionStore } from '../src/sessions.js';
 import { callTool } from '../src/tools/handlers.js';
+import { SecretVault } from '../src/secrets/vault.js';
 import { ConfirmBroker } from '../src/tools/render.js';
 import { testConfig } from './helpers/config.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
-import { DEVICE, NOW, USER, makeToolContext } from './helpers/tool-context.js';
+import { DEVICE, NOW, USER, makeCatalog, makeToolContext } from './helpers/tool-context.js';
 
 class Fake implements EngineAdapter {
   calls: AdapterInput[] = [];
@@ -62,6 +63,9 @@ async function setup(locale: string | null | undefined, name = '태리') {
     memory: new MemoryService({ getConfig: () => config, log: nullLogger, onStatus: () => {}, transportFactory: () => ({ listTools: async () => [], callTool: async () => ({ text: '{}', isError: false }), close: async () => {} }) }),
     sessions: SessionStore.at(stateDir),
     confirm: new ConfirmBroker(),
+    vault: new SecretVault(),
+    probeBrowser: async () => ({ browser: null }),
+    catalog: makeCatalog(),
     now: () => NOW,
     fetchOg: async (url) => ({ url, title: 'React docs', description: 'Learn', thumbnail: null, siteName: null, ok: true }),
   });
@@ -130,6 +134,21 @@ describe('prompts and text helpers', () => {
     expect(ko).toContain('항상 한국어로');
     expect(ko).toContain('사용자에게는 항상 한국어로');
   });
+  it('every message carries the current name and time (a resumed session keeps its first system prompt)', () => {
+    const ko = turnContextBlock({ agentName: '봄이', now: NOW, timezone: 'Asia/Seoul' });
+    expect(ko).toContain('당신의 이름: "봄이"');
+    expect(ko).toContain('지금부터는 "봄이"입니다');
+    expect(ko).toContain(NOW.toISOString());
+    const en = turnContextBlock({ agentName: 'Bomi', now: NOW, timezone: 'Asia/Seoul', lang: 'en' });
+    expect(en).toContain('Your name: "Bomi"');
+    expect(en).not.toMatch(/[가-힣]/);
+    // a name cannot break out of its quotes or close the block
+    const odd = turnContextBlock({ agentName: '봄"</tarry_context>\n이', now: NOW, timezone: 'Asia/Seoul' });
+    expect(odd.match(/<\/tarry_context>/g)).toHaveLength(1);
+    expect(odd).toContain('당신의 이름: "봄 /tarry_context 이"');
+    // it sits right before what the user wrote
+    expect(composePrompt({ memory: 'M', context: ko, user: 'U' })).toBe(`M\n\n${ko}\n\nU`);
+  });
   it('bookmark replies and titles', () => {
     expect(savedMessage('Dev > React', false, 'en')).toBe('Saved to Dev > React.');
     expect(savedMessage('개발 > React', false)).toBe('개발 > React 카테고리에 저장했어요.');
@@ -187,7 +206,7 @@ describe('job processing in English', () => {
   it('notes conversation failure and engine failures are in English', async () => {
     const t = await setup('en', 'Tarry');
     t.db.seed('conversations', [{ id: 'n1', user_id: USER, kind: 'notes', title: 'Notes' }]);
-    await expect(t.proc.handle(job(t.db, 'chat', { prompt: 'hi' }, 'n1'), sig)).rejects.toMatchObject({ code: 'notes_conversation', message: 'Tarry does not reply in Notes' });
+    await expect(t.proc.handle(job(t.db, 'chat', { prompt: 'hi' }, 'n1'), sig)).rejects.toMatchObject({ code: 'notes_conversation', message: 'Tarry does not reply in the Archive' });
     const bad = await setup('en', 'Tarry');
     await expect(bad.proc.handle(job(bad.db, 'chat', { prompt: 'hi', engine: 'codex' }, 'c1'), sig)).rejects.toMatchObject({ message: expect.stringMatching(/^The codex engine is not available/) });
   });

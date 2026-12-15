@@ -9,17 +9,19 @@ export interface SendFileInput {
   data: BinaryLike;
   fileName: string;
   mimeType?: string;
-  /** Keep the file downloadable until the relay's 72 h TTL (메모장), instead of deleting it once all devices got it. */
+  /** Keep the file downloadable until the relay's 48 h TTL (보관소), instead of deleting it once all devices got it. */
   retain?: boolean;
   /** Optional upload progress `(sentBytes, totalBytes)`. */
   onProgress?: UploadProgressCallback;
+  /** Aborting it cancels the upload; `send` then rejects. The caller knows it was a cancel from its own signal. */
+  signal?: AbortSignal;
 }
 
 export interface FileReceipt {
   transferId: string;
   /** Devices that have not acknowledged yet (empty once expired). */
   pendingDeviceIds: string[];
-  /** FILE-5: not received within 72 h. */
+  /** FILE-5: not received within 48 h. */
   expired: boolean;
   /** Milliseconds until the relay deletes the file (0 when expired). */
   expiresInMs: number;
@@ -69,6 +71,7 @@ export function createFilesApi(ctx: ClientContext): FilesApi {
         ...(input.retain ? { retain: true } : {}),
         ...(key?.deviceId ? { uploaderDeviceId: key.deviceId } : {}),
         ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
       };
       try {
         const { id } = await relay().upload(upload);

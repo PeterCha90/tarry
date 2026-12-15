@@ -9,6 +9,9 @@ afterEach(async () => {
   if (i18n.language !== 'ko') await act(() => i18n.changeLanguage('ko'));
 });
 
+// The keyboard library's own mock: its views are plain Views, its provider renders its children.
+jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
+
 // Reanimated is replaced by a light mock (layout animations are inert in tests).
 jest.mock('react-native-reanimated', () => {
   const React = require('react');
@@ -24,18 +27,28 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: Animated,
     ...Animated,
-    useSharedValue: (v: unknown) => ({ value: v }),
+    // one object for the life of the component, like the real hook: a value set in a handler survives the next render
+    useSharedValue: (v: unknown) => React.useState(() => ({ value: v }))[0],
+    // react-native-gesture-handler 3 hook gestures (usePanGesture) check config values with it
+    isSharedValue: (v: unknown) => typeof v === 'object' && v !== null && 'value' in v,
     useAnimatedStyle: () => ({}),
     useAnimatedScrollHandler: (h: unknown) => (typeof h === 'function' ? h : (h as { onScroll?: unknown }).onScroll),
     useReducedMotion: () => false,
+    // gesture-handler 3 composes hook gestures (useSimultaneousGestures) through it
+    useComposedEventHandler: () => undefined,
     withSpring: value,
     withTiming: value,
     withDelay: (_d: number, v: unknown) => v,
     withRepeat: value,
     withSequence: (...v: unknown[]) => v[0],
+    cancelAnimation: () => undefined,
+    interpolate: (_v: number, _input: number[], output: number[]) => output[0],
     Easing: builder,
-    FadeIn: builder, FadeInDown: builder, FadeInUp: builder, FadeOut: builder, FadeOutDown: builder,
+    FadeIn: builder, FadeInDown: builder, FadeInUp: builder, FadeOut: builder, FadeOutDown: builder, FadeOutUp: builder,
     SlideInDown: builder, SlideOutDown: builder, LinearTransition: builder,
+    Keyframe: function Keyframe() {
+      return builder;
+    },
   };
 });
 jest.mock('react-native-worklets', () => ({ __esModule: true, scheduleOnRN: (fn: (...a: unknown[]) => void, ...args: unknown[]) => fn(...args) }));
@@ -65,6 +78,7 @@ jest.mock('expo-router', () => {
     router: mockRouter,
     useRouter: () => mockRouter,
     useLocalSearchParams: () => mockParams,
+    useIsFocused: () => (globalThis as Record<string, unknown>).__mockFocused !== false,
     Stack,
     Tabs,
     Redirect: () => null,
@@ -101,7 +115,7 @@ jest.mock('expo-notifications', () => ({
   setNotificationChannelAsync: jest.fn(async () => null),
   getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
-  getExpoPushTokenAsync: jest.fn(async () => ({ type: 'expo', data: 'ExponentPushToken[test]' })),
+  getDevicePushTokenAsync: jest.fn(async () => ({ type: 'ios', data: 'abc123' })),
   getLastNotificationResponse: jest.fn(() => null),
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   AndroidImportance: { HIGH: 4 },
@@ -121,6 +135,16 @@ jest.mock('expo-image-picker', () => ({
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'dismiss' })) }));
 jest.mock('expo-image', () => ({ Image: 'Image' }));
+
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock('expo-blur', () => ({ BlurView: 'BlurView' }));
+jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
+jest.mock('@react-native-masked-view/masked-view', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  // the mask itself is visual only; render the masked content
+  return { __esModule: true, default: ({ children, maskElement: _m, ...rest }: Record<string, unknown>) => React.createElement(View, rest, children) };
+});
 jest.mock('expo-linking', () => ({ useLinkingURL: () => null, createURL: (p: string) => `tarry://${p}` }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(async () => undefined), hideAsync: jest.fn(async () => undefined) }));
 
@@ -148,3 +172,38 @@ jest.mock('react-native-safe-area-context', () => {
 
 jest.mock('expo-file-system', () => ({ File: class {}, Directory: class {}, Paths: { document: '' } }));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }));
+
+// react-native-purchases needs its native module at import time; the store is never reached in tests (ports replace it).
+jest.mock('react-native-purchases', () => ({
+  __esModule: true,
+  default: {
+    configure: jest.fn(),
+    getProducts: jest.fn(async () => []),
+    purchaseStoreProduct: jest.fn(async () => ({})),
+  },
+  PRODUCT_CATEGORY: { NON_SUBSCRIPTION: 'NON_SUBSCRIPTION' },
+}));
+
+// react-native-webview: a host view that keeps the latest props (so a test can call `onMessage`) and records what
+// the app injects. Read it through `webViewMock` in src/test/utils.tsx.
+const mockWebView = { injected: [] as string[], props: null as Record<string, unknown> | null };
+(globalThis as Record<string, unknown>).__webViewMock = mockWebView;
+jest.mock('react-native-webview', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const state = (globalThis as unknown as { __webViewMock: { injected: string[]; props: Record<string, unknown> | null } }).__webViewMock;
+  const WebView = React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+    state.props = props;
+    React.useImperativeHandle(ref, () => ({
+      injectJavaScript: (js: string) => void state.injected.push(js),
+      reload: () => undefined,
+      requestFocus: () => undefined,
+    }));
+    return React.createElement(View, { testID: (props.testID as string | undefined) ?? 'webview' });
+  });
+  return { __esModule: true, default: WebView, WebView };
+});
+afterEach(() => {
+  mockWebView.injected.length = 0;
+  mockWebView.props = null;
+});

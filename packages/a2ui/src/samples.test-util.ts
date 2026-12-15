@@ -99,6 +99,8 @@ export const samples: Record<ComponentName, Record<string, unknown>> = {
   ToolCallSummary: { calls: [{ name: 'ls', status: 'done', detail: 'd' }] },
   DiffView: { filename: 'a.ts', diff: '+a' },
   ConfirmAction: { title: 't', description: 'd', risk: 'high', confirm: 'ok', cancel: 'no' },
+  IdentityRequest: { title: 't', site: 'gov.kr', document: '주민등록등본', methods: [{ id: 'kakao', label: '카카오' }], fields: ['name', 'birthdate'] },
+  CaptchaRequest: { title: 't', image: 'data:image/png;base64,AAAA' },
   DailyBriefing: { date: '2026-12-05' },
 };
 

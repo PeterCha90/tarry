@@ -1,11 +1,18 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Bookmark } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton, Input, Modal, PageHeader, SearchInput, Segmented, Select, Tabs, errMessage, useToast } from '../../components/ui';
 import { useBookmarks } from '../../data/hooks';
+import { useNative } from '../../data/provider';
+import { usePersistentString } from '../../lib/usePersistentString';
 
 type ReadFilter = 'all' | 'unread' | 'read';
+
+// the list options the user last picked, remembered on this machine
+export const BOOKMARK_TAB_KEY = 'tarry.pc.bookmarkTab';
+export const BOOKMARK_READ_KEY = 'tarry.pc.bookmarkRead';
+const READ_FILTERS: readonly ReadFilter[] = ['all', 'unread', 'read'];
 
 export function hostOf(url: string): string {
   try {
@@ -30,17 +37,21 @@ export function BookmarkScreen() {
   const { t } = useTranslation();
   const bm = useBookmarks();
   const toast = useToast();
-  const [tab, setTab] = useState('all');
+  const native = useNative();
+  const [savedTab, setTab] = usePersistentString<string>(BOOKMARK_TAB_KEY, 'all');
   const [query, setQuery] = useState('');
-  const [read, setRead] = useState<ReadFilter>('all');
+  const [read, setRead] = usePersistentString<ReadFilter>(BOOKMARK_READ_KEY, 'all', READ_FILTERS);
   const [url, setUrl] = useState('');
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [catsOpen, setCatsOpen] = useState(false);
   const [toDelete, setToDelete] = useState<Bookmark | null>(null);
 
-  const visible = useMemo(() => filterBookmarks(bm.bookmarks, { tab, query, read }), [bm.bookmarks, tab, query, read]);
   const uncategorized = bm.bookmarks.filter((b) => b.category_id === null).length;
+  // a remembered category can be gone (deleted, or nothing is uncategorized any more): show All then
+  const tabExists = savedTab === 'none' ? uncategorized > 0 : bm.categories.some((c) => c.id === savedTab);
+  const tab = savedTab === 'all' || tabExists ? savedTab : 'all';
+  const visible = useMemo(() => filterBookmarks(bm.bookmarks, { tab, query, read }), [bm.bookmarks, tab, query, read]);
   const tabs = [
     { id: 'all', label: t('common.all'), count: bm.bookmarks.length },
     ...bm.categories.map((c) => ({ id: c.id, label: c.name, count: bm.bookmarks.filter((b) => b.category_id === c.id).length })),
@@ -70,6 +81,21 @@ export function BookmarkScreen() {
     }
   }
 
+  // A link with target="_blank" goes nowhere inside the app window: the page is handed to the system browser instead.
+  const open = (e: MouseEvent, link: string) => {
+    e.preventDefault();
+    native.openExternal(link).catch((err: unknown) => toast.show(errMessage(err), 'danger'));
+  };
+
+  const copyLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.show(t('bookmark.linkCopied'));
+    } catch {
+      toast.show(t('bookmark.copyFailed'), 'danger');
+    }
+  };
+
   return (
     <div className="page">
       <PageHeader title={t('nav.bookmark')} actions={<Button icon="folder" onClick={() => setCatsOpen(true)}>{t('common.categories')}</Button>} />
@@ -81,12 +107,14 @@ export function BookmarkScreen() {
       </div>
 
       <div className="page-scroll">
-        <form className="quick-add" onSubmit={(e) => void add(e)}>
-          <Icon name="link" size={18} />
+        <form className={`bm-add${addError ? ' bm-add-invalid' : ''}`} onSubmit={(e) => void add(e)}>
+          <span className="bm-add-icon"><Icon name="link" size={17} /></span>
           <input aria-label={t('bookmark.addLink')} placeholder={t('bookmark.addPlaceholder')} value={url} onChange={(e) => { setUrl(e.target.value); setAddError(null); }} disabled={adding} />
-          {adding && <span className="spinner" style={{ width: 16, height: 16 }} />}
+          <button type="submit" className="bm-add-btn" aria-label={t('bookmark.addSubmit')} title={t('bookmark.addSubmit')} disabled={adding || !url.trim()}>
+            {adding ? <span className="spinner" style={{ width: 14, height: 14 }} /> : <Icon name="plus" size={17} />}
+          </button>
         </form>
-        {addError && <p className="field-error" role="alert" style={{ marginBottom: 12 }}>{addError}</p>}
+        {addError && <p className="field-error bm-add-error" role="alert">{addError}</p>}
 
         {visible.length === 0 ? (
           <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? t('bookmark.emptyNone') : t('bookmark.emptyFiltered')} hint={t('bookmark.emptyHint')} />
@@ -96,7 +124,7 @@ export function BookmarkScreen() {
               const cat = bm.categories.find((c) => c.id === b.category_id);
               return (
                 <li key={b.id} className={`bm-card card${b.is_read ? ' bm-read' : ''}`}>
-                  <a className="bm-thumb" href={b.url} target="_blank" rel="noreferrer noopener" aria-label={t('bookmark.open', { title: b.title ?? b.url })}>
+                  <a className="bm-thumb" href={b.url} onClick={(e) => open(e, b.url)} aria-label={t('bookmark.open', { title: b.title ?? b.url })}>
                     {b.thumbnail ? <img src={b.thumbnail} alt="" loading="lazy" /> : <span className="bm-thumb-ph"><Icon name="link" size={28} /></span>}
                   </a>
                   <div className="bm-body">
@@ -104,7 +132,7 @@ export function BookmarkScreen() {
                       {cat ? <Badge>{cat.name}</Badge> : <Badge tone="warning">{t('bookmark.uncategorized')}</Badge>}
                       {!b.is_read && <Badge tone="info">{t('bookmark.unread')}</Badge>}
                     </div>
-                    <h3 className="bm-title">{b.title ?? hostOf(b.url)}</h3>
+                    <h3 className="bm-title"><a href={b.url} onClick={(e) => open(e, b.url)}>{b.title ?? hostOf(b.url)}</a></h3>
                     {b.description && <p className="muted small bm-desc">{b.description}</p>}
                     <p className="muted small truncate">{hostOf(b.url)}</p>
                   </div>
@@ -113,6 +141,7 @@ export function BookmarkScreen() {
                       <option value="">{t('bookmark.uncategorized')}</option>
                       {bm.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </Select>
+                    <IconButton icon="copy" label={t('bookmark.copyLink')} onClick={() => void copyLink(b.url)} />
                     <IconButton icon={b.is_read ? 'book-open' : 'eye'} label={b.is_read ? t('bookmark.markUnread') : t('bookmark.markRead')} onClick={() => void bm.setRead(b.id, !b.is_read)} />
                     <IconButton icon="trash" label={t('bookmark.deleteNamed', { title: b.title ?? b.url })} onClick={() => setToDelete(b)} />
                   </div>

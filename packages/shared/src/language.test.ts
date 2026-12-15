@@ -47,8 +47,8 @@ describe('localized helpers', () => {
     expect(intlLocale()).toBe('ko-KR');
     expect(defaultAgentName()).toBe('태리');
     expect(defaultAgentName('en')).toBe('Tarry');
-    expect(notesTitle('ko')).toBe('메모장');
-    expect(notesTitle('en')).toBe('Notes');
+    expect(notesTitle('ko')).toBe('보관소');
+    expect(notesTitle('en')).toBe('Archive');
   });
   it('formatDuration', () => {
     expect(formatDuration(90, 'ko')).toBe('1시간 30분');

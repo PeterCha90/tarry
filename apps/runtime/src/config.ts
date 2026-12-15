@@ -40,6 +40,7 @@ export const ConfigSchema = z.object({
       claudeAllowedTools: z.array(z.string()).default(['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch']),
       claudePermissionMode: z.enum(['acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan']).optional(),
       codexSandbox: z.enum(['read-only', 'workspace-write']).default('workspace-write'),
+      allowWrites: z.boolean().default(true),
       /** Hard wall-clock limit for one run. */
       runTimeoutMs: z.number().int().positive().default(30 * 60_000),
     })
@@ -47,6 +48,7 @@ export const ConfigSchema = z.object({
       ollamaUrl: 'http://127.0.0.1:11434',
       claudeAllowedTools: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
       codexSandbox: 'workspace-write' as const,
+      allowWrites: true,
       runTimeoutMs: 30 * 60_000,
     })),
   memory: z
@@ -67,8 +69,18 @@ export const ConfigSchema = z.object({
     .default(() => ({ enabled: true, workspace: 'tarry' })),
   /** Folders engines may use as cwd. Empty = only the private assistant sandbox directory. */
   workspaces: z.array(z.string()).default([]),
+  /** Key that seals the Gmail refresh token on disk (base64, 32 bytes). Kept in the OS keychain by the PC app. */
+  vault: z.object({ key: z.string().min(1) }).optional(),
+  /** Google "Desktop app" OAuth client for the Gmail connection (the secret of an installed app is not confidential). */
+  google: z.object({ desktopClientId: z.string().min(1).optional(), desktopClientSecret: z.string().min(1).optional() }).optional(),
   /** Where session ids / revoked markers live. Default `~/.tarry/runtime`. */
   stateDir: z.string().optional(),
+  /** The file relay (e.g. https://relay.tarry.here): save_to_storage uploads there. Without it the tool says it can't. */
+  relayUrl: z.url().optional(),
+  /** Plain copies of chat attachments written by the PC app. Default `~/.tarry/attachments`. */
+  attachmentsDir: z.string().optional(),
+  /** Skill folders and the registry live here. Default: ~/.tarry/agent. */
+  agentDir: z.string().optional(),
   http: z
     .object({
       port: z.number().int().min(0).max(65535).default(0),
@@ -104,6 +116,10 @@ export function parseConfig(raw: unknown): RuntimeConfig {
 
 export function resolveStateDir(config: RuntimeConfig): string {
   return config.stateDir ?? join(homedir(), '.tarry', 'runtime');
+}
+
+export function resolveAttachmentsDir(config: RuntimeConfig): string {
+  return config.attachmentsDir ?? join(homedir(), '.tarry', 'attachments');
 }
 
 /** Deep merge for `reload_config` patches (arrays are replaced). */

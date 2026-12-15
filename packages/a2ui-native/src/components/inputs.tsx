@@ -31,7 +31,7 @@ import {
   toLocalIso,
 } from '../format.js';
 import { RenderChildren } from '../node.js';
-import { textStyle, themedStyles, toneColors } from '../theme.js';
+import { textStyle, themedStyles, toneColors, sans } from '../theme.js';
 import type { NodeProps, PickedFile } from '../types.js';
 import { IconGlyph, Sheet, Touch, labelStyle } from '../ui.js';
 import { DatePickerSheet } from './DatePickerSheet.js';
@@ -63,7 +63,7 @@ const useStyles = themedStyles((t) => ({
     gap: spacing.sm,
     borderWidth: 1,
   },
-  buttonText: textStyle(t, 'body', { fontWeight: '600' }),
+  buttonText: textStyle(t, 'body', { fontFamily: sans.semibold }),
   buttonGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   iconButton: {
     width: 44,
@@ -76,8 +76,8 @@ const useStyles = themedStyles((t) => ({
   segWrap: { flexDirection: 'row', backgroundColor: t.colors.surfaceSunken, borderRadius: radius.md, padding: 3 },
   seg: { flex: 1, minHeight: 38, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
   segActive: { backgroundColor: t.colors.surfaceRaised, borderWidth: 1, borderColor: t.colors.border },
-  segText: textStyle(t, 'label', { color: t.colors.textMuted, fontWeight: '500' }),
-  segTextActive: { color: t.colors.text, fontWeight: '600' },
+  segText: textStyle(t, 'label', { color: t.colors.textMuted, fontFamily: sans.medium }),
+  segTextActive: { color: t.colors.text, fontFamily: sans.semibold },
   optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 44, paddingVertical: spacing.xs },
   box: { width: 22, height: 22, borderWidth: 2, borderColor: t.colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   optionText: textStyle(t, 'body', { flex: 1 }),
@@ -668,7 +668,7 @@ export const Slider = memo(function Slider({ c }: NodeProps<'Slider'>) {
     <Field label={c.label}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={s.label}>{c.min}</Text>
-        <Text style={[s.label, { fontWeight: '700' }]}>{current}</Text>
+        <Text style={[s.label, { fontFamily: sans.bold }]}>{current}</Text>
         <Text style={s.label}>{c.max}</Text>
       </View>
       <View

@@ -2,17 +2,19 @@ import { useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { rowReflow } from '@/ui/motion';
 import type { Bookmark } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useBookmarks } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Badge, Button, Chip, EmptyState, Icon, IconButton, ListRow, PressableScale, Screen, ScreenHeader, Separator, TextField } from '@/ui/primitives';
-import { ChipTabs } from '@/ui/ChipTabs';
+import { Dropdown } from '@/ui/Dropdown';
 import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
 import { ALL_TAB, UNSORTED_TAB, visibleBookmarks } from '@/features/bookmark/bookmarkLogic';
+import { useListPrefs } from '@/features/listPrefs';
 import { formatAgo, hostOf } from '@/lib/format';
 import { haptic } from '@/native/haptics';
 
@@ -21,9 +23,10 @@ export default function BookmarkTab() {
   const tr = useTr();
   const toast = useToast();
   const bm = useBookmarks();
-  const [tab, setTab] = useState(ALL_TAB);
+  // category and unread-only are remembered on this device (see listPrefs); the search text is not
+  const [prefs, setPrefs] = useListPrefs();
+  const { bookmarkCategory: tab, bookmarkUnreadOnly: unreadOnly } = prefs;
   const [query, setQuery] = useState('');
-  const [unreadOnly, setUnreadOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
@@ -33,10 +36,11 @@ export default function BookmarkTab() {
   const [moveOpen, setMoveOpen] = useState(false);
 
   const unsortedCount = bm.bookmarks.filter((b) => b.category_id === null).length;
-  const activeTab = tab === ALL_TAB || tab === UNSORTED_TAB || bm.categories.some((c) => c.id === tab) ? tab : ALL_TAB;
+  // a remembered category can be gone (deleted, or nothing is unsorted any more): show All then
+  const tabExists = tab === UNSORTED_TAB ? unsortedCount > 0 : bm.categories.some((c) => c.id === tab);
+  const activeTab = tab === ALL_TAB || tabExists ? tab : ALL_TAB;
   const list = useMemo(() => visibleBookmarks(bm.bookmarks, { tab: activeTab, unreadOnly, query }), [bm.bookmarks, activeTab, unreadOnly, query]);
   const catName = (id: string | null) => bm.categories.find((c) => c.id === id)?.name ?? tr('bookmark.unsorted');
-  const unreadCount = bm.bookmarks.filter((b) => !b.is_read).length;
 
   const open = async (b: Bookmark) => {
     haptic.light();
@@ -72,24 +76,28 @@ export default function BookmarkTab() {
     <Screen testID="bookmark-screen">
       <ScreenHeader
         title="Bookmark"
-        subtitle={unreadCount > 0 ? tr('bookmark.unreadCount', { count: unreadCount }) : tr('bookmark.allRead')}
-        right={<IconButton name="add" label={tr('bookmark.addLink')} tone="primary" onPress={() => setAddOpen(true)} testID="add-bookmark" />}
+        right={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, flexShrink: 1 }}>
+            <Chip compact label={tr('bookmark.unreadOnly')} selected={unreadOnly} onPress={() => void setPrefs({ bookmarkUnreadOnly: !unreadOnly })} testID="unread-only" />
+            <Dropdown
+              maxWidth={104}
+              testID="category-filter"
+              label={tr('todo.categoryFilter')}
+              value={activeTab}
+              onChange={(key) => void setPrefs({ bookmarkCategory: key })}
+              options={[
+                { key: ALL_TAB, label: tr('common.all') },
+                ...(unsortedCount > 0 ? [{ key: UNSORTED_TAB, label: tr('bookmark.unsortedCount', { count: unsortedCount }) }] : []),
+                ...bm.categories.map((c) => ({ key: c.id, label: c.name })),
+              ]}
+              action={{ label: tr('todo.manageCategories'), icon: 'options-outline', onPress: () => setManage(true), testID: 'manage-categories' }}
+            />
+            <IconButton name="add" label={tr('bookmark.addLink')} tone="primary" onPress={() => setAddOpen(true)} testID="add-bookmark" />
+          </View>
+        }
       />
       <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.md }}>
         <TextField icon="search" value={query} onChangeText={setQuery} placeholder={tr('bookmark.search')} returnKeyType="search" clearButtonMode="while-editing" testID="bookmark-search" accessibilityLabel={tr('bookmark.searchLabel')} />
-      </View>
-      <ChipTabs
-        active={activeTab}
-        onChange={setTab}
-        tabs={[
-          { key: ALL_TAB, label: tr('common.all') },
-          ...(unsortedCount > 0 ? [{ key: UNSORTED_TAB, label: tr('bookmark.unsortedCount', { count: unsortedCount }) }] : []),
-          ...bm.categories.map((c) => ({ key: c.id, label: c.name })),
-        ]}
-        trailing={<IconButton name="options-outline" label={tr('todo.manageCategories')} size={20} onPress={() => setManage(true)} />}
-      />
-      <View style={{ flexDirection: 'row', paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.md }}>
-        <Chip label={tr('bookmark.unreadOnly')} icon="ellipse" selected={unreadOnly} onPress={() => setUnreadOnly((v) => !v)} testID="unread-only" />
       </View>
 
       <FlatList
@@ -107,7 +115,7 @@ export default function BookmarkTab() {
           />
         }
         renderItem={({ item }) => (
-          <Animated.View entering={FadeIn.duration(200)} layout={LinearTransition.springify().damping(22)}>
+          <Animated.View entering={FadeIn.duration(200)} layout={rowReflow()}>
             <PressableScale
               testID={`bookmark-${item.id}`}
               accessibilityRole="link"
@@ -193,7 +201,20 @@ export default function BookmarkTab() {
 function Thumb({ bm }: { bm: Bookmark }) {
   const t = useTheme();
   const tr = useTr();
-  if (bm.thumbnail) return <Image source={{ uri: bm.thumbnail }} style={{ width: 64, height: 64, borderRadius: t.radius.md }} contentFit="cover" accessibilityLabel={tr('bookmark.thumbnail')} />;
+  // a dead or blocked image URL falls back to the letter instead of an empty square
+  const [failed, setFailed] = useState<string | null>(null);
+  if (bm.thumbnail && failed !== bm.thumbnail) {
+    return (
+      <Image
+        source={{ uri: bm.thumbnail }}
+        style={{ width: 64, height: 64, borderRadius: t.radius.md, backgroundColor: t.colors.primarySubtle }}
+        contentFit="cover"
+        transition={150}
+        onError={() => setFailed(bm.thumbnail)}
+        accessibilityLabel={tr('bookmark.thumbnail')}
+      />
+    );
+  }
   const letter = (bm.title ?? hostOf(bm.url)).trim().charAt(0).toUpperCase() || '?';
   return (
     <View style={{ width: 64, height: 64, borderRadius: t.radius.md, backgroundColor: t.colors.primarySubtle, alignItems: 'center', justifyContent: 'center' }}>

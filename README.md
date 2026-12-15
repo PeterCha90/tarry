@@ -47,7 +47,7 @@ You  ▸ (engine: Codex) 어제 Claude랑 하던 리팩터링 이어서 해줘
 | `🔖 Bookmark`     | Links dropped into chat are saved and sorted into categories by the agent   |
 | `🗓️ Calendar`     | Two-way Google Calendar sync with full CRUD, Google sign-in required        |
 | `🔔 Reminders`    | Push notification 2 hours before a todo is due or an event starts (default) |
-| `📁 File relay`   | Deleted from relay and storage once every device has it, 3 days at most     |
+| `📁 File relay`   | Deleted from relay and storage once every device has it, 2 days at most     |
 | `🧠 Memory`       | Long-term memory and engine handoff via ai-memory, stored on the core PC only |
 | `🎨 Generative UI`| The agent draws cards, forms, and simple charts in chat via AG-UI + A2UI    |
 | `🐶 Agent profile`| 10 default puppy profiles, or your own image and name                       |

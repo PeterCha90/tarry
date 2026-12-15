@@ -40,6 +40,18 @@ export interface JobQueueDeps {
   pollMs?: number;
 }
 
+/**
+ * A `secure.submit` job carries a sealed identity in `action.context`. Once the job is handled or rejected,
+ * replace that context with {} so the ciphertext does not stay on the row. Logs the job id only.
+ */
+export async function eraseSealedContext(sb: Sb, log: Logger, jobId: string, payload: unknown): Promise<void> {
+  const p = payload as { action?: { action?: unknown } } | null;
+  if (!p || typeof p !== 'object' || !p.action || typeof p.action !== 'object' || p.action.action !== 'secure.submit') return;
+  const erased = { ...p, action: { ...p.action, context: {} } } as unknown as Json;
+  const { error } = await sb.from('agent_jobs').update({ payload: erased }).eq('id', jobId);
+  if (error) log.warn('could not erase a sealed submission', { id: jobId });
+}
+
 const byCreated = (a: JobRow, b: JobRow) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1);
 
 /**
@@ -158,12 +170,14 @@ export class JobQueue {
       if (!res.ok) {
         this.d.log.warn('job rejected', { id: job.id, code: res.code });
         await this.finish(job.id, 'failed', null, `${res.code}: ${res.message}`, 'queued');
+        await eraseSealedContext(this.d.sb, this.d.log, job.id, job.payload);
         return;
       }
       v = { job, kind: res.kind, payload: res.payload, deviceId: res.deviceId };
     } catch (e) {
       this.d.log.error('job verification crashed', errMessage(e));
       await this.finish(job.id, 'failed', null, `verify_error: ${errMessage(e)}`, 'queued');
+      await eraseSealedContext(this.d.sb, this.d.log, job.id, job.payload);
       return;
     }
     await this.run(v);

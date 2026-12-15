@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 import type { Database, Language } from '@tarry/shared';
 import { createAuthApi, type AuthApi } from './auth.js';
 import { createBookmarksApi, type BookmarksApi } from './bookmarks.js';
+import { createNotepadApi, type NotepadApi } from './notepad.js';
+import { createStorageApi, type StorageApi } from './storage.js';
 import { createCalendarApi, type CalendarApi } from './calendar.js';
 import { createChatApi, type ChatApi } from './chat.js';
 import { createDevicesApi, type DevicesApi } from './devices.js';
@@ -11,12 +13,13 @@ import { createFetchRelayClient, createFilesApi, type FilesApi } from './files.j
 import { createJobsApi, type JobsApi } from './jobs.js';
 import { LiveChatStore, createRowRefResolver } from './live/live-store.js';
 import { createMemoryApi, type MemoryApi } from './memory.js';
+import { createWikiApi, type WikiApi } from './wiki.js';
 import { createProfileApi, type ProfileApi } from './profile.js';
 import { createRealtimeHub, type RealtimeHub } from './realtime.js';
 import { createRemindersApi, type RemindersApi } from './reminders.js';
 import { createSubscriptionApi, type SubscriptionApi } from './subscription.js';
 import { createTodosApi, type TodosApi } from './todos.js';
-import type { AuthStorage, ClientContext, KeyStore, RelayClient, TarryDb } from './types.js';
+import type { AuthStorage, ClientContext, KeyStore, OAuthSupport, RelayClient, TarryDb } from './types.js';
 import { uuidv4 } from './util.js';
 
 export interface CreateTarryClientOptions {
@@ -55,6 +58,10 @@ export interface TarryClient {
   readonly chat: ChatApi;
   readonly todos: TodosApi;
   readonly bookmarks: BookmarksApi;
+  /** 저장소: per-user file drawer (folders + file entries naming relay transfers). */
+  readonly storage: StorageApi;
+  /** 메모장: the user's own Markdown notes, synced between devices (last write wins). */
+  readonly notepad: NotepadApi;
   readonly calendar: CalendarApi;
   readonly reminders: RemindersApi;
   readonly profile: ProfileApi;
@@ -65,6 +72,8 @@ export interface TarryClient {
    */
   readonly language: LanguageStore;
   readonly memory: MemoryApi;
+  /** The 기억 screen: the Core PC's wiki as a knowledge graph. */
+  readonly wiki: WikiApi;
   readonly subscription: SubscriptionApi;
   readonly files: FilesApi;
   /** Private broadcast + Postgres Changes channels of the signed-in user. */
@@ -129,6 +138,39 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
       ? createFetchRelayClient({ relayUrl: options.relayUrl, getToken: getRelayToken, fetch: options.fetch })
       : null);
 
+  // Google / Apple sign-in: the browser hands back a one-time code, which only the client that asked can redeem
+  const oauth: OAuthSupport | undefined = options.supabaseUrl
+    ? {
+        createFlowClient: () =>
+          createClient<Database>(options.supabaseUrl, options.anonKey, {
+            auth: {
+              flowType: 'pkce',
+              // memory only; also keeps it apart from the main client's storage key
+              persistSession: false,
+              storageKey: `${options.storageKey ?? 'tarry'}.oauth`,
+              autoRefreshToken: false,
+              detectSessionInUrl: false,
+            },
+            global: options.fetch ? { fetch: options.fetch } : undefined,
+          }),
+        async providerEnabled(provider) {
+          try {
+            const res = await Promise.race([
+              (options.fetch ?? fetch)(`${options.supabaseUrl.replace(/\/+$/, '')}/auth/v1/settings`, {
+                headers: { apikey: options.anonKey },
+              }),
+              new Promise<null>((r) => setTimeout(() => r(null), 4_000)),
+            ]);
+            if (!res?.ok) return null;
+            const on = ((await res.json()) as { external?: Record<string, unknown> } | null)?.external?.[provider];
+            return typeof on === 'boolean' ? on : null;
+          } catch {
+            return null;
+          }
+        },
+      }
+    : undefined;
+
   const ctx: ClientContext = {
     supabase,
     keyStore: options.keyStore,
@@ -140,6 +182,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     language: () => languageStore.get(),
     languageStore,
     deviceLocales: options.deviceLocales ?? detectDeviceLocales,
+    ...(oauth ? { oauth } : {}),
   };
 
   const auth = createAuthApi(ctx);
@@ -149,9 +192,12 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
   const chat = createChatApi(ctx, jobs);
   const todos = createTodosApi(ctx, reminders);
   const bookmarks = createBookmarksApi(ctx);
+  const storage = createStorageApi(ctx);
+  const notepad = createNotepadApi(ctx);
   const calendar = createCalendarApi(ctx, reminders);
   const profile = createProfileApi(ctx);
   const memory = createMemoryApi(ctx, jobs);
+  const wiki = createWikiApi(ctx, jobs);
   const subscription = createSubscriptionApi(ctx);
   const files = createFilesApi(ctx);
 
@@ -181,11 +227,14 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     chat,
     todos,
     bookmarks,
+    storage,
+    notepad,
     calendar,
     reminders,
     profile,
     language: languageStore,
     memory,
+    wiki,
     subscription,
     files,
     realtime,

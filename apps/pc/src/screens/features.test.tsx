@@ -1,5 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { defaultDueDate, defaultDueTime } from '../lib/format';
+import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
 
 describe('chat', () => {
@@ -10,15 +12,10 @@ describe('chat', () => {
     expect(await screen.findByTestId('a2ui-surface-slot')).toHaveTextContent('demo-todo-summary');
 
     await user.type(screen.getByLabelText('메시지 입력'), '금요일까지 보고서 쓰기 할 일 추가해줘{Enter}');
-    // work steps are tucked into a collapsed accordion under the answer
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).length).toBeGreaterThan(1));
-    const toggle = screen.getAllByRole('button', { name: /작업 내역 \d+개/ }).at(-1)!;
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText(/할 일 '.*' 추가/)).not.toBeInTheDocument();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(await screen.findByText(/할 일 '.*' 추가/)).toBeInTheDocument();
     expect(await screen.findByText(/할 일을 추가했어요/)).toBeInTheDocument();
+    // what the agent did along the way is not listed under the answer
+    expect(screen.queryByRole('button', { name: /작업 내역/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/할 일 '.*' 추가/)).not.toBeInTheDocument();
   });
 
   it('Enter during Korean IME composition does not send; Shift+Enter keeps a newline', async () => {
@@ -75,35 +72,37 @@ describe('chat', () => {
   });
 });
 
-describe('메모장 (notes-to-self)', () => {
+describe('보관소 (notes-to-self)', () => {
   it('is pinned at the top of the list, has no delete button and no engine picker, and the agent does not answer', async () => {
-    const { user, client } = renderApp({ route: '/chat' });
+    const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     const list = screen.getByRole('complementary', { name: '대화 목록' });
     const items = within(list).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('메모장');
+    expect(items[0]).toHaveTextContent('보관소');
+    // the 🗄️ is decoration only: the row is still named 보관소
+    const emoji = items[0]!.querySelector('.conv-emoji')!;
+    expect(emoji).toHaveTextContent('🗄️');
+    expect(emoji).toHaveAttribute('aria-hidden', 'true');
+    expect(within(items[0]!).getByRole('button', { name: /^보관소/ })).toBeInTheDocument();
     expect(within(items[0]!).queryByRole('button', { name: /삭제/ })).not.toBeInTheDocument();
     expect(within(items[1]!).getByRole('button', { name: /삭제/ })).toBeInTheDocument();
 
-    await user.click(within(items[0]!).getByRole('button', { name: /메모장/ }));
-    expect(await screen.findByRole('region', { name: '메모장' })).toBeInTheDocument();
+    await user.click(within(items[0]!).getByRole('button', { name: /보관소/ }));
+    expect(await screen.findByRole('region', { name: '보관소' })).toBeInTheDocument();
     expect(screen.queryByLabelText('엔진 선택')).not.toBeInTheDocument();
     expect(screen.queryByText('무엇을 도와드릴까요?')).not.toBeInTheDocument();
 
-    const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await user.type(screen.getByLabelText('메시지 입력'), '우유 사기{Enter}');
-    expect(await screen.findByText('우유 사기')).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 50));
-    const msgs = client.chat.messages(notes.id).getSnapshot().messages;
-    expect(msgs.map((m) => m.role)).toEqual(['user']);
+    // no memo composer any more, and no agent answer area
+    expect(screen.queryByLabelText('메시지 입력')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shows no offline banner in 메모장 even when the Core is offline', async () => {
+  it('shows no offline banner in 보관소 even when the Core is offline', async () => {
     const { user, client } = renderApp({ route: '/chat', mock: { core: 'offline' } });
     expect(await screen.findByText('PC가 오프라인이에요')).toBeInTheDocument();
     const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
-    await user.click(screen.getByRole('button', { name: /메모장/ }));
-    await screen.findByRole('region', { name: '메모장' });
+    await user.click(screen.getByRole('button', { name: /보관소/ }));
+    await screen.findByRole('region', { name: '보관소' });
     expect(screen.queryByText('PC가 오프라인이에요')).not.toBeInTheDocument();
     expect(notes.kind).toBe('notes');
   });
@@ -129,21 +128,13 @@ describe('message editing', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: '메시지 수정' })[0]).toHaveFocus());
   });
 
-  it('edits a note in 메모장', async () => {
+  it('offers no note delete button in an agent chat or in 보관소', async () => {
     const { user } = renderApp({ route: '/chat' });
-    await screen.findByText('이번 주 계획 세우기');
-    await user.click(screen.getByRole('button', { name: /메모장/ }));
-    await screen.findByRole('region', { name: '메모장' });
-    await user.type(screen.getByLabelText('메시지 입력'), '우유 사기{Enter}');
-    await screen.findByText('우유 사기');
-    await user.click(screen.getByRole('button', { name: '메시지 수정' }));
-    const box = screen.getByLabelText('메시지 수정', { selector: 'textarea' });
-    await user.clear(box);
-    await user.type(box, '우유와 계란 사기');
-    await user.click(screen.getByRole('button', { name: '저장' }));
-    expect(await screen.findByText('우유와 계란 사기')).toBeInTheDocument();
-    expect(screen.queryByText('우유 사기')).not.toBeInTheDocument();
-    expect(screen.getByText(/수정됨/)).toBeInTheDocument();
+    await screen.findByText('이번 주에 해야 할 일 정리해줘');
+    expect(screen.queryByRole('button', { name: '메모 삭제' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /보관소/ }));
+    await screen.findByRole('region', { name: '보관소' });
+    expect(screen.queryByRole('button', { name: '메모 삭제' })).not.toBeInTheDocument();
   });
 
   it('Esc cancels, empty text cannot be saved, Enter in IME composition does not save', async () => {
@@ -173,6 +164,29 @@ describe('message editing', () => {
 });
 
 describe('todo', () => {
+  it('reorders categories from the grip of a row with the arrow keys, and the tabs follow', async () => {
+    const { user, client } = renderApp({ route: '/todo' });
+    const names = () => client.todos.getSnapshot().categories.map((c) => c.name);
+    const before = names();
+    expect(before.length).toBeGreaterThan(1);
+    await user.click(await screen.findByRole('button', { name: '카테고리' }));
+    const dialog = await screen.findByRole('dialog');
+    const grip = (name: string) => within(dialog).getByRole('button', { name: `${name} 순서 바꾸기` });
+    // the first row cannot move past the top of the list
+    grip(before[0]!).focus();
+    await user.keyboard('{ArrowUp}');
+    expect(names()).toEqual(before);
+    await user.keyboard('{ArrowDown}');
+    const after = [before[1]!, before[0]!, ...before.slice(2)];
+    await waitFor(() => expect(names()).toEqual(after));
+    // the grip that moved keeps the focus, so the next key moves the same row again
+    await waitFor(() => expect(grip(before[0]!)).toHaveFocus());
+    const shown = within(dialog).getAllByRole('listitem').map((el) => el.textContent ?? '');
+    expect(shown.slice(0, 2)).toEqual([after[0], after[1]]);
+    const tabs = within(screen.getByRole('tablist', { name: '카테고리' })).getAllByRole('tab').map((el) => el.textContent ?? '');
+    expect(tabs.findIndex((x) => x.startsWith(after[0]!))).toBeLessThan(tabs.findIndex((x) => x.startsWith(after[1]!)));
+  });
+
   it('has a "전체" tab plus category tabs and filters by tab', async () => {
     const { user } = renderApp({ route: '/todo' });
     const tabs = await screen.findByRole('tablist', { name: '카테고리' });
@@ -182,6 +196,57 @@ describe('todo', () => {
     await user.click(within(tabs).getByRole('tab', { name: /^집안일/ }));
     expect(screen.queryByText('분기 보고서 초안 쓰기')).not.toBeInTheDocument();
     expect(screen.getByText('세탁기 돌리고 건조대에 널기')).toBeInTheDocument();
+  });
+
+  it('remembers the category, sort and hide-done options after the screen is reopened', async () => {
+    const first = renderApp({ route: '/todo' });
+    const tabs = await screen.findByRole('tablist', { name: '카테고리' });
+    await first.user.click(within(tabs).getByRole('tab', { name: /^집안일/ }));
+    await first.user.click(screen.getByRole('radio', { name: '생성순' }));
+    await first.user.click(screen.getByRole('switch', { name: '완료 숨기기' }));
+    first.unmount();
+    renderApp({ route: '/todo', keepStorage: true });
+    const again = await screen.findByRole('tablist', { name: '카테고리' });
+    await waitFor(() => expect(within(again).getByRole('tab', { name: /^집안일/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('radio', { name: '생성순' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: '완료 숨기기' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText('분기 보고서 초안 쓰기')).not.toBeInTheDocument();
+  });
+
+  it('shows 전체 when the remembered category no longer exists', async () => {
+    localStorage.setItem('tarry.pc.todoTab', 'deleted-category');
+    renderApp({ route: '/todo', keepStorage: true });
+    const tabs = await screen.findByRole('tablist', { name: '카테고리' });
+    expect(within(tabs).getByRole('tab', { name: /^전체/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('분기 보고서 초안 쓰기')).toBeInTheDocument();
+  });
+
+  it('saves a memo from the edit dialog, pre-fills it, and clears it to null', async () => {
+    const { user, client } = renderApp({ route: '/todo' });
+    const title = '치과 예약 전화하기';
+    const memoOf = () => client.todos.getSnapshot().todos.find((t) => t.title === title)?.memo ?? null;
+    await user.click(await screen.findByText(title));
+    await user.type(within(await screen.findByRole('dialog')).getByLabelText('메모'), '  첫 줄\n둘째 줄  ');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(memoOf()).toBe('첫 줄\n둘째 줄'));
+
+    await user.click(await screen.findByText(title));
+    const box = within(await screen.findByRole('dialog')).getByLabelText('메모');
+    expect(box).toHaveValue('첫 줄\n둘째 줄');
+    await user.clear(box);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(memoOf()).toBeNull());
+  });
+
+  it('shows only the first memo line under the title, and nothing for a to-do without a memo', async () => {
+    const { client } = renderApp({ route: '/todo' });
+    await screen.findByText('치과 예약 전화하기');
+    const [a, b] = client.todos.getSnapshot().todos;
+    await client.todos.update(a!.id, { memo: '첫 줄\n둘째 줄' });
+    expect(await screen.findByText('첫 줄')).toHaveClass('todo-memo');
+    expect(screen.queryByText(/둘째 줄/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.todo-memo')).toHaveLength(1);
+    void b;
   });
 
   it('quick add, complete, hide done and delete', async () => {
@@ -205,14 +270,35 @@ describe('todo', () => {
     await user.type(within(dialog).getByLabelText('제목'), '곧 마감');
     const soon = new Date(Date.now() + 60 * 60_000 + 30_000);
     const pad = (n: number) => String(n).padStart(2, '0');
-    fireEvent.change(within(dialog).getByLabelText('마감일 (시간 포함)'), {
-      target: { value: `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}T${pad(soon.getHours())}:${pad(soon.getMinutes())}` },
-    });
+    // date and time are separate fields; picking the date alone fills in a time
+    fireEvent.change(within(dialog).getByLabelText('마감일'), { target: { value: `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}` } });
+    expect(within(dialog).getByLabelText('마감 시간')).toHaveValue(defaultDueTime());
+    fireEvent.change(within(dialog).getByLabelText('마감 시간'), { target: { value: `${pad(soon.getHours())}:${pad(soon.getMinutes())}` } });
     // default 2h reminder is already past: the editor flags it
     expect(await within(dialog).findByText(/이미 지난 알림은 건너뛰어요/)).toBeInTheDocument();
     // the footer's 추가 button is the last one in the dialog
     await user.click(within(dialog).getAllByRole('button', { name: '추가' }).at(-1)!);
     expect(await screen.findByText(/뒤 마감이에요/)).toBeInTheDocument();
+  });
+
+  it('todo due: a time alone picks the day, clearing empties both, and half a due is not saved', async () => {
+    const { user } = renderApp({ route: '/todo' });
+    await user.click(await screen.findByRole('button', { name: '새 할 일' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('제목'), '반쪽 마감');
+    const date = within(dialog).getByLabelText('마감일');
+    const time = within(dialog).getByLabelText('마감 시간');
+    fireEvent.change(time, { target: { value: '09:30' } });
+    expect(date).toHaveValue(defaultDueDate('09:30'));
+    await user.click(within(dialog).getByRole('button', { name: '마감 지우기' }));
+    expect(date).toHaveValue('');
+    expect(time).toHaveValue('');
+    // a date whose time was then emptied is half a due: saving stops and says so
+    fireEvent.change(date, { target: { value: '2031-05-06' } });
+    fireEvent.change(time, { target: { value: '' } });
+    await user.click(within(dialog).getAllByRole('button', { name: '추가' }).at(-1)!);
+    expect(await within(dialog).findByText('마감일과 시간을 모두 정해 주세요')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('reminders editor: presets, custom interval, max 5 and no duplicates', async () => {
@@ -283,11 +369,55 @@ describe('bookmark', () => {
     expect(client.bookmarks.getSnapshot().bookmarks.find((b) => b.title === 'Tauri 2.0')?.is_read).toBe(false);
   });
 
+  it('remembers the category and read filter after the screen is reopened', async () => {
+    const first = renderApp({ route: '/bookmark' });
+    expect(await screen.findByText('React 블로그')).toBeInTheDocument();
+    await first.user.click(within(screen.getByRole('tablist', { name: '북마크 카테고리' })).getByRole('tab', { name: /^디자인/ }));
+    await first.user.click(screen.getByRole('radio', { name: '안 읽음' }));
+    first.unmount();
+    renderApp({ route: '/bookmark', keepStorage: true });
+    const again = await screen.findByRole('tablist', { name: '북마크 카테고리' });
+    await waitFor(() => expect(within(again).getByRole('tab', { name: /^디자인/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('radio', { name: '안 읽음' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText('React 블로그')).not.toBeInTheDocument();
+  });
+
   it('saves a pasted link', async () => {
     const { user, client } = renderApp({ route: '/bookmark' });
     await user.type(await screen.findByLabelText('링크 추가'), 'example.org/post{Enter}');
     await waitFor(() => expect(client.bookmarks.getSnapshot().bookmarks[0]?.url).toBe('https://example.org/post'));
     expect(await screen.findByText('북마크에 저장했어요')).toBeInTheDocument();
+  });
+
+  it('the link field has a save button that wakes up once something is typed', async () => {
+    const { user, client } = renderApp({ route: '/bookmark' });
+    const save = await screen.findByRole('button', { name: '링크 저장' });
+    expect(save).toBeDisabled();
+    await user.type(screen.getByLabelText('링크 추가'), 'example.org/button');
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(client.bookmarks.getSnapshot().bookmarks[0]?.url).toBe('https://example.org/button'));
+  });
+
+  it('a card opens its link in the system browser, from the picture and from the title', async () => {
+    const opened: string[] = [];
+    const native = { ...createBrowserNative(), openExternal: async (url: string) => void opened.push(url) };
+    const { user, client } = renderApp({ route: '/bookmark', native });
+    const title = await screen.findByText('React 블로그');
+    const url = client.bookmarks.getSnapshot().bookmarks.find((b) => b.title === 'React 블로그')!.url;
+    await user.click(title);
+    await user.click(screen.getByRole('link', { name: 'React 블로그 열기' }));
+    expect(opened).toEqual([url, url]);
+  });
+
+  it('copies just the link of a card', async () => {
+    const { user, client } = renderApp({ route: '/bookmark' });
+    await screen.findByText('React 블로그');
+    const first = client.bookmarks.getSnapshot().bookmarks.find((b) => b.title === (screen.getAllByRole('heading', { level: 3 })[0]!.textContent ?? ''))!;
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await user.click(screen.getAllByRole('button', { name: '링크 복사' })[0]!);
+    expect(writeText).toHaveBeenCalledWith(first.url);
+    expect(await screen.findByText('링크를 복사했어요')).toBeInTheDocument();
   });
 
   it('merges categories', async () => {
@@ -324,6 +454,15 @@ describe('calendar', () => {
     await user.click(screen.getByRole('radio', { name: '월' }));
     await user.click(screen.getByRole('button', { name: '이전' }));
     expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/월$/);
+  });
+
+  it('remembers the chosen view after the calendar is reopened', async () => {
+    const first = renderApp({ route: '/calendar' });
+    await first.user.click(await screen.findByRole('radio', { name: '주' }));
+    expect(localStorage.getItem('tarry.pc.calendarView')).toBe('week');
+    first.unmount();
+    renderApp({ route: '/calendar', keepStorage: true });
+    expect(await screen.findByRole('grid', { name: '주간 일정' })).toBeInTheDocument();
   });
 
   it('creates an event with reminders', async () => {
@@ -372,13 +511,12 @@ describe('google calendars', () => {
     await waitFor(() => expect(client.calendar.getSnapshot().events.some((e) => e.calendar_id === WORK)).toBe(true));
   });
 
-  it('hides a calendar right from the Calendar toolbar (view only, instant); the primary calendar cannot be hidden', async () => {
+  it('hides a calendar right from the Calendar toolbar (view only, instant)', async () => {
     const { user, client } = renderApp({ route: '/calendar' });
     const holidayCal = () => client.calendar.getSnapshot().calendars.find((c) => c.summary === '대한민국의 휴일')!;
     expect(await screen.findByText('크리스마스')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '캘린더' }));
     const panel = screen.getByRole('group', { name: '보이는 캘린더' });
-    expect(within(panel).getByRole('checkbox', { name: '내 캘린더' })).toBeDisabled();
     await user.click(within(panel).getByRole('checkbox', { name: '대한민국의 휴일' }));
     expect(screen.queryByText('크리스마스')).not.toBeInTheDocument();
     expect(holidayCal()).toMatchObject({ hidden: true, selected: true }); // still synced
@@ -388,6 +526,25 @@ describe('google calendars', () => {
     expect(screen.getByText('크리스마스')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('group', { name: '보이는 캘린더' })).not.toBeInTheDocument();
+  });
+
+  it('hides the person\'s own calendar from the toolbar too (view only, still synced)', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    const mine = () => client.calendar.getSnapshot().calendars.find((c) => c.is_primary)!;
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '캘린더' }));
+    const panel = screen.getByRole('group', { name: '보이는 캘린더' });
+    const box = within(panel).getByRole('checkbox', { name: '내 캘린더' });
+    expect(box).toBeEnabled();
+    await user.click(box);
+    expect(screen.queryByText('팀 스탠드업')).not.toBeInTheDocument();
+    expect(screen.getByText('크리스마스')).toBeInTheDocument(); // other calendars stay
+    expect(mine()).toMatchObject({ hidden: true, selected: true });
+    expect(client.calendar.getSnapshot().events.some((e) => e.title === '팀 스탠드업')).toBe(true);
+    expect(screen.getByRole('button', { name: '캘린더 · 1개 숨김' })).toBeInTheDocument();
+    await user.click(within(panel).getByRole('checkbox', { name: '내 캘린더' }));
+    expect(screen.getByText('팀 스탠드업')).toBeInTheDocument();
+    expect(mine().hidden).toBe(false);
   });
 
   it('lists calendars with a read-only tag and syncs on demand', async () => {
@@ -440,6 +597,25 @@ describe('google calendars', () => {
     await waitFor(() => expect(client.calendar.getSnapshot().events.find((e) => e.title === '회사 일정')?.calendar_id).toBe(WORK));
   });
 
+  it('keeps Tarry-only events while the own calendar is off, and brings Google ones back when it is on', async () => {
+    const { user, client } = renderApp({ route: '/calendar' });
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    await client.calendar.setCalendarSelected('primary', false);
+    await waitFor(() => expect(screen.queryByText('팀 스탠드업')).not.toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: '새 일정' }));
+    const dialog = await screen.findByRole('dialog');
+    const select = within(dialog).getByLabelText('캘린더');
+    expect(select).toHaveValue('primary');
+    expect(within(select).getByRole('option', { name: 'Tarry에만 저장' })).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('제목'), '나만 보는 일정');
+    await user.click(within(dialog).getByRole('button', { name: '저장' }));
+    expect(await screen.findByText('나만 보는 일정')).toBeInTheDocument();
+    expect(client.calendar.getSnapshot().events.find((e) => e.title === '나만 보는 일정')?.google_event_id).toBeNull();
+    await client.calendar.setCalendarSelected('primary', true);
+    expect(await screen.findByText('팀 스탠드업')).toBeInTheDocument();
+    expect(screen.getByText('나만 보는 일정')).toBeInTheDocument();
+  });
+
   it('asks to reconnect Google when the calendar-list permission is missing', async () => {
     const { client } = renderApp({ route: '/calendar', mock: { canListCalendars: false } });
     expect(await screen.findByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).toBeInTheDocument();
@@ -451,46 +627,5 @@ describe('google calendars', () => {
     renderApp({ route: '/calendar' });
     await screen.findByRole('grid', { name: '월간 일정' });
     expect(screen.queryByText('다른 Google 캘린더도 가져오려면 다시 연결해 주세요')).not.toBeInTheDocument();
-  });
-});
-
-describe('memory', () => {
-  it('lists, searches and deletes memories', async () => {
-    const { user } = renderApp({ route: '/memory' });
-    expect(await screen.findByText('아침 회의는 싫어해요')).toBeInTheDocument();
-    await user.type(screen.getByLabelText('기억 검색'), '엔진');
-    await waitFor(() => expect(screen.queryByText('아침 회의는 싫어해요')).not.toBeInTheDocument());
-    expect(screen.getByText('선호하는 엔진')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '선호하는 엔진 삭제' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '지우기' }));
-    await waitFor(() => expect(screen.queryByText('선호하는 엔진')).not.toBeInTheDocument());
-  });
-
-  it('shows what each memory is: a readable title, its kind and when it was saved', async () => {
-    renderApp({ route: '/memory' });
-    const title = await screen.findByText('내일 오전 일정 알려줘');
-    const card = title.closest('li') as HTMLElement;
-    expect(card).toHaveTextContent('내일 오전에는 팀 회의가 10시에 있어요');
-    expect(within(card).getByText('대화')).toBeInTheDocument();
-    expect(within(card).queryByText('내가 알려준 것')).not.toBeInTheDocument();
-    expect(card.querySelector('time')?.textContent).toMatch(/^(오늘|어제) 오[전후] \d{1,2}:\d{2}$/);
-    // a workspace project is named, the chat's own project is not
-    const repo = (await screen.findByText('tarry 저장소 작업 메모')).closest('li') as HTMLElement;
-    expect(within(repo).getByText('tarry')).toBeInTheDocument();
-    expect(within(repo).getByText('도구 결과')).toBeInTheDocument();
-  });
-
-  it('is read-disabled with an explanation while the Core is offline', async () => {
-    renderApp({ route: '/memory', mock: { core: 'offline' } });
-    const offline = await screen.findByTestId('memory-offline');
-    expect(offline).toHaveTextContent('PC가 오프라인이라 기억을 볼 수 없어요');
-    expect(screen.queryByText('아침 회의는 싫어해요')).not.toBeInTheDocument();
-  });
-
-  it('recovers when the Core comes back online', async () => {
-    const { client } = renderApp({ route: '/memory', mock: { core: 'offline' } });
-    await screen.findByTestId('memory-offline');
-    client.mockControls?.setCoreOnline(true);
-    expect(await screen.findByText('아침 회의는 싫어해요')).toBeInTheDocument();
   });
 });

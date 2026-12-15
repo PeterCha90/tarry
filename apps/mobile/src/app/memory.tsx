@@ -1,134 +1,257 @@
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, View } from 'react-native';
-import { router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, FlatList, SectionList, useWindowDimensions, View } from 'react-native';
+import { router, useIsFocused } from 'expo-router';
+import type { WikiNode } from '@tarry/shared';
 import { useTr } from '@/i18n';
-import { useMemory } from '@/data/hooks';
+import { useWiki } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Badge, Banner, Button, Card, EmptyState, IconButton, Screen, ScreenHeader, TextField } from '@/ui/primitives';
-import { useToast } from '@/ui/Toast';
-import { formatWhen } from '@/lib/format';
-import type { MemoryItem } from '@/data/ports';
-import { haptic } from '@/native/haptics';
+import { Segmented } from '@/ui/Segmented';
+import { KIND_ORDER, NODE_KIND_LABEL } from '@/features/wiki/kinds';
+import { WikiGraphView } from '@/features/wiki/WikiGraphView';
+import { WikiNodeRow } from '@/features/wiki/WikiNodeRow';
+import { WikiPagePanel } from '@/features/wiki/WikiPagePanel';
 
-const KIND_LABEL = { conversation: 'memory.kindConversation', handoff: 'memory.kindHandoff', note: 'memory.kindNote' } as const satisfies Record<MemoryItem['kind'], string>;
+type ViewMode = 'graph' | 'list';
+const POLL_MS = 10_000;
+/** Polls in a row where `pending` did not go down before the screen stops asking. */
+const MAX_STALLED_POLLS = 3;
 
-/** `assistant` is the chat itself; other projects are workspace folders worth naming. */
-const projectLabel = (p: string) => {
-  const name = p.split('/').pop() ?? '';
-  return name && name !== 'assistant' ? name : null;
-};
-
-/** MEM-6: list / search / delete what the assistant remembers. Everything runs as jobs on the Core PC. */
+/** The wiki's pages as a knowledge graph (or a list), with search and a detail panel. Everything runs as jobs on the Core PC. */
 export default function MemoryScreen() {
   const t = useTheme();
   const tr = useTr();
-  const toast = useToast();
-  const mem = useMemory();
+  const wiki = useWiki();
+  const { load, search } = wiki;
+  const { height } = useWindowDimensions();
+  const [mode, setMode] = useState<ViewMode>('graph');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const first = useRef(true);
-  const { load } = mem;
+  const [found, setHits] = useState<WikiNode[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchRun = useRef(0);
 
   useEffect(() => {
-    const delay = first.current ? 0 : 350;
-    first.current = false;
-    const id = setTimeout(() => void load(query), delay);
+    void load();
+  }, [load]);
+
+  // a screen reader gets the list first: the graph is a picture
+  useEffect(() => {
+    let current = true;
+    void AccessibilityInfo.isScreenReaderEnabled()
+      .then((on) => current && on && setMode('list'))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  // search: debounced like before; a late answer for an older query is dropped
+  useEffect(() => {
+    const q = query.trim();
+    const run = ++searchRun.current;
+    if (!q) {
+      setHits(null);
+      setSearching(false);
+      setSearchError(null);
+      return;
+    }
+    setSearching(true);
+    const id = setTimeout(async () => {
+      const res = await search(q);
+      if (run !== searchRun.current) return;
+      setSearching(false);
+      if (res.ok) {
+        setHits(res.value);
+        setSearchError(null);
+      } else {
+        setHits([]);
+        setSearchError(res.error);
+      }
+    }, 350);
     return () => clearTimeout(id);
-  }, [query, load]);
+  }, [query, search]);
 
-  const confirmDelete = (path: string, title: string) => {
-    Alert.alert(tr('memory.deleteConfirm'), tr('memory.deleteBody', { title }), [
-      { text: tr('common.cancel'), style: 'cancel' },
-      {
-        text: tr('memory.delete'),
-        style: 'destructive',
-        onPress: async () => {
-          const res = await mem.remove(path);
-          if (res.ok) {
-            haptic.warning();
-            toast.show({ message: tr('memory.deleted') });
-          } else toast.show({ message: res.error, tone: 'danger' });
-        },
-      },
-    ]);
-  };
+  // while the Core is still organizing, look again now and then
+  // (only while the screen is in front, and not forever when the Core makes no progress)
+  const focused = useIsFocused();
+  const [stalled, setStalled] = useState(false);
+  const progress = useRef<{ last: number | null; flat: number }>({ last: null, flat: 0 });
+  const stats = wiki.stats;
+  useEffect(() => {
+    if (!stats) return;
+    const p = progress.current;
+    if (p.last !== null && stats.pending >= p.last) p.flat += 1;
+    else p.flat = 0;
+    p.last = stats.pending;
+    setStalled(p.flat >= MAX_STALLED_POLLS);
+  }, [stats]);
+  // coming back to the screen starts a fresh count
+  useEffect(() => {
+    if (!focused) return;
+    progress.current = { last: null, flat: 0 };
+    setStalled(false);
+  }, [focused]);
+  const catchingUp = wiki.status === 'ready' && !!stats && (stats.syncing || stats.pending > 0);
+  useEffect(() => {
+    if (!catchingUp || !focused || stalled) return;
+    const id = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(id);
+  }, [catchingUp, focused, stalled, load]);
 
-  const body = () => {
-    switch (mem.status) {
+  // a page forgotten since the search no longer counts as a hit
+  const hits = useMemo(() => (found ? found.filter((h) => wiki.nodes.some((n) => n.id === h.id)) : null), [found, wiki.nodes]);
+  const selected = useMemo(() => wiki.nodes.find((n) => n.id === selectedId) ?? null, [wiki.nodes, selectedId]);
+  const highlightIds = useMemo(() => (hits ? new Set(hits.map((h) => h.id)) : null), [hits]);
+  const sections = useMemo(
+    () =>
+      KIND_ORDER.map((kind) => ({ kind, title: tr(NODE_KIND_LABEL[kind]), data: wiki.nodes.filter((n) => n.kind === kind) })).filter((s) => s.data.length > 0),
+    [wiki.nodes, tr],
+  );
+  const select = useCallback((id: string | null) => setSelectedId(id), []);
+  const close = useCallback(() => setSelectedId(null), []);
+
+  const hasGraph = wiki.nodes.length > 0 && (wiki.status === 'ready' || wiki.status === 'loading' || wiki.status === 'offline' || wiki.status === 'error');
+  const panelMax = Math.round(height * 0.55);
+
+  const stateView = () => {
+    switch (wiki.status) {
       case 'offline':
-        return (
-          <EmptyState
-            icon="cloud-offline-outline"
-            title={tr('memory.offlineTitle')}
-            description={tr('memory.offlineBody')}
-            action={<Button label={tr('common.retry')} variant="secondary" fullWidth={false} onPress={() => void load(query)} testID="memory-retry" />}
-          />
+        return hasGraph ? null : (
+          <EmptyState icon="cloud-offline-outline" title={tr('memory.offlineTitle')} description={tr('memory.offlineBody')} action={<Button label={tr('common.retry')} variant="secondary" fullWidth={false} onPress={() => void load()} testID="memory-retry" />} />
         );
       case 'unavailable':
         return <EmptyState icon="construct-outline" title={tr('memory.unavailableTitle')} description={tr('memory.unavailableBody')} />;
       case 'error':
-        return <EmptyState icon="alert-circle-outline" title={tr('memory.errorTitle')} description={mem.error ?? tr('memory.errorBody')} action={<Button label={tr('common.retry')} variant="secondary" fullWidth={false} onPress={() => void load(query)} />} />;
+        return hasGraph ? null : (
+          <EmptyState icon="alert-circle-outline" title={tr('memory.errorTitle')} description={wiki.error ?? tr('memory.errorBody')} action={<Button label={tr('common.retry')} variant="secondary" fullWidth={false} onPress={() => void load()} testID="memory-retry" />} />
+        );
       case 'idle':
       case 'loading':
-        return mem.items.length === 0 ? (
+        return hasGraph ? null : (
           <View style={{ padding: t.spacing.xxxl, alignItems: 'center' }}>
             <ActivityIndicator color={t.colors.primary} />
             <AppText tone="muted" style={{ marginTop: t.spacing.md }}>
               {tr('memory.loading')}
             </AppText>
           </View>
-        ) : null;
-      default:
-        return null;
+        );
+      case 'ready':
+        return wiki.nodes.length === 0 ? <EmptyState icon="sparkles-outline" title={tr('memory.wikiEmptyTitle')} description={tr('memory.wikiEmptyBody')} /> : null;
     }
   };
 
-  const showList = mem.status === 'ready' || (mem.status === 'loading' && mem.items.length > 0);
+  const searchResults = (
+    <View testID="wiki-results" style={{ gap: t.spacing.xs }}>
+      <AppText variant="label" tone="muted" weight="semibold" style={{ paddingHorizontal: t.spacing.md }}>
+        {searching ? tr('memory.loading') : searchError ? tr('memory.searchFailed') : tr('memory.results', { count: hits?.length ?? 0 })}
+      </AppText>
+      {searchError ? (
+        <AppText variant="label" tone="danger" style={{ paddingHorizontal: t.spacing.md }}>
+          {searchError}
+        </AppText>
+      ) : null}
+      {hits && hits.length === 0 && !searchError && !searching ? (
+        <AppText tone="muted" style={{ paddingHorizontal: t.spacing.md }}>
+          {tr('memory.noResults')}
+        </AppText>
+      ) : null}
+    </View>
+  );
+
+  const sync = stats && (stats.pending > 0 ? tr('memory.syncing', { count: stats.pending }) : stats.syncing ? tr('memory.syncingNow') : null);
 
   return (
     <Screen edges={['top', 'bottom']} testID="memory-screen">
-      <ScreenHeader title={tr('memory.title')} subtitle={tr('memory.subtitle')} left={<IconButton name="chevron-back" label={tr('common.back')} onPress={() => router.back()} />} />
-      <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.md, gap: t.spacing.sm }}>
+      <ScreenHeader
+        title={tr('memory.title')}
+        subtitle={tr('memory.subtitle')}
+        left={<IconButton name="chevron-back" label={tr('common.back')} onPress={() => router.back()} />}
+        right={<IconButton name="refresh" label={tr('memory.refresh')} onPress={() => void load()} testID="memory-refresh" />}
+      />
+      <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm, gap: t.spacing.sm }}>
         <TextField icon="search" value={query} onChangeText={setQuery} placeholder={tr('memory.search')} returnKeyType="search" clearButtonMode="while-editing" testID="memory-search" accessibilityLabel={tr('memory.search')} />
         <Banner tone="info" icon="lock-closed-outline" text={tr('memory.privacy')} />
-      </View>
-      {body()}
-      {showList ? (
-        <FlatList
-          testID="memory-list"
-          data={mem.items}
-          keyExtractor={(m) => m.path}
-          contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.sm }}
-          ListEmptyComponent={<EmptyState icon="sparkles-outline" title={mem.query ? tr('memory.noResults') : tr('memory.emptyTitle')} description={mem.query ? tr('bookmark.searchHint') : tr('memory.emptyBody')} />}
-          renderItem={({ item }) => {
-            const project = projectLabel(item.project);
-            const when = formatWhen(item.updatedAt);
-            return (
-            <Card>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: t.spacing.sm }}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <AppText weight="semibold">{item.title}</AppText>
-                  {item.snippet ? (
-                    <AppText variant="label" tone="muted" numberOfLines={2}>
-                      {item.snippet}
-                    </AppText>
-                  ) : null}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}>
-                    <Badge text={tr(KIND_LABEL[item.kind])} />
-                    {project ? <Badge text={project} tone="info" /> : null}
-                    {when ? (
-                      <AppText variant="caption" tone="muted" testID={`memory-when-${item.path}`}>
-                        {when}
-                      </AppText>
-                    ) : null}
-                  </View>
-                </View>
-                <IconButton name="trash-outline" label={tr('memory.deleteItem', { title: item.title })} size={20} color={t.tones.danger.solid} onPress={() => confirmDelete(item.path, item.title)} testID={`delete-memory-${item.path}`} />
+        {stats ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: t.spacing.sm }}>
+            <AppText variant="caption" tone="muted" testID="wiki-counts">
+              {tr('memory.counts', { pages: stats.sources + stats.topics, topics: stats.topics })}
+            </AppText>
+            {sync ? (
+              <View testID="wiki-sync">
+                <Badge text={sync} tone="info" icon="sync-outline" />
               </View>
-            </Card>
-            );
-          }}
-        />
-      ) : null}
+            ) : null}
+          </View>
+        ) : null}
+        {hasGraph ? (
+          <Segmented
+            label={tr('memory.viewLabel')}
+            kind="tab"
+            value={mode}
+            onChange={setMode}
+            items={[
+              { id: 'graph', label: tr('memory.viewGraph'), testID: 'wiki-view-graph' },
+              { id: 'list', label: tr('memory.viewList'), testID: 'wiki-view-list' },
+            ]}
+          />
+        ) : null}
+      </View>
+
+      <View style={{ flex: 1 }}>
+        {stateView()}
+        {hasGraph ? (
+          mode === 'graph' ? (
+            <View style={{ flex: 1 }}>
+              {hits ? (
+                <Card style={{ marginHorizontal: t.spacing.lg, marginBottom: t.spacing.sm, maxHeight: 220 }} padded={false}>
+                  <FlatList
+                    testID="wiki-search-list"
+                    data={hits}
+                    keyExtractor={(n) => n.id}
+                    ListHeaderComponent={searchResults}
+                    renderItem={({ item }) => <WikiNodeRow node={item} onPress={select} selected={item.id === selectedId} testID={`wiki-hit-${item.id}`} />}
+                    contentContainerStyle={{ padding: t.spacing.sm }}
+                    keyboardShouldPersistTaps="handled"
+                  />
+                </Card>
+              ) : null}
+              <WikiGraphView nodes={wiki.nodes} edges={wiki.edges} selectedId={selected?.id ?? null} highlightIds={highlightIds} onSelect={select} />
+            </View>
+          ) : hits ? (
+            <FlatList
+              testID="wiki-search-list"
+              data={hits}
+              keyExtractor={(n) => n.id}
+              ListHeaderComponent={searchResults}
+              renderItem={({ item }) => <WikiNodeRow node={item} onPress={select} selected={item.id === selectedId} showSummary testID={`wiki-hit-${item.id}`} />}
+              contentContainerStyle={{ padding: t.spacing.lg, paddingBottom: selected ? panelMax + t.spacing.lg : t.spacing.lg }}
+              keyboardShouldPersistTaps="handled"
+            />
+          ) : (
+            <SectionList
+              testID="wiki-list"
+              sections={sections}
+              keyExtractor={(n) => n.id}
+              stickySectionHeadersEnabled={false}
+              initialNumToRender={60}
+              renderSectionHeader={({ section }) => (
+                <AppText variant="label" tone="muted" weight="semibold" style={{ marginTop: t.spacing.lg, marginBottom: t.spacing.xs, marginLeft: t.spacing.xs }} accessibilityRole="header">
+                  {`${section.title} ${section.data.length}`}
+                </AppText>
+              )}
+              renderItem={({ item }) => <WikiNodeRow node={item} onPress={select} selected={item.id === selectedId} showSummary />}
+              contentContainerStyle={{ padding: t.spacing.lg, paddingTop: 0, paddingBottom: selected ? panelMax + t.spacing.lg : t.spacing.lg }}
+            />
+          )
+        ) : null}
+        {selected ? (
+          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+            <WikiPagePanel node={selected} onSelect={select} onClose={close} onForgotten={close} maxHeight={panelMax} />
+          </View>
+        ) : null}
+      </View>
     </Screen>
   );
 }

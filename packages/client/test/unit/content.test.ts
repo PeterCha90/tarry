@@ -3,7 +3,7 @@ import type { Bookmark, Todo } from '@tarry/shared';
 import { createBookmarksApi, selectBookmarks } from '../../src/bookmarks.js';
 import { createCalendarApi } from '../../src/calendar.js';
 import { confirmationText, createRemindersApi, normalizeOffsets } from '../../src/reminders.js';
-import { createTodosApi, selectTodos, validateCategoryName } from '../../src/todos.js';
+import { TODO_MEMO_MAX, createTodosApi, reorderSlots, selectTodos, validateCategoryName } from '../../src/todos.js';
 import { fakeSupabase, makeCtx, op, type Call } from '../helpers/fake-supabase.js';
 
 const NOW = Date.parse('2026-12-05T12:00:00.000Z');
@@ -68,6 +68,24 @@ describe('todos api', () => {
     const ins = fake.calls.find((c) => c.name === 'reminders' && op(c, 'upsert'));
     expect(op(ins as Call, 'upsert')?.[1]).toEqual({ onConflict: 'target_type,target_id,offset_min', ignoreDuplicates: true });
     expect(op(ins as Call, 'upsert')?.[0]).toEqual([{ user_id: 'user-1', target_type: 'todo', target_id: res.todo.id, offset_min: 120, is_default: true }]);
+  });
+
+  it('memo: trimmed on create and update, blank clears it, and a to-do without one never names the column', async () => {
+    const fake = fakeSupabase(echo);
+    const ctx = makeCtx(fake, { now: () => NOW });
+    const api = createTodosApi(ctx, createRemindersApi(ctx));
+    const withMemo = await api.create({ title: '장보기', memo: '  우유\n계란  ' });
+    expect(withMemo.todo.memo).toBe('우유\n계란');
+    await api.create({ title: '메모 없음', memo: '   ' });
+    const inserts = fake.calls.filter((c) => c.name === 'todos' && op(c, 'insert')).map((c) => op(c, 'insert')?.[0] as Record<string, unknown>);
+    expect('memo' in inserts[1]!).toBe(false);
+    expect((await api.update('todo-1', { memo: '  고침 ' })).memo).toBe('고침');
+    expect((await api.update('todo-1', { memo: '  ' })).memo).toBeNull();
+    expect((await api.update('todo-1', { memo: 'x'.repeat(TODO_MEMO_MAX + 50) })).memo).toHaveLength(TODO_MEMO_MAX);
+    // a title-only update leaves the memo alone
+    await api.update('todo-1', { title: '제목만' });
+    const lastUpdate = fake.calls.filter((c) => c.name === 'todos' && op(c, 'update')).at(-1) as Call;
+    expect('memo' in (op(lastUpdate, 'update')?.[0] as Record<string, unknown>)).toBe(false);
   });
 
   it('NOTI-9: a due date within 2 h skips the default reminder and returns the remaining time', async () => {
@@ -144,6 +162,41 @@ describe('todos api', () => {
     const ctx = makeCtx(fake);
     const cat = await createTodosApi(ctx, createRemindersApi(ctx)).createCategory('집안일');
     expect(cat).toMatchObject({ name: '집안일', sort_order: 5 });
+  });
+
+  it('reorderCategories numbers the categories in the order given', async () => {
+    const fake = fakeSupabase(() => ({ data: null }));
+    const ctx = makeCtx(fake);
+    await createTodosApi(ctx, createRemindersApi(ctx)).reorderCategories(['c', 'a', 'b']);
+    const written = fake.calls.map((c) => [(op(c, 'eq') as [string, string])[1], (op(c, 'update')![0] as { sort_order: number }).sort_order]);
+    expect(written.sort()).toEqual([['a', 1], ['b', 2], ['c', 0]]);
+  });
+
+  it('reorderSlots gives the tasks the places they already held, in the new order', () => {
+    const now = new Map([['a', -30], ['b', -20], ['c', -10]]);
+    // c moved to the top: c takes -30, a -20, b -10
+    expect(reorderSlots(['c', 'a', 'b'], now)).toEqual([['c', -30], ['a', -20], ['b', -10]]);
+    // nothing moved: nothing written
+    expect(reorderSlots(['a', 'b', 'c'], now)).toEqual([]);
+  });
+
+  it('reorderSlots breaks ties so equal places cannot undo the order, and skips unknown ids', () => {
+    const now = new Map([['a', 5], ['b', 5], ['c', 5]]);
+    expect(reorderSlots(['c', 'x', 'b', 'a'], now)).toEqual([['b', 6], ['a', 7]]);
+  });
+
+  it('reorder reads the current places then writes only the changed rows', async () => {
+    const fake = fakeSupabase((c) => (op(c, 'select') ? { data: [{ id: 'a', sort_order: 1 }, { id: 'b', sort_order: 2 }] } : { data: null }));
+    const ctx = makeCtx(fake);
+    await createTodosApi(ctx, createRemindersApi(ctx)).reorder(['b', 'a']);
+    const writes = fake.calls.filter((c) => op(c, 'update')).map((c) => [(op(c, 'eq') as [string, string])[1], (op(c, 'update')![0] as { sort_order: number }).sort_order]);
+    expect(writes.sort()).toEqual([['a', 2], ['b', 1]]);
+  });
+
+  it('reorderCategories fails when one of the writes fails', async () => {
+    const fake = fakeSupabase((c) => ((op(c, 'eq') as [string, string])[1] === 'b' ? { error: { message: 'boom' } } : { data: null }));
+    const ctx = makeCtx(fake);
+    await expect(createTodosApi(ctx, createRemindersApi(ctx)).reorderCategories(['a', 'b'])).rejects.toBeDefined();
   });
 });
 

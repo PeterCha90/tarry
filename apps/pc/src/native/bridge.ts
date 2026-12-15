@@ -5,7 +5,7 @@
  *   plain browser. It never persists secrets.
  */
 import { t as tr } from '../i18n';
-import { generateKeyPair, publicKeyFromSecret, type Engine, type MemoryStatus } from '@tarry/shared';
+import { generateKeyPair, isOfferedEngine, publicKeyFromSecret, type Engine, type MemoryStatus } from '@tarry/shared';
 
 export interface EngineInfo {
   id: Engine;
@@ -96,18 +96,51 @@ export interface NativeApi {
   notify(title: string, body: string): Promise<void>;
   /** FILE-2: save an incoming file to ~/Downloads/Tarry; resolves with the saved path. */
   saveDownload(fileName: string, bytes: Uint8Array): Promise<string>;
+  /** Show a file saved by `saveDownload` selected in Finder / Explorer. */
+  revealDownload(path: string): Promise<void>;
+  /**
+   * Keeps a chat attachment on this PC (`~/.tarry/attachments/<transferId>/<name>`), resolves with its path.
+   * The agent reads the file there, and the chat shows it from there once the relay has deleted its copy.
+   */
+  saveAttachment(transferId: string, fileName: string, bytes: Uint8Array): Promise<string>;
+  /** The copy `saveAttachment` kept, or null when this PC has none. */
+  readAttachment(transferId: string): Promise<{ name: string; bytes: Uint8Array } | null>;
   /** Open an https link in the system browser. */
   openExternal(url: string): Promise<void>;
   autostartEnabled(): Promise<boolean>;
   setAutostart(enabled: boolean): Promise<void>;
+  /** Scale of everything in the window: 1 is the normal size. */
+  setZoom(factor: number): Promise<void>;
   /** `tarry://...` callbacks (email confirmation / OAuth). */
   onDeepLink(cb: (url: string) => void): Promise<NativeUnsubscribe>;
+  /**
+   * Like `onDeepLink` but only for links that arrive AFTER subscribing: the link the app was launched with
+   * is not replayed. Use it for flows that must not mistake an old link for their own (OAuth return).
+   */
+  onNewDeepLink(cb: (url: string) => void): Promise<NativeUnsubscribe>;
   /** Dock icon (macOS) / window icon (Windows) follows the agent profile. No-op elsewhere. */
   setAppIcon(spec: AppIconSpec): Promise<void>;
   /** Restore the default app icon. */
   resetAppIcon(): Promise<void>;
   /** Tray menu language ('ko' | 'en'); remembered by Rust so the tray is right at the next start. */
   setTrayLanguage(lang: 'ko' | 'en'): Promise<void>;
+
+  // app updates
+  /** This app's version (tauri.conf.json). */
+  appVersion(): Promise<string>;
+  /** Asks the release server for a newer version: null when there is none. Rejects when it cannot be asked. */
+  checkUpdate(): Promise<AppUpdateInfo | null>;
+  /**
+   * Downloads and installs what the last `checkUpdate` found, then starts the app again (the promise then never
+   * resolves). `onProgress` gets the downloaded share, 0..1, or null while the size is not known.
+   */
+  installUpdate(onProgress: (fraction: number | null) => void): Promise<void>;
+}
+
+export interface AppUpdateInfo {
+  version: string;
+  /** What changed, as written in the release manifest. */
+  notes: string | null;
 }
 
 /** Map ai-memory snapshot to the shared MemoryStatus enum. */
@@ -126,6 +159,8 @@ export async function createTauriNative(): Promise<NativeApi> {
   const { listen } = await import('@tauri-apps/api/event');
 
   const slot = (e: Engine) => `engine-key:${e}`;
+  // the update the last check found: installing needs the same object
+  let foundUpdate: import('@tauri-apps/plugin-updater').Update | null = null;
 
   return {
     kind: 'tauri',
@@ -154,7 +189,8 @@ export async function createTauriNative(): Promise<NativeApi> {
       }
     },
 
-    detectEngines: () => invoke('engines_detect'),
+    // Rust still reports Ollama; Tarry does not offer it
+    detectEngines: async () => (await invoke<EngineInfo[]>('engines_detect')).filter((e) => isOfferedEngine(e.id)),
 
     runtimeStart: (config) => invoke('runtime_start', { config }),
     runtimeStop: () => invoke('runtime_stop'),
@@ -175,6 +211,14 @@ export async function createTauriNative(): Promise<NativeApi> {
     },
     saveDownload: (fileName, bytes) =>
       invoke<string>('save_download', bytes, { headers: { 'x-file-name': encodeURIComponent(fileName) } }),
+    revealDownload: (path) => invoke('reveal_download', { path }),
+    saveAttachment: (transferId, fileName, bytes) =>
+      invoke<string>('attachment_save', bytes, { headers: { 'x-transfer-id': transferId, 'x-file-name': encodeURIComponent(fileName) } }),
+    readAttachment: async (transferId) => {
+      const name = await invoke<string | null>('attachment_name', { transferId });
+      if (name === null) return null;
+      return { name, bytes: new Uint8Array(await invoke<ArrayBuffer>('attachment_read', { transferId })) };
+    },
     openExternal: (url) => invoke('open_external', { url }),
     autostartEnabled: async () => (await import('@tauri-apps/plugin-autostart')).isEnabled(),
     setAutostart: async (enabled) => {
@@ -182,10 +226,15 @@ export async function createTauriNative(): Promise<NativeApi> {
       if (enabled) await a.enable();
       else await a.disable();
     },
+    setZoom: async (factor) => (await import('@tauri-apps/api/webview')).getCurrentWebview().setZoom(factor),
     onDeepLink: async (cb) => {
       const d = await import('@tauri-apps/plugin-deep-link');
       const initial = await d.getCurrent();
       initial?.forEach(cb);
+      return d.onOpenUrl((urls) => urls.forEach(cb));
+    },
+    onNewDeepLink: async (cb) => {
+      const d = await import('@tauri-apps/plugin-deep-link');
       return d.onOpenUrl((urls) => urls.forEach(cb));
     },
     setAppIcon: (spec) =>
@@ -194,6 +243,27 @@ export async function createTauriNative(): Promise<NativeApi> {
         : invoke('set_app_icon_image', spec.imageBytes),
     resetAppIcon: () => invoke('reset_app_icon'),
     setTrayLanguage: (lang) => invoke('set_tray_language', { lang }),
+    appVersion: async () => (await import('@tauri-apps/api/app')).getVersion(),
+    checkUpdate: async () => {
+      const { check } = await import('@tauri-apps/plugin-updater');
+      foundUpdate = await check();
+      return foundUpdate ? { version: foundUpdate.version, notes: foundUpdate.body?.trim() || null } : null;
+    },
+    installUpdate: async (onProgress) => {
+      if (!foundUpdate) throw new Error('no update to install');
+      let total: number | null = null;
+      let done = 0;
+      await foundUpdate.downloadAndInstall((e) => {
+        if (e.event === 'Started') {
+          total = e.data.contentLength ?? null;
+          onProgress(total ? 0 : null);
+        } else if (e.event === 'Progress') {
+          done += e.data.chunkLength;
+          onProgress(total ? Math.min(1, done / total) : null);
+        } else onProgress(1);
+      });
+      await invoke('restart_app');
+    },
   };
 }
 
@@ -249,8 +319,16 @@ export interface BrowserNativeOptions {
   /** Observers for the OS side effects (tests, e2e). */
   onNotify?: (title: string, body: string) => void;
   onDownload?: (fileName: string, bytes: Uint8Array) => void;
+  onReveal?: (path: string) => void;
   onOpenExternal?: (url: string) => void;
   onAppIcon?: (icon: AppIconSpec | null) => void;
+  onZoom?: (factor: number) => void;
+  /** App version the stand-in reports. */
+  version?: string;
+  /** A newer version the stand-in "finds" (design work, tests). */
+  update?: AppUpdateInfo | null;
+  /** Called in place of the restart that ends a real install. */
+  onRestart?: () => void;
 }
 
 let browserKeyPair: { secretKey: string; publicKey: string } | null = null;
@@ -265,6 +343,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
   let pending: Uint8Array | null = null;
   let pendingGroups: string[] = [];
   let autostart = opts.autostart ?? false;
+  const attachments = new Map<string, { name: string; bytes: Uint8Array }>();
   let runtime: RuntimeSnapshot = { state: 'stopped', running: false, lastStatus: null };
   let memory: MemorySnapshot = { status: 'off', port: null, mcpUrl: null, binary: null, message: null };
   const runtimeListeners = new Set<(e: RuntimeEvent) => void>();
@@ -278,7 +357,6 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
   const engines: EngineInfo[] = opts.engines ?? [
     { id: 'claude-code', installed: true, path: '/usr/local/bin/claude', version: '2.1.0 (Claude Code)', reachable: null },
     { id: 'codex', installed: true, path: '/opt/homebrew/bin/codex', version: 'codex-cli 0.9.0', reachable: null },
-    { id: 'ollama', installed: false, path: null, version: null, reachable: false },
   ];
 
   return {
@@ -367,6 +445,14 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       opts.onDownload?.(fileName, bytes);
       return `~/Downloads/Tarry/${fileName}`;
     },
+    revealDownload: async (path) => {
+      opts.onReveal?.(path);
+    },
+    saveAttachment: async (transferId, fileName, bytes) => {
+      attachments.set(transferId, { name: fileName, bytes });
+      return `~/.tarry/attachments/${transferId}/${fileName}`;
+    },
+    readAttachment: async (transferId) => attachments.get(transferId) ?? null,
     openExternal: async (url) => {
       opts.onOpenExternal?.(url);
     },
@@ -374,7 +460,11 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     setAutostart: async (v) => {
       autostart = v;
     },
+    setZoom: async (factor) => {
+      opts.onZoom?.(factor);
+    },
     onDeepLink: async () => () => {},
+    onNewDeepLink: async () => () => {},
     setAppIcon: async (spec) => {
       opts.onAppIcon?.(spec);
     },
@@ -382,6 +472,12 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       opts.onAppIcon?.(null);
     },
     setTrayLanguage: async () => {},
+    appVersion: async () => opts.version ?? '0.1.0',
+    checkUpdate: async () => opts.update ?? null,
+    installUpdate: async (onProgress) => {
+      for (const f of [0, 0.5, 1]) onProgress(f);
+      opts.onRestart?.();
+    },
   };
 }
 
@@ -399,5 +495,7 @@ export async function createNative(): Promise<NativeApi> {
   if (isTauri()) return createTauriNative();
   const hook = typeof window === 'undefined' ? undefined : window.__TARRY_NATIVE__;
   const { browserOptions, ...overrides } = hook ?? {};
-  return { ...createBrowserNative(browserOptions), ...overrides };
+  // design preview: `?update=0.2.0` makes the stand-in find that version
+  const preview = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('update');
+  return { ...createBrowserNative({ ...(preview ? { update: { version: preview, notes: null } } : {}), ...browserOptions }), ...overrides };
 }

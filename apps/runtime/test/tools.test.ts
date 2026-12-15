@@ -61,6 +61,17 @@ describe('create_todo / list_todos / complete_todo', () => {
     expect(parse(await callTool(ctx, 'list_todos', { status: 'all' })).count).toBe(2);
   });
 
+  it('saves a memo with the to-do and returns it when listing; without one the column is not named', async () => {
+    const { ctx, db } = makeToolContext();
+    await callTool(ctx, 'create_todo', { title: '장보기', memo: ' 우유\n계란 ' });
+    await callTool(ctx, 'create_todo', { title: '빨래하기' });
+    expect(db.tables.todos?.[0]).toMatchObject({ title: '장보기', memo: '우유\n계란' });
+    expect('memo' in (db.tables.todos?.[1] ?? {})).toBe(false);
+    const listed = parse(await callTool(ctx, 'list_todos', {})).todos as { title: string; memo?: string }[];
+    expect(listed.find((t) => t.title === '장보기')?.memo).toBe('우유\n계란');
+    expect('memo' in listed.find((t) => t.title === '빨래하기')!).toBe(false);
+  });
+
   it('asks for an id when a title is ambiguous', async () => {
     const { ctx } = makeToolContext();
     await callTool(ctx, 'create_todo', { title: '책 사기' });
@@ -72,6 +83,13 @@ describe('create_todo / list_todos / complete_todo', () => {
 });
 
 describe('create_event / list_events', () => {
+  it('lists an event with its memo (description)', async () => {
+    const { ctx } = makeToolContext();
+    await callTool(ctx, 'create_event', { title: '치과', start_at: '2026-12-06T15:00:00', description: '보험증 챙기기' });
+    const listed = parse(await callTool(ctx, 'list_events', { from: '2026-12-06T00:00:00', to: '2026-12-07T00:00:00' }));
+    expect(listed.events[0]).toMatchObject({ title: '치과', description: '보험증 챙기기' });
+  });
+
   it('creates a one-hour event from a local start time and plans reminders', async () => {
     const { ctx, db } = makeToolContext();
     const r = await callTool(ctx, 'create_event', { title: '치과', start_at: '2026-12-06T15:00:00' });
@@ -169,7 +187,36 @@ describe('tool registry', () => {
 
   it('defines exactly the PRD tool set', () => {
     expect(TOOL_DEFS.map((t) => t.name).sort()).toEqual(
-      ['complete_todo', 'confirm_action', 'create_event', 'create_todo', 'list_bookmarks', 'list_events', 'list_todos', 'render_ui', 'save_bookmark'].sort(),
+      [
+        'add_mcp_server',
+        'complete_todo',
+        'confirm_action',
+        'create_event',
+        'create_todo',
+        'gmail_draft',
+        'gmail_read',
+        'gmail_search',
+        'gmail_send',
+        'browser_fill_secret',
+        'gov_doc_guide',
+        'install_skill',
+        'request_captcha',
+        'request_identity',
+        'list_bookmarks',
+        'list_capabilities',
+        'list_events',
+        'list_todos',
+        'read_archive_item',
+        'read_wiki_page',
+        'remove_mcp_server',
+        'remove_skill',
+        'render_ui',
+        'save_bookmark',
+        'save_note',
+        'save_to_storage',
+        'search_archive',
+        'search_wiki',
+      ].sort(),
     );
   });
 });

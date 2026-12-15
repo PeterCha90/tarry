@@ -1,12 +1,12 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import { Image as RNImage, Linking, ScrollView, Text, View, type TextStyle } from 'react-native';
+import { Image as RNImage, Linking, Text, View, type TextStyle } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { useDyn, useOpenUrl, useUiState } from '../context.js';
 import { hostOf, isHttps, useNow, useResolver } from '../hooks.js';
 import { formatDateKo, formatDateTimeKo, formatRelativeKo, displayValue, parseDateLike } from '../format.js';
 import { parseMarkdown, type Block, type Inline } from '../markdown.js';
 import { RenderChild } from '../node.js';
-import { monoFont, textStyle, themedStyles, toneColors } from '../theme.js';
+import { monoFont, textStyle, themedStyles, toneColors, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { ICON_LABELS_BY_LANG, useI18n } from '../i18n.js';
@@ -14,11 +14,11 @@ import { ICON_LABELS_BY_LANG, useI18n } from '../i18n.js';
 const useStyles = themedStyles((t) => ({
   body: textStyle(t, 'body'),
   caption: textStyle(t, 'caption', { color: t.colors.textMuted }),
-  label: textStyle(t, 'label', { color: t.colors.textMuted, fontWeight: '500' }),
-  h1: textStyle(t, 'h1', { fontWeight: '700' }),
-  h2: textStyle(t, 'h2', { fontWeight: '700' }),
-  h3: textStyle(t, 'h3', { fontWeight: '600' }),
-  h4: textStyle(t, 'h4', { fontWeight: '600' }),
+  label: textStyle(t, 'label', { color: t.colors.textMuted, fontFamily: sans.medium }),
+  h1: textStyle(t, 'h1', { fontFamily: sans.bold }),
+  h2: textStyle(t, 'h2', { fontFamily: sans.bold }),
+  h3: textStyle(t, 'h3', { fontFamily: sans.semibold }),
+  h4: textStyle(t, 'h4', { fontFamily: sans.semibold }),
   inlineCode: {
     fontFamily: monoFont,
     fontSize: 13,
@@ -41,12 +41,13 @@ const useStyles = themedStyles((t) => ({
     borderBottomWidth: 1,
     borderBottomColor: t.colors.border,
   },
+  // Code wraps inside its box: a long line breaks instead of scrolling sideways.
   codeText: { fontFamily: monoFont, fontSize: 13, lineHeight: 20, color: t.colors.text, padding: spacing.md },
   link: { color: t.colors.primary, textDecorationLine: 'underline' },
   quote: { borderLeftWidth: 3, borderLeftColor: t.colors.borderStrong, paddingLeft: spacing.md, gap: spacing.xs },
   quoteText: textStyle(t, 'body', { fontStyle: 'italic', color: t.colors.textMuted }),
   badge: { alignSelf: 'flex-start', paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full, borderWidth: 1 },
-  badgeText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  badgeText: { fontSize: 12, lineHeight: 16, fontFamily: sans.semibold },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -73,7 +74,7 @@ const useStyles = themedStyles((t) => ({
   kvValue: textStyle(t, 'body', { flex: 1, textAlign: 'right' }),
   kvWrap: { borderTopWidth: 1, borderTopColor: t.colors.border },
   empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl, paddingHorizontal: spacing.lg },
-  emptyTitle: textStyle(t, 'h4', { fontWeight: '600', textAlign: 'center' }),
+  emptyTitle: textStyle(t, 'h4', { fontFamily: sans.semibold, textAlign: 'center' }),
   emptyDesc: textStyle(t, 'body', { color: t.colors.textMuted, textAlign: 'center' }),
   avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   imageBox: { width: '100%', borderRadius: radius.md, overflow: 'hidden', backgroundColor: t.colors.surfaceSunken },
@@ -127,7 +128,7 @@ function InlineText({ nodes, onLink }: { nodes: Inline[]; onLink: (url: string) 
         );
       case 'bold':
         return (
-          <Text key={i} style={{ fontWeight: '700' }}>
+          <Text key={i} style={{ fontFamily: sans.bold }}>
             <InlineText nodes={n.children} onLink={onLink} />
           </Text>
         );
@@ -181,20 +182,20 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
     case 'code':
       return (
         <View style={s.codeBlock}>
-          <ScrollView horizontal nestedScrollEnabled>
-            <Text style={s.codeText} selectable>
-              {block.text}
-            </Text>
-          </ScrollView>
+          <Text style={s.codeText} selectable>
+            {block.text}
+          </Text>
         </View>
       );
     case 'list':
       return (
         <View style={{ gap: spacing.xs }}>
           {block.items.map((item, i) => (
-            <View key={i} style={{ flexDirection: 'row', gap: spacing.sm, paddingLeft: item.indent * spacing.lg }}>
-              <Text style={[s.body, { minWidth: 18 }]}>{item.ordered ? `${item.index}.` : '•'}</Text>
-              <Text style={[s.body, { flex: 1 }]}>
+            // numbers keep a column so 1. to 9. line up; a dot needs none, or it sits far from its text
+            <View key={i} style={{ flexDirection: 'row', gap: item.ordered ? spacing.xs : spacing.sm, paddingLeft: item.indent * spacing.lg }}>
+              <Text style={item.ordered ? [s.body, { minWidth: 18 }] : s.body}>{item.ordered ? `${item.index}.` : '•'}</Text>
+              {/* flexShrink, not flex: 1 (zero basis): a bubble that hugs its content takes its width from this text */}
+              <Text style={[s.body, { flexShrink: 1 }]}>
                 <InlineText nodes={item.inlines} onLink={onLink} />
               </Text>
             </View>
@@ -218,10 +219,10 @@ export const Markdown = memo(function Markdown({ c }: NodeProps<'Markdown'>) {
   );
 });
 
-/** Safe Markdown for any text, chat bubbles included (outside a surface): links open in the system browser, https only. */
+/** Safe Markdown for any text, chat bubbles included (outside a surface): links open in the system browser, http(s) only (as on the desktop). */
 export const MarkdownText = memo(function MarkdownText({ content, onLink }: { content: string; onLink?: (url: string) => void }) {
   const blocks = useMemo(() => parseMarkdown(content), [content]);
-  const open = onLink ?? ((url: string) => void (isHttps(url) && Linking.openURL(url)));
+  const open = onLink ?? ((url: string) => void (/^https?:\/\/\S+$/i.test(url) && Linking.openURL(url)));
   return (
     <View style={{ gap: spacing.sm }}>
       {blocks.map((b, i) => (
@@ -251,11 +252,9 @@ export const CodeBlock = memo(function CodeBlock({ c }: NodeProps<'CodeBlock'>) 
           {c.language ? <Text style={s.caption}>{c.language}</Text> : null}
         </View>
       ) : null}
-      <ScrollView horizontal nestedScrollEnabled>
-        <Text style={s.codeText} selectable>
-          {code == null ? '' : displayValue(code, lang)}
-        </Text>
-      </ScrollView>
+      <Text style={s.codeText} selectable>
+        {code == null ? '' : displayValue(code, lang)}
+      </Text>
     </View>
   );
 });
@@ -318,7 +317,7 @@ function AvatarView({ name, src, size }: { name: string; src?: string | undefine
   }
   return (
     <View style={[s.avatar, base, { backgroundColor: bg }]} accessible accessibilityLabel={name}>
-      <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: size * 0.4 }}>{initialsOf(name)}</Text>
+      <Text style={{ color: '#FFFFFF', fontFamily: sans.semibold, fontSize: size * 0.4 }}>{initialsOf(name)}</Text>
     </View>
   );
 }
@@ -452,7 +451,7 @@ export const Citation = memo(function Citation({ c }: NodeProps<'Citation'>) {
       label={tx.sourceLabel(c.title, hostOf(c.url))}
       disabled={!isHttps(c.url)}
     >
-      <Text style={[s.body, { fontWeight: '600' }]} numberOfLines={2}>
+      <Text style={[s.body, { fontFamily: sans.semibold }]} numberOfLines={2}>
         {c.title}
       </Text>
       <Text style={s.caption}>{hostOf(c.url)}</Text>

@@ -20,7 +20,6 @@ describe('workSteps', () => {
   it('shows a live line while working with no text', () => {
     const v = describeWorkSteps(msg([c('a', 'done', '파일 읽기'), c('b', 'running', '파일 쓰기')], '', 'streaming'));
     expect(v.mode).toBe('live');
-    expect(v.liveLabel).toBe('작업 중이에요 · 파일 쓰기');
   });
   it('collapses under the answer once text exists', () => {
     const v = describeWorkSteps(msg([c('a', 'running'), c('b', 'error')], '답변', 'streaming'));

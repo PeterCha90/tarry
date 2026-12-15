@@ -48,8 +48,13 @@ export interface RuntimeControllerDeps {
   getDeviceId(): string | null;
   /** Called when the runtime reports `revoked`: forget the device id and refresh the device list. */
   onRevoked(info: { reason: string | null; deviceId: string | null }): void;
+  /** The file relay: the runtime uploads there when the agent puts files into 저장소 (save_to_storage). */
+  relayUrl?: string;
   /** Optional Ollama model override (dev / e2e). */
   ollamaModel?: string;
+  /** Google Desktop OAuth client for Gmail; both must be set for the runtime to offer Gmail. */
+  googleDesktopClientId?: string;
+  googleDesktopClientSecret?: string;
   /** True when memory is switched on for this Core (devices.memory_enabled). ai-memory is then
    *  started before the runtime, because Rust hands the runtime the memory URL only at start. */
   memoryWanted?(): boolean;
@@ -66,8 +71,10 @@ export interface RuntimeController extends Store<RuntimeView> {
   /** `POST /control`. Rejects when the runtime is not running or refuses. */
   control(cmd: Record<string, unknown>): Promise<Record<string, unknown>>;
   switchEngine(engine: Engine): Promise<void>;
-  /** Push changed settings (workspace allowlist) into the running runtime. */
+  /** Push changed settings (workspace allowlist, write access) into the running runtime. */
   reloadConfig(): Promise<void>;
+  /** Raw SSE payloads (already parsed) that are not chat events, e.g. `gmail_status`. */
+  onEvent(cb: (payload: unknown) => void): () => void;
   /** Wire up native events; resolves once the first status snapshot was applied. */
   attach(): Promise<void>;
   /** The `RuntimeSnapshot` shape the UI already knows. */
@@ -120,6 +127,8 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     set({ sseConnected: false });
   }
 
+  const eventListeners = new Set<(payload: unknown) => void>();
+
   function openSse(port: number, token: string) {
     closeSse();
     const Impl = deps.EventSourceImpl ?? (typeof EventSource === 'undefined' ? undefined : EventSource);
@@ -129,7 +138,11 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     source.onerror = () => set({ sseConnected: false });
     source.onmessage = (m) => {
       try {
-        sdk.live.ingest(JSON.parse(String(m.data)));
+        const payload: unknown = JSON.parse(String(m.data));
+        for (const cb of [...eventListeners]) {
+          try { cb(payload); } catch { /* a listener must not break the stream */ }
+        }
+        sdk.live.ingest(payload as never);
       } catch {
         /* ignore a malformed frame */
       }
@@ -145,6 +158,8 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     if (!deviceId) throw new Error(tr('runtime.notRegistered'));
     const s = deps.settings.getSnapshot();
     lastSyncedRefresh = session.refresh_token;
+    const googleId = deps.googleDesktopClientId?.trim();
+    const googleSecret = deps.googleDesktopClientSecret?.trim();
     return {
       supabase: { url: deps.supabaseUrl, anonKey: deps.anonKey },
       session: { accessToken: session.access_token, refreshToken: session.refresh_token },
@@ -152,9 +167,12 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       engines: {
         ...(s.defaultEngine ? { defaultEngine: s.defaultEngine } : {}),
         ...(deps.ollamaModel ? { ollamaModel: deps.ollamaModel } : {}),
+        allowWrites: s.allowWrites,
       },
       workspaces: s.workspaceFolders,
+      ...(deps.relayUrl ? { relayUrl: deps.relayUrl } : {}),
       http: { allowedOrigins: typeof window === 'undefined' ? [] : [window.location.origin] },
+      ...(googleId && googleSecret ? { google: { desktopClientId: googleId, desktopClientSecret: googleSecret } } : {}),
       logLevel: 'info',
     };
   }
@@ -236,6 +254,11 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     getSnapshot: store.getSnapshot,
     subscribe: store.subscribe,
 
+    onEvent(cb) {
+      eventListeners.add(cb);
+      return () => { eventListeners.delete(cb); };
+    },
+
     async attach() {
       if (attached) return;
       attached = true;
@@ -304,8 +327,9 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     async reloadConfig() {
       if (store.getSnapshot().phase !== 'ready') return;
       const cfg = await buildConfig();
+      const s = deps.settings.getSnapshot();
       // the secrets are Rust-owned and already in the running process; send only what can change here
-      await sendControl({ action: 'reload_config', config: { workspaces: cfg.workspaces } });
+      await sendControl({ action: 'reload_config', config: { workspaces: cfg.workspaces, engines: { allowWrites: s.allowWrites } } });
     },
 
     snapshot(): RuntimeSnapshot {

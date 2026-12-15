@@ -95,7 +95,7 @@ export function getClientRuntime(): Built {
   });
   ref.client = client;
   const queryClient = createTarryQueryClient();
-  const ports = createClientPorts({ client, queryClient });
+  const ports = createClientPorts({ client, queryClient, ...(files ? { deleteRelayFile: (id: string) => files.raw.deleteFile(id) } : {}) });
   const host = createA2uiHost({
     client,
     queryClient,

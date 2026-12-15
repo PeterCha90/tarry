@@ -3,6 +3,13 @@ import type { Sb } from '../supabase.js';
 import type { OgMetadata } from '../net/og.js';
 import type { ConfirmBroker, RenderSession } from './render.js';
 import type { Language } from '@tarry/shared';
+import type { Catalog } from '../catalog/registry.js';
+import type { WikiService } from '../wiki/service.js';
+import type { GmailService } from '../gmail/service.js';
+import type { StorageUploader } from '../storage/relay.js';
+import type { BrowserKind } from '../browser/detect.js';
+import type { BrowserDriver } from '../browser/driver.js';
+import type { SecretVault } from '../secrets/vault.js';
 
 export interface ToolResult {
   text: string;
@@ -25,8 +32,33 @@ export interface ToolContext {
   fetchOg(url: string): Promise<OgMetadata & { ok: boolean }>;
   /** How long confirm_action waits for the user. */
   confirmTimeoutMs: number;
+  catalog: Catalog;
   /** The user's language: user-visible tool text and new category names follow it. Default Korean. */
   lang?: Language;
+  /** The wiki on this PC (search_wiki, read_wiki_page). Missing or off: those tools say so. */
+  wiki?: WikiService;
+  /** The user's Gmail connection on this PC (gmail_* tools). Missing: they say Gmail is not connected. */
+  gmail?: GmailService;
+  /** Where the PC keeps files that came with messages (a stored file's text is read from here). */
+  attachmentsDir?: string;
+  /** The run's working folder (the chosen workspace, or the private assistant folder): save_to_storage takes files from here only. */
+  workDir?: string;
+  /** Puts files on the relay for 저장소 (save_to_storage). Missing when no relay is configured. */
+  storage?: StorageUploader;
+  /** Where the PC app saves stored files (default `~/Downloads/Tarry`). */
+  downloadsDir?: string;
+  /** Which browser this PC can drive for public-document tasks (ego lite first, then Aside); null/missing: none. */
+  browser?: BrowserKind | null;
+  /** Types sealed values into the browser (browser_fill_secret). */
+  driver?: BrowserDriver;
+  /** Holds the identity values the user submitted (never given to the model). */
+  vault?: SecretVault;
+  /** Where small PC state files live (gov.json). */
+  stateDir?: string;
+  /** How long request_identity / request_captcha wait for the user (default 10 minutes). */
+  govWaitMs?: number;
+  /** When the 정부24 tools open (ms since epoch). Default GOV_OPENS_AT: the privacy policy section takes effect then. */
+  govOpensAt?: number;
 }
 
 export interface ToolDef<S extends z.ZodType = z.ZodType> {

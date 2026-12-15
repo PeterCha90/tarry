@@ -147,6 +147,11 @@ export interface MemoryServiceDeps {
  * ai-memory integration: lifecycle, scoped queries/writes, list/search/delete for memory jobs and handoff.
  * Everything it returns is *untrusted* text and is labelled with provenance before reaching an engine.
  */
+/** The tier remembered conversations are written in: the one ai-memory's retention formula ages and forgets. */
+export const CONVERSATION_TIER = 'episodic';
+/** ai-memory's own cap on `memory_recent`. */
+const RECENT_MAX = 100;
+
 export class MemoryService {
   private status: MemoryStatus = 'unavailable';
   private transport: MemoryTransport | null = null;
@@ -177,6 +182,11 @@ export class MemoryService {
   /** Effective on/off: config master switch AND the device's own `memory_enabled`. */
   get enabled(): boolean {
     return this.d.getConfig().memory.enabled && this.deviceEnabled;
+  }
+
+  /** The device's own `memory_enabled` switch alone (the wiki follows it; it does not need ai-memory to be running). */
+  get deviceMemoryEnabled(): boolean {
+    return this.deviceEnabled;
   }
 
   private startedOnce = false;
@@ -323,11 +333,14 @@ export class MemoryService {
     // without one the title is the file name, which is a run id here
     const heading = page.title?.replace(/[\s#]+/g, ' ').trim();
     const description = page.description?.replace(/\s+/g, ' ').trim() || undefined;
+    const kind = page.kind ?? 'conversation';
     try {
       await this.call('memory_write_page', {
         ...scope,
         path: page.path,
-        kind: page.kind ?? 'conversation',
+        kind,
+        // ai-memory's forgetting formula only runs on episodic pages; its default tier (semantic) is kept forever
+        ...(kind === 'conversation' ? { tier: CONVERSATION_TIER } : {}),
         abstract: description ?? page.abstract,
         ...(page.expectedPageId ? { expected_page_id: page.expectedPageId } : {}),
         // the description sits under the H1 as a quote: ai-memory returns the start of the body (not `abstract`)
@@ -439,19 +452,74 @@ export class MemoryService {
     return { scope: { workspace, project: 'assistant' }, path: parts.join('/') };
   }
 
+  /**
+   * Paths (inside the scope) of the live pages whose path starts with `prefix`, newest first, at most `limit`
+   * (ai-memory caps a list at 100). A list is not a use: unlike a read or a search it leaves the page's access
+   * count alone, so it does not keep a memory alive. Throws when memory cannot answer.
+   */
+  async listPaths(scope: MemoryScope, prefix: string, limit = RECENT_MAX): Promise<string[]> {
+    if (!this.tools.get('memory_recent')?.has('path_prefix')) throw new Error('memory_recent: no path_prefix');
+    try {
+      const r = await this.call('memory_recent', { ...scope, limit: Math.min(limit, RECENT_MAX), path_prefix: prefix });
+      return r.hits.map((h) => h.path).filter((p): p is string => typeof p === 'string' && p.startsWith(prefix));
+    } catch (e) {
+      if (MemoryService.notFound(e)) return [];
+      throw e;
+    }
+  }
+
+  /**
+   * Every remembered conversation, as `<workspace>/<project>/<path>`, a month at a time (and a day at a time for a
+   * month that fills ai-memory's 100-page list), going `months` back from `now`. Throws when memory cannot answer.
+   */
+  async conversationPaths(now: Date, months = 36): Promise<string[]> {
+    const out: string[] = [];
+    const two = (n: number) => String(n).padStart(2, '0');
+    for (const project of this.candidateProjects()) {
+      const scope = { workspace: this.workspaceName, project };
+      for (let i = 0; i < months; i++) {
+        const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+        const month = `conversations/${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}`;
+        let paths = await this.listPaths(scope, `${month}-`);
+        if (paths.length >= RECENT_MAX) {
+          paths = [];
+          for (let day = 1; day <= 31; day++) paths.push(...(await this.listPaths(scope, `${month}-${two(day)}/`)));
+        }
+        for (const p of paths) out.push(`${scope.workspace}/${scope.project}/${p}`);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Whether ai-memory still has this page. False only on a clear answer (the list came back without it): that is a
+   * page ai-memory forgot or the user deleted. Null when it cannot be told (memory off, starting, an error).
+   */
+  async hasPage(pagePath: string): Promise<boolean | null> {
+    if (!this.ready) return null;
+    const { scope, path } = MemoryService.splitPagePath(pagePath, this.workspaceName);
+    try {
+      return (await this.listPaths(scope, path, 20)).includes(path);
+    } catch (e) {
+      this.d.log.debug('memory page check failed', errMessage(e));
+      return null;
+    }
+  }
+
   /** The full page (body, kind, version id). Null when it cannot be read; never throws. */
-  async readPage(pagePath: string): Promise<{ scope: MemoryScope; path: string; body: string; kind?: string; pageId?: string; truncated: boolean } | null> {
+  async readPage(pagePath: string): Promise<{ scope: MemoryScope; path: string; body: string; kind?: string; tier?: string; pageId?: string; truncated: boolean } | null> {
     if (!this.ready) return null;
     const { scope, path } = MemoryService.splitPagePath(pagePath, this.workspaceName);
     try {
       const r = await this.call('memory_read_page', { ...scope, path, max_chars: 64_000 });
-      const o = (r.data ?? {}) as { body?: unknown; page_id?: unknown; truncated?: unknown; frontmatter?: { kind?: unknown } };
+      const o = (r.data ?? {}) as { body?: unknown; page_id?: unknown; truncated?: unknown; frontmatter?: { kind?: unknown; tier?: unknown } };
       if (typeof o.body !== 'string') return null;
       return {
         scope,
         path,
         body: o.body,
         ...(typeof o.frontmatter?.kind === 'string' ? { kind: o.frontmatter.kind } : {}),
+        ...(typeof o.frontmatter?.tier === 'string' ? { tier: o.frontmatter.tier } : {}),
         ...(typeof o.page_id === 'string' ? { pageId: o.page_id } : {}),
         truncated: o.truncated === true,
       };

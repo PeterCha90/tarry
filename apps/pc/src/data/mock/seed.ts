@@ -4,11 +4,13 @@ import type {
   BookmarkCategory,
   CalendarEvent,
   GoogleCalendar,
+  StorageFile,
+  StorageFolder,
   Device,
   TodoCategory,
   Todo,
 } from '@tarry/shared';
-import type { MemoryItem } from '../ports';
+import type { NotepadNote } from '@tarry/client';
 import { allDayRange, ymdLocal } from '@tarry/shared';
 
 /** Demo content follows the UI language (Korean stays the default for tests). */
@@ -48,6 +50,7 @@ export function seedTodos(now: Date, cats: TodoCategory[]): Todo[] {
     done,
     done_at: done ? t : null,
     created_at: iso(addH(now, -n)),
+    sort_order: -addH(now, -n).getTime(),
     updated_at: t,
   });
   return [
@@ -162,22 +165,56 @@ export function seedDevices(now: Date, coreIsThis: boolean): Device[] {
   ];
 }
 
-export function seedMemories(now: Date): MemoryItem[] {
-  const mk = (n: number, title: string, content: string, project: string, trust: MemoryItem['trust'], hAgo: number, kind: MemoryItem['kind'] = 'note'): MemoryItem => ({
-    id: `m-${n}`,
-    title,
+const F = (n: number) => `f5000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const SF = (n: number) => `f6000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** Demo 저장소: one branch nested three levels (여행 > 도쿄 > 영수증), two flat folders. */
+export function seedStorageFolders(now: Date): StorageFolder[] {
+  const mk = (n: number, parent: number | null, name: string, hAgo: number): StorageFolder => ({
+    id: F(n), user_id: MOCK_USER_ID, parent_id: parent === null ? null : F(parent), name,
+    created_at: iso(addH(now, -hAgo)), updated_at: iso(addH(now, -hAgo)),
+  });
+  return [
+    mk(1, null, L('여행', 'Trips'), 240),
+    mk(2, 1, L('도쿄 2026', 'Tokyo 2026'), 200),
+    mk(3, 2, L('영수증', 'Receipts'), 150),
+    mk(4, null, L('문서', 'Documents'), 300),
+    mk(5, null, L('사진', 'Photos'), 280),
+  ];
+}
+
+export function seedStorageFiles(now: Date): StorageFile[] {
+  const mk = (n: number, folder: number | null, name: string, mime: string, size: number, hAgo: number): StorageFile => ({
+    id: SF(n), user_id: MOCK_USER_ID, folder_id: folder === null ? null : F(folder),
+    transfer_id: `f7000000-0000-4000-8000-${String(n).padStart(12, '0')}`, file_name: name, mime_type: mime, size,
+    created_at: iso(addH(now, -hAgo)), updated_at: iso(addH(now, -hAgo)),
+  });
+  // newest first, as the server returns them
+  return [
+    mk(1, null, L('계약서 초안.pdf', 'Contract draft.pdf'), 'application/pdf', 482_000, 5),
+    mk(2, 5, 'IMG_2041.jpg', 'image/jpeg', 2_480_000, 20),
+    mk(3, 5, L('화면 캡처.png', 'Screenshot.png'), 'image/png', 912_000, 32),
+    mk(4, 5, 'poster.webp', 'image/webp', 310_000, 44),
+    mk(5, 2, L('항공권.pdf', 'Flight ticket.pdf'), 'application/pdf', 220_000, 100),
+    mk(6, 2, L('숙소 사진.png', 'Hotel room.png'), 'image/png', 1_540_000, 110),
+    mk(7, 3, L('영수증 1.jpg', 'Receipt 1.jpg'), 'image/jpeg', 640_000, 120),
+    mk(8, 4, L('회의록.txt', 'Minutes.txt'), 'text/plain', 3_200, 150),
+    mk(9, null, L('가계부.xlsx', 'Budget.xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 58_000, 200),
+  ];
+}
+
+/** Notepad notes, newest updated first: a plan with a heading, bullets and a checkbox, a list and a free-form one. */
+export function seedNotepadNotes(now: Date): NotepadNote[] {
+  const mk = (n: number, hAgo: number, content: string): NotepadNote => ({
+    id: `a7000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    head: content.slice(0, 240),
     content,
-    project,
-    kind,
-    trust,
+    createdAt: iso(addH(now, -hAgo - 48)),
     updatedAt: iso(addH(now, -hAgo)),
   });
   return [
-    mk(1, L('아침 회의는 싫어해요', 'Dislikes morning meetings'), L('사용자는 오전 10시 이전 회의를 선호하지 않는다. 일정을 잡을 때 오후를 우선 제안한다.', 'The user prefers no meetings before 10 AM. When scheduling, suggest afternoons first.'), 'tarry/assistant', 'operator_authored', 30),
-    mk(2, L('응답은 간결하게', 'Keep replies concise'), L('긴 설명보다 핵심 요약을 먼저 보여주고 필요하면 더 풀어서 설명한다.', 'Show a short summary first rather than a long explanation, and elaborate only if needed.'), 'tarry/assistant', 'operator_authored', 72),
-    mk(3, L('tarry 저장소 작업 메모', 'Notes on working in the tarry repo'), L('pnpm 워크스페이스. 테스트는 vitest, Rust는 cargo test. 커밋 메시지는 한글 가능.', 'pnpm workspace. Tests use vitest, Rust uses cargo test. Commit messages may be in Korean.'), 'tarry/tarry', 'tool_result', 8),
-    mk(4, L('북마크 분류 습관', 'Bookmark sorting habit'), L('"React" 관련 링크는 개발 > 프론트엔드 아래에 모은다.', 'Links about "React" are grouped under Development > Frontend.'), 'tarry/assistant', 'model_generated', 120),
-    mk(5, L('선호하는 엔진', 'Preferred engines'), L('코드 리뷰는 Claude Code, 빠른 질문은 Ollama를 즐겨 쓴다.', 'Uses Claude Code for code review and Ollama for quick questions.'), 'tarry/assistant', 'model_generated', 200),
-    mk(6, L('내일 오전 일정 알려줘', 'What is on tomorrow morning?'), L('내일 오전에는 팀 회의가 10시에 있어요. 그 전에 자료 정리를 끝내면 좋아요.', 'You have a team meeting at 10 tomorrow morning. Finish sorting the materials before it.'), 'assistant', 'operator_authored', 2, 'conversation'),
+    mk(1, 2, L('# 이번 주 계획\n\n- 기획안 초안 마무리하기\n- 팀 회의 자료 준비\n- 운동 3번 가기\n\n- [ ] 월요일 아침에 치과 예약 전화', '# This week\n\n- Finish the proposal draft\n- Prepare the team meeting notes\n- Work out three times\n\n- [ ] Call the dentist on Monday morning')),
+    mk(2, 26, L('# 장 볼 것\n\n- 우유\n- 달걀 한 판\n- 방울토마토\n- 현미밥 재료', '# Groceries\n\n- Milk\n- A tray of eggs\n- Cherry tomatoes\n- Brown rice')),
+    mk(3, 100, L('오늘 읽은 글에서 기억하고 싶은 문장\n\n좋은 습관은 의지가 아니라 환경이 만든다.', 'A line from today\'s reading worth remembering\n\nGood habits come from the environment, not from willpower.')),
   ];
 }

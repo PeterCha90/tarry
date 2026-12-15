@@ -8,10 +8,17 @@
  * Blobs that do not start with the `TRY1` magic (a device that skipped encryption) are used as is.
  */
 import { t as tr } from '../../i18n';
+import { receiving } from '../../lib/receiving';
 import type { RelayClient as SdkRelayClient } from '@tarry/client';
 import { RelayClient as RelayHttp, decryptBytes, encryptBytes, generateKey, keyFromBase64Url, keyToBase64Url } from '@tarry/relay/client';
 
 export const FILE_KEY_FIELD = 'file_key';
+
+/** What the caller already knows about the file, for the "receiving" pill (the relay only tells it later). */
+export interface FetchHint {
+  name?: string;
+  size?: number;
+}
 
 /** What the key store needs from Supabase auth. */
 export interface FileKeyAuth {
@@ -73,7 +80,7 @@ export interface EncryptedRelayOptions {
 
 export interface EncryptedRelay extends SdkRelayClient {
   /** Download + decrypt, with the original file name when the relay has it. */
-  fetchFile(transferId: string): Promise<{ bytes: Uint8Array; fileName: string | null; mimeType: string | null }>;
+  fetchFile(transferId: string, hint?: FetchHint): Promise<{ bytes: Uint8Array; fileName: string | null; mimeType: string | null }>;
   /** Deletes the blob now. Rejects with `status` 404 when the relay no longer knows the transfer. */
   deleteFile(transferId: string): Promise<void>;
 }
@@ -85,16 +92,22 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
   });
 
-  async function fetchFile(transferId: string) {
-    const f = await http.downloadFile(transferId);
-    const bytes = looksEncrypted(f.data) ? await decryptBytes(await opts.getFileKey(), f.data) : f.data;
-    return { bytes, fileName: f.fileName, mimeType: f.mimeType };
+  async function fetchFile(transferId: string, hint: FetchHint = {}) {
+    // listed for as long as the fetch runs: a slow one shows up as the "receiving" pill with its progress
+    receiving.start(transferId, hint.name ?? '', hint.size ?? 0);
+    try {
+      const f = await http.downloadFile(transferId, { onProgress: ({ loaded, total }) => receiving.progress(transferId, loaded, total) });
+      const bytes = looksEncrypted(f.data) ? await decryptBytes(await opts.getFileKey(), f.data) : f.data;
+      return { bytes, fileName: f.fileName, mimeType: f.mimeType };
+    } finally {
+      receiving.end(transferId);
+    }
   }
 
   return {
     fetchFile,
     deleteFile: (transferId) => http.deleteFile(transferId),
-    async upload({ data, fileName, mimeType, retain, onProgress }) {
+    async upload({ data, fileName, mimeType, retain, onProgress, signal }) {
       const plain =
         data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());
       const blob = await encryptBytes(await opts.getFileKey(), plain);
@@ -104,6 +117,7 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
         ...(retain ? { retain: true } : {}),
         // sent/total of the encrypted blob (a few bytes larger than the file)
         ...(onProgress ? { onProgress: ({ loaded, total }) => onProgress(loaded, total) } : {}),
+        ...(signal ? { signal } : {}),
       });
       return { id: info.id };
     },

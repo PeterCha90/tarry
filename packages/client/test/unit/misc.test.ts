@@ -79,11 +79,11 @@ describe('util', () => {
 describe('profile api', () => {
   const upsertEcho = (c: Call) => ({ data: { ...(op(c, 'upsert')?.[0] as object) } });
 
-  it('exposes 10 dog presets dog-01..dog-10', () => {
-    expect(DOG_PRESET_IDS).toHaveLength(10);
+  it('exposes 11 dog presets dog-01..dog-11', () => {
+    expect(DOG_PRESET_IDS).toHaveLength(11);
     expect(DOG_PRESET_IDS[0]).toBe('dog-01');
-    expect(DOG_PRESET_IDS[9]).toBe('dog-10');
-    expect(isDogPresetId('dog-11')).toBe(false);
+    expect(DOG_PRESET_IDS[10]).toBe('dog-11');
+    expect(isDogPresetId('dog-12')).toBe(false);
   });
 
   it('setPreset clears a custom image; rejects unknown presets', async () => {
@@ -244,7 +244,7 @@ describe('files', () => {
     await expect(api.send({ data: { arrayBuffer: async () => new ArrayBuffer(0), size: MAX_FILE_BYTES + 1 }, fileName: 'big' })).rejects.toMatchObject({ code: 'file_too_large' });
   });
 
-  it('send passes retain to the relay only when asked (메모장 files stay until the TTL)', async () => {
+  it('send passes retain to the relay only when asked (보관소 files stay until the TTL)', async () => {
     const r = relay();
     const api = createFilesApi(makeCtx(fakeSupabase(), { relay: r }));
     await api.send({ data: new Uint8Array(1), fileName: 'n.md', retain: true });
@@ -259,6 +259,16 @@ describe('files', () => {
     const onProgress = vi.fn();
     await api.send({ data: new Uint8Array(3), fileName: 'a.pdf', onProgress });
     expect(r.upload).toHaveBeenCalledWith(expect.objectContaining({ onProgress }));
+  });
+
+  it('send forwards an abort signal to the relay only when given', async () => {
+    const r = relay();
+    const api = createFilesApi(makeCtx(fakeSupabase(), { relay: r }));
+    const { signal } = new AbortController();
+    await api.send({ data: new Uint8Array(3), fileName: 'a.pdf', signal });
+    expect(r.upload).toHaveBeenLastCalledWith(expect.objectContaining({ signal }));
+    await api.send({ data: new Uint8Array(3), fileName: 'a.pdf' });
+    expect(r.upload.mock.calls.at(-1)?.[0]).not.toHaveProperty('signal');
   });
 
   it('send without a relay reports relay_unavailable', async () => {
@@ -381,6 +391,10 @@ describe('realtime hub', () => {
       ['UPDATE', 'user_id=eq.user-1'],
       ['DELETE', undefined],
     ]);
+    // the 저장소 tables are watched too, and their events carry the table name
+    const storageHandlers = db!.handlers.filter((h) => h.filter.table === 'storage_files' || h.filter.table === 'storage_folders');
+    expect(storageHandlers).toHaveLength(6);
+    storageHandlers.find((h) => h.filter.table === 'storage_files')!.cb({ eventType: 'INSERT', new: { id: 2 }, old: {} });
     expect(hub.status).toBe('connecting');
     fake.subscribeAll();
     expect(hub.status).toBe('connected');
@@ -389,7 +403,10 @@ describe('realtime hub', () => {
     bc!.handlers[0]!.cb({ payload: { runId: 'r', seq: 0 } });
     expect(agui).toEqual([{ runId: 'r', seq: 0 }]);
     todoHandlers[0]!.cb({ eventType: 'INSERT', new: { id: 1 }, old: {} });
-    expect(changes).toEqual([{ table: 'todos', eventType: 'INSERT', new: { id: 1 }, old: null }]);
+    expect(changes).toEqual([
+      { table: 'storage_files', eventType: 'INSERT', new: { id: 2 }, old: null },
+      { table: 'todos', eventType: 'INSERT', new: { id: 1 }, old: null },
+    ]);
 
     await hub.stop();
     expect(fake.removed).toHaveLength(2);

@@ -3,7 +3,7 @@ import { ScrollView, Text, View, useWindowDimensions, type ViewStyle } from 'rea
 import { gap as gapTokens, radius, scrollMaxHeight, spacing } from '@tarry/shared/tokens';
 import { useUiState } from '../context.js';
 import { RenderChild, RenderChildren, RenderNode } from '../node.js';
-import { textStyle, themedStyles, toneColors } from '../theme.js';
+import { textStyle, themedStyles, toneColors, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { useI18n } from '../i18n.js';
@@ -19,18 +19,18 @@ const useStyles = themedStyles((t) => ({
     padding: spacing.lg,
     gap: spacing.sm,
   },
-  cardTitle: textStyle(t, 'h4', { fontWeight: '600' }),
+  cardTitle: textStyle(t, 'h4', { fontFamily: sans.semibold }),
   cardSubtitle: textStyle(t, 'label', { color: t.colors.textMuted }),
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 36 },
-  sectionTitle: textStyle(t, 'h4', { fontWeight: '600', flexShrink: 1 }),
+  sectionTitle: textStyle(t, 'h4', { fontFamily: sans.semibold, flexShrink: 1 }),
   divider: { height: 1, backgroundColor: t.colors.border, alignSelf: 'stretch' },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   dividerLabel: textStyle(t, 'caption', { color: t.colors.textMuted }),
   tabBar: { flexDirection: 'row', gap: spacing.xs, paddingBottom: spacing.sm },
   tab: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.full, minHeight: 36, justifyContent: 'center' },
   tabActive: { backgroundColor: t.colors.primarySubtle },
-  tabText: textStyle(t, 'label', { color: t.colors.textMuted, fontWeight: '500' }),
-  tabTextActive: { color: t.colors.primary, fontWeight: '600' },
+  tabText: textStyle(t, 'label', { color: t.colors.textMuted, fontFamily: sans.medium }),
+  tabTextActive: { color: t.colors.primary, fontFamily: sans.semibold },
   scrollBox: { borderRadius: radius.sm, borderWidth: 1, borderColor: t.colors.border },
 }));
 

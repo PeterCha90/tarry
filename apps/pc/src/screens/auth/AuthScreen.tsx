@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DOG_PRESETS } from '../../assets/dogs';
 import { Icon } from '../../components/Icon';
@@ -8,8 +8,28 @@ import { useTarryClient } from '../../data/provider';
 
 type Mode = 'signIn' | 'signUp';
 type Method = 'password' | 'otp';
+type Provider = 'google' | 'apple';
 
 const RESEND_SECONDS = 30;
+
+function GoogleLogo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+      <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.71v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.61z" />
+      <path fill="#34A853" d="M9 18c2.43 0 4.47-.81 5.96-2.18l-2.92-2.26c-.8.54-1.83.86-3.04.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z" />
+      <path fill="#FBBC05" d="M3.96 10.71A5.41 5.41 0 0 1 3.68 9c0-.6.1-1.17.28-1.71V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.04l3-2.33z" />
+      <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z" />
+    </svg>
+  );
+}
+
+function AppleLogo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor">
+      <path d="M16.37 1.43c0 1.14-.46 2.22-1.22 3.02-.82.86-2.16 1.52-3.25 1.43-.14-1.1.4-2.26 1.16-3.04.84-.87 2.28-1.5 3.31-1.41zM20.9 17.1c-.55 1.27-.82 1.84-1.52 2.96-.99 1.57-2.38 3.52-4.11 3.54-1.54.02-1.93-1-4.02-.99-2.09.01-2.52 1.01-4.06.99-1.73-.02-3.05-1.78-4.04-3.35C.38 16.02.09 10.9 1.8 8.27c1.21-1.87 3.13-2.96 4.93-2.96 1.83 0 2.98 1.01 4.49 1.01 1.47 0 2.36-1.01 4.47-1.01 1.6 0 3.29.87 4.5 2.38-3.95 2.17-3.31 7.81.71 9.41z" />
+    </svg>
+  );
+}
 
 export function AuthScreen() {
   const { t } = useTranslation();
@@ -25,6 +45,8 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [provider, setProvider] = useState<Provider | null>(null);
+  const providerRun = useRef(0);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -46,6 +68,20 @@ export function AuthScreen() {
       setError(errMessage(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  // a newer click supersedes an older wait: only the newest run may touch the screen (the older one ends as cancelled)
+  async function signInWith(p: Provider) {
+    reset();
+    const run = ++providerRun.current;
+    setProvider(p);
+    try {
+      await auth.signInWithProvider(p);
+    } catch (e) {
+      if (run === providerRun.current) setError(errMessage(e));
+    } finally {
+      if (run === providerRun.current) setProvider(null);
     }
   }
 
@@ -152,6 +188,26 @@ export function AuthScreen() {
                 </>
               )}
             </div>
+          )}
+
+          {!(mode === 'signIn' && method === 'otp' && otpSent) && (
+            <>
+              <div className="auth-divider" role="separator"><span>{t('auth.or')}</span></div>
+              <div className="auth-oauth">
+                {(['google', 'apple'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className={`btn btn-lg btn-oauth btn-oauth-${p}`}
+                    aria-busy={provider === p || undefined}
+                    onClick={() => void signInWith(p)}
+                  >
+                    {provider === p ? <span className="spinner" style={{ width: 16, height: 16 }} aria-hidden="true" /> : p === 'google' ? <GoogleLogo /> : <AppleLogo />}
+                    {provider === p ? t('auth.continueInBrowser') : p === 'google' ? t('auth.continueGoogle') : t('auth.continueApple')}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </form>
       </section>

@@ -12,9 +12,10 @@ describe('iconNameForPreset', () => {
   it('maps dog-XX to PascalCase DogXX', () => {
     expect(iconNameForPreset('dog-01')).toBe('Dog01');
     expect(iconNameForPreset('dog-10')).toBe('Dog10');
+    expect(iconNameForPreset('dog-11')).toBe('Dog11');
   });
   it('rejects unknown ids', () => {
-    expect(iconNameForPreset('dog-11')).toBeNull();
+    expect(iconNameForPreset('dog-12')).toBeNull();
     expect(iconNameForPreset('cat-01')).toBeNull();
     expect(iconNameForPreset(null)).toBeNull();
   });
@@ -27,8 +28,8 @@ describe('decideAppIcon', () => {
   it('uploaded photo -> reset', () => {
     expect(decideAppIcon('signedIn', { preset_id: 'dog-07', image_url: 'https://x/p.jpg' })).toEqual({ kind: 'reset' });
   });
-  it('signed out -> reset; loading / no profile -> keep', () => {
-    expect(decideAppIcon('signedOut', null)).toEqual({ kind: 'reset' });
+  it('signed out / loading / no profile -> keep (no system alert for a blink of the session)', () => {
+    expect(decideAppIcon('signedOut', null)).toEqual({ kind: 'keep' });
     expect(decideAppIcon('loading', null)).toEqual({ kind: 'keep' });
     expect(decideAppIcon('signedIn', null)).toEqual({ kind: 'keep' });
   });

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useAuth } from '../data/hooks';
 import { useNative, useTarryClient } from '../data/provider';
 import type { LanguagePort } from '../data/ports';
+import { onAppFocus } from '../data/appFocus';
 import { applyLanguage, currentLanguage, i18n, readCachedLanguage, resolveDeviceLanguage, type Lang } from './index';
 
 const PENDING_KEY = 'tarry.pc.languagePending';
@@ -74,12 +75,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     void native.setTrayLanguage(language).catch(() => undefined);
   }, [native, language]);
 
-  // account sync once per signed-in user
+  // account sync after sign-in, and again whenever the window comes back to the front
+  // (the language may have been changed on the phone in the meantime)
   const userId = state.status === 'signedIn' ? state.user.id : null;
   useEffect(() => {
     if (!userId) return;
     let alive = true;
-    void (async () => {
+    const sync = async () => {
       let remote: Lang | null = null;
       try {
         remote = await portRef.current.get();
@@ -88,7 +90,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       }
       if (!alive) return;
       const d = decideLanguage({ remote, cached: readCachedLanguage(), pending: readPending(), device: resolveDeviceLanguage() });
-      await applyLanguage(d.apply);
+      if (d.apply !== currentLanguage()) await applyLanguage(d.apply);
       if (d.push && alive) {
         try {
           await portRef.current.set(d.apply);
@@ -97,9 +99,12 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
           writePending(true);
         }
       }
-    })();
+    };
+    void sync();
+    const off = onAppFocus(() => void sync());
     return () => {
       alive = false;
+      off();
     };
   }, [userId]);
 

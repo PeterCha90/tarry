@@ -15,7 +15,7 @@ import {
   toLocalIso,
 } from './format.js';
 import { dueTone, eventTimeLabel, eventsOnDay, filterBookmarks, filterTodos, overlaps, sortTodos } from './logic.js';
-import { parseInline, parseMarkdown } from './markdown.js';
+import { inlinePlainText, markdownPreview, parseInline, parseMarkdown } from './markdown.js';
 import { bookmark, event, todo } from './test-utils/harness.js';
 
 describe('markdown', () => {
@@ -31,17 +31,41 @@ describe('markdown', () => {
   it('parses inline marks and nesting', () => {
     expect(parseInline('a **b `c`** d')).toMatchObject([{ t: 'text', text: 'a ' }, { t: 'bold', children: [{ t: 'text', text: 'b ' }, { t: 'code', text: 'c' }] }, { t: 'text', text: ' d' }]);
     expect(parseInline('`x*y*`')).toEqual([{ t: 'code', text: 'x*y*' }]);
+    // bold right before a Korean particle: CommonMark would leave the asterisks, both Tarry renderers bold it
+    expect(parseInline('100%에서 **80%**로 낮췄어요')).toMatchObject([{ t: 'text', text: '100%에서 ' }, { t: 'bold', children: [{ t: 'text', text: '80%' }] }, { t: 'text', text: '로 낮췄어요' }]);
+    expect(parseInline('가격은**(약 3만 원)**입니다')).toMatchObject([{ t: 'text', text: '가격은' }, { t: 'bold', children: [{ t: 'text', text: '(약 3만 원)' }] }, { t: 'text', text: '입니다' }]);
     expect(parseInline('~~gone~~')).toMatchObject([{ t: 'strike' }]);
     expect(parseInline('snake_case_name')).toEqual([{ t: 'text', text: 'snake_case_name' }]);
     expect(parseInline('_em_')).toMatchObject([{ t: 'italic' }]);
   });
 
-  it('only https links become links; everything else is text (no scheme injection)', () => {
+  it('only http(s) links become links; everything else is text (no scheme injection)', () => {
     expect(parseInline('[a](https://x.com/a_(b))')).toMatchObject([{ t: 'link', url: 'https://x.com/a_(b)' }]);
-    for (const bad of ['javascript:alert(1)', 'http://x.com', 'data:text/html,hi', 'tarry://x', '//x.com']) {
+    expect(parseInline('[다나와](http://m.danawa.com/p.html?code=1&cate=2)')).toMatchObject([{ t: 'link', url: 'http://m.danawa.com/p.html?code=1&cate=2' }]);
+    for (const bad of ['javascript:alert(1)', 'data:text/html,hi', 'tarry://x', '//x.com']) {
       const nodes = parseInline(`[t](${bad})`);
       expect(nodes.some((n) => n.t === 'link')).toBe(false);
     }
+  });
+
+  it('autolinks bare URLs like GFM, without breaking them on _ or *', () => {
+    expect(parseInline('https://react.dev 나중에 볼래')).toEqual([
+      { t: 'link', url: 'https://react.dev', children: [{ t: 'text', text: 'https://react.dev' }] },
+      { t: 'text', text: ' 나중에 볼래' },
+    ]);
+    expect(parseInline('see https://x.com/a_b_c*d, ok')).toMatchObject([
+      { t: 'text', text: 'see ' },
+      { t: 'link', url: 'https://x.com/a_b_c*d' },
+      { t: 'text', text: ', ok' },
+    ]);
+    expect(parseInline('(https://x.com/wiki/A_(b)) end.')).toMatchObject([{ t: 'text', text: '(' }, { t: 'link', url: 'https://x.com/wiki/A_(b)' }, { t: 'text', text: ') end.' }]);
+    expect(parseInline('www.naver.com')).toMatchObject([{ t: 'link', url: 'http://www.naver.com' }]);
+    expect(parseInline('<https://a.io/x>')).toMatchObject([{ t: 'link', url: 'https://a.io/x' }]);
+    // a host without a dot is not a link, and does not hide a later one
+    expect(parseInline('http://localhost then https://b.io')).toMatchObject([{ t: 'text', text: 'http://localhost then ' }, { t: 'link', url: 'https://b.io' }]);
+    // the label of a Markdown link is not linked again
+    expect(parseInline('[https://a.io](https://a.io)')).toEqual([{ t: 'link', url: 'https://a.io', children: [{ t: 'text', text: 'https://a.io' }] }]);
+    expect(parseInline('javascript:alert(1)')).toEqual([{ t: 'text', text: 'javascript:alert(1)' }]);
   });
 
   it('does not interpret HTML and handles unterminated markup', () => {
@@ -200,5 +224,21 @@ describe('bookmark and event logic', () => {
     expect(overlaps(a, inside)).toBe(true);
     expect(eventTimeLabel(a)).toBe('오전 10:00 – 오전 11:00');
     expect(eventTimeLabel({ ...a, all_day: true })).toBe('하루 종일');
+  });
+});
+
+describe('markdownPreview', () => {
+  it('joins blocks into one run and keeps emphasis, without the marks', () => {
+    const nodes = markdownPreview('## 이번 주\n\n할 일을 **정리**했어요.\n마감 순서예요.\n\n- 보고서 `초안`\n- [회의 자료](https://example.com)\n\n1. 첫째\n\n---\n\n```ts\nlet a = 1;\n```');
+    expect(inlinePlainText(nodes)).toBe('이번 주 할 일을 정리했어요. 마감 순서예요. • 보고서 초안 • 회의 자료 1. 첫째 let a = 1;');
+    expect(nodes[0]).toEqual({ t: 'bold', children: [{ t: 'text', text: '이번 주' }] });
+    expect(nodes).toContainEqual({ t: 'bold', children: [{ t: 'text', text: '정리' }] });
+    expect(nodes).toContainEqual({ t: 'code', text: '초안' });
+    // nothing in a preview can be pressed: links are only their text
+    expect(JSON.stringify(nodes)).not.toContain('"link"');
+  });
+  it('gives plain text back as one text node and nothing for empty text', () => {
+    expect(markdownPreview('그냥 한 줄')).toEqual([{ t: 'text', text: '그냥 한 줄' }]);
+    expect(markdownPreview('  \n ')).toEqual([]);
   });
 });

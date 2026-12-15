@@ -1,7 +1,7 @@
 /**
  * Minimal, safe Markdown subset parser for the `Markdown` component (pure, no React).
  * Supported: headings, paragraphs, bold/italic/strike, inline code, fenced code, links
- * (https only), ordered/unordered lists (one level of nesting by indentation), quotes, rules.
+ * and bare-URL autolinks (http/https only, like the desktop's GFM renderer), ordered/unordered lists (one level of nesting by indentation), quotes, rules.
  * Everything else is shown as plain text. No HTML is ever interpreted.
  */
 
@@ -19,14 +19,70 @@ export type Block =
   | { t: 'quote'; inlines: Inline[] }
   | { t: 'rule' };
 
-const INLINE_RULES: { re: RegExp; make: (m: RegExpExecArray) => Inline }[] = [
+/** Links and autolinks are http(s) only, the same policy as the desktop renderer (react-markdown + GFM). */
+const HTTP_URL = /^https?:\/\//i;
+
+/**
+ * GFM autolink end: drop trailing punctuation that is almost never part of the URL ("see https://x.com.")
+ * and a closing paren that has no opening one inside the URL ("(https://x.com)").
+ */
+export function trimAutolink(raw: string): string {
+  let url = raw;
+  for (;;) {
+    const last = url.slice(-1);
+    if (/[?!.,:;*_~'"]/.test(last)) {
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ')') {
+      const open = (url.match(/\(/g) ?? []).length;
+      const close = (url.match(/\)/g) ?? []).length;
+      if (close > open) {
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    return url;
+  }
+}
+
+interface InlineMatch {
+  index: number;
+  len: number;
+  node: Inline;
+}
+interface InlineRule {
+  re: RegExp;
+  make: (m: RegExpExecArray) => Inline;
+  /** Bare URLs: computes the match itself (the trimmed length differs from the regex match). */
+  match?: (m: RegExpExecArray) => InlineMatch | null;
+  autolink?: boolean;
+}
+
+const INLINE_RULES: InlineRule[] = [
   { re: /`([^`\n]+)`/, make: (m) => ({ t: 'code', text: m[1] as string }) },
   {
     re: /\[([^\]\n]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/,
     make: (m) => {
       const url = m[2] as string;
-      const children = parseInline(m[1] as string);
-      return /^https:\/\//i.test(url) ? { t: 'link', url, children } : { t: 'text', text: m[1] as string };
+      // the label never autolinks again: no link inside a link
+      const children = parseInline(m[1] as string, { autolink: false });
+      return HTTP_URL.test(url) ? { t: 'link', url, children } : { t: 'text', text: m[1] as string };
+    },
+  },
+  // <https://example.com>
+  { re: /<(https?:\/\/[^\s<>]+)>/i, make: (m) => ({ t: 'link', url: m[1] as string, children: [{ t: 'text', text: m[1] as string }] }), autolink: true },
+  // bare https://... / www.... (GFM extended autolinks); runs before emphasis so `_` and `*` inside URLs stay put
+  {
+    re: /(?<![\w@./:-])(?:https?:\/\/|www\.)[^\s<]+/i,
+    make: (m) => ({ t: 'text', text: m[0] }),
+    autolink: true,
+    match: (m) => {
+      const text = trimAutolink(m[0]);
+      const host = text.replace(/^https?:\/\//i, '');
+      if (!/^[^/?#]*[A-Za-z0-9-]\.[A-Za-z0-9-]/.test(host)) return null; // needs a dot in the host
+      const url = /^www\./i.test(text) ? `http://${text}` : text;
+      return { index: m.index, len: text.length, node: { t: 'link', url, children: [{ t: 'text', text }] } };
     },
   },
   { re: /\*\*([^*\n]+?)\*\*/, make: (m) => ({ t: 'bold', children: parseInline(m[1] as string) }) },
@@ -36,16 +92,16 @@ const INLINE_RULES: { re: RegExp; make: (m: RegExpExecArray) => Inline }[] = [
   { re: /(?<![A-Za-z0-9_])_([^_\s][^_\n]*?)_(?![A-Za-z0-9_])/, make: (m) => ({ t: 'italic', children: parseInline(m[1] as string) }) },
 ];
 
-export function parseInline(src: string): Inline[] {
+export function parseInline(src: string, opts: { autolink?: boolean } = {}): Inline[] {
+  const autolink = opts.autolink !== false;
   const out: Inline[] = [];
   let rest = src;
   while (rest.length > 0) {
-    let best: { index: number; len: number; node: Inline } | null = null;
+    let best: InlineMatch | null = null;
     for (const rule of INLINE_RULES) {
-      const m = rule.re.exec(rest);
-      if (m && (best === null || m.index < best.index)) {
-        best = { index: m.index, len: m[0].length, node: rule.make(m) };
-      }
+      if (rule.autolink && !autolink) continue;
+      const hit = firstMatch(rule, rest);
+      if (hit && (best === null || hit.index < best.index)) best = hit;
     }
     if (!best) {
       out.push({ t: 'text', text: rest });
@@ -54,6 +110,31 @@ export function parseInline(src: string): Inline[] {
     if (best.index > 0) out.push({ t: 'text', text: rest.slice(0, best.index) });
     out.push(best.node);
     rest = rest.slice(best.index + best.len);
+  }
+  return mergeText(out);
+}
+
+/** First accepted match of `rule` in `src`; a rejected bare-URL candidate does not hide a later one. */
+function firstMatch(rule: InlineRule, src: string): InlineMatch | null {
+  let offset = 0;
+  while (offset < src.length) {
+    const m = rule.re.exec(src.slice(offset));
+    if (!m) return null;
+    if (!rule.match) return { index: offset + m.index, len: m[0].length, node: rule.make(m) };
+    const hit = rule.match(m);
+    if (hit) return { ...hit, index: offset + hit.index };
+    offset += m.index + m[0].length;
+  }
+  return null;
+}
+
+/** Adjacent text nodes (left by a rejected autolink candidate) become one. */
+function mergeText(nodes: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const n of nodes) {
+    const prev = out[out.length - 1];
+    if (n.t === 'text' && prev?.t === 'text') out[out.length - 1] = { t: 'text', text: prev.text + n.text };
+    else out.push(n);
   }
   return out;
 }
@@ -147,4 +228,41 @@ export function parseMarkdown(src: string): Block[] {
   }
   flushAll();
   return blocks;
+}
+
+/** Links become their text; runs of white space (line breaks too) become one space. */
+function previewInlines(nodes: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const n of nodes) {
+    if (n.t === 'text' || n.t === 'code') out.push({ t: n.t, text: n.text.replace(/\s+/g, ' ') });
+    else if (n.t === 'link') out.push(...previewInlines(n.children));
+    else out.push({ t: n.t, children: previewInlines(n.children) });
+  }
+  return out;
+}
+
+/**
+ * A whole Markdown text as one run of inline nodes, for a one- or two-line preview (the quote of a bubble).
+ * Blocks are joined with a space, a heading is bold, a list item gets its bullet or number, links become their
+ * text and nothing is pressable. Rules are dropped.
+ */
+export function markdownPreview(src: string): Inline[] {
+  const out: Inline[] = [];
+  const add = (nodes: Inline[]) => {
+    if (nodes.length === 0) return;
+    if (out.length) out.push({ t: 'text', text: ' ' });
+    out.push(...nodes);
+  };
+  for (const b of parseMarkdown(src)) {
+    if (b.t === 'heading') add([{ t: 'bold', children: previewInlines(b.inlines) }]);
+    else if (b.t === 'paragraph' || b.t === 'quote') add(previewInlines(b.inlines));
+    else if (b.t === 'code') add(b.text.trim() ? [{ t: 'code', text: b.text.trim().replace(/\s+/g, ' ') }] : []);
+    else if (b.t === 'list') for (const it of b.items) add([{ t: 'text', text: it.ordered ? `${it.index}. ` : '• ' }, ...previewInlines(it.inlines)]);
+  }
+  return mergeText(out);
+}
+
+/** The text of inline nodes with no marks at all (for a screen reader label, or a plain cut). */
+export function inlinePlainText(nodes: Inline[]): string {
+  return nodes.map((n) => (n.t === 'text' || n.t === 'code' ? n.text : inlinePlainText(n.children))).join('');
 }

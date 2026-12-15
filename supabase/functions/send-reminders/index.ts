@@ -1,7 +1,10 @@
 import { adminClient } from '../_shared/auth.ts';
 import { makeBroadcaster } from '../_shared/broadcast.ts';
 import { env, requireEnv } from '../_shared/env.ts';
+import { apnsConfigFromEnv, sendApns } from '../_shared/apns.ts';
 import { sendExpoPush } from '../_shared/expo.ts';
+import { fcmAccountFromEnv, sendFcm } from '../_shared/fcm.ts';
+import { makePushSender, toExpoMessage } from '../_shared/push.ts';
 import { HttpError } from '../_shared/http.ts';
 import type { DueNotification } from '../_shared/reminder-text.ts';
 import { createHandler } from './handler.ts';
@@ -10,6 +13,13 @@ const admin = adminClient();
 
 /** Notifications later than this after their fire time are dropped instead of delivered (override per deployment). */
 const LATE_MINUTES = Number(env('REMINDER_MAX_LATE_MINUTES') ?? '10');
+
+// Push providers. Each is optional: without its secrets that kind of phone is skipped and logged, and the realtime
+// broadcast (PC, open apps) still goes out.
+//   iPhone:  APNS_KEY_P8 (contents of the .p8 key), APNS_KEY_ID, APNS_TEAM_ID, optional APNS_TOPIC
+//   Android: FCM_SERVICE_ACCOUNT (the Firebase service account key file, JSON)
+const apns = apnsConfigFromEnv(env);
+const fcm = fcmAccountFromEnv(env('FCM_SERVICE_ACCOUNT'));
 
 Deno.serve(createHandler({
   serviceRoleKey: () => requireEnv('SUPABASE_SERVICE_ROLE_KEY'),
@@ -43,5 +53,9 @@ Deno.serve(createHandler({
     if (error) throw new Error(error.message);
   },
   broadcast: makeBroadcaster(),
-  sendPush: (messages) => sendExpoPush(messages, { accessToken: env('EXPO_ACCESS_TOKEN') }),
+  sendPush: makePushSender({
+    expo: (messages) => sendExpoPush(messages.map(toExpoMessage), { accessToken: env('EXPO_ACCESS_TOKEN') }),
+    ...(apns ? { apns: (messages) => sendApns(messages, apns) } : {}),
+    ...(fcm ? { fcm: (messages) => sendFcm(messages, fcm) } : {}),
+  }),
 }));

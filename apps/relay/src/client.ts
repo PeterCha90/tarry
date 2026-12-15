@@ -26,6 +26,8 @@ export {
   generateKey,
   keyFromBase64Url,
   keyToBase64Url,
+  openSealedJson,
+  sealJson,
   type CryptoProvider,
 } from './crypto.js';
 
@@ -74,7 +76,7 @@ export interface UploadFileOptions {
   mimeType?: string;
   /** Only honoured by a relay running without Supabase (local dev); otherwise resolved server-side. */
   targetDeviceIds?: string[];
-  /** Keep the file on the relay until the 72 h TTL even after every device downloaded it (메모장). */
+  /** Keep the file on the relay until the 48 h TTL even after every device downloaded it (보관소). */
   retain?: boolean;
   onProgress?: ProgressCallback;
   signal?: AbortSignal;
@@ -115,6 +117,8 @@ function createTransport(fetchImpl: typeof fetch): UploadTransport {
     if (Xhr && req.onProgress) {
       const onProgress = req.onProgress;
       return new Promise<UploadResponse>((resolve, reject) => {
+        // aborted before it started: an 'abort' listener added now would never fire
+        if (req.signal?.aborted) return reject(new RelayError(0, 'network', 'upload aborted'));
         const xhr = new Xhr();
         xhr.open('POST', req.url);
         for (const [k, v] of Object.entries(req.headers)) xhr.setRequestHeader(k, v);

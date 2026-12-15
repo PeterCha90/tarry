@@ -10,12 +10,12 @@
 //
 // What runs for real: the Vite app (live data layer, @tarry/client, A2UI renderer), Supabase auth /
 // realtime / Postgres, the compiled runtime sidecar (src-tauri/binaries/tarry-runtime-<triple>) and an
-// engine (Ollama when reachable, else Claude Code when ANTHROPIC_API_KEY is set).
+// engine (Claude Code, when ANTHROPIC_API_KEY is set; Tarry no longer offers Ollama).
 // What is stand-in: the Tauri side. Playwright runs the page in Chromium; `window.__TARRY_NATIVE__`
 // (src/native/bridge.ts) routes the sidecar, keychain-ish key custody, notifications, downloads to this
 // Node process, which spawns the real runtime binary exactly like Rust does (config on stdin, NDJSON out).
 import { spawn, execSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,24 +58,8 @@ const triple = /host:\s*(\S+)/.exec(execSync('rustc -vV', { encoding: 'utf8' }))
 const RUNTIME_BIN = process.env.E2E_RUNTIME_BIN ?? join(root, 'src-tauri', 'binaries', `tarry-runtime-${triple}`);
 if (!existsSync(RUNTIME_BIN)) throw new Error(`runtime binary missing: ${RUNTIME_BIN} (pnpm --filter @tarry/pc sidecar)`);
 
-const ollamaUp = await fetch('http://127.0.0.1:11434/api/tags').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-// `ollama list` can show models whose blobs are gone: only use one that really answers
-async function workingOllamaModel() {
-  const names = process.env.E2E_OLLAMA_MODEL ? [process.env.E2E_OLLAMA_MODEL] : (ollamaUp?.models ?? []).map((m) => m.name).sort((a, b) => a.length - b.length);
-  for (const name of names) {
-    const r = await fetch('http://127.0.0.1:11434/api/chat', {
-      method: 'POST',
-      body: JSON.stringify({ model: name, messages: [{ role: 'user', content: 'hi' }], stream: false, options: { num_predict: 4 } }),
-      signal: AbortSignal.timeout(120_000),
-    }).catch(() => null);
-    if (r?.ok) return name;
-  }
-  return undefined;
-}
-const OLLAMA_MODEL = ollamaUp ? await workingOllamaModel() : undefined;
-const ENGINE = OLLAMA_MODEL ? 'ollama' : process.env.ANTHROPIC_API_KEY ? 'claude-code' : null;
-if (!ENGINE) console.warn('no engine available (Ollama down and no ANTHROPIC_API_KEY): the chat step cannot run');
-if (OLLAMA_MODEL) process.env.VITE_TARRY_OLLAMA_MODEL = OLLAMA_MODEL;
+const ENGINE = process.env.ANTHROPIC_API_KEY ? 'claude-code' : null;
+if (!ENGINE) console.warn('no engine available (ANTHROPIC_API_KEY is not set): the chat step cannot run');
 process.env.VITE_TARRY_MOCK = '';
 
 const results = [];
@@ -120,7 +104,6 @@ class RuntimeHost {
     this.state = 'starting';
     const proc = spawn(RUNTIME_BIN, [], { stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = proc;
-    // Rust injects the keychain secrets into the config; there are none for Ollama
     proc.stdin.write(`${JSON.stringify({ ...config, devicePublicKey: keyPair.publicKey })}\n`);
     let buf = '';
     proc.stdout.on('data', (d) => {
@@ -210,6 +193,14 @@ async function startRelay() {
   if (process.env.E2E_SKIP_RELAY === '1') return false;
   if (REMOTE) return fetch(`${RELAY}/health`).then((r) => r.ok).catch(() => false);
   const persist = mkdtempSync(join(tmpdir(), 'tarry-relay-e2e-'));
+  // Runs on every way out, including process.exit(); the relay has been told to stop by then.
+  process.on('exit', () => {
+    try {
+      rmSync(persist, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // the relay may still be writing while it shuts down; a leftover folder must not change the exit code
+    }
+  });
   relayProc = spawn(
     'pnpm',
     ['exec', 'wrangler', 'dev', '--port', String(RELAY_PORT), '--ip', '127.0.0.1', '--local', '--persist-to', persist, '--var', `RELAY_HMAC_SECRET:${RELAY_SECRET}`, '--var', `SUPABASE_URL:${SUPA}`, '--var', `SUPABASE_SERVICE_ROLE_KEY:${SERVICE}`],
@@ -268,7 +259,6 @@ await page.exposeFunction('__tarryHost', async (op, arg) => {
       return [
         { id: 'claude-code', installed: !!process.env.ANTHROPIC_API_KEY, path: null, version: null, reachable: null },
         { id: 'codex', installed: false, path: null, version: null, reachable: null },
-        { id: 'ollama', installed: !!ollamaUp, path: '/usr/local/bin/ollama', version: ollamaUp ? 'local' : null, reachable: !!ollamaUp },
       ];
     case 'keys':
       return keyPair;
@@ -405,7 +395,7 @@ async function run() {
   await shot('4-core-online');
 
   // 5. chat with a real engine ----------------------------------------------------------------------
-  if (!ENGINE) check('an engine is available for the chat step', false, 'Ollama is down and ANTHROPIC_API_KEY is not set');
+  if (!ENGINE) check('an engine is available for the chat step', false, 'ANTHROPIC_API_KEY is not set');
   if (ENGINE) {
     await page.getByLabel('메시지 입력').fill('안녕! 한 문장으로 짧게 인사해 줘.');
     await page.getByRole('button', { name: '보내기' }).click();
@@ -418,7 +408,7 @@ async function run() {
       .then(() => true)
       .catch(() => false);
     const reply = (await page.locator('.msg-agent .bubble-agent').first().textContent().catch(() => '')) ?? '';
-    check(`chat reply streamed from ${ENGINE}${OLLAMA_MODEL ? ` (${OLLAMA_MODEL})` : ''}`, done && reply.trim().length > 0, reply.trim().slice(0, 60));
+    check(`chat reply streamed from ${ENGINE}`, done && reply.trim().length > 0, reply.trim().slice(0, 60));
     await shot('6-chat-reply');
     const jobs = await admin(`/rest/v1/agent_jobs?select=status,kind,signature,engine&user_id=eq.${user.id}&order=created_at.desc&limit=1`);
     check('agent job was signed, claimed and finished by the runtime', jobs[0]?.status === 'done' && !!jobs[0]?.signature, JSON.stringify(jobs[0]));
@@ -602,7 +592,7 @@ try {
   relayProc?.kill('SIGTERM');
   await browser.close();
   await server.close();
-  writeFileSync(join(out, 'pc-e2e-results.json'), JSON.stringify({ engine: ENGINE, model: OLLAMA_MODEL, results }, null, 2));
+  writeFileSync(join(out, 'pc-e2e-results.json'), JSON.stringify({ engine: ENGINE, results }, null, 2));
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length ? 1 : 0);

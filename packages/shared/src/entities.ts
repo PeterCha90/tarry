@@ -50,7 +50,7 @@ export type Engine = z.infer<typeof EngineSchema>;
 export const JobStatusSchema = z.enum(['queued', 'running', 'done', 'failed']);
 export type JobStatus = z.infer<typeof JobStatusSchema>;
 
-export const JobKindSchema = z.enum(['chat', 'memory_list', 'memory_search', 'memory_delete', 'handoff']);
+export const JobKindSchema = z.enum(['chat', 'memory_list', 'memory_search', 'memory_delete', 'handoff', 'wiki_graph', 'wiki_page', 'wiki_search', 'wiki_delete']);
 export type JobKind = z.infer<typeof JobKindSchema>;
 
 export const ReminderTargetTypeSchema = z.enum(['todo', 'event']);
@@ -95,6 +95,8 @@ export const DeviceSchema = z.object({
   public_key: z.string().nullable(),
   revoked_at: TimestampSchema.nullable(),
   platform: DevicePlatformSchema.nullable(),
+  /** Runtime-published slash commands, skills and MCP names; parse with AgentCatalogSchema before use. */
+  agent_catalog: z.unknown().nullable().optional(),
   ...timestamps,
 });
 export type Device = z.infer<typeof DeviceSchema>;
@@ -115,7 +117,7 @@ export const ConversationSchema = z.object({
   id: UuidSchema,
   user_id: UuidSchema,
   title: z.string().nullable(),
-  /** 'notes' = 메모장 (notes-to-self, the agent never answers); at most one per user. */
+  /** 'notes' = 보관소 (notes-to-self, the agent never answers); at most one per user. */
   kind: ConversationKindSchema,
   ...timestamps,
 });
@@ -132,10 +134,12 @@ export const MessageSchema = z.object({
   run_id: z.string().nullable(),
   status: MessageStatusSchema,
   surface_ids: z.array(z.string()),
-  /** File transfers attached to a message that has no job (메모장). Chat attachments live in the job payload. */
+  /** File transfers attached to a message that has no job (보관소). Chat attachments live in the job payload. */
   attachment_transfer_ids: z.array(UuidSchema),
-  /** Set by the server when the user edits the text of their own message (chat or 메모장); null = never edited. */
+  /** Set by the server when the user edits the text of their own message (chat or 보관소); null = never edited. */
   edited_at: TimestampSchema.nullable().optional(),
+  /** The earlier message this one comments on. Optional like `edited_at`, so rows (and fixtures) from a database without the column still parse and type-check; readers treat undefined as null. */
+  reply_to_id: UuidSchema.nullable().optional(),
   ...timestamps,
 });
 export type Message = z.infer<typeof MessageSchema>;
@@ -189,9 +193,13 @@ export const TodoSchema = z.object({
   user_id: UuidSchema,
   category_id: UuidSchema.nullable(),
   title: z.string(),
+  /** Free-text memo. Optional so a row read before the column existed still parses. */
+  memo: z.string().nullable().optional(),
   due_at: TimestampSchema.nullable(),
   done: z.boolean(),
   done_at: TimestampSchema.nullable(),
+  /** Hand-set order (직접 정렬), smaller first. New tasks default above older ones. Optional so a row read before the column existed still parses. */
+  sort_order: z.number().int().optional(),
   ...timestamps,
 });
 export type Todo = z.infer<typeof TodoSchema>;
@@ -216,6 +224,41 @@ export const BookmarkSchema = z.object({
   ...timestamps,
 });
 export type Bookmark = z.infer<typeof BookmarkSchema>;
+
+export const StorageFolderSchema = z.object({
+  id: UuidSchema,
+  user_id: UuidSchema,
+  /** null = top level; folders nest up to 3 levels */
+  parent_id: UuidSchema.nullable(),
+  name: z.string(),
+  ...timestamps,
+});
+export type StorageFolder = z.infer<typeof StorageFolderSchema>;
+
+/** A 저장소 entry: names a relay transfer plus display metadata. The bytes live on devices, not here. */
+export const StorageFileSchema = z.object({
+  id: UuidSchema,
+  user_id: UuidSchema,
+  folder_id: UuidSchema.nullable(),
+  transfer_id: UuidSchema,
+  file_name: z.string(),
+  mime_type: z.string().nullable(),
+  size: z.number(),
+  /** A device asked for the file again after the relay dropped it; a PC with a copy answers and clears this. */
+  restore_requested_at: TimestampSchema.nullable().optional(),
+  /** When a PC last uploaded its copy again: the relay keeps that upload for its 48 hours from here. */
+  restored_at: TimestampSchema.nullable().optional(),
+  ...timestamps,
+});
+export type StorageFile = z.infer<typeof StorageFileSchema>;
+
+/** How long the relay keeps an uploaded file. */
+export const RELAY_FILE_TTL_MS = 48 * 60 * 60 * 1000;
+
+/** Until when a 저장소 file can be fetched from the relay (ms): 48 hours from its upload, or from its last restore. */
+export function storageFileExpiresAt(f: Pick<StorageFile, 'created_at' | 'restored_at'>): number {
+  return Date.parse(f.restored_at ?? f.created_at) + RELAY_FILE_TTL_MS;
+}
 
 export const CalendarEventSchema = z.object({
   id: UuidSchema,

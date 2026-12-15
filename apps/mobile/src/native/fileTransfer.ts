@@ -4,6 +4,7 @@ import * as Sharing from 'expo-sharing';
 import type { RelayClient as ClientRelay, RelayUploadInput } from '@tarry/client';
 import { RelayClient, decryptBytes, encryptBytes, generateKey, keyFromBase64Url, keyToBase64Url } from '@tarry/relay/client';
 import type { FileTransfer } from '@tarry/shared';
+import { receiving } from './receiving';
 import { createReactNativeCryptoProvider } from './rnCrypto';
 import { t } from '@/i18n';
 
@@ -93,10 +94,12 @@ const toBytes = async (data: RelayUploadInput['data']): Promise<Uint8Array> => {
 export function createRelayFiles(options: RelayFilesOptions): { relay: ClientRelay; raw: RelayClient } {
   const raw = new RelayClient({ baseUrl: options.baseUrl, getToken: options.getToken, ...(options.fetch ? { fetch: options.fetch } : {}) });
   const relay: ClientRelay = {
-    async upload({ data, fileName, mimeType, retain }) {
+    async upload({ data, fileName, mimeType, retain, signal }) {
       const key = await options.getFileKey();
       const sealed = await encryptBytes(key, await toBytes(data), { provider });
-      const info = await raw.uploadFile(sealed, { fileName, ...(mimeType ? { mimeType } : {}), ...(retain ? { retain: true } : {}) });
+      // a cancel during encryption must not start the upload
+      if (signal?.aborted) throw new Error('aborted');
+      const info = await raw.uploadFile(sealed, { fileName, ...(mimeType ? { mimeType } : {}), ...(retain ? { retain: true } : {}), ...(signal ? { signal } : {}) });
       return { id: info.id };
     },
     async download(transferId) {
@@ -135,30 +138,48 @@ export async function readLocalFile(uri: string): Promise<Uint8Array> {
 }
 
 /**
+ * Writes bytes to `Documents/Tarry/<id8>-<name>`, the place every opener looks in. Also used for files this phone
+ * uploads itself: the relay never sends a device its own upload back, so without this copy the file could not be
+ * opened here once the relay drops it.
+ */
+export function writeReceivedFile(transferId: string, name: string, bytes: Uint8Array): File {
+  const dir = new Directory(Paths.document, RECEIVED_DIR_NAME);
+  if (!dir.exists) dir.create({ intermediates: true });
+  const file = new File(dir, `${transferId.slice(0, 8)}-${safeFileName(name, `file-${transferId.slice(0, 8)}`)}`);
+  if (file.exists) file.delete();
+  file.create();
+  file.write(bytes);
+  return file;
+}
+
+/**
  * FILE-2: downloads one transfer, stores it in the app documents folder (`Documents/Tarry/<id8>-<name>`) and only then
  * acknowledges it, so the relay never deletes a file this device failed to save.
  */
 export async function receiveTransfer(raw: RelayClient, transfer: FileTransfer, getFileKey: FileKeyProvider): Promise<ReceivedFile> {
-  const { data, fileName } = await raw.downloadFile(transfer.id);
-  let plain = data; // a sender without client-side encryption (FILE-6 is a recommendation)
-  if (isEncrypted(data)) {
-    // not being able to fetch the key (offline) is a failure to retry, not a file that cannot be opened
-    const key = await getFileKey();
-    try {
-      plain = await decryptBytes(key, data, { provider });
-    } catch {
-      throw new Error('undecryptable');
+  // shown by `ReceivingBanner` for as long as this runs: nothing here stops the user from using the app
+  receiving.start(transfer.id, transfer.file_name ?? '', transfer.size);
+  try {
+    const { data, fileName } = await raw.downloadFile(transfer.id, {
+      onProgress: ({ loaded, total }) => receiving.progress(transfer.id, loaded, total),
+    });
+    let plain = data; // a sender without client-side encryption (FILE-6 is a recommendation)
+    if (isEncrypted(data)) {
+      // not being able to fetch the key (offline) is a failure to retry, not a file that cannot be opened
+      const key = await getFileKey();
+      try {
+        plain = await decryptBytes(key, data, { provider });
+      } catch {
+        throw new Error('undecryptable');
+      }
     }
+    const name = safeFileName(fileName ?? transfer.file_name, `file-${transfer.id.slice(0, 8)}`);
+    const file = writeReceivedFile(transfer.id, name, plain);
+    await raw.ackFile(transfer.id);
+    return { transferId: transfer.id, name, uri: file.uri, size: plain.length };
+  } finally {
+    receiving.end(transfer.id);
   }
-  const name = safeFileName(fileName ?? transfer.file_name, `file-${transfer.id.slice(0, 8)}`);
-  const dir = new Directory(Paths.document, RECEIVED_DIR_NAME);
-  if (!dir.exists) dir.create({ intermediates: true });
-  const file = new File(dir, `${transfer.id.slice(0, 8)}-${name}`);
-  if (file.exists) file.delete();
-  file.create();
-  file.write(plain);
-  await raw.ackFile(transfer.id);
-  return { transferId: transfer.id, name, uri: file.uri, size: plain.length };
 }
 
 /** Share sheet for a received file. */

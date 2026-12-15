@@ -13,25 +13,52 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleLocalizations": ["ko", "en"]
+      },
+      "buildNumber": "9",
+      "privacyManifests": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": ["C617.1", "0A2A.1", "3B52.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": ["E174.1", "85F4.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": ["35F9.1"]
+          }
+        ]
       }
     },
     "android": {
       "package": "app.tarry.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#E8833A"
+        "backgroundColor": "#ACB276"
       },
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "versionCode": 4,
+      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-font",
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 160,
           "backgroundColor": "#FBF8F4",
           "dark": {
             "backgroundColor": "#171513"
@@ -42,6 +69,7 @@
         "expo-camera",
         {
           "cameraPermission": "PC에 표시된 QR 코드를 스캔해 기기를 연결하려면 카메라가 필요해요.",
+          "microphonePermission": false,
           "recordAudioAndroid": false
         }
       ],
@@ -49,7 +77,8 @@
         "expo-image-picker",
         {
           "photosPermission": "채팅에 사진을 보내거나 프로필 사진을 고르려면 사진 보관함 접근이 필요해요.",
-          "cameraPermission": "사진을 찍어 보내려면 카메라가 필요해요."
+          "cameraPermission": "사진을 찍어 보내려면 카메라가 필요해요.",
+          "microphonePermission": false
         }
       ],
       [
@@ -141,6 +170,14 @@
             "android": {
               "foregroundImage": "./assets/app-icons/adaptive/dog-10-fg.png",
               "backgroundColor": "#B8997F"
+            }
+          },
+          {
+            "name": "Dog11",
+            "ios": "./assets/app-icons/dog-11.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/adaptive/dog-11-fg.png",
+              "backgroundColor": "#8BB5CF"
             }
           }
         ]

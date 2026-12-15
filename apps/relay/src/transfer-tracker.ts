@@ -2,7 +2,8 @@
  * TransferTracker: one SQLite-backed Durable Object per transfer (named `{user_id}:{transfer_id}`).
  *
  * Owns the authoritative state of a transfer: who must receive it (captured at upload time), who has
- * ACKed, and when it expires. Deletes the R2 object when every target device has ACKed (FILE-3) or
+ * ACKed, and when it expires. `targets` only decides when the blob may go (everyone has it); reading is open
+ * to every device of the account, since a device linked after the upload holds the same file key. Deletes the R2 object when every target device has ACKed (FILE-3) or
  * when the transfer expires (FILE-4), and mirrors its state to Supabase `file_transfers` from an alarm
  * so the mirror is retried durably with backoff (best effort, never blocks the request).
  */
@@ -30,9 +31,9 @@ export interface RegisterInit {
   uploaderDeviceId: string;
   /** All devices that must receive the file (the uploader is added and pre-ACKed). */
   targetDeviceIds: string[];
-  /** When the object landed in R2 (ms); the 72 h TTL counts from here. */
+  /** When the object landed in R2 (ms); the 48 h TTL counts from here. */
   uploadedAtMs: number;
-  /** Keep the blob until the TTL even when every target acked (메모장 attachments). */
+  /** Keep the blob until the TTL even when every target acked (보관소 attachments). */
   retain?: boolean;
 }
 
@@ -61,13 +62,11 @@ export type RegisterResult = { kind: 'ok'; info: TransferInfo } | { kind: 'confl
 export type DownloadCheck =
   | { kind: 'ok'; r2Key: string; fileName: string | null; mimeType: string | null }
   | { kind: 'not_found' }
-  | { kind: 'forbidden' }
   | { kind: 'gone' }
   | { kind: 'expired' };
 export type AckOutcome =
   | { kind: 'ok'; result: AckResult }
   | { kind: 'not_found' }
-  | { kind: 'forbidden' }
   | { kind: 'expired' };
 export type ExpireOutcome = 'expired' | 'already_finished' | 'missing';
 
@@ -156,12 +155,15 @@ export class TransferTracker extends DurableObject<Env> {
     return s ? TransferTracker.toInfo(s) : null;
   }
 
-  /** Authorises a device to read the blob. Lazily expires overdue transfers. */
-  async prepareDownload(deviceId: string): Promise<DownloadCheck> {
+  /**
+   * Whether the blob can still be read. Any device of the owner may: this tracker is named by the user of the
+   * caller's token, so only their devices ever reach it, and a PC or phone linked after the upload is not in
+   * `targets`. Lazily expires overdue transfers.
+   */
+  async prepareDownload(): Promise<DownloadCheck> {
     const s = this.load();
     if (!s) return { kind: 'not_found' };
     if (s.status === 'active' && Date.now() >= s.expiresAt) await this.expireState(s);
-    if (!s.targets.includes(deviceId)) return { kind: 'forbidden' };
     if (s.status === 'expired') return { kind: 'expired' };
     if (s.status !== 'active') return { kind: 'gone' };
     return { kind: 'ok', r2Key: s.r2Key, fileName: s.fileName, mimeType: s.mimeType };
@@ -172,10 +174,10 @@ export class TransferTracker extends DurableObject<Env> {
     const s = this.load();
     if (!s) return { kind: 'not_found' };
     if (s.status === 'active' && Date.now() >= s.expiresAt) await this.expireState(s);
-    if (!s.targets.includes(deviceId)) return { kind: 'forbidden' };
     if (s.status === 'expired') return { kind: 'expired' };
 
-    if (s.status === 'active' && !s.acked.includes(deviceId)) {
+    // A device linked after the upload was never waited for: its ACK is accepted and changes nothing.
+    if (s.status === 'active' && s.targets.includes(deviceId) && !s.acked.includes(deviceId)) {
       s.acked.push(deviceId);
       s.mirrorDirty = true;
       if (!s.retain && s.targets.every((d) => s.acked.includes(d))) this.markFinished(s, 'completed');
@@ -188,7 +190,7 @@ export class TransferTracker extends DurableObject<Env> {
   }
 
   /**
-   * The owner deletes the file before its TTL (메모장 "delete file"). Any device of the user may do it: the tracker is
+   * The owner deletes the file before its TTL (보관소 "delete file"). Any device of the user may do it: the tracker is
    * keyed by user, and a phone paired after the upload is not in `targets`. Idempotent for finished transfers.
    */
   async remove(): Promise<'ok' | 'not_found'> {

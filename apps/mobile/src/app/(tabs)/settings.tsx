@@ -1,28 +1,40 @@
 import { useState } from 'react';
-import { Alert, ScrollView, Switch, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
-import Constants from 'expo-constants';
+import * as WebBrowser from 'expo-web-browser';
 import { agentName, useTr } from '@/i18n';
-import { useAuth, useCoreStatus, useMockControls, useProfile, useReminders, useSubscription } from '@/data/hooks';
+import { useAuth, useCoreStatus, useProfile, useReminders } from '@/data/hooks';
 import { useTheme } from '@/theme';
-import { AppText, type IconName, Badge, Banner, Button, Card, Icon, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
+import { AppText, Banner, Button, Card, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
+import { Segmented } from '@/ui/Segmented';
 import { AgentAvatar } from '@/ui/DogAvatar';
 import { Sheet } from '@/ui/Sheet';
+import { EngineSheet } from '@/features/chat/EngineSheet';
+import { engineLabel } from '@/lib/engines';
 import { useToast } from '@/ui/Toast';
+import { SkillsList } from '@/features/settings/SkillsList';
 import { GoogleCalendarsSection } from '@/features/settings/GoogleCalendarsSection';
-import { subscriptionLabel } from '@/features/settings/subscription';
 import { haptic } from '@/native/haptics';
 import { resetAppState } from '@/state/app';
 import { reminderOffsetLabel } from '@/i18n/sharedText';
 import { useLanguage } from '@/i18n/language';
 import type { Language } from '@/i18n';
 import { useThemePref, type ThemePref } from '@/theme';
+import { appUpdate, openStore, useUpdateState } from '@/features/update/appUpdate';
 
 const THEME_OPTIONS = [
-  { pref: 'system', icon: 'phone-portrait-outline', labelKey: 'settings.themeSystem' },
-  { pref: 'light', icon: 'sunny-outline', labelKey: 'settings.themeLight' },
-  { pref: 'dark', icon: 'moon-outline', labelKey: 'settings.themeDark' },
-] as const satisfies readonly { pref: ThemePref; icon: IconName; labelKey: string }[];
+  { pref: 'system', labelKey: 'settings.themeSystem' },
+  { pref: 'light', labelKey: 'settings.themeLight' },
+  { pref: 'dark', labelKey: 'settings.themeDark' },
+] as const satisfies readonly { pref: ThemePref; labelKey: string }[];
+
+/** The policy on the homepage, in the app's language (Apple 5.1.1 wants it reachable inside the app). */
+const PRIVACY_URL: Record<Language, string> = { ko: 'https://tarry.here/privacy', en: 'https://tarry.here/en/privacy' };
+
+const LANGUAGE_OPTIONS = [
+  { lang: 'ko', labelKey: 'settings.languageKo' },
+  { lang: 'en', labelKey: 'settings.languageEn' },
+] as const satisfies readonly { lang: Language; labelKey: string }[];
 
 export default function SettingsTab() {
   const t = useTheme();
@@ -34,9 +46,9 @@ export default function SettingsTab() {
   const { agent, deleteAccount } = useProfile();
   const core = useCoreStatus();
   const reminders = useReminders();
-  const sub = useSubscription();
-  const mock = useMockControls();
+  const update = useUpdateState();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [engineOpen, setEngineOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +66,13 @@ export default function SettingsTab() {
       },
     ]);
 
+  // an update that is known opens the store; otherwise a tap asks the store again
+  const onVersionPress = async () => {
+    const found = update.available ?? (await appUpdate.check(true)).available;
+    if (!found) return toast.show({ message: tr(appUpdate.state.getSnapshot().status === 'ok' ? 'settings.versionLatest' : 'settings.versionCheckFailed') });
+    if (!(await openStore(found))) toast.show({ message: tr('update.storeFailed'), tone: 'warning' });
+  };
+
   const doDelete = async () => {
     setBusy(true);
     setError(null);
@@ -68,15 +87,13 @@ export default function SettingsTab() {
     toast.show({ message: tr('settings.accountDeleted') });
   };
 
-  const subInfo = subscriptionLabel(sub);
-
   return (
     <Screen testID="settings-screen">
       <ScreenHeader title={tr('settings.title')} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xxxl }}>
         <PressableScale testID="profile-card" accessibilityRole="button" accessibilityLabel={tr('settings.editProfile')} onPress={() => router.push('/profile')}>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
-            <AgentAvatar presetId={agent.preset_id} imageUrl={agent.image_url} size={56} />
+            <AgentAvatar presetId={agent.preset_id} size={56} />
             <View style={{ flex: 1 }}>
               <AppText variant="h4">{agentName(agent.name)}</AppText>
               <AppText variant="caption" tone="muted">
@@ -99,48 +116,30 @@ export default function SettingsTab() {
             testID="open-devices"
           />
           <Separator />
+          <ListRow icon="hardware-chip-outline" title={tr('settings.engine')} subtitle={engineLabel(core.engine)} onPress={() => setEngineOpen(true)} testID="open-engine" />
+          <Separator />
           <ListRow icon="sparkles-outline" title={tr('settings.memory')} subtitle={tr('settings.memorySubtitle')} onPress={() => router.push('/memory')} testID="open-memory" />
         </Card>
 
         <SectionTitle>{tr('settings.languageSection')}</SectionTitle>
-        <Card padded={false}>
-          {(['ko', 'en'] as const satisfies readonly Language[]).map((lang, i) => (
-            <View key={lang}>
-              {i > 0 ? <Separator /> : null}
-              <ListRow
-                icon={lang === 'ko' ? 'language-outline' : 'globe-outline'}
-                title={lang === 'ko' ? tr('settings.languageKo') : tr('settings.languageEn')}
-                right={language === lang ? <Icon name="checkmark-circle" size={22} color={t.colors.primary} /> : undefined}
-                onPress={() => {
-                  haptic.tap();
-                  void setLanguage(lang);
-                }}
-                testID={`language-${lang}`}
-              />
-            </View>
-          ))}
-        </Card>
+        <Segmented<Language>
+          label={tr('settings.languageSection')}
+          value={language}
+          onChange={(lang) => void setLanguage(lang)}
+          items={LANGUAGE_OPTIONS.map(({ lang, labelKey }) => ({ id: lang, label: tr(labelKey), testID: `language-${lang}` }))}
+        />
 
         <SectionTitle>{tr('settings.themeSection')}</SectionTitle>
-        <Card padded={false}>
-          {THEME_OPTIONS.map(({ pref, icon, labelKey }, i) => (
-            <View key={pref}>
-              {i > 0 ? <Separator /> : null}
-              <ListRow
-                icon={icon}
-                title={tr(labelKey)}
-                right={themePref === pref ? <Icon name="checkmark-circle" size={22} color={t.colors.primary} /> : undefined}
-                onPress={() => {
-                  haptic.tap();
-                  void setThemePref(pref);
-                }}
-                testID={`theme-${pref}`}
-              />
-            </View>
-          ))}
-        </Card>
+        <Segmented<ThemePref>
+          label={tr('settings.themeSection')}
+          value={themePref}
+          onChange={(pref) => void setThemePref(pref)}
+          items={THEME_OPTIONS.map(({ pref, labelKey }) => ({ id: pref, label: tr(labelKey), testID: `theme-${pref}` }))}
+        />
 
         <GoogleCalendarsSection />
+
+        <SkillsList catalog={core.agentCatalog} />
 
         <SectionTitle>{tr('settings.notifications')}</SectionTitle>
         <Card padded={false}>
@@ -153,24 +152,11 @@ export default function SettingsTab() {
           />
         </Card>
 
-        <SectionTitle>{tr('settings.subscription')}</SectionTitle>
-        <Card padded={false}>
-          <ListRow icon="ribbon-outline" title={tr('settings.subscriptionStatus')} subtitle={subInfo.detail} right={<Badge text={subInfo.label} tone={subInfo.tone} />} testID="subscription-row" />
-        </Card>
-
-        {mock ? (
-          <>
-            <SectionTitle>{tr('settings.dev')}</SectionTitle>
-            <Card padded={false}>
-              <ListRow
-                icon="power-outline"
-                title={tr('settings.simulateOffline')}
-                subtitle={tr('settings.simulateOfflineHint')}
-                right={<Switch value={!core.online} onValueChange={(off) => mock.setCoreOnline(!off)} trackColor={{ true: t.colors.primary }} testID="simulate-offline" accessibilityLabel={tr('settings.simulateOffline')} />}
-              />
-            </Card>
-          </>
-        ) : null}
+        <View style={{ marginTop: t.spacing.xl }}>
+          <Card padded={false}>
+            <ListRow icon="heart-outline" title={tr('settings.supportRow')} subtitle={tr('settings.supportRowHint')} onPress={() => router.push('/support')} testID="open-support" />
+          </Card>
+        </View>
 
         <SectionTitle>{tr('settings.account')}</SectionTitle>
         <Card padded={false}>
@@ -179,10 +165,31 @@ export default function SettingsTab() {
           <ListRow icon="trash-outline" title={tr('settings.deleteAccount')} subtitle={tr('settings.deleteAccountHint')} tone="danger" onPress={() => setDeleteOpen(true)} testID="delete-account" />
         </Card>
 
-        <AppText variant="caption" tone="muted" style={{ textAlign: 'center', marginTop: t.spacing.xl }}>
-          Tarry {Constants.expoConfig?.version ?? ''}
-        </AppText>
+        <View style={{ marginTop: t.spacing.xl }}>
+          <Card padded={false}>
+            <ListRow
+              icon="arrow-up-circle-outline"
+              title={tr('settings.version', { version: update.current })}
+              subtitle={
+                update.available ? tr('settings.versionAvailable', { version: update.available.version })
+                : update.status === 'ok' ? tr('settings.versionLatest')
+                : tr('settings.versionCheck')
+              }
+              onPress={onVersionPress}
+              testID="app-version"
+            />
+            <Separator />
+            <ListRow
+              icon="shield-checkmark-outline"
+              title={tr('settings.privacyPolicy')}
+              onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL[language], { controlsColor: t.colors.primary })}
+              testID="open-privacy"
+            />
+          </Card>
+        </View>
       </ScrollView>
+
+      <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} />
 
       <Sheet
         visible={deleteOpen}

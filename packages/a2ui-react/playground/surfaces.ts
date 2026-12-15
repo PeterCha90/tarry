@@ -188,6 +188,8 @@ export const componentSamples: Record<ComponentName, Sample> = {
   ToolCallSummary: one('ToolCallSummary', { calls: [{ name: 'list_todos', status: 'done', detail: '5개 조회' }, { name: 'create_event', status: 'done' }, { name: 'save_bookmark', status: 'error', detail: '네트워크 오류' }, { name: 'memory_search', status: 'running' }] }),
   DiffView: one('DiffView', { filename: 'src/add.ts', diff: '@@ -1,3 +1,3 @@\n export function add(a: number, b: number) {\n-  return a - b;\n+  return a + b;\n }' }),
   ConfirmAction: one('ConfirmAction', { title: 'PC에서 명령을 실행할까요?', description: 'rm -rf ./build 를 실행해서 빌드 폴더를 지워요. 되돌릴 수 없어요.', risk: 'high', confirm: '실행', cancel: '취소' }),
+  IdentityRequest: one('IdentityRequest', { title: '정부24 본인 확인', site: 'gov24', document: '주민등록등본', methods: [{ id: 'kakao', label: '카카오톡' }, { id: 'naver', label: '네이버' }, { id: 'pass', label: '패스' }], recommended: 'naver', fields: ['name', 'birthdate', 'phone', 'carrier'] }),
+  CaptchaRequest: one('CaptchaRequest', { title: '보안문자를 입력해 주세요', image: 'data:image/png;base64,iVBORw0KGgo=' }),
   DailyBriefing: one('DailyBriefing', { date: TODAY }),
 };
 
@@ -203,5 +205,5 @@ export const groups: Group[] = [
   { title: '입력 & 액션', names: ['Button', 'ButtonGroup', 'IconButton', 'SegmentedControl', 'TextInput', 'TextArea', 'NumberInput', 'Checkbox', 'CheckboxList', 'Switch', 'RadioList', 'Select', 'MultiSelect', 'Slider', 'DateInput', 'TimeInput', 'DateTimeInput', 'DateRangeInput', 'FileInput', 'Form'] },
   { title: '목록 & 표', names: ['List', 'Table', 'TreeList', 'Pagination'] },
   { title: '차트 & 그래프', names: ['StatTile', 'StatGroup', 'Sparkline', 'LineChart', 'AreaChart', 'BarChart', 'PieChart', 'ProgressRing', 'ScatterChart', 'CalendarHeatmap', 'TimelineChart', 'Histogram', 'ComboChart', 'VegaChart'] },
-  { title: 'Tarry 전용', names: ['TodoCard', 'TodoList', 'TodoQuickAdd', 'BookmarkCard', 'BookmarkList', 'LinkPreview', 'EventCard', 'AgendaView', 'MiniCalendar', 'FreeSlotPicker', 'ConflictNotice', 'ReminderEditor', 'FileCard', 'MemoryCard', 'HandoffCard', 'EngineStatus', 'ToolCallSummary', 'DiffView', 'ConfirmAction', 'DailyBriefing'] },
+  { title: 'Tarry 전용', names: ['TodoCard', 'TodoList', 'TodoQuickAdd', 'BookmarkCard', 'BookmarkList', 'LinkPreview', 'EventCard', 'AgendaView', 'MiniCalendar', 'FreeSlotPicker', 'ConflictNotice', 'ReminderEditor', 'FileCard', 'MemoryCard', 'HandoffCard', 'EngineStatus', 'ToolCallSummary', 'DiffView', 'ConfirmAction', 'IdentityRequest', 'CaptchaRequest', 'DailyBriefing'] },
 ];

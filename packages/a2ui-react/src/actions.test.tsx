@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { ActionHandler } from './env.js';
 import { agentAction, renderComponent, renderSurface, makeStore, SID } from './test/helpers.js';
 
 describe('actions', () => {
@@ -48,6 +49,23 @@ describe('actions', () => {
     const { onAction } = renderComponent({ component: 'IconButton', icon: 'plus', label: '추가', action: agentAction('agent.send') });
     await userEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('a rejecting handler is not an unhandled rejection for buttons that do not await it', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const onAction = vi.fn<ActionHandler>().mockRejectedValue(new Error('offline'));
+      const store = makeStore([{ id: 'root', component: 'Button', label: '눌러', action: agentAction() }]);
+      renderSurface(store, { onAction });
+      await userEvent.click(screen.getByRole('button', { name: '눌러' }));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(onAction).toHaveBeenCalledTimes(1);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 
   it('does nothing (and does not throw) without an onAction handler', async () => {

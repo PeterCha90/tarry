@@ -42,7 +42,7 @@ describe('upload / download / ack', () => {
     expect(info.target_device_ids.sort()).toEqual([uploader.deviceId, phone.deviceId, tablet.deviceId].sort());
     expect(info.acked_device_ids).toEqual([uploader.deviceId]);
     expect(info.pending_device_ids.sort()).toEqual([phone.deviceId, tablet.deviceId].sort());
-    expect(Date.parse(info.expires_at) - Date.parse(info.created_at)).toBe(72 * 3600 * 1000);
+    expect(Date.parse(info.expires_at) - Date.parse(info.created_at)).toBe(48 * 3600 * 1000);
     expect(await listKeys(`${uploader.userId}/`)).toEqual([`${uploader.userId}/${info.id}`]);
 
     // Mirrored to Supabase with the service role key (via the Durable Object alarm).
@@ -104,16 +104,33 @@ describe('upload / download / ack', () => {
     expect(supabase.requests[0]?.url).toContain('revoked_at=is.null');
   });
 
-  it('rejects a recipient that is not one of the captured targets', async () => {
+  it('a device of the same user linked after the upload can read the file; its ACK does not count', async () => {
     const a = principal();
     const b = principal(a.userId);
     supabase.devices.set(a.userId, [a.deviceId, b.deviceId]);
-    const info = (await (await upload(a, bytes(10))).json()) as TransferInfo;
+    const data = bytes(10);
+    const info = (await (await upload(a, data)).json()) as TransferInfo;
 
-    const stranger = principal(a.userId); // same user, but paired after the upload
-    expect((await call(`/files/${info.id}`, { token: await tokenFor(stranger) })).status).toBe(403);
-    expect((await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(stranger) })).status).toBe(403);
+    const late = principal(a.userId); // a second PC, linked after the upload
+    const got = await call(`/files/${info.id}`, { token: await tokenFor(late) });
+    expect(got.status).toBe(200);
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(data);
+    const ack = await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(late) });
+    expect(ack.status).toBe(200);
+    const after = (await ack.json()) as { acked_device_ids: string[]; pending_device_ids: string[] };
+    expect(after.acked_device_ids).not.toContain(late.deviceId);
+    expect(after.pending_device_ids).toEqual([b.deviceId]);
+    // still waiting for the device it was sent to
     expect(await listKeys(`${a.userId}/`)).toHaveLength(1);
+  });
+
+  it('a device of another user cannot reach the file at all', async () => {
+    const a = principal();
+    supabase.devices.set(a.userId, [a.deviceId, principal(a.userId).deviceId]);
+    const info = (await (await upload(a, bytes(10))).json()) as TransferInfo;
+    const other = principal();
+    expect((await call(`/files/${info.id}`, { token: await tokenFor(other) })).status).toBe(404);
+    expect((await call(`/files/${info.id}/ack`, { method: 'POST', token: await tokenFor(other) })).status).toBe(404);
   });
 
   it('supports Range requests', async () => {
@@ -254,7 +271,7 @@ describe('size limits', () => {
   });
 });
 
-describe('retained transfers (메모장 notes)', () => {
+describe('retained transfers (보관소 notes)', () => {
   const retainHeaders = (name: string) => ({ 'x-tarry-file-name': encodeURIComponent(name), 'x-tarry-retain': '1' });
 
   it('a self-chat file stays downloadable by the uploader when it is the only device', async () => {
@@ -274,7 +291,7 @@ describe('retained transfers (메모장 notes)', () => {
     }
   });
 
-  it('is not deleted when every device acked, and still expires after 72 h', async () => {
+  it('is not deleted when every device acked, and still expires after 48 h', async () => {
     const me = principal();
     const phone = principal(me.userId);
     supabase.devices.set(me.userId, [me.deviceId, phone.deviceId]);
@@ -287,7 +304,7 @@ describe('retained transfers (메모장 notes)', () => {
 
     // the TTL cleanup still removes it
     const { runCleanup } = await import('../src/cleanup.js');
-    await runCleanup(env, Date.now() + 73 * 3600 * 1000);
+    await runCleanup(env, Date.now() + 49 * 3600 * 1000);
     expect(await listKeys(`${me.userId}/`)).toEqual([]);
     expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(410);
   });

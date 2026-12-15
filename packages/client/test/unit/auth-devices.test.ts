@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { verifyMessage, signMessage, type Device } from '@tarry/shared';
-import { createAuthApi, REAUTH_VALID_MS } from '../../src/auth.js';
+import { callbackParams, createAuthApi, REAUTH_VALID_MS } from '../../src/auth.js';
 import { createDevicesApi, deriveCoreStatus, parsePairingInput, pairingUri } from '../../src/devices.js';
 import { fakeSupabase, makeCtx, memoryKeyStore, op, registeredKeyStore, type Call } from '../helpers/fake-supabase.js';
 
@@ -92,6 +92,21 @@ describe('devices api', () => {
     });
     expect(keyStore.record?.deviceId).toBe('m1');
     expect(fake.calls.some((c) => c.name === 'bind_device_session')).toBe(true);
+  });
+
+  it('claims with a key the device already holds (a PC whose key lives in the OS keychain) and leaves the key store alone', async () => {
+    const keyStore = memoryKeyStore(null);
+    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { device: device({ id: 'pc2', is_core: false, type: 'pc' }) } } : { data: null }));
+    const api = createDevicesApi(makeCtx(fake, { keyStore }));
+    const d = await api.claimPairingCode({ code: '123456', name: 'MacBook', deviceType: 'pc', platform: 'macos', publicKey: 'PUB-FROM-KEYCHAIN' });
+    expect(d.id).toBe('pc2');
+    expect((op(fake.calls[0] as Call, 'opts')?.[0] as { body: Record<string, string> }).body).toMatchObject({
+      code: '123456',
+      device_type: 'pc',
+      platform: 'macos',
+      public_key: 'PUB-FROM-KEYCHAIN',
+    });
+    expect(keyStore.record).toBeNull();
   });
 
   it('falls back to the RPC only when the pair-device function is not reachable', async () => {
@@ -195,6 +210,87 @@ describe('auth api', () => {
     await auth.sendEmailOtp('a@b.c', { createUser: true });
     expect(fake.auth.signInWithOtp!.mock.calls[1]![0].options.shouldCreateUser).toBe(true);
     expect((await auth.verifyEmailOtp('a@b.c', '123456')).user.id).toBe('u');
+  });
+
+  describe('startOAuth (Google / Apple)', () => {
+    const tokens = { access_token: 'at', refresh_token: 'rt', user: { id: 'u' } };
+    const setup = (enabled: boolean | null = true) => {
+      const fake = fakeSupabase();
+      fake.auth.setSession = vi.fn(async () => ({ data: { session: tokens }, error: null }));
+      const flowAuth = {
+        signInWithOAuth: vi.fn(async () => ({ data: { provider: 'google', url: 'https://p.supabase.co/auth/v1/authorize?provider=google' }, error: null })),
+        exchangeCodeForSession: vi.fn(async () => ({ data: { session: tokens }, error: null })),
+      };
+      const oauth = {
+        createFlowClient: vi.fn(() => ({ auth: flowAuth }) as never),
+        providerEnabled: vi.fn(async () => enabled),
+      };
+      return { fake, flowAuth, oauth, auth: createAuthApi(makeCtx(fake, { oauth })) };
+    };
+
+    it('asks the throwaway client for the consent url, without redirecting by itself', async () => {
+      const { auth, flowAuth, fake } = setup();
+      const flow = await auth.startOAuth('google', { redirectTo: 'tarry://auth/callback' });
+      expect(flow.url).toContain('provider=google');
+      expect(flowAuth.signInWithOAuth).toHaveBeenCalledWith({
+        provider: 'google',
+        options: { redirectTo: 'tarry://auth/callback', skipBrowserRedirect: true },
+      });
+      // nothing touches the saved session until the browser comes back
+      expect(fake.auth.setSession).not.toHaveBeenCalled();
+    });
+
+    it('complete redeems the code on the throwaway client, then moves the session to the main one', async () => {
+      const { auth, flowAuth, fake } = setup();
+      const flow = await auth.startOAuth('apple', { redirectTo: 'tarry://auth/callback' });
+      const session = await flow.complete('tarry://auth/callback?code=abc-123');
+      expect(flowAuth.exchangeCodeForSession).toHaveBeenCalledWith('abc-123');
+      expect(fake.auth.setSession).toHaveBeenCalledWith({ access_token: 'at', refresh_token: 'rt' });
+      expect(session.user.id).toBe('u');
+    });
+
+    it('stops before the browser when the project has the provider switched off', async () => {
+      const { auth, oauth } = setup(false);
+      await expect(auth.startOAuth('apple', { redirectTo: 'tarry://auth/callback' })).rejects.toMatchObject({ code: 'provider_disabled' });
+      expect(oauth.createFlowClient).not.toHaveBeenCalled();
+    });
+
+    it('goes ahead when the provider list could not be read', async () => {
+      const { auth } = setup(null);
+      await expect(auth.startOAuth('google', { redirectTo: 'tarry://auth/callback' })).resolves.toMatchObject({ url: expect.any(String) });
+    });
+
+    it('a refusal at the provider is its own code; other failures keep their text', async () => {
+      const { auth, flowAuth } = setup();
+      const flow = await auth.startOAuth('google', { redirectTo: 'tarry://auth/callback' });
+      await expect(flow.complete('tarry://auth/callback?error=access_denied&error_description=User+denied+access')).rejects.toMatchObject({
+        code: 'oauth_cancelled',
+      });
+      await expect(flow.complete('tarry://auth/callback?error=server_error&error_description=Unable+to+exchange+external+code')).rejects.toMatchObject({
+        code: 'unknown',
+        message: 'Unable to exchange external code',
+      });
+      await expect(flow.complete('tarry://auth/callback')).rejects.toMatchObject({ code: 'validation' });
+      expect(flowAuth.exchangeCodeForSession).not.toHaveBeenCalled();
+    });
+
+    it('a failed exchange never reaches the saved session', async () => {
+      const { auth, flowAuth, fake } = setup();
+      flowAuth.exchangeCodeForSession.mockResolvedValueOnce({ data: { session: null }, error: { message: 'invalid flow state' } } as never);
+      const flow = await auth.startOAuth('google', { redirectTo: 'tarry://auth/callback' });
+      await expect(flow.complete('tarry://auth/callback?code=x')).rejects.toMatchObject({ code: 'unknown' });
+      expect(fake.auth.setSession).not.toHaveBeenCalled();
+    });
+
+    it('needs a project url', async () => {
+      await expect(createAuthApi(makeCtx(fakeSupabase())).startOAuth('google', { redirectTo: 'tarry://x' })).rejects.toMatchObject({ code: 'unsupported' });
+    });
+
+    it('callbackParams reads the query and the fragment of an app link', () => {
+      expect(callbackParams('tarry://auth/callback?code=a%2Fb&state=1#access_token=t&x')).toEqual({ code: 'a/b', state: '1', access_token: 't', x: '' });
+      expect(callbackParams('tarry://auth/callback')).toEqual({});
+      expect(callbackParams('tarry://auth/callback#error_description=Bad+%ZZ')).toEqual({ error_description: 'Bad+%ZZ' });
+    });
   });
 
   const fnBody = (action: string, ctx: Call | undefined) => (op(ctx as Call, 'opts')?.[0] as { body: Record<string, unknown> }).body;

@@ -24,6 +24,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show_main_window(app);
         }));
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     builder
@@ -47,6 +48,19 @@ pub fn run() {
                 let _ = app.deep_link().register_all();
             }
             tray::build(app.handle())?;
+            // macOS shows nothing from an app that was never allowed to notify, and does not ask by itself:
+            // ask once, at the first start, so the first reminder is not the one that gets lost. Off the main
+            // thread (the answer arrives when the user picks one). A dev binary has no bundle and is skipped.
+            // Once the user (or macOS) has said no, this never asks again: the logged state is how to tell
+            // "denied in System Settings > Notifications" apart from a reminder that was never sent.
+            #[cfg(target_os = "macos")]
+            if !tauri::is_dev() {
+                std::thread::spawn(|| {
+                    let granted = notify_rust::request_auth_blocking();
+                    let settings = notify_rust::get_notification_settings_blocking();
+                    eprintln!("[notify] permission: {granted:?}, settings: {settings:?}");
+                });
+            }
             if std::env::args().any(|a| a == "--minimized") {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();
@@ -86,7 +100,12 @@ pub fn run() {
             commands::memory_status,
             commands::platform_info,
             commands::save_download,
+            commands::reveal_download,
+            commands::attachment_save,
+            commands::attachment_name,
+            commands::attachment_read,
             commands::open_external,
+            commands::restart_app,
             commands::set_app_icon_preset,
             commands::set_app_icon_image,
             commands::reset_app_icon,
@@ -94,11 +113,18 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tarry")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // Managed state is not dropped on exit, so child processes started with
             // std::process would outlive the app and hold ai-memory's data-dir lock.
-            if let tauri::RunEvent::Exit = event {
+            tauri::RunEvent::Exit => {
                 app.state::<ai_memory::MemoryManager>().shutdown();
             }
+            // Closing the window only hides it, and macOS sends this (not a second launch) when the Dock or
+            // Launchpad icon of a running app is clicked: without it the window could never come back.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => {
+                tray::show_main_window(app);
+            }
+            _ => {}
         });
 }

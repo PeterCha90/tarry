@@ -1,16 +1,30 @@
 import { randomBytes } from 'node:crypto';
-import { publicKeyFromSecret } from '@tarry/shared';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { Catalog } from './catalog/registry.js';
+import { GmailService } from './gmail/service.js';
+import { catalogControl, isCatalogCommand } from './catalog/control.js';
+import { startCatalogPublisher } from './catalog/publish.js';
+import { DEFAULT_LANGUAGE, publicKeyFromSecret, type Language } from '@tarry/shared';
 import { EventHub, StateEmitter } from './agui/hub.js';
-import { ConfigError, mergeConfig, parseConfig, resolveStateDir, type RuntimeConfig } from './config.js';
+import { pruneAttachments } from './attachments.js';
+import { ConfigError, mergeConfig, parseConfig, resolveAttachmentsDir, resolveStateDir, type RuntimeConfig } from './config.js';
 import { DeviceGuard, RevokedMarker, type DeviceRow } from './device/guard.js';
 import { EngineManager } from './engines/manager.js';
 import { ControlCommandSchema, LocalHttpServer, type ControlCommand } from './http/server.js';
+import { rt } from './i18n.js';
 import { JobProcessor } from './jobs/processor.js';
 import { JobQueue } from './jobs/queue.js';
 import { errMessage, type Logger } from './log.js';
 import { McpGateway } from './mcp/server.js';
 import { MemoryBackfill } from './memory/backfill.js';
+import { retierConversations } from './memory/retier.js';
 import { MemoryService } from './memory/service.js';
+import { listSources } from './wiki/sources.js';
+import { WikiService } from './wiki/service.js';
+import { WikiStore } from './wiki/store.js';
+import { WikiSync } from './wiki/sync.js';
+import { BookmarkEnricher } from './bookmarks/enricher.js';
 import { fetchOgMetadata, type OgMetadata } from './net/og.js';
 import { SessionStore } from './sessions.js';
 import { SharedStateManager } from './state.js';
@@ -18,6 +32,7 @@ import { EXIT, type StatusEmitter } from './status.js';
 import { enableMemoryByDefault, isFreshMemoryRow } from './memory/default.js';
 import { createBlobStore } from './agui/blobs.js';
 import { AuthError, connectSupabase, RealtimeBroadcaster, replaceSession, type Sb } from './supabase.js';
+import { SecretVault } from './secrets/vault.js';
 import { ConfirmBroker } from './tools/render.js';
 
 export const RUNTIME_VERSION = '0.1.0';
@@ -33,6 +48,7 @@ export interface RuntimeOptions {
   /** Test seams. */
   fetchOg?: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   engines?: EngineManager;
+  catalog?: Catalog;
 }
 
 /** Wires everything together. One instance per process. */
@@ -46,12 +62,17 @@ export class Runtime {
   private state!: SharedStateManager;
   private engines!: EngineManager;
   private memory!: MemoryService;
+  private wikiSync: WikiSync | null = null;
   private mcp!: McpGateway;
   private http!: LocalHttpServer;
   private broadcaster: RealtimeBroadcaster | null = null;
   private queue: JobQueue | null = null;
+  private bookmarkEnricher: BookmarkEnricher | null = null;
   private guard: DeviceGuard | null = null;
   private processor!: JobProcessor;
+  private catalog!: Catalog;
+  private gmail: GmailService | null = null;
+  private stopCatalogPublisher?: () => void;
   private stopped = false;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private readonly abort = new AbortController();
@@ -60,6 +81,7 @@ export class Runtime {
 
   constructor(private readonly o: RuntimeOptions) {
     this.controlToken = randomBytes(24).toString('base64url');
+    if (o.catalog) this.catalog = o.catalog;
   }
 
   get log(): Logger {
@@ -163,10 +185,39 @@ export class Runtime {
       },
     });
     this.mcp = new McpGateway(log, RUNTIME_VERSION);
+    // the wiki of 보관소 and remembered conversations: markdown on this PC, read through jobs, the prompt and tools
+    const wikiStore = new WikiStore(join(stateDir, 'wiki'), log);
+    this.wikiSync = new WikiSync({
+      store: wikiStore,
+      engines: this.engines,
+      sources: () =>
+        listSources({ sb: this.sb, userId: this.userId, memory: this.memory, attachmentsDir: resolveAttachmentsDir(this.config), log }),
+      memoryHas: (path) => this.memory.hasPage(path),
+      language: () => this.language(),
+      enabled: () => this.memory.deviceMemoryEnabled,
+      isBusy: () => this.processor.busy,
+      log,
+      cwd: join(stateDir, 'assistant'),
+    });
+    const wiki = new WikiService({ store: wikiStore, sync: this.wikiSync, memory: this.memory, log });
     const confirm = new ConfirmBroker();
+    const vault = new SecretVault();
     const sessions = SessionStore.at(stateDir);
     await sessions.load();
 
+    this.catalog ??= new Catalog({ agentDir: c.agentDir ?? join(homedir(), '.tarry', 'agent'), homeDir: homedir(), stateDir, log });
+    this.gmail = new GmailService({
+      stateDir,
+      userId: this.userId,
+      settings: () => ({
+        ...(this.config.vault?.key ? { vaultKey: this.config.vault.key } : {}),
+        ...(this.config.google?.desktopClientId ? { clientId: this.config.google.desktopClientId } : {}),
+        ...(this.config.google?.desktopClientSecret ? { clientSecret: this.config.google.desktopClientSecret } : {}),
+      }),
+      log,
+      onStatus: (s) => this.http?.emitLocal('gmail_status', s),
+      language: () => this.language(),
+    });
     this.processor = new JobProcessor({
       sb: this.sb,
       userId: this.userId,
@@ -177,9 +228,22 @@ export class Runtime {
       engines: this.engines,
       mcp: this.mcp,
       memory: this.memory,
+      wiki,
+      gmail: this.gmail,
       sessions,
       confirm,
+      vault,
+      catalog: this.catalog,
       fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)),
+    });
+    // attachment copies older than 30 days go; failure only costs disk space
+    void pruneAttachments(resolveAttachmentsDir(c)).catch((e) => log.warn('attachment cleanup failed', errMessage(e)));
+    this.stopCatalogPublisher = startCatalogPublisher({
+      catalog: this.catalog,
+      sb: this.sb,
+      deviceId: this.deviceId,
+      lang: () => this.language(),
+      log,
     });
 
     try {
@@ -252,18 +316,28 @@ export class Runtime {
         version: RUNTIME_VERSION,
       });
       void this.processor.reclassify(this.abort.signal);
+      // "+"-button bookmarks only store the URL: fill in title/description/thumbnail from OG data
+      this.bookmarkEnricher = new BookmarkEnricher({ sb: this.sb, userId: this.userId, log, fetchOg: this.o.fetchOg ?? ((url) => fetchOgMetadata(url)) });
+      void this.bookmarkEnricher.start().catch((e) => log.warn('bookmark enricher start failed', errMessage(e)));
       // one-time short titles/descriptions for older memory pages: trickles in while no job is running
-      void new MemoryBackfill({
-        memory: this.memory,
-        engines: this.engines,
-        language: () => this.processor.language(),
-        isBusy: () => this.processor.busy,
-        log,
-        stateDir,
-      })
-        .run(this.abort.signal)
+      // first (both write pages again): older conversations move into the tier ai-memory forgets by its formula
+      void retierConversations({ memory: this.memory, isBusy: () => this.processor.busy, log, stateDir }, this.abort.signal)
+        .then((r) => log.debug('memory tier move', r))
+        .catch((e) => log.warn('memory tier move failed', errMessage(e)))
+        .then(() =>
+          new MemoryBackfill({
+            memory: this.memory,
+            engines: this.engines,
+            language: () => this.processor.language(),
+            isBusy: () => this.processor.busy,
+            log,
+            stateDir,
+          }).run(this.abort.signal),
+        )
         .then((r) => log.debug('memory summaries backfill', r))
         .catch((e) => log.warn('memory summaries backfill failed', errMessage(e)));
+      // the wiki reads 보관소 and what was remembered, a source at a time, while no job is running
+      this.wikiSync?.start(this.abort.signal);
       return true;
     } catch (e) {
       this.fatal('boot', errMessage(e), EXIT.FATAL);
@@ -288,6 +362,11 @@ export class Runtime {
   /** Commands from POST /control. */
   async control(cmd: ControlCommand): Promise<Record<string, unknown>> {
     ControlCommandSchema.parse(cmd);
+    if (isCatalogCommand(cmd)) {
+      const lang = await this.language();
+      if (!this.catalog) throw new Error(rt(lang, 'catalogNotReady'));
+      return catalogControl(this.catalog, cmd, lang);
+    }
     switch (cmd.action) {
       case 'switch_engine': {
         if (!this.engines.setCurrent(cmd.engine)) throw new Error(`${cmd.engine} 엔진을 사용할 수 없어요`);
@@ -317,11 +396,26 @@ export class Runtime {
         this.syncEngineState();
         return { reloaded: true, engines: this.engines.available(), memory: this.memory.current };
       }
+      case 'gmail_status':
+        return { ...(await this.gmailOrThrow().status()) };
+      case 'gmail_connect':
+        return this.gmailOrThrow().connect();
+      case 'gmail_disconnect':
+        return { ...(await this.gmailOrThrow().disconnect()) };
       case 'shutdown': {
         setTimeout(() => void this.stop().finally(() => this.o.onExit(EXIT.OK)), 10);
         return { stopping: true };
       }
     }
+  }
+
+  private gmailOrThrow(): GmailService {
+    if (!this.gmail) throw new Error('not ready');
+    return this.gmail;
+  }
+
+  private async language(): Promise<Language> {
+    return (await this.processor?.language().catch(() => undefined)) ?? DEFAULT_LANGUAGE;
   }
 
   async stop(): Promise<void> {
@@ -330,6 +424,8 @@ export class Runtime {
     this.abort.abort();
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.guard?.stop();
+    this.stopCatalogPublisher?.();
+    this.gmail?.close();
     try {
       if (this.guard && !this.guard.isRevoked && this.state) this.state.update({ coreOnline: false });
       await Promise.race([this.hub?.flush(), new Promise((r) => setTimeout(r, 1000))]);
@@ -337,6 +433,8 @@ export class Runtime {
       /* best effort */
     }
     await this.queue?.stop().catch(() => undefined);
+    await this.bookmarkEnricher?.stop().catch(() => undefined);
+    await this.wikiSync?.stop().catch(() => undefined);
     await this.http?.close().catch(() => undefined);
     await this.mcp?.close().catch(() => undefined);
     await this.memory?.stop().catch(() => undefined);

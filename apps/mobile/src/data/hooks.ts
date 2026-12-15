@@ -15,7 +15,7 @@ export function useStore<T>(store: Store<T>): T {
 export function useAuth() {
   const { auth } = usePorts();
   const state = useStore(auth.state);
-  return { ...state, signInWithPassword: auth.signInWithPassword, signUp: auth.signUp, requestEmailOtp: auth.requestEmailOtp, verifyEmailOtp: auth.verifyEmailOtp, handleAuthCallbackUrl: auth.handleAuthCallbackUrl, signOut: auth.signOut };
+  return { ...state, signInWithPassword: auth.signInWithPassword, signUp: auth.signUp, requestEmailOtp: auth.requestEmailOtp, verifyEmailOtp: auth.verifyEmailOtp, signInWithProvider: auth.signInWithProvider, handleAuthCallbackUrl: auth.handleAuthCallbackUrl, signOut: auth.signOut };
 }
 
 export function useTodos() {
@@ -30,7 +30,9 @@ export function useTodos() {
     restoreTodo: todos.restoreTodo,
     createCategory: todos.createCategory,
     renameCategory: todos.renameCategory,
+    reorderCategories: todos.reorderCategories,
     deleteCategory: todos.deleteCategory,
+    reorderTodos: todos.reorder,
   };
 }
 
@@ -45,11 +47,15 @@ export function useChat(conversationId: string) {
     streaming,
     online: status.online,
     queueLength: status.queueLength,
-    send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[] }) =>
+    send: (text: string, extra?: { engine?: import('@tarry/shared').Engine; attachments?: import('./ports').OutgoingAttachment[]; replyToId?: string }) =>
       chat.send({ conversationId, text, ...extra }),
+    cancelSend: (pendingMessageId: string) => chat.cancelSend(pendingMessageId),
     deleteConversation: () => chat.deleteConversation(conversationId),
     editMessage: (id: string, text: string) => chat.editMessage(id, text),
+    deleteMessage: (id: string) => chat.deleteMessage(id),
     deleteMessagesBefore: (before: string) => chat.deleteMessagesBefore(conversationId, before),
+    deleteAttachment: (messageId: string, attachmentId: string) => chat.deleteAttachment(messageId, attachmentId),
+    hideAttachment: (messageId: string, attachment: import('./ports').ChatAttachment) => chat.hideAttachment(messageId, attachment),
   };
 }
 
@@ -57,6 +63,12 @@ export function useConversations() {
   const { chat } = usePorts();
   const conversations = useStore(chat.conversations);
   return { conversations, createConversation: chat.createConversation, ensureConversation: chat.ensureConversation };
+}
+
+/** Keyword search over messages, and bringing an old hit into the loaded list. */
+export function useMessageSearch() {
+  const { chat } = usePorts();
+  return { search: chat.search, revealMessage: chat.revealMessage };
 }
 
 export function useCoreStatus() {
@@ -85,6 +97,18 @@ export function useBookmarks() {
   return { ...state, add: bookmarks.add, setRead: bookmarks.setRead, setCategory: bookmarks.setCategory, remove: bookmarks.remove, createCategory: bookmarks.createCategory, renameCategory: bookmarks.renameCategory };
 }
 
+export function useStorage() {
+  const { storage } = usePorts();
+  const state = useStore(storage.state);
+  return { ...state, createFolder: storage.createFolder, renameFolder: storage.renameFolder, deleteFolder: storage.deleteFolder, upload: storage.upload, addExisting: storage.addExisting, moveFile: storage.moveFile, renameFile: storage.renameFile, deleteFile: storage.deleteFile, requestRestore: storage.requestRestore };
+}
+
+export function useNotepad() {
+  const { notepad } = usePorts();
+  const state = useStore(notepad.state);
+  return { ...state, get: notepad.get, create: notepad.create, update: notepad.update, remove: notepad.remove };
+}
+
 export function useCalendar() {
   const { calendar } = usePorts();
   const state = useStore(calendar.state);
@@ -95,6 +119,12 @@ export function useMemory() {
   const { memory } = usePorts();
   const state = useStore(memory.state);
   return { ...state, load: memory.load, remove: memory.remove };
+}
+
+export function useWiki() {
+  const { wiki } = usePorts();
+  const state = useStore(wiki.state);
+  return { ...state, load: wiki.load, page: wiki.page, search: wiki.search, forget: wiki.forget };
 }
 
 export function useProfile() {
@@ -112,4 +142,10 @@ export function useReminders() {
 export function useSubscription() {
   const { subscription } = usePorts();
   return useStore(subscription.state);
+}
+
+export function useSupport() {
+  const { support } = usePorts();
+  const state = useStore(support.state);
+  return { ...state, load: support.load, buy: support.buy, release: support.release };
 }

@@ -48,7 +48,7 @@ export function EngineSheet({ visible, onClose }: { visible: boolean; onClose: (
                 opacity: available ? 1 : 0.5,
               }}
             >
-              <Icon name={engine === 'ollama' ? 'hardware-chip-outline' : 'terminal-outline'} size={22} color={selected ? t.colors.primary : t.colors.textMuted} />
+              <Icon name="terminal-outline" size={22} color={selected ? t.colors.primary : t.colors.textMuted} />
               <View style={{ flex: 1 }}>
                 <AppText weight="semibold">{ENGINE_LABELS[engine]}</AppText>
                 <AppText variant="caption" tone="muted">

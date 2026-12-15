@@ -12,6 +12,8 @@ const SERVICE: &str = "app.tarry.desktop";
 pub const SLOT_DEVICE_KEY: &str = "device-private-key";
 pub const SLOT_AI_MEMORY_TOKEN: &str = "ai-memory-token";
 pub const SLOT_BACKUP_KEY: &str = "backup-key";
+/// Seals the Gmail tokens the runtime keeps on disk. Rust-only, injected as `vault.key`.
+pub const SLOT_RUNTIME_VAULT_KEY: &str = "runtime-vault-key";
 pub const ENGINE_KEY_PREFIX: &str = "engine-key:";
 
 /// Engines whose API key may be stored.
@@ -104,6 +106,7 @@ mod tests {
         assert!(is_frontend_writable("engine-key:claude-code"));
         assert!(!is_frontend_writable(SLOT_DEVICE_KEY));
         assert!(!is_frontend_writable(SLOT_BACKUP_KEY));
+        assert!(!is_frontend_writable(SLOT_RUNTIME_VAULT_KEY));
         assert!(!is_frontend_writable(SLOT_AI_MEMORY_TOKEN));
         assert!(!is_frontend_writable("engine-key:evil"));
     }

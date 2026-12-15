@@ -10,6 +10,12 @@ const MESSAGES = {
   },
   todoTitleRequired: { ko: '할 일 제목을 입력해 주세요', en: 'Please enter a title for the to-do' },
   todoNotFound: { ko: '할 일을 찾을 수 없어요', en: 'That to-do could not be found' },
+  folderNameLength: { ko: '폴더 이름은 1~60자예요', en: 'Folder names must be 1-60 characters' },
+  folderNameTaken: { ko: '같은 이름의 폴더가 이미 있어요.', en: 'A folder with that name already exists.' },
+  folderTooDeep: { ko: '폴더는 3단계까지만 만들 수 있어요.', en: 'Folders can be nested up to 3 levels.' },
+  fileNameLength: { ko: '파일 이름은 1~255자예요', en: 'File names must be 1-255 characters' },
+  invalidTransferId: { ko: '올바른 파일 전송 번호가 아니에요', en: 'That is not a valid file transfer id' },
+  invalidFileSize: { ko: '올바른 파일 크기가 아니에요', en: 'That is not a valid file size' },
   sameCategory: { ko: '같은 카테고리예요', en: 'That is the same category' },
   invalidLink: { ko: '올바른 링크가 아니에요', en: 'That is not a valid link' },
   httpLinkOnly: { ko: 'http(s) 링크만 저장할 수 있어요', en: 'Only http(s) links can be saved' },
@@ -32,6 +38,8 @@ const MESSAGES = {
   runFailed: { ko: '실행 중 오류가 났어요', en: 'Something went wrong while running' },
 
   // describeError
+  noteTooLong: { ko: '메모는 20만 자까지 쓸 수 있어요', en: 'Notes can be up to 200,000 characters' },
+  e_note_not_found: { ko: '메모를 찾을 수 없어요. 다른 기기에서 지워졌을 수 있어요', en: 'That note could not be found. It may have been deleted on another device' },
   e_not_authenticated: { ko: '로그인이 필요해요', en: 'Please sign in' },
   e_reauth_required: {
     ko: '보안을 위해 비밀번호와 이메일 인증 코드를 다시 확인해야 해요',
@@ -61,6 +69,7 @@ const MESSAGES = {
     en: 'Too many attempts. Please try again in a moment',
   },
   e_timeout: { ko: '응답이 늦어지고 있어요', en: 'This is taking longer than expected' },
+  e_provider_disabled: { ko: '이 로그인 방법은 아직 준비 중이에요', en: 'This sign-in method is not available yet' },
   e_file_too_large: { ko: '파일은 100MB까지 보낼 수 있어요', en: 'Files can be up to 100 MB' },
   e_unknown: {
     ko: '문제가 생겼어요. 잠시 후 다시 시도해 주세요',

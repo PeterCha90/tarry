@@ -16,6 +16,8 @@ export const ChatJobPayloadSchema = z
     prompt: z.string().optional(),
     engine: EngineSchema.optional(),
     attachment_transfer_ids: z.array(z.string()).optional(),
+    /** The agent bubble the user is commenting on; the runtime quotes it in the prompt. */
+    reply_to_message_id: z.string().optional(),
     action: A2uiActionPayloadSchema.optional(),
     /** Optional workspace name/path the chat job should run in. */
     workspace: z.string().optional(),
@@ -35,6 +37,22 @@ export const MemorySearchJobPayloadSchema = z.object({
 export const MemoryDeleteJobPayloadSchema = z.object({
   page_path: z.string().min(1),
 });
+/** The 기억 screen's knowledge graph: every wiki page and the links between them. */
+export const WikiGraphJobPayloadSchema = z.object({
+  limit: z.number().int().positive().max(1000).optional(),
+});
+/** One wiki page, by node id (`topics/<slug>` or `sources/<kind>/<key>`). */
+export const WikiPageJobPayloadSchema = z.object({
+  id: z.string().min(1),
+});
+export const WikiSearchJobPayloadSchema = z.object({
+  query: z.string().min(1),
+  limit: z.number().int().positive().max(100).optional(),
+});
+/** "잊기": drops the page from the wiki and keeps it out of later syncs. */
+export const WikiDeleteJobPayloadSchema = z.object({
+  id: z.string().min(1),
+});
 export const HandoffJobPayloadSchema = z.object({
   from_engine: EngineSchema,
   to_engine: EngineSchema,
@@ -47,6 +65,10 @@ export const JobPayloadSchemas = {
   memory_search: MemorySearchJobPayloadSchema,
   memory_delete: MemoryDeleteJobPayloadSchema,
   handoff: HandoffJobPayloadSchema,
+  wiki_graph: WikiGraphJobPayloadSchema,
+  wiki_page: WikiPageJobPayloadSchema,
+  wiki_search: WikiSearchJobPayloadSchema,
+  wiki_delete: WikiDeleteJobPayloadSchema,
 } as const satisfies Record<JobKind, z.ZodType>;
 
 export type JobPayloadMap = { [K in JobKind]: z.infer<(typeof JobPayloadSchemas)[K]> };

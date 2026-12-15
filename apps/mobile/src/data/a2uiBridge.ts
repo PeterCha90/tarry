@@ -7,7 +7,7 @@ import type { Action } from '@tarry/a2ui';
 import type { ActionContext, TarryDataProvider as NativeDataProvider } from '@tarry/a2ui-native';
 import { createTarryDataProvider, qk } from '@tarry/client/react';
 import type { TarryClient } from '@tarry/client';
-import type { Bookmark, CalendarEvent, Device, FileTransfer, Reminder, Todo } from '@tarry/shared';
+import { OFFERED_ENGINES, type Bookmark, type CalendarEvent, type Device, type FileTransfer, type Reminder, type Todo } from '@tarry/shared';
 import type { CoreStatus, Store } from './ports';
 import { t } from '@/i18n';
 
@@ -105,7 +105,7 @@ export function createA2uiHost({ client, queryClient: qc, core, openUrl, openScr
       const c = core.getSnapshot();
       return {
         coreOnline: c.online,
-        engines: (['claude-code', 'codex', 'ollama'] as const).map((id) => ({ id, available: c.availableEngines.includes(id) })),
+        engines: OFFERED_ENGINES.map((id) => ({ id, available: c.availableEngines.includes(id) })),
       };
     },
     async updateTodoDue(todoId, dueAt) {

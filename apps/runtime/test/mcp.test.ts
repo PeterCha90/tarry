@@ -28,7 +28,36 @@ describe('McpGateway (Streamable HTTP, loopback, per-run bearer)', () => {
     const c = await connect(h.url, h.token);
     const { tools } = await c.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['complete_todo', 'confirm_action', 'create_event', 'create_todo', 'list_bookmarks', 'list_events', 'list_todos', 'render_ui', 'save_bookmark'].sort(),
+      [
+        'add_mcp_server',
+        'complete_todo',
+        'confirm_action',
+        'create_event',
+        'create_todo',
+        'gmail_draft',
+        'gmail_read',
+        'gmail_search',
+        'gmail_send',
+        'browser_fill_secret',
+        'gov_doc_guide',
+        'install_skill',
+        'request_captcha',
+        'request_identity',
+        'list_bookmarks',
+        'list_capabilities',
+        'list_events',
+        'list_todos',
+        'read_archive_item',
+        'read_wiki_page',
+        'remove_mcp_server',
+        'remove_skill',
+        'render_ui',
+        'save_bookmark',
+        'save_note',
+        'save_to_storage',
+        'search_archive',
+        'search_wiki',
+      ].sort(),
     );
     const todo = tools.find((t) => t.name === 'create_todo')!;
     expect(todo.inputSchema.type).toBe('object');

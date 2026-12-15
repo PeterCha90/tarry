@@ -114,10 +114,13 @@ function titleAndExcerpt(pagePath: string, rawTitle: string | undefined, rawExce
   return { title: sentence, ...(rest ? { excerpt: rest } : {}) };
 }
 
-export function createMemoryApi(ctx: ClientContext, jobs: JobsApi): MemoryApi {
+/**
+ * Runs a job that only the Core PC can answer (memory, wiki). These screens cannot be read while the Core is
+ * offline (PRD 5.7): fail fast instead of queueing.
+ */
+export function coreJobRunner(ctx: ClientContext, jobs: JobsApi) {
   const { supabase } = ctx;
 
-  /** The 기억 screen cannot be read while the Core is offline (PRD 5.7): fail fast instead of queueing. */
   async function assertCoreOnline(): Promise<void> {
     const core = unwrapMaybe(
       await supabase.from('devices').select('last_seen_at').eq('is_core', true).is('revoked_at', null).maybeSingle(),
@@ -127,11 +130,17 @@ export function createMemoryApi(ctx: ClientContext, jobs: JobsApi): MemoryApi {
     }
   }
 
-  async function run(kind: 'memory_list' | 'memory_search' | 'memory_delete', payload: Record<string, unknown>, timeoutMs?: number): Promise<AgentJob> {
+  return async function run<K extends CoreJobKind>(kind: K, payload: Record<string, unknown>, timeoutMs?: number): Promise<AgentJob> {
     await assertCoreOnline();
     const job = await jobs.submit({ kind, payload: payload as never });
     return jobs.await(job.id, { timeoutMs: timeoutMs ?? 20_000 });
-  }
+  };
+}
+
+export type CoreJobKind = 'memory_list' | 'memory_search' | 'memory_delete' | 'wiki_graph' | 'wiki_page' | 'wiki_search' | 'wiki_delete';
+
+export function createMemoryApi(ctx: ClientContext, jobs: JobsApi): MemoryApi {
+  const run = coreJobRunner(ctx, jobs);
 
   return {
     async list(opts = {}) {

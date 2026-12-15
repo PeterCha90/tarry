@@ -89,7 +89,8 @@ function fakeStore(initial: EventRow[] = [], calendarPatch: Partial<CalendarRow>
     },
     deleteCalendarEvents: (_u, id) => {
       log.push(`local-delete:${id}`);
-      for (const [k, e] of events) if (e.calendar_id === id) events.delete(k);
+      // same rule as the SQL function delete_calendar_events_local: the primary calendar keeps Tarry-only rows
+      for (const [k, e] of events) if (e.calendar_id === id && (id !== 'primary' || e.google_event_id)) events.delete(k);
       return Promise.resolve();
     },
     getEventById: (_u, id) => Promise.resolve(events.get(id) ?? null),
@@ -244,9 +245,52 @@ Deno.test('pull: Tarry-created event echoed by Google is linked, not duplicated;
   assertEquals(events.get('e1')!.google_event_id, 'g-77');
   assertEquals(events.get('e1')!.title, 'A');   // local edit kept
   // our own event whose row was deleted: not resurrected
-  const e2 = fakeStore([]);
+  const e2 = fakeStore([], { last_synced_at: '2026-12-01T00:00:00.000Z' });
   await pull(ctxOf(e2.store, fakeCalendar({ full: { items: [echo], sync: 't' } }).cal), e2.acct, e2.cal);
   assertEquals(e2.events.size, 0);
+  // ... unless this is the first pull since the calendar was switched on: the row went with the calendar
+  const e3 = fakeStore([]);
+  await pull(ctxOf(e3.store, fakeCalendar({ full: { items: [echo], sync: 't' } }).cal), e3.acct, e3.cal);
+  assertEquals([...e3.events.values()].map((e) => e.google_event_id), ['g-77']);
+  // ... and even then not while its delete is still on the way to Google
+  const e4 = fakeStore([]);
+  e4.tombstones.push({ user_id: U, calendar_id: 'primary', google_event_id: 'g-77', created_at: '2026-12-05T00:00:00.000Z' });
+  await pull(ctxOf(e4.store, fakeCalendar({ full: { items: [echo], sync: 't' } }).cal), e4.acct, e4.cal);
+  assertEquals(e4.events.size, 0);
+});
+
+Deno.test('primary calendar off: Google events leave, Tarry-only events stay unpushed; on again: both directions catch up', async () => {
+  const fromGoogleRow = row({ id: 'g-row', google_event_id: 'gp', synced_at: 'x' });
+  const made = row({ id: 'made', google_event_id: 'gm', synced_at: 'x' });   // made in Tarry, already in Google
+  const local = row({ id: 'local', google_event_id: null, synced_at: null, updated_at: '2026-12-05T00:00:00.000Z' });
+  const t = fakeStore([fromGoogleRow, made, local], { selected: false, sync_token: 'tok', channel_id: 'ch-p', channel_resource_id: 'res-p' });
+  const off = fakeCalendar();
+  await syncAccount(multiCtx(t.store, { primary: off }, [li('x', { primary: true })]), t.acct);
+  assertEquals([...t.events.keys()], ['local']);              // what only Tarry has is kept
+  assertEquals(off.calls, ['stop:ch-p']);                     // nothing is deleted in Google
+  assertEquals([t.cal.selected, t.cal.sync_token, t.cal.channel_id], [false, null, null]);   // discovery keeps the choice
+
+  // while off: edits are not pushed, neither right away nor by the retry sweep
+  const now = Date.parse('2026-12-07T12:00:00.000Z');
+  assertEquals(await push(multiCtx(t.store, { primary: off }), { type: 'UPDATE', record: { id: 'local', user_id: U } }),
+    { action: 'skipped', reason: 'calendar_deselected' });
+  assertEquals((await retrySweep(multiCtx(t.store, { primary: off }), { now })).pushed, 0);
+  await syncAccount(multiCtx(t.store, { primary: off }, [li('x', { primary: true })]), t.acct);
+  assertEquals([...t.events.keys()], ['local']);              // a later sync does not take it either
+
+  // on again (the DB trigger cleared the sync position): Google's events return, Tarry-made ones included
+  t.cal.selected = true;
+  t.cal.last_synced_at = null;
+  const on = fakeCalendar({
+    full: { items: [gev('gp'), gev('gm', { extendedProperties: { private: { tarry_event_id: 'made' } } })], sync: 'again' },
+  });
+  const r = await pull(multiCtx(t.store, { primary: on }), t.acct, t.cal) as { full: boolean; inserted: number };
+  assertEquals([r.full, r.inserted], [true, 2]);
+  assert(t.events.has('local'));
+  // ... and the event made while it was off goes up
+  assertEquals((await retrySweep(multiCtx(t.store, { primary: on }), { now })).pushed, 1);
+  assert(t.events.get('local')!.google_event_id);
+  assertEquals(on.calls.filter((c) => c === 'insert').length, 1);
 });
 
 Deno.test('pull: invalid_grant marks the account and stops', async () => {

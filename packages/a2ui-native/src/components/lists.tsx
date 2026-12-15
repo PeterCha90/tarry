@@ -5,7 +5,7 @@ import { radius, spacing } from '@tarry/shared/tokens';
 import { ScopeContext, useDyn, useRenderer, useUiState, type Scope } from '../context.js';
 import { displayValue, formatDateKo, formatNumber, parseDateLike } from '../format.js';
 import { RenderNode } from '../node.js';
-import { textStyle, themedStyles } from '../theme.js';
+import { textStyle, themedStyles, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { useI18n, type Language } from '../i18n.js';
@@ -14,12 +14,12 @@ const PAGE_SIZE = 20;
 
 const useStyles = themedStyles((t) => ({
   more: { alignSelf: 'center', paddingVertical: spacing.sm, paddingHorizontal: spacing.lg, minHeight: 44, justifyContent: 'center' },
-  moreText: textStyle(t, 'label', { color: t.colors.primary, fontWeight: '600' }),
+  moreText: textStyle(t, 'label', { color: t.colors.primary, fontFamily: sans.semibold }),
   table: { borderWidth: 1, borderColor: t.colors.border, borderRadius: radius.sm, overflow: 'hidden' },
   headRow: { flexDirection: 'row', backgroundColor: t.colors.surfaceSunken },
   row: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: t.colors.border },
   cell: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, justifyContent: 'center' },
-  headText: textStyle(t, 'label', { fontWeight: '600', color: t.colors.textMuted }),
+  headText: textStyle(t, 'label', { fontFamily: sans.semibold, color: t.colors.textMuted }),
   cellText: textStyle(t, 'label', { color: t.colors.text }),
   barTrack: { height: 6, borderRadius: 3, backgroundColor: t.colors.surfaceSunken, marginTop: 2 },
   barFill: { height: 6, borderRadius: 3, backgroundColor: t.colors.primary },
@@ -133,7 +133,7 @@ export const Table = memo(function Table({ c }: NodeProps<'Table'>) {
                   <View key={col.key} style={[s.cell, { width: colWidth }]}>
                     {fmt === 'badge' ? (
                       <View style={{ alignSelf: align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start', backgroundColor: t.tones.neutral.bg, borderColor: t.tones.neutral.border, borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing.sm }}>
-                        <Text style={[s.cellText, { color: t.tones.neutral.fg, fontWeight: '600' }]}>{text}</Text>
+                        <Text style={[s.cellText, { color: t.tones.neutral.fg, fontFamily: sans.semibold }]}>{text}</Text>
                       </View>
                     ) : (
                       <>
@@ -182,7 +182,7 @@ function TreeItem({ node, path, componentId, level }: { node: TreeNodeData; path
         style={[s.treeRow, { paddingLeft: level * spacing.lg }]}
       >
         <View style={{ width: 20, alignItems: 'center' }}>
-          {hasChildren ? <IconGlyph name={open ? 'chevron-down' : 'chevron-right'} size={16} color={t.colors.textMuted} /> : <Text style={{ color: t.colors.textMuted }}>•</Text>}
+          {hasChildren ? <IconGlyph name={open ? 'chevron-down' : 'chevron-right'} size={16} color={t.colors.textMuted} /> : <Text style={{ fontFamily: sans.regular, color: t.colors.textMuted }}>•</Text>}
         </View>
         <Text style={textStyle(t, 'body', { flex: 1 })}>{node.label}</Text>
       </Touch>
@@ -236,7 +236,7 @@ export const Pagination = memo(function Pagination({ c }: NodeProps<'Pagination'
       </Touch>
       {pageWindow(page, totalPages).map((n) => (
         <Touch key={n} onPress={() => go(n)} selected={n === page} label={tx.pageN(n)} style={[s.pageBtn, n === page ? s.pageActive : null]}>
-          <Text style={textStyle(t, 'label', { color: n === page ? t.colors.primaryText : t.colors.text, fontWeight: '600' })}>{n}</Text>
+          <Text style={textStyle(t, 'label', { color: n === page ? t.colors.primaryText : t.colors.text, fontFamily: sans.semibold })}>{n}</Text>
         </Touch>
       ))}
       <Touch onPress={() => go(page + 1)} disabled={page >= totalPages} label={tx.nextPage} style={s.pageBtn}>

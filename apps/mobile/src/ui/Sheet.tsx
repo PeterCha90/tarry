@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,39 @@ const SHEET_IN = SlideInDown.duration(ENTER_MS).easing(EASE_SHEET);
 const SHEET_OUT = SlideOutDown.duration(EXIT_MS).easing(EASE_SHEET);
 const SHEET_IN_REDUCED = FadeIn.duration(200);
 const SHEET_OUT_REDUCED = FadeOut.duration(160);
+
+// iOS will not present a modal while another one is still presented, and it fails silently: the new sheet never
+// shows although React believes it is open. A closing sheet keeps its Modal up for the slide-out, so a sheet opened
+// from another sheet (menu -> edit) waits here until every closing sheet is really gone.
+const DISMISS_FALLBACK_MS = 120; // Android never reports the dismissal; iOS reports it sooner than this
+let closingSheets = 0;
+const waitingToOpen = new Set<() => void>();
+
+function sheetClosingStarted(): void {
+  closingSheets += 1;
+}
+function sheetClosingEnded(): void {
+  closingSheets = Math.max(0, closingSheets - 1);
+  if (closingSheets > 0) return;
+  const run = [...waitingToOpen];
+  waitingToOpen.clear();
+  for (const open of run) open();
+}
+
+/**
+ * Run `fn` once no sheet is closing (at once when none is): for something that should follow a sheet, like
+ * putting the cursor in a field under it. Returns a cancel.
+ */
+export function afterSheetsClose(fn: () => void): () => void {
+  if (closingSheets === 0) {
+    fn();
+    return () => {};
+  }
+  waitingToOpen.add(fn);
+  return () => {
+    waitingToOpen.delete(fn);
+  };
+}
 
 export interface SheetProps {
   visible: boolean;
@@ -37,19 +70,53 @@ export function Sheet({ visible, onClose, title, children, footer, testID }: She
   const [mounted, setMounted] = useState(visible);
   const [shown, setShown] = useState(visible);
 
+  // true from the start of the slide-out until the system has taken this sheet's Modal away
+  const closing = useRef(false);
+  const fallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closed = useCallback(() => {
+    if (fallback.current) clearTimeout(fallback.current);
+    fallback.current = null;
+    if (!closing.current) return;
+    closing.current = false;
+    sheetClosingEnded();
+  }, []);
+
   useEffect(() => {
     if (visible) {
-      setMounted(true);
-      setShown(true);
-      return;
+      closed(); // reopened during its own slide-out: its Modal never left
+      const open = () => {
+        setMounted(true);
+        setShown(true);
+      };
+      if (closingSheets === 0) {
+        open();
+        return;
+      }
+      waitingToOpen.add(open);
+      return () => {
+        waitingToOpen.delete(open);
+      };
     }
+    if (!mounted) return;
     setShown(false);
-    const id = setTimeout(() => setMounted(false), EXIT_MS);
+    if (!closing.current) {
+      closing.current = true;
+      sheetClosingStarted();
+    }
+    const id = setTimeout(() => {
+      setMounted(false);
+      fallback.current = setTimeout(closed, DISMISS_FALLBACK_MS);
+    }, EXIT_MS);
     return () => clearTimeout(id);
-  }, [visible]);
+    // `mounted` is read, not watched: this runs only when the caller opens or closes the sheet
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, closed]);
+
+  // removed from the tree while closing: do not leave other sheets waiting
+  useEffect(() => closed, [closed]);
 
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} onDismiss={closed} statusBarTranslucent>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {shown ? (
           <Animated.View entering={FadeIn.duration(240)} exiting={FadeOut.duration(EXIT_MS)} style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.overlay }]}>
@@ -95,7 +162,8 @@ export function Sheet({ visible, onClose, title, children, footer, testID }: She
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bottom: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
+  // in the flow, not absolute: the keyboard view makes room with padding, and padding does not move absolute children
+  bottom: { flex: 1, justifyContent: 'flex-end' },
   sheet: { maxHeight: '88%' },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 8, marginBottom: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 8 },

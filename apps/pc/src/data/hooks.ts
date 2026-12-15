@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { MAX_REMINDERS_PER_ITEM, type Reminder } from '@tarry/shared';
+import { MAX_REMINDERS_PER_ITEM, type CatalogView, type Reminder, type WikiGraph, type WikiNode, type WikiPage } from '@tarry/shared';
 import { t as tr } from '../i18n';
 import { useTarryClient } from './provider';
 import type {
+  CatalogPort,
   ChatState,
+  GmailStatus,
   Store,
-  MemoryItem,
   SendInput,
   TarryClient,
 } from './ports';
@@ -29,6 +30,7 @@ export function useCoreStatus() {
   return {
     ...status,
     registerThisDevice: c.core.registerThisDevice,
+    linkThisDevice: c.core.linkThisDevice,
     setEngines: c.core.setEngines,
     selectEngine: c.core.selectEngine,
     setMemoryEnabled: c.core.setMemoryEnabled,
@@ -55,7 +57,6 @@ export function useProfile() {
     profile,
     setAgentName: c.profile.setAgentName,
     setPreset: c.profile.setPreset,
-    uploadImage: c.profile.uploadImage,
     setDisplayName: c.profile.setDisplayName,
   };
 }
@@ -63,7 +64,7 @@ export function useProfile() {
 export function useConversations() {
   const c = useTarryClient();
   const conversations = useStore(c.chat.conversations);
-  // 메모장 (notes-to-self) is pinned: `notes` is it, `chats` are the regular conversations (newest first)
+  // 보관소 (notes-to-self) is pinned: `notes` is it, `chats` are the regular conversations (newest first)
   const notes = useMemo(() => conversations.find((x) => x.kind === 'notes') ?? null, [conversations]);
   const chats = useMemo(() => conversations.filter((x) => x.kind !== 'notes'), [conversations]);
   return {
@@ -91,7 +92,8 @@ export function useChat(conversationId: string | null) {
   );
   const cancel = useCallback(() => (conversationId ? c.chat.cancel(conversationId) : Promise.resolve()), [c, conversationId]);
   const editMessage = useCallback((id: string, text: string) => c.chat.editMessage(id, text), [c]);
-  return { ...state, send, cancel, editMessage };
+  const deleteMessage = useCallback((id: string) => c.chat.deleteMessage(id), [c]);
+  return { ...state, send, cancel, editMessage, deleteMessage };
 }
 
 export function useTodos() {
@@ -105,7 +107,9 @@ export function useTodos() {
     remove: c.todos.remove,
     createCategory: c.todos.createCategory,
     renameCategory: c.todos.renameCategory,
+    reorderCategories: c.todos.reorderCategories,
     removeCategory: c.todos.removeCategory,
+    reorder: c.todos.reorder,
   };
 }
 
@@ -156,6 +160,36 @@ export function useBookmarks() {
   };
 }
 
+export function useStorage() {
+  const c = useTarryClient();
+  const state = useStore(c.storage);
+  return {
+    ...state,
+    createFolder: c.storage.createFolder,
+    renameFolder: c.storage.renameFolder,
+    deleteFolder: c.storage.deleteFolder,
+    upload: c.storage.upload,
+    addExisting: c.storage.addExisting,
+    moveFile: c.storage.moveFile,
+    renameFile: c.storage.renameFile,
+    deleteFile: c.storage.deleteFile,
+    requestRestore: c.storage.requestRestore,
+  };
+}
+
+export function useNotepad() {
+  const c = useTarryClient();
+  const state = useStore(c.notepad);
+  return { ...state, create: c.notepad.create, update: c.notepad.update, remove: c.notepad.remove };
+}
+
+/** One note, kept fresh when it changes on another device. */
+export function useNotepadNote(id: string) {
+  const c = useTarryClient();
+  const store = useMemo(() => c.notepad.note(id), [c, id]);
+  return useStore(store);
+}
+
 export function useCalendar() {
   const c = useTarryClient();
   const state = useStore(c.calendar);
@@ -171,55 +205,139 @@ export function useCalendar() {
   };
 }
 
-export type MemoryView =
+export type WikiView =
   | { kind: 'offline' }
   | { kind: 'disabled' }
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
   | { kind: 'ready' };
 
-/** Memory list/search/delete, routed through the Core. Read is disabled while Core is offline. */
-export function useMemory() {
+/** How often the graph is re-read while the Core is still organizing sources. */
+const WIKI_POLL_MS = 8000;
+/** A quiet re-read gives up after this many polls in a row where the number of sources left did not drop. */
+const WIKI_STALL_POLLS = 3;
+
+/** The Core answers a wiki job with `memory_off` / `memory_unavailable` when its wiki is off. */
+const isWikiOff = (e: unknown) => e instanceof Error && /^memory_(off|unavailable)\b/.test(e.message);
+
+/**
+ * The 기억 screen's data: the wiki graph, search and forget, routed through the Core. Read is disabled while the Core
+ * is offline or memory is off. While the Core is still organizing, the graph is refreshed quietly.
+ */
+export function useWiki() {
   const c = useTarryClient();
   const core = useStore(c.core);
+  const [graph, setGraph] = useState<WikiGraph | null>(null);
+  const [view, setView] = useState<WikiView>({ kind: 'loading' });
   const [query, setQuery] = useState('');
-  const [items, setItems] = useState<MemoryItem[]>([]);
-  const [view, setView] = useState<MemoryView>({ kind: 'loading' });
+  const [results, setResults] = useState<WikiNode[] | null>(null);
   const seq = useRef(0);
+  const searchSeq = useRef(0);
 
-  const readable = core.coreOnline && core.memoryStatus === 'ready';
+  // the wiki does not need ai-memory: only the device's own memory switch (a job reply can still say it is off)
+  const readable = core.coreOnline && core.memoryEnabled;
+  const stalled = useRef(0);
+  const lastPending = useRef<number | null>(null);
+  const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const on = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
 
-  const load = useCallback(async () => {
-    const mine = ++seq.current;
-    if (!core.coreOnline) return setView({ kind: 'offline' });
-    if (core.memoryStatus !== 'ready') return setView({ kind: 'disabled' });
-    setView({ kind: 'loading' });
-    try {
-      const q = query.trim();
-      const res = q ? await c.memory.search(q) : await c.memory.list();
-      if (mine !== seq.current) return;
-      setItems(res);
-      setView({ kind: 'ready' });
-    } catch (e) {
-      if (mine !== seq.current) return;
-      setView({ kind: 'error', message: e instanceof Error ? e.message : tr('memory.loadFailed') });
-    }
-  }, [c, core.coreOnline, core.memoryStatus, query]);
+  const load = useCallback(
+    async (silent = false) => {
+      const mine = ++seq.current;
+      if (!core.coreOnline) return setView({ kind: 'offline' });
+      if (!core.memoryEnabled) return setView({ kind: 'disabled' });
+      if (!silent) {
+        stalled.current = 0;
+        lastPending.current = null;
+        setView({ kind: 'loading' });
+      }
+      try {
+        const g = await c.wiki.graph();
+        if (mine !== seq.current) return;
+        const left = g.stats.pending;
+        if (silent) {
+          stalled.current = lastPending.current !== null && left >= lastPending.current ? stalled.current + 1 : 0;
+        }
+        lastPending.current = left;
+        setGraph(g);
+        setView({ kind: 'ready' });
+      } catch (e) {
+        if (mine !== seq.current) return;
+        if (isWikiOff(e)) return setView({ kind: 'disabled' });
+        // a failed quiet refresh keeps the picture that is already on screen
+        if (silent) return;
+        setView({ kind: 'error', message: e instanceof Error ? e.message : tr('memory.loadFailed') });
+      }
+    },
+    [c, core.coreOnline, core.memoryEnabled],
+  );
 
   useEffect(() => {
-    const t = setTimeout(() => void load(), query ? 200 : 0);
-    return () => clearTimeout(t);
-  }, [load, query]);
+    void load();
+  }, [load]);
 
-  const remove = useCallback(
+  const organizing = !!graph && (graph.stats.syncing || graph.stats.pending > 0);
+  useEffect(() => {
+    if (!organizing || view.kind !== 'ready' || !visible) return;
+    const id = setInterval(() => {
+      // a backlog that is not shrinking (engine missing, backing off) is not worth polling for ever
+      if (stalled.current >= WIKI_STALL_POLLS) return clearInterval(id);
+      void load(true);
+    }, WIKI_POLL_MS);
+    return () => clearInterval(id);
+  }, [organizing, view.kind, visible, load]);
+
+  useEffect(() => {
+    const q = query.trim();
+    const mine = ++searchSeq.current;
+    if (!q || !readable) {
+      setResults(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      c.wiki.search(q).then(
+        (r) => mine === searchSeq.current && setResults(r),
+        () => mine === searchSeq.current && setResults([]),
+      );
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [c, query, readable]);
+
+  const forget = useCallback(
     async (id: string) => {
-      await c.memory.remove(id);
-      setItems((l) => l.filter((m) => m.id !== id));
+      await c.wiki.forget(id);
+      setGraph((g) => (g ? { ...g, nodes: g.nodes.filter((n) => n.id !== id), edges: g.edges.filter((e) => e.from !== id && e.to !== id) } : g));
+      setResults((r) => (r ? r.filter((n) => n.id !== id) : r));
     },
     [c],
   );
 
-  return { items, view, readable, query, setQuery, remove, reload: load };
+  return { graph, view, readable, query, setQuery, results, forget, reload: () => load() };
+}
+
+export type WikiPageState = { status: 'idle' } | { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; page: WikiPage };
+
+/** One wiki page, fetched when `id` changes. */
+export function useWikiPage(id: string | null): WikiPageState {
+  const c = useTarryClient();
+  const [state, setState] = useState<WikiPageState>({ status: 'idle' });
+  useEffect(() => {
+    if (!id) return setState({ status: 'idle' });
+    let live = true;
+    setState({ status: 'loading' });
+    c.wiki.page(id).then(
+      (page) => live && setState({ status: 'ready', page }),
+      (e) => live && setState({ status: 'error', message: e instanceof Error ? e.message : tr('wiki.pageFailed') }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [c, id]);
+  return state;
 }
 
 export function useSubscription() {
@@ -235,7 +353,130 @@ export function useSettings() {
     addWorkspaceFolder: c.settings.addWorkspaceFolder,
     removeWorkspaceFolder: c.settings.removeWorkspaceFolder,
     setAutoStart: c.settings.setAutoStart,
+    setAllowWrites: c.settings.setAllowWrites,
   };
+}
+
+/** Skills and MCP servers of the Core PC. Every change reloads the list so the screen shows what the runtime holds. */
+export function useCatalog() {
+  const c = useTarryClient();
+  const [view, setView] = useState<CatalogView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const reload = useCallback(async () => {
+    try {
+      const v = await c.catalog.get();
+      if (!alive.current) return;
+      setView(v);
+      setError(null);
+    } catch (e) {
+      if (alive.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (alive.current) setLoading(false);
+    }
+  }, [c]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  const then = useCallback(async (run: () => Promise<void>) => {
+    try {
+      await run();
+    } finally {
+      await reload();
+    }
+  }, [reload]);
+  return {
+    view,
+    loading,
+    error,
+    reload,
+    installSkill: (...a: Parameters<CatalogPort['installSkill']>) => then(() => c.catalog.installSkill(...a)),
+    removeSkill: (...a: Parameters<CatalogPort['removeSkill']>) => then(() => c.catalog.removeSkill(...a)),
+    addMcp: (...a: Parameters<CatalogPort['addMcp']>) => then(() => c.catalog.addMcp(...a)),
+    removeMcp: (...a: Parameters<CatalogPort['removeMcp']>) => then(() => c.catalog.removeMcp(...a)),
+    setEnabled: (...a: Parameters<CatalogPort['setEnabled']>) => then(() => c.catalog.setEnabled(...a)),
+    importFound: (...a: Parameters<CatalogPort['importFound']>) => then(() => c.catalog.importFound(...a)),
+  };
+}
+
+/** How long the screen keeps asking after "connect" (the person is choosing an account in the browser). */
+export const GMAIL_POLL_MS = 2_000;
+export const GMAIL_WAIT_LIMIT_MS = 5 * 60_000;
+
+/**
+ * Gmail connection of the Core PC. `status` is `undefined` while loading and `null` when the runtime is not
+ * reachable. After `connect()` it asks every 2 s for up to 5 minutes, and stops early on the runtime's own event.
+ */
+export function useGmail() {
+  const c = useTarryClient();
+  const [status, setStatus] = useState<GmailStatus | null | undefined>(undefined);
+  const [waiting, setWaiting] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const alive = useRef(true);
+  const stopPolling = useCallback(() => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+    if (alive.current) setWaiting(false);
+  }, []);
+  const refresh = useCallback(async () => {
+    const s = await c.gmail.status();
+    if (alive.current) setStatus(s);
+    return s;
+  }, [c]);
+  useEffect(() => {
+    alive.current = true;
+    void refresh();
+    const off = c.gmail.subscribe((s) => {
+      if (!alive.current) return;
+      setStatus(s);
+      if (s.connected && !s.needsReconnect) stopPolling();
+    });
+    return () => {
+      alive.current = false;
+      off();
+      if (timer.current) clearInterval(timer.current);
+      timer.current = null;
+    };
+  }, [c, refresh, stopPolling]);
+  const connect = useCallback(async () => {
+    if (timer.current) return;
+    setTimedOut(false);
+    setWaiting(true);
+    try {
+      await c.gmail.connect();
+    } catch (e) {
+      stopPolling();
+      throw e;
+    }
+    if (!alive.current) return;
+    const until = Date.now() + GMAIL_WAIT_LIMIT_MS;
+    timer.current = setInterval(() => {
+      void (async () => {
+        const s = await c.gmail.status().catch(() => null);
+        if (!alive.current || !timer.current) return;
+        if (s) setStatus(s);
+        if (s?.connected && !s.needsReconnect) stopPolling();
+        else if (Date.now() >= until) {
+          stopPolling();
+          setTimedOut(true);
+        }
+      })();
+    }, GMAIL_POLL_MS);
+  }, [c, stopPolling]);
+  const cancel = useCallback(() => { stopPolling(); }, [stopPolling]);
+  const disconnect = useCallback(async () => {
+    await c.gmail.disconnect();
+    await refresh();
+  }, [c, refresh]);
+  return { status, waiting, timedOut, connect, cancel, disconnect, refresh };
 }
 
 export function useMockControls(): TarryClient['mockControls'] {

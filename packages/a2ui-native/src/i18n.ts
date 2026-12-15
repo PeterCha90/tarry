@@ -209,6 +209,23 @@ const ko = {
   actionFailedDot: '처리하지 못했어요. 다시 시도해 주세요.',
   confirmAgainLabel: (confirm: string) => `${confirm}, 한 번 더 눌러 확정`,
   confirmAgain: (confirm: string) => `${confirm} (한 번 더)`,
+  // secure cards (IdentityRequest / CaptchaRequest)
+  secureNote: '서류를 떼는 데만 쓰고 태리는 보관하지 않아요.',
+  secureSend: '보내기',
+  secureCancel: '취소',
+  secureSent: '보냈어요',
+  secureCancelled: '취소했어요',
+  secureUnavailable: '이 기기에서는 보낼 수 없어요',
+  secureSendFailed: '보내지 못했어요. 다시 눌러 주세요',
+  identityMethod: '인증 방법',
+  identityRecent: '최근 사용',
+  identityName: '이름',
+  identityBirthdate: '생년월일',
+  identityBirthdateInvalid: '생년월일 8자리를 확인해 주세요 (예: 19900131)',
+  identityPhone: '휴대폰 번호',
+  identityCarrier: '통신사',
+  captchaImage: '보안문자 이미지',
+  captchaInput: '보안문자 입력',
 };
 
 export type Dict = typeof ko;
@@ -402,6 +419,23 @@ const en: Dict = {
   actionFailedDot: "Couldn't do that. Try again.",
   confirmAgainLabel: (confirm) => `${confirm}, tap once more to confirm`,
   confirmAgain: (confirm) => `${confirm} (tap again)`,
+  // secure cards (IdentityRequest / CaptchaRequest)
+  secureNote: 'Used only to get the document. Tarry does not keep it.',
+  secureSend: 'Send',
+  secureCancel: 'Cancel',
+  secureSent: 'Sent',
+  secureCancelled: 'Cancelled',
+  secureUnavailable: "Can't be sent from this device",
+  secureSendFailed: "Couldn't send. Tap again to retry",
+  identityMethod: 'Verification method',
+  identityRecent: 'Last used',
+  identityName: 'Name',
+  identityBirthdate: 'Date of birth',
+  identityBirthdateInvalid: 'Check the 8-digit date of birth (e.g. 19900131)',
+  identityPhone: 'Mobile number',
+  identityCarrier: 'Carrier',
+  captchaImage: 'Security code image',
+  captchaInput: 'Enter the security code',
 };
 
 export const dictionaries: Record<Language, Dict> = { ko, en };

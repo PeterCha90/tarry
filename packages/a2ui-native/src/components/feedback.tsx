@@ -5,7 +5,7 @@ import { useDyn } from '../context.js';
 import { formatClock, parseDateLike } from '../format.js';
 import { useNow } from '../hooks.js';
 import { RenderChild } from '../node.js';
-import { textStyle, themedStyles, toneColors } from '../theme.js';
+import { textStyle, themedStyles, toneColors, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Sheet, Touch } from '../ui.js';
 import { useI18n } from '../i18n.js';
@@ -14,14 +14,14 @@ const TONE_ICON = { neutral: 'info', info: 'info', success: 'success', warning: 
 
 const useStyles = themedStyles((t) => ({
   banner: { flexDirection: 'row', gap: spacing.md, padding: spacing.md, borderRadius: radius.md, borderWidth: 1 },
-  bannerTitle: textStyle(t, 'body', { fontWeight: '600' }),
+  bannerTitle: textStyle(t, 'body', { fontFamily: sans.semibold }),
   bannerBody: textStyle(t, 'label'),
   label: textStyle(t, 'label', { color: t.colors.textMuted }),
   barTrack: { height: 8, borderRadius: 4, backgroundColor: t.colors.surfaceSunken, overflow: 'hidden' },
   barFill: { height: 8, borderRadius: 4, backgroundColor: t.colors.primary },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   dot: { width: 10, height: 10, borderRadius: 5 },
-  timer: textStyle(t, 'h3', { fontWeight: '600', fontVariant: ['tabular-nums'] }),
+  timer: textStyle(t, 'h3', { fontFamily: sans.semibold, fontVariant: ['tabular-nums'] }),
   stepCircle: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   stepLine: { width: 2, height: 14, marginLeft: 10, backgroundColor: t.colors.border },
   tipBody: textStyle(t, 'body', { paddingBottom: spacing.lg }),
@@ -172,7 +172,7 @@ export const Stepper = memo(function Stepper({ c }: NodeProps<'Stepper'>) {
               </View>
               <Text
                 style={textStyle(t, 'body', {
-                  fontWeight: step.state === 'current' ? '600' : '400',
+                  fontFamily: step.state === 'current' ? sans.semibold : sans.regular,
                   color: step.state === 'todo' ? t.colors.textMuted : t.colors.text,
                   flex: 1,
                 })}

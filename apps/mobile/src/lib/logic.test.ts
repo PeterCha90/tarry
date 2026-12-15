@@ -132,11 +132,11 @@ describe('subscription label', () => {
 });
 
 describe('dog avatars (PROF-1)', () => {
-  it('ships 10 painted presets with unique ids, both pictures and eye positions', () => {
-    expect(DOG_ART).toHaveLength(10);
-    expect(new Set(DOG_ART.map((d) => d.id)).size).toBe(10);
+  it('ships 11 painted presets with unique ids, both pictures and eye positions', () => {
+    expect(DOG_ART).toHaveLength(11);
+    expect(new Set(DOG_ART.map((d) => d.id)).size).toBe(11);
     expect(DOG_ART[0]!.id).toBe('dog-01');
-    expect(DOG_ART[9]!.id).toBe('dog-10');
+    expect(DOG_ART[10]!.id).toBe('dog-11');
     for (const d of DOG_ART) {
       expect(existsSync(join(__dirname, '../../assets/dogs', `${d.id}.webp`))).toBe(true);
       expect(existsSync(join(__dirname, '../../assets/dogs', `${d.id}-base.webp`))).toBe(true);

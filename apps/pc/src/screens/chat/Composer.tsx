@@ -1,100 +1,45 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
-import { IconButton, useToast } from '../../components/ui';
+import { errMessage, IconButton, useToast } from '../../components/ui';
 import { defaultAgentName } from '../../i18n';
 import { useProfile } from '../../data/hooks';
-import type { UploadProgress } from '../../data/ports';
+import type { AttachmentRef, UploadProgress } from '../../data/ports';
+import { isThumbImage } from '../../lib/attachmentLocal';
 import { formatBytes } from '../../lib/format';
+import { filterSlashItems, slashQuery, type AgentCatalog, type SlashItem } from '@tarry/shared';
+import { SlashMenu, slashOptionId } from './SlashMenu';
+import { fitTextarea } from '../../lib/fitTextarea';
+import { useFileDrop } from '../../lib/useFileDrop';
+import { pastedFiles } from '../../lib/pastedFiles';
+import { clearDraft, getDraft, setDraft } from './drafts';
+import { forgetUpload, startUpload, subscribeUploads, uploadOf, uploadsVersion, type Uploader } from './uploads';
 
 /** PRD FILE-7: relay files are limited to 100 MB. */
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
-const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
-
-/** Files of a drop. Folders are skipped (the webview hands them over as empty "files"). */
-function droppedFiles(dt: DataTransfer | null): File[] {
-  if (!dt) return [];
-  const items = dt.items ? Array.from(dt.items) : [];
-  if (items.length > 0 && items.every((it) => it.kind === 'file')) {
-    return items.flatMap((it) => {
-      if (it.webkitGetAsEntry?.()?.isDirectory) return [];
-      const f = it.getAsFile();
-      return f ? [f] : [];
-    });
-  }
-  return Array.from(dt.files ?? []);
-}
-
-/**
- * Drag files onto `target` (the whole chat pane): `dragging` is true while files hover over it and
- * `onFiles` gets the dropped ones. Needs `dragDropEnabled: false` in tauri.conf.json, otherwise the native
- * handler swallows the drop and the webview never sees the File objects. The window-level guards stop a
- * drop outside the pane from navigating the webview to the dropped file.
- */
-function useFileDrop(target: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void, enabled: boolean): boolean {
-  const [dragging, setDragging] = useState(false);
-  const cb = useRef(onFiles);
-  cb.current = onFiles;
-  useEffect(() => {
-    const el = target.current;
-    if (!el) return;
-    let depth = 0;
-    const stop = () => {
-      depth = 0;
-      setDragging(false);
-    };
-    const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth++;
-      if (enabled) setDragging(true);
-    };
-    const over = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
-    };
-    const leave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
-    const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      const files = enabled ? droppedFiles(e.dataTransfer) : [];
-      stop();
-      if (files.length > 0) cb.current(files);
-    };
-    const guard = (e: DragEvent) => {
-      if (hasFiles(e) && !el.contains(e.target as Node)) e.preventDefault();
-    };
-    el.addEventListener('dragenter', enter);
-    el.addEventListener('dragover', over);
-    el.addEventListener('dragleave', leave);
-    el.addEventListener('drop', drop);
-    window.addEventListener('dragover', guard);
-    window.addEventListener('drop', guard);
-    window.addEventListener('dragend', stop);
-    return () => {
-      el.removeEventListener('dragenter', enter);
-      el.removeEventListener('dragover', over);
-      el.removeEventListener('dragleave', leave);
-      el.removeEventListener('drop', drop);
-      window.removeEventListener('dragover', guard);
-      window.removeEventListener('drop', guard);
-      window.removeEventListener('dragend', stop);
-      stop();
-    };
-  }, [target, enabled]);
-  return dragging;
-}
-
 const percentOf = (p: { sent: number; total: number } | undefined): number => (p && p.total > 0 ? Math.min(100, Math.floor((p.sent / p.total) * 100)) : 0);
+
+/** The box grows with its text up to this height, then scrolls. */
+const MAX_INPUT_HEIGHT = 180;
+const fitHeight = (el: HTMLTextAreaElement): void => fitTextarea(el, MAX_INPUT_HEIGHT);
+
+/** The picture itself, straight from the file: it shows before a single byte is uploaded. */
+function FileThumb({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof URL.createObjectURL !== 'function') return;
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return url ? <img src={url} alt={file.name} draggable={false} /> : <Icon name="image" size={22} />;
+}
 
 export function Composer({
   onSend,
+  onUpload,
+  onDiscard,
   disabled,
   streaming,
   onCancel,
@@ -102,34 +47,99 @@ export function Composer({
   placeholder,
   hint,
   dropTarget,
+  slashCatalog,
+  draftKey,
+  dropActive = true,
 }: {
   placeholder?: string;
   hint?: string;
   /** Resolves `false` when sending failed: the text and files stay so the user can retry. */
-  onSend: (text: string, files: File[], onUploadProgress: (p: UploadProgress) => void) => void | boolean | Promise<void | boolean>;
+  onSend: (text: string, files: File[], onUploadProgress: (p: UploadProgress) => void, uploaded?: AttachmentRef[]) => void | boolean | Promise<void | boolean>;
+  /**
+   * Uploads a file the moment it is attached, so Enter sends at once. The message then goes out with `uploaded`
+   * and an empty `files`. Without it, files upload when the message is sent (the box shows their progress).
+   */
+  onUpload?: Uploader | undefined;
+  /** An uploaded file was taken off the box again before it was sent. */
+  onDiscard?: (a: AttachmentRef) => void;
   disabled?: boolean;
   streaming?: boolean;
   onCancel?: () => void;
   offline?: boolean;
   /** Element that accepts dropped files (default: the composer itself). */
   dropTarget?: RefObject<HTMLElement | null>;
+  /** Commands and skills offered after a leading "/". Leave out (notes) or null to turn the menu off. */
+  slashCatalog?: AgentCatalog | null;
+  /**
+   * Conversation whose draft this box shows. The caller must remount the Composer (`key`) when it changes, so the
+   * state below (slash menu, upload progress, dismissed flag) never leaks from one conversation to the next.
+   */
+  draftKey?: string;
+  /** false: leave drag and drop to someone else (the 저장소 tab shares this pane). */
+  dropActive?: boolean;
 }) {
   const { t } = useTranslation();
   const { profile } = useProfile();
-  const [text, setText] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState(() => (draftKey ? getDraft(draftKey).text : ''));
+  const [files, setFiles] = useState<File[]>(() => (draftKey ? getDraft(draftKey).files : []));
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
   // upload progress per attachment index; null when nothing is uploading
   const [progress, setProgress] = useState<Record<number, { sent: number; total: number }> | null>(null);
-  const uploading = progress !== null;
+  // waiting for early uploads to land (or the send itself) after Enter
+  const [sending, setSending] = useState(false);
+  // a file was taken off the box while its message waited for uploads: that send is called off
+  const sendCancelled = useRef(false);
+  const uploading = progress !== null || sending;
+  useSyncExternalStore(subscribeUploads, uploadsVersion);
+  // also covers a draft restored into a new box: a file that is already on its way is not started twice
+  useEffect(() => {
+    if (!onUpload) return;
+    for (const f of files) if (!uploadOf(f)) startUpload(f, onUpload);
+  }, [files, onUpload]);
+
+  const slashId = useId();
+  const [active, setActive] = useState(0);
+  // Esc hides the menu until the next edit
+  const [dismissed, setDismissed] = useState(false);
+  const query = slashCatalog ? slashQuery(text) : null;
+  const slashItems = useMemo(() => (query === null ? [] : filterSlashItems(slashCatalog ?? null, query)), [slashCatalog, query]);
+  const menuOpen = slashItems.length > 0 && !dismissed;
+  const activeIndex = Math.min(active, Math.max(0, slashItems.length - 1));
+
+  // draftKey never changes for a mounted instance, so this cannot write into another conversation's draft
+  useEffect(() => {
+    if (draftKey) setDraft(draftKey, { text, files });
+  }, [draftKey, text, files]);
+
+  // a restored multi-line draft must fit on mount; onChange only handles typing
+  useLayoutEffect(() => {
+    if (taRef.current) fitHeight(taRef.current);
+  }, []);
+
+  // The box may mount, or be re-wrapped, while it cannot be measured: 보관소 keeps the memo view mounted but hidden
+  // behind the storage tab. It is fitted again whenever its width changes, which covers being shown, a resized
+  // window and the side panels opening.
+  useEffect(() => {
+    const el = taRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const canSend = !disabled && !uploading && (text.trim().length > 0 || files.length > 0);
 
   function resetBox() {
     setText('');
+    setDismissed(false);
     setFiles([]);
     requestAnimationFrame(() => {
       if (taRef.current) taRef.current.style.height = 'auto';
@@ -138,16 +148,44 @@ export function Composer({
 
   async function submit() {
     if (!canSend) return;
+    // the conversation the send started in: the user may switch rooms while an upload runs
+    const key = draftKey;
     if (files.length === 0) {
       void onSend(text, [], () => undefined);
+      if (key) clearDraft(key);
       resetBox();
+      return;
+    }
+    if (onUpload) {
+      // usually already uploaded while the message was being typed; a failed one is tried once more here
+      setSending(true);
+      sendCancelled.current = false;
+      try {
+        const uploaded = await Promise.all(files.map((f) => startUpload(f, onUpload).promise));
+        // cancelled while waiting: nothing is sent, the text and the other files stay in the box
+        if (sendCancelled.current) return;
+        const ok = await onSend(text, [], () => undefined, uploaded);
+        if (ok !== false) {
+          files.forEach(forgetUpload);
+          if (key) clearDraft(key);
+          resetBox();
+        }
+      } catch (e) {
+        // a cancelled upload rejects too, but the user asked for that
+        if (!sendCancelled.current) toast.show(t('chat.sendFailed', { error: errMessage(e) }), 'danger');
+      } finally {
+        setSending(false);
+      }
       return;
     }
     // with attachments the box stays until the upload is done, so its progress is visible
     setProgress({});
     try {
       const ok = await onSend(text, files, (p) => setProgress((cur) => (cur ? { ...cur, [p.index]: { sent: p.sent, total: p.total } } : cur)));
-      if (ok !== false) resetBox();
+      if (ok !== false) {
+        if (key) clearDraft(key);
+        resetBox();
+      }
     } catch {
       // the caller reports the error; keep the draft
     } finally {
@@ -155,9 +193,39 @@ export function Composer({
     }
   }
 
+  function pickSlash(item: SlashItem) {
+    setText(`/${item.name} `);
+    setDismissed(false);
+    taRef.current?.focus();
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    // Korean IME: Enter that commits a composition must not send.
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // Korean IME: keys that drive a composition (Enter, arrows, Tab, Esc) must not act on the menu or send.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (menuOpen) {
+      const n = slashItems.length;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActive((activeIndex + 1) % n);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActive((activeIndex - 1 + n) % n);
+        return;
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        e.preventDefault();
+        pickSlash(slashItems[activeIndex]!);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDismissed(true);
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void submit();
     }
@@ -174,7 +242,28 @@ export function Composer({
     if (fileRef.current) fileRef.current.value = '';
   }
 
-  const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading);
+  /** Cmd+V with a screen capture, a copied picture or a copied file attaches it; a text paste is left alone. */
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = pastedFiles(e.clipboardData, t('composer.pastedImage'));
+    if (pasted.length === 0) return;
+    e.preventDefault();
+    if (!disabled) addFiles(pasted);
+  }
+
+  function removeFile(index: number) {
+    const f = files[index];
+    if (f) {
+      const job = uploadOf(f);
+      if (sending) sendCancelled.current = true;
+      // still on its way: stop it. Already uploaded (or it landed before the stop): take it back from the relay
+      job?.cancel();
+      forgetUpload(f);
+      if (job && onDiscard) void job.promise.then(onDiscard, () => undefined);
+    }
+    setFiles((c) => c.filter((_, j) => j !== index));
+  }
+
+  const dragging = useFileDrop(dropTarget ?? rootRef, addFiles, !disabled && !uploading, dropActive);
 
   return (
     <div className="composer" ref={rootRef}>
@@ -188,31 +277,47 @@ export function Composer({
       )}
       {files.length > 0 && (
         <ul className="attach-list composer-files" aria-label={t('composer.attachments')}>
-          {files.map((f, i) => (
-            <li key={`${f.name}-${i}`} className="attach-chip" data-uploading={uploading || undefined}>
-              <Icon name="paperclip" size={13} /> {f.name} <span className="muted">{formatBytes(f.size)}</span>
-              {uploading ? (
-                <>
-                  <span
-                    className="upload-bar"
-                    role="progressbar"
-                    aria-label={t('composer.uploadProgress', { name: f.name })}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={percentOf(progress[i])}
-                  >
-                    <span className="upload-bar-fill" style={{ width: `${percentOf(progress[i])}%` }} />
-                  </span>
-                  <span className="upload-pct small muted">{percentOf(progress[i])}%</span>
-                </>
-              ) : (
-                <button type="button" className="chip-x" aria-label={t('composer.removeAttachment', { name: f.name })} onClick={() => setFiles((c) => c.filter((_, j) => j !== i))}>
-                  <Icon name="x" size={12} />
-                </button>
-              )}
-            </li>
-          ))}
+          {files.map((f, i) => {
+            const job = onUpload ? uploadOf(f) : undefined;
+            const pct = job ? (job.status === 'done' ? 100 : percentOf(job)) : percentOf(progress?.[i]);
+            // an early upload shows its bar while it runs; the old way shows it for every file during the send
+            const showBar = job ? job.status === 'uploading' : progress !== null;
+            const failed = job?.status === 'error';
+            const bar = showBar && (
+              <span className="upload-bar" role="progressbar" aria-label={t('composer.uploadProgress', { name: f.name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+                <span className="upload-bar-fill" style={{ width: `${pct}%` }} />
+              </span>
+            );
+            // while the message waits for its uploads, a file that is still uploading can be cancelled
+            const inFlight = job?.status === 'uploading';
+            const remove = (!uploading || (sending && inFlight)) && (
+              <button type="button" className="chip-x" aria-label={t(inFlight ? 'composer.cancelUpload' : 'composer.removeAttachment', { name: f.name })} onClick={() => removeFile(i)}>
+                <Icon name="x" size={12} />
+              </button>
+            );
+            if (isThumbImage(f.name, f.type)) {
+              return (
+                <li key={`${f.name}-${i}`} className="attach-tile" title={f.name} data-uploading={showBar || undefined} data-failed={failed || undefined}>
+                  <FileThumb file={f} />
+                  {bar}
+                  {failed && <span className="attach-tile-failed">{t('composer.uploadFailed')}</span>}
+                  {remove}
+                </li>
+              );
+            }
+            return (
+              <li key={`${f.name}-${i}`} className="attach-chip" data-uploading={showBar || undefined} data-failed={failed || undefined}>
+                <Icon name="paperclip" size={13} /> {f.name} <span className="muted">{failed ? t('composer.uploadFailed') : formatBytes(f.size)}</span>
+                {bar}
+                {showBar && <span className="upload-pct small muted">{pct}%</span>}
+                {remove}
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {menuOpen && (
+        <SlashMenu id={slashId} label={t('composer.slashLabel')} items={slashItems} activeIndex={activeIndex} onHover={setActive} onPick={pickSlash} />
       )}
       <div className="composer-box">
         <IconButton icon="paperclip" label={t('composer.attach')} disabled={uploading} onClick={() => fileRef.current?.click()} />
@@ -223,13 +328,21 @@ export function Composer({
           className="composer-input"
           placeholder={placeholder ?? (offline ? t('composer.placeholderOffline') : t('composer.placeholder', { name: profile?.agent.name ?? defaultAgentName() }))}
           aria-label={t('composer.input')}
+          {...(slashCatalog
+            ? {
+                'aria-controls': menuOpen ? slashId : undefined,
+                'aria-activedescendant': menuOpen ? slashOptionId(slashId, activeIndex) : undefined,
+              }
+            : {})}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            e.target.style.height = 'auto';
-            e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
+            setActive(0);
+            setDismissed(false);
+            fitHeight(e.target);
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
         {streaming ? (
           <button type="button" className="send-btn send-stop" aria-label={t('composer.stop')} onClick={onCancel}><Icon name="x" size={18} /></button>

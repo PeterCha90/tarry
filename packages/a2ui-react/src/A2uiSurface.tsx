@@ -19,6 +19,8 @@ export interface A2uiSurfaceProps {
   onAction?: ActionHandler;
   /** Receives the `File` objects picked in a `FileInput` (the data model only gets file metadata). */
   onFiles?: (surfaceId: string, bind: string, files: File[]) => void;
+  /** Seals what the user types in IdentityRequest / CaptchaRequest. Without it those cards cannot send. */
+  sealSecret?: (value: unknown) => Promise<string>;
   /** `system` (default) follows `prefers-color-scheme`. */
   theme?: ThemeSetting;
   className?: string;
@@ -30,13 +32,13 @@ export interface A2uiSurfaceProps {
  * Renders one A2UI surface from a `SurfaceStore`. Re-renders when the store changes (component
  * updates and data model updates). Renders nothing until the surface has a `root` component.
  */
-export function A2uiSurface({ store, surfaceId, provider, onAction, onFiles, theme = 'system', className, language = DEFAULT_LANGUAGE }: A2uiSurfaceProps) {
+export function A2uiSurface({ store, surfaceId, provider, onAction, onFiles, sealSecret, theme = 'system', className, language = DEFAULT_LANGUAGE }: A2uiSurfaceProps) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const resolved = useResolvedTheme(theme);
   const surface = snapshot.surfaces[surfaceId];
   const env = useMemo<RenderEnv>(
-    () => ({ store, surfaceId, provider, onAction, onFiles, theme: resolved }),
-    [store, surfaceId, provider, onAction, onFiles, resolved],
+    () => ({ store, surfaceId, provider, onAction, onFiles, sealSecret, theme: resolved }),
+    [store, surfaceId, provider, onAction, onFiles, sealSecret, resolved],
   );
   if (!surface || surface.root === null) return null;
   return (

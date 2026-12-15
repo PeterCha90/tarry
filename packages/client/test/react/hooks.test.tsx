@@ -61,6 +61,8 @@ describe('invalidation mapping', () => {
     expect(invalidationKeysFor('agent_jobs')).toEqual([qk.jobs]);
     expect(invalidationKeysFor('devices')).toEqual([qk.devices]);
     expect(invalidationKeysFor('calendar_events')).toEqual([qk.calendar]);
+    expect(invalidationKeysFor('storage_files')).toEqual([qk.storage]);
+    expect(invalidationKeysFor('storage_folders')).toEqual([qk.storage]);
     expect(invalidationKeysFor('whatever')).toEqual([]);
   });
 });

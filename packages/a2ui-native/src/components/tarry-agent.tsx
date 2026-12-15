@@ -1,9 +1,10 @@
-import { memo, useState, type ReactNode } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { memo, useRef, useState, type ReactNode } from 'react';
+import { Image as RNImage, ScrollView, Text, TextInput as RNTextInput, View } from 'react-native';
+import { GOV_CARRIERS, cleanGovField } from '@tarry/a2ui';
 import { radius, spacing } from '@tarry/shared/tokens';
-import { makeAction, useAction, useProviderRead, useUiState } from '../context.js';
+import { makeAction, useAction, useProviderRead, useRenderer, useUiState } from '../context.js';
 import { engineName } from '../logic.js';
-import { textStyle, themedStyles, toneColors, monoFont } from '../theme.js';
+import { textStyle, themedStyles, toneColors, monoFont, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
 import { IconGlyph, Touch } from '../ui.js';
 import { useI18n } from '../i18n.js';
@@ -17,13 +18,28 @@ const useStyles = themedStyles((t) => ({
     borderColor: t.colors.border,
     backgroundColor: t.colors.surface,
   },
-  title: textStyle(t, 'body', { fontWeight: '600' }),
+  title: textStyle(t, 'body', { fontFamily: sans.semibold }),
   body: textStyle(t, 'body'),
   muted: textStyle(t, 'label', { color: t.colors.textMuted }),
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   btnRow: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
   btn: { minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  btnText: textStyle(t, 'body', { fontWeight: '600' }),
+  btnText: textStyle(t, 'body', { fontFamily: sans.semibold }),
+  input: {
+    ...textStyle(t, 'body'),
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: t.colors.borderStrong,
+    backgroundColor: t.colors.surface,
+  },
+  optionRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  chip: { minHeight: 44, paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  fieldLabel: textStyle(t, 'label', { fontFamily: sans.semibold }),
+  captcha: { width: '100%', height: 88, backgroundColor: '#FFFFFF', borderRadius: radius.sm },
   diffLine: { fontFamily: monoFont, fontSize: 12, lineHeight: 18, paddingHorizontal: spacing.sm },
 }));
 
@@ -217,9 +233,9 @@ export const DiffView = memo(function DiffView({ c }: NodeProps<'DiffView'>) {
           {c.filename}
         </Text>
         <Text style={s.muted}>
-          <Text style={{ color: t.tones.success.fg }}>{`+${stats.add}`}</Text>
+          <Text style={{ fontFamily: sans.regular, color: t.tones.success.fg }}>{`+${stats.add}`}</Text>
           {'  '}
-          <Text style={{ color: t.tones.danger.fg }}>{`-${stats.del}`}</Text>
+          <Text style={{ fontFamily: sans.regular, color: t.tones.danger.fg }}>{`-${stats.del}`}</Text>
         </Text>
       </View>
       <ScrollView horizontal nestedScrollEnabled>
@@ -334,5 +350,261 @@ export const ConfirmAction = memo(function ConfirmAction({ c }: NodeProps<'Confi
         </>
       )}
     </View>
+  );
+});
+
+
+// ---- IdentityRequest / CaptchaRequest ------------------------------------------------------------------
+// What the user types lives in component state only (never the data model, ui state or the action context).
+// It is sealed with `sealSecret` and only the sealed string leaves the card.
+
+type SecureStatus = 'idle' | 'sent' | 'cancelled';
+type SendState = 'idle' | 'sealing' | 'error';
+
+/** Sends `secure.submit` with the sealed value once; a second tap while sealing is ignored. */
+function useSecureSend(componentId: string, build: () => unknown, ready: boolean, onSent: () => void) {
+  const { sealSecret } = useRenderer();
+  const run = useAction(componentId);
+  const [sendState, setSendState] = useState<SendState>('idle');
+  const guard = useRef(false);
+  const submit = async () => {
+    if (guard.current || !sealSecret || !ready) return;
+    guard.current = true;
+    setSendState('sealing');
+    try {
+      const sealed = await sealSecret(build());
+      await run(makeAction('secure.submit', { sealed }));
+      onSent();
+    } catch {
+      guard.current = false;
+      setSendState('error');
+    }
+  };
+  return { submit, sendState, canSeal: !!sealSecret, cancel: () => run(makeAction('secure.cancel')) };
+}
+
+function SecureFooter({
+  canSend,
+  canSeal,
+  sendState,
+  onSend,
+  onCancel,
+}: {
+  canSend: boolean;
+  canSeal: boolean;
+  sendState: SendState;
+  onSend: () => void;
+  onCancel: () => void;
+}) {
+  const { tx } = useI18n();
+  const { t, s } = useStyles();
+  const busy = sendState === 'sealing';
+  return (
+    <>
+      {!canSeal ? (
+        <Text style={[s.muted, { color: t.tones.danger.fg }]} accessibilityLiveRegion="polite">
+          {tx.secureUnavailable}
+        </Text>
+      ) : null}
+      {sendState === 'error' ? (
+        <Text style={[s.muted, { color: t.tones.danger.fg }]} accessibilityLiveRegion="polite">
+          {tx.secureSendFailed}
+        </Text>
+      ) : null}
+      <View style={s.btnRow}>
+        <Touch onPress={onCancel} disabled={busy} label={tx.secureCancel} style={[s.btn, { backgroundColor: t.colors.surface, borderColor: t.colors.borderStrong }]}>
+          <Text style={[s.btnText, { color: t.colors.text }]}>{tx.secureCancel}</Text>
+        </Touch>
+        <Touch
+          onPress={onSend}
+          disabled={!canSend || !canSeal || busy}
+          label={tx.secureSend}
+          style={[s.btn, { backgroundColor: t.colors.primary, borderColor: t.colors.primary }]}
+        >
+          <Text style={[s.btnText, { color: '#FFFFFF' }]}>{tx.secureSend}</Text>
+        </Touch>
+      </View>
+    </>
+  );
+}
+
+function SecureDone({ title, status }: { title: string; status: SecureStatus }) {
+  const { tx } = useI18n();
+  const { t, s } = useStyles();
+  const sent = status === 'sent';
+  return (
+    <Card>
+      <Text style={s.title}>{title}</Text>
+      <View style={s.row} accessible accessibilityLiveRegion="polite">
+        <IconGlyph name={sent ? 'success' : 'close'} size={16} color={sent ? t.tones.success.fg : t.colors.textMuted} />
+        <Text style={s.title}>{sent ? tx.secureSent : tx.secureCancelled}</Text>
+      </View>
+    </Card>
+  );
+}
+
+type IdentityField = 'name' | 'birthdate' | 'phone' | 'carrier';
+
+export const IdentityRequest = memo(function IdentityRequest({ c }: NodeProps<'IdentityRequest'>) {
+  const { tx } = useI18n();
+  const { t, s } = useStyles();
+  const [status, setStatus] = useUiState<SecureStatus>(c.id, 'secure', 'idle');
+  // recommended goes first and is preselected, only if it is one of the methods; otherwise nothing is
+  // preselected and send stays off until the user picks one
+  const rec = c.methods.find((m) => m.id === c.recommended);
+  const methods = rec ? [rec, ...c.methods.filter((m) => m !== rec)] : c.methods;
+  const [method, setMethod] = useState<string>(rec?.id ?? '');
+  const [values, setValues] = useState<Partial<Record<IdentityField, string>>>({});
+  const set = (f: IdentityField, v: string) => setValues((cur) => ({ ...cur, [f]: v }));
+
+  const cleaned = c.fields.map((f) => [f, cleanGovField(f, values[f] ?? '')] as const);
+  const complete = method !== '' && cleaned.every(([, v]) => v !== null);
+  const { submit, sendState, canSeal, cancel } = useSecureSend(
+    c.id,
+    () => ({ method, values: Object.fromEntries(cleaned.map(([f, v]) => [f, v as string])) }),
+    complete,
+    () => {
+      setValues({});
+      setStatus('sent');
+    },
+  );
+
+  if (status !== 'idle') return <SecureDone title={c.title} status={status} />;
+
+  const input = (f: Exclude<IdentityField, 'carrier'>) => {
+    const common = { style: s.input, placeholderTextColor: t.colors.textMuted, autoCorrect: false, value: values[f] ?? '' } as const;
+    if (f === 'name')
+      return <RNTextInput {...common} onChangeText={(v) => set('name', v)} textContentType="name" autoComplete="name" accessibilityLabel={tx.identityName} />;
+    if (f === 'birthdate')
+      return (
+        <RNTextInput
+          {...common}
+          onChangeText={(v) => set('birthdate', v.replace(/[^\d]/g, '').slice(0, 8))}
+          keyboardType="number-pad"
+          maxLength={8}
+          placeholder="YYYYMMDD"
+          accessibilityLabel={tx.identityBirthdate}
+        />
+      );
+    return (
+      <RNTextInput
+        {...common}
+        onChangeText={(v) => set('phone', v)}
+        keyboardType="phone-pad"
+        textContentType="telephoneNumber"
+        autoComplete="tel"
+        accessibilityLabel={tx.identityPhone}
+      />
+    );
+  };
+  const fieldLabel = { name: tx.identityName, birthdate: tx.identityBirthdate, phone: tx.identityPhone, carrier: tx.identityCarrier } as const;
+
+  return (
+    <Card>
+      <Text style={s.title}>{c.title}</Text>
+      <Text style={s.muted}>{c.document}</Text>
+      <Text style={s.fieldLabel}>{tx.identityMethod}</Text>
+      <View accessibilityRole="radiogroup">
+        {methods.map((m) => {
+          const checked = method === m.id;
+          return (
+            <Touch key={m.id} role="radio" checked={checked} selected={checked} label={m.label} onPress={() => setMethod(m.id)} style={s.optionRow}>
+              <Text style={[s.body, { color: checked ? t.colors.primary : t.colors.text }]}>{checked ? '◉' : '○'}</Text>
+              <Text style={[s.body, { flex: 1 }]}>{m.label}</Text>
+              {m.id === rec?.id ? <Text style={s.muted}>{tx.identityRecent}</Text> : null}
+            </Touch>
+          );
+        })}
+      </View>
+      {c.fields.map((f) => (
+        <View key={f} style={{ gap: spacing.xs }}>
+          <Text style={s.fieldLabel}>{fieldLabel[f]}</Text>
+          {f === 'carrier' ? (
+            <View style={s.chipRow} accessibilityRole="radiogroup">
+              {GOV_CARRIERS.map((carrier) => {
+                const checked = values.carrier === carrier;
+                return (
+                  <Touch
+                    key={carrier}
+                    role="radio"
+                    checked={checked}
+                    selected={checked}
+                    label={carrier}
+                    onPress={() => set('carrier', carrier)}
+                    style={[s.chip, { borderColor: checked ? t.colors.primary : t.colors.borderStrong, backgroundColor: t.colors.surface }]}
+                  >
+                    <Text style={[s.btnText, { color: checked ? t.colors.primary : t.colors.text }]}>{carrier}</Text>
+                  </Touch>
+                );
+              })}
+            </View>
+          ) : (
+            input(f)
+          )}
+          {f === 'birthdate' && (values.birthdate ?? '').length === 8 && cleanGovField('birthdate', values.birthdate ?? '') === null ? (
+            <Text style={[s.muted, { color: t.tones.danger.fg }]}>{tx.identityBirthdateInvalid}</Text>
+          ) : null}
+        </View>
+      ))}
+      <Text style={s.muted}>{tx.secureNote}</Text>
+      <SecureFooter
+        canSend={complete}
+        canSeal={canSeal}
+        sendState={sendState}
+        onSend={() => void submit()}
+        onCancel={() => {
+          setValues({});
+          setStatus('cancelled');
+          void cancel();
+        }}
+      />
+    </Card>
+  );
+});
+
+export const CaptchaRequest = memo(function CaptchaRequest({ c }: NodeProps<'CaptchaRequest'>) {
+  const { tx } = useI18n();
+  const { t, s } = useStyles();
+  const [status, setStatus] = useUiState<SecureStatus>(c.id, 'secure', 'idle');
+  const [captcha, setCaptcha] = useState('');
+  const cleanedCaptcha = cleanGovField('captcha', captcha);
+  const { submit, sendState, canSeal, cancel } = useSecureSend(
+    c.id,
+    () => ({ values: { captcha: cleanedCaptcha as string } }),
+    cleanedCaptcha !== null,
+    () => {
+      setCaptcha('');
+      setStatus('sent');
+    },
+  );
+
+  if (status !== 'idle') return <SecureDone title={c.title} status={status} />;
+  return (
+    <Card>
+      <Text style={s.title}>{c.title}</Text>
+      <RNImage source={{ uri: c.image }} style={s.captcha} resizeMode="contain" accessibilityLabel={tx.captchaImage} />
+      <RNTextInput
+        style={s.input}
+        value={captcha}
+        onChangeText={setCaptcha}
+        placeholderTextColor={t.colors.textMuted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
+        accessibilityLabel={tx.captchaInput}
+      />
+      <Text style={s.muted}>{tx.secureNote}</Text>
+      <SecureFooter
+        canSend={cleanedCaptcha !== null}
+        canSeal={canSeal}
+        sendState={sendState}
+        onSend={() => void submit()}
+        onCancel={() => {
+          setCaptcha('');
+          setStatus('cancelled');
+          void cancel();
+        }}
+      />
+    </Card>
   );
 });
