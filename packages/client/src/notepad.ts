@@ -28,17 +28,54 @@ export function noteImageRefs(markdown: string): string[] {
   return [...out];
 }
 
+/** The part of a picture a note shows, in percent of its width and height. */
+export interface NoteImageCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** One way a picture is used in a note. The same file may be there whole and cropped. */
+export interface NoteImageUse {
+  ref: string;
+  crop: NoteImageCrop | null;
+  /** What `embedNoteImages` looks this use up by: the reference alone when the whole picture shows. */
+  key: string;
+}
+
+/** A cropped picture in the editor's notation: `![name|crop:x,y,w,h|width](…)`. The file itself is never cut. */
+const CROP_IN_NAME = /\|crop:(\d{1,3}(?:\.\d)?),(\d{1,3}(?:\.\d)?),(\d{1,3}(?:\.\d)?),(\d{1,3}(?:\.\d)?)(?=(?:\|\d{2,4})?$)/;
+
+function useOf(name: string, ref: string): NoteImageUse {
+  const m = CROP_IN_NAME.exec(name);
+  const [x, y, w, h] = m ? m.slice(1).map(Number) : [];
+  if (!w || !h || x! + w > 100.1 || y! + h > 100.1) return { ref, crop: null, key: ref };
+  return { ref, crop: { x: x!, y: y!, w, h }, key: `${ref}${m![0]}` };
+}
+
+/** Every picture of a note with the part of it that shows, in order, each combination once. */
+export function noteImageUses(markdown: string): NoteImageUse[] {
+  const out = new Map<string, NoteImageUse>();
+  for (const m of markdown.matchAll(/!\[((?:\\.|[^\]\\])*)\]\(<?(tarry-file:[0-9a-fA-F-]{36})>?(?:\s+"(?:\\.|[^"\\])*")?\)/g)) {
+    const use = useOf(m[1]!, m[2]!);
+    out.set(use.key, use);
+  }
+  return [...out.values()];
+}
+
 /**
- * The note as a Markdown file that stands on its own: each picture reference found in `urls` (reference ->
- * `data:` URL) is written into the text, so the file shows its pictures wherever it is opened. References
+ * The note as a Markdown file that stands on its own: each picture found in `urls` (`NoteImageUse.key` ->
+ * `data:` URL, already cut for a cropped one) is written into the text, so the file shows its pictures wherever it is opened. References
  * without an entry stay as they are; `missing` lists them.
  */
 export function embedNoteImages(markdown: string, urls: ReadonlyMap<string, string>): { markdown: string; missing: string[] } {
   const missing = new Set<string>();
   // only where the reference is the target of a picture, never of a plain link
-  const out = markdown.replace(/(!\[(?:\\.|[^\]\\])*\]\()<?(tarry-file:[0-9a-fA-F-]{36})>?/g, (whole: string, head: string, ref: string) => {
-    const url = urls.get(ref);
-    if (url) return `${head}${url}`;
+  const out = markdown.replace(/!\[((?:\\.|[^\]\\])*)\]\(<?(tarry-file:[0-9a-fA-F-]{36})>?/g, (whole: string, name: string, ref: string) => {
+    const use = useOf(name, ref);
+    const url = urls.get(use.key);
+    if (url) return `![${use.crop ? name.replace(CROP_IN_NAME, '') : name}](${url}`;
     missing.add(ref);
     return whole;
   });
@@ -86,11 +123,12 @@ export interface NotepadApi {
 // inline marks are dropped, so a list row reads like the note looks in the editor.
 const plainLine = (line: string): string =>
   line
+    .replace(/^\s*(?:>\s*)*\\?\[!toggle\\?\][+-]?\s*/i, '') // a foldable title in the editor
     .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]?\]\s+)?|\d+[.)]\s+|\[[ xX]?\]\s+)/, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // a picture is not text: a line of pictures alone is no title
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|__|~~|`)/g, '')
-    .replace(/<\/?u>/gi, '') // underline is saved as <u>text</u>
+    .replace(/<\/?u>|<\/?mark(?: class="[a-z-]*")?>/gi, '') // underline and the highlighter are saved as tags
     .replace(/\\([\\`*_{}[\]()#+\-.!>~])/g, '$1')
     .trim();
 

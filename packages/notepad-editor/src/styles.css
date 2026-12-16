@@ -102,6 +102,22 @@
   text-underline-offset: 2px;
 }
 
+/* The highlighter: see-through, so the text stays readable on a light and on a dark page. */
+.np-root mark {
+  --_hl: 255, 214, 10;
+  padding: 0.08em 0;
+  border-radius: 3px;
+  background: rgba(var(--_hl), 0.42);
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.np-root mark.orange { --_hl: 255, 159, 67; }
+.np-root mark.pink { --_hl: 255, 111, 165; }
+.np-root mark.purple { --_hl: 177, 140, 255; }
+.np-root mark.blue { --_hl: 90, 176, 255; }
+.np-root mark.green { --_hl: 92, 207, 122; }
+
 .np-root s {
   color: var(--_muted);
 }
@@ -141,6 +157,96 @@
   padding: 0.1em 0 0.1em 0.9em;
   border-left: 3px solid var(--_border);
   color: var(--_muted);
+}
+
+/* 접기: the arrow in its own column, the title and what it folds in the other. */
+.np-root .np-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.15em;
+  margin: 0.3em 0;
+}
+
+.np-root .np-toggle-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.6em;
+  height: 1lh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--_muted);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.np-root .np-toggle-button::before {
+  content: '';
+  border-style: solid;
+  border-width: 0.3em 0 0.3em 0.48em;
+  border-color: transparent transparent transparent currentColor;
+  transition: transform 140ms ease;
+}
+
+.np-root .np-toggle[data-open='true'] > .np-toggle-button::before {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) {
+  .np-root .np-toggle-button:hover {
+    background: var(--_code-bg);
+    color: var(--_text);
+  }
+}
+
+/* a finger needs more than the arrow itself */
+@media (pointer: coarse) {
+  .np-root .np-toggle-button {
+    position: relative;
+  }
+  .np-root .np-toggle-button::after {
+    content: '';
+    position: absolute;
+    inset: -8px -4px -8px -12px;
+  }
+}
+
+.np-root .np-toggle-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.np-root .np-toggle-content > * + * {
+  margin-top: 0.4em;
+}
+
+.np-root .np-toggle[data-open='false'] > .np-toggle-content > :not(:first-child) {
+  display: none;
+}
+
+.np-root .np-toggle-title {
+  font-weight: 600;
+}
+
+.np-root .np-toggle-title:has(> br.ProseMirror-trailingBreak:only-child)::before {
+  content: var(--np-toggle-placeholder, '');
+  float: left;
+  height: 0;
+  color: var(--_muted);
+  font-weight: 400;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-root .np-toggle-button::before {
+    transition: none;
+  }
 }
 
 .np-root hr {
@@ -250,8 +356,24 @@
 .np-root img.np-image[data-state='loading'] {
   opacity: 0.6;
 }
-.np-root .np-image-box.ProseMirror-selectednode img.np-image,
-.np-root .np-image-box[data-resizing] img.np-image {
+.np-root .np-image-frame {
+  display: contents;
+}
+/* A cropped picture: a window as big as the part that shows, with the whole picture moved behind it. */
+.np-root .np-image-frame[data-cropped] {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.np-root .np-image-frame[data-cropped] img.np-image {
+  max-width: none;
+  border-radius: 0;
+}
+.np-root .np-image-box.ProseMirror-selectednode .np-image-frame:not([data-cropped]) img.np-image,
+.np-root .np-image-box[data-resizing] .np-image-frame:not([data-cropped]) img.np-image,
+.np-root .np-image-box.ProseMirror-selectednode .np-image-frame[data-cropped],
+.np-root .np-image-box[data-resizing] .np-image-frame[data-cropped] {
   outline: 2px solid var(--np-accent, #c96f3b);
   outline-offset: 2px;
 }
@@ -283,6 +405,103 @@
   .np-root .np-image-handle {
     display: none;
   }
+}
+
+/* Cropping: the whole picture, dark outside the frame. */
+.np-root .np-image-box[data-cropping] {
+  z-index: 2;
+}
+.np-root .np-image-box[data-cropping] .np-image-frame img.np-image {
+  outline: none;
+  border-radius: 0;
+}
+.np-root .np-image-box[data-cropping] .np-image-handle {
+  display: none;
+}
+.np-root .np-crop,
+.np-root .np-crop-shade {
+  position: absolute;
+  inset: 0;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.np-root .np-crop-shade {
+  overflow: hidden;
+}
+.np-root .np-crop-hole,
+.np-root .np-crop-area {
+  position: absolute;
+  box-sizing: border-box;
+}
+.np-root .np-crop-hole {
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+}
+.np-root .np-crop-area {
+  border: 1px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  cursor: move;
+  touch-action: none;
+}
+/* Thick marks on the corners and the middle of each side, with a bigger area around them to catch the mouse. */
+.np-root .np-crop-grip {
+  --_g: 18px;
+  position: absolute;
+  width: var(--_g);
+  height: var(--_g);
+  transform: translate(-50%, -50%);
+}
+.np-root .np-crop-grip::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+.np-root .np-crop-grip[data-grip='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.np-root .np-crop-grip[data-grip='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.np-root .np-crop-grip[data-grip='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.np-root .np-crop-grip[data-grip='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.np-root .np-crop-grip[data-grip='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.np-root .np-crop-grip[data-grip='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.np-root .np-crop-grip[data-grip='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.np-root .np-crop-grip[data-grip='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.np-root .np-crop-bar {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--np-border, #ddd);
+  border-radius: 10px;
+  background: var(--np-surface, #fff);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  scroll-margin: 12px;
+}
+.np-root .np-crop-button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--np-text, inherit);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.np-root .np-crop-button:hover {
+  background: color-mix(in srgb, var(--_accent) 14%, transparent);
+}
+.np-root .np-crop-button:focus-visible {
+  outline: 2px solid var(--_accent);
+}
+.np-root .np-crop-done,
+.np-root .np-crop-done:hover {
+  background: var(--_accent);
+  color: #fff;
 }
 
 /* A picture that is still being stored: shown blurred under a spinner (not part of the note's text). */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOTEPAD_MAX_CHARS, createNotepadApi, embedNoteImages, noteFileName, noteImageFileId, noteImageRefs, noteImageSrc } from '../../src/notepad.js';
+import { NOTEPAD_MAX_CHARS, createNotepadApi, embedNoteImages, noteFileName, noteImageFileId, noteImageRefs, noteImageSrc, noteImageUses } from '../../src/notepad.js';
 import { describeError } from '../../src/errors.js';
 import { invalidationKeysFor, qk } from '../../src/react/keys.js';
 import { WATCHED_TABLES } from '../../src/realtime.js';
@@ -102,6 +102,7 @@ describe('noteHeadLines', () => {
     const { noteHeadLines } = await import('../../src/notepad.js');
     expect(noteHeadLines('# 장보기\n\n- [ ] **우유**\n- 달걀 `두 판`\n> 메모')).toEqual({ title: '장보기', preview: '우유 달걀 두 판' });
     expect(noteHeadLines('---\n```ts\n1. 첫째\n[링크](https://example.com) 보기')).toEqual({ title: '첫째', preview: '링크 보기' });
+    expect(noteHeadLines('> [!toggle]- **준비물**\n> 여권\n> > [!toggle]+ 약\n> > 멀미약')).toEqual({ title: '준비물', preview: '여권 약' });
     expect(noteHeadLines('\\# 제목 아님')).toEqual({ title: '# 제목 아님', preview: '' });
     expect(noteHeadLines('  \n')).toEqual({ title: '', preview: '' });
   });
@@ -140,6 +141,24 @@ describe('a note as a file', () => {
     const res = embedNoteImages(md, new Map([[a, 'data:image/png;base64,AAAA']]));
     expect(res.markdown).toBe(`![one](data:image/png;base64,AAAA)\n\n![two](${b} "t") ![one again](data:image/png;base64,AAAA)\n\n[a link](${a})`);
     expect(res.missing).toEqual([b]);
+  });
+
+  it('drops the tags of the highlighter from a title', async () => {
+    const { noteHeadLines } = await import('../../src/notepad.js');
+    expect(noteHeadLines('# <mark class="green">제목</mark>\n<mark>본문</mark>')).toEqual({ title: '제목', preview: '본문' });
+  });
+
+  it('a cropped picture is its own entry, and the file gets the cut one without the crop in its name', () => {
+    const a = noteImageSrc('11111111-1111-4111-8111-111111111111');
+    const md = `![cat](${a}) ![cat|crop:10,0,80.5,50|320](${a}) ![cat|crop:10,0,80.5,50](${a} "t")`;
+    const uses = noteImageUses(md);
+    expect(uses.map((u) => u.crop)).toEqual([null, { x: 10, y: 0, w: 80.5, h: 50 }]);
+    expect(uses[0]!.key).toBe(a);
+    const res = embedNoteImages(md, new Map([[uses[0]!.key, 'data:whole'], [uses[1]!.key, 'data:cut']]));
+    expect(res.markdown).toBe('![cat](data:whole) ![cat|320](data:cut) ![cat](data:cut "t")');
+    // the whole picture is never written where only a part was meant to show
+    expect(embedNoteImages(md, new Map([[a, 'data:whole']])).missing).toEqual([a]);
+    expect(noteImageUses(`![x|crop:60,0,80,50](${a})`)[0]!.crop).toBeNull();
   });
 
   it('names the file after the first line, without characters a file system refuses', () => {

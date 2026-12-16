@@ -1,6 +1,7 @@
 // The one list of TipTap extensions shared by the React component and the WebView page, so both
 // platforms type and serialize exactly alike.
-import { Extension, InputRule, Node, textInputRule, type Editor, type Extensions } from '@tiptap/core';
+import { Extension, InputRule, Node, textInputRule, wrappingInputRule, type Editor, type Extensions } from '@tiptap/core';
+import Blockquote from '@tiptap/extension-blockquote';
 import Code from '@tiptap/extension-code';
 import Link from '@tiptap/extension-link';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -8,9 +9,14 @@ import Paragraph from '@tiptap/extension-paragraph';
 import Typography from '@tiptap/extension-typography';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
+import { closeHistory } from '@tiptap/pm/history';
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
+import { Marked, type marked } from 'marked';
+import { cleanCrop, cropText, openCropFrame, parseCropText, splitCrop, type Crop, type CropFrame, type CropLabels } from './crop.js';
+import { NotepadHighlight } from './highlight.js';
+import { Toggle, ToggleTitle } from './toggle.js';
 
 /**
  * Typography is kept to the three rules we want: `->`, `<-` and `...`. Everything else it ships is
@@ -156,6 +162,13 @@ export const NotepadCode = Code.extend({
   excludes: '',
 });
 
+/** A quote is typed as `| `: `> ` makes a toggle (see toggle.ts). It is still saved as a Markdown quote. */
+export const NotepadQuote = Blockquote.extend({
+  addInputRules() {
+    return [wrappingInputRule({ find: /^\s*\|\s$/, type: this.type })];
+  },
+});
+
 /** A line that Markdown would read as a block (heading, list, quote, rule, fence) rather than text. */
 const BLOCK_START = /^( {0,3})(#{1,6}(?=\s|$)|[-+*](?=\s|$)|\d{1,9}[.)](?=\s|$)|>|`{3,}|~{3,}|(?:-{3,}|\*{3,}|_{3,})\s*$|={3,}\s*$)/gm;
 
@@ -231,9 +244,10 @@ const cleanWidth = (value: unknown): number | null => {
  * shows as its alt text). Inline like in Markdown, drawn on its own line by the stylesheet.
  *
  * A picture resized by its corner keeps its width in the name, the way Obsidian writes it: `![alt|320](src)`.
+ * A cropped one says which part shows, in percent: `![alt|crop:10,0,80,50|320](src)` (see crop.ts).
  * Every other reader of the note still sees a plain Markdown image.
  */
-export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
+export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabels: () => CropLabels | undefined }>({
   name: 'image',
   group: 'inline',
   inline: true,
@@ -242,7 +256,7 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
   selectable: true,
 
   addOptions() {
-    return { resolve: null };
+    return { resolve: null, cropLabels: () => undefined };
   },
 
   addAttributes() {
@@ -252,6 +266,8 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
       title: { default: null },
       /** Shown width in CSS pixels; null is the picture's own size. */
       width: { default: null },
+      /** The part that shows; null is all of it. */
+      crop: { default: null },
     };
   },
 
@@ -265,28 +281,31 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
           alt: el.getAttribute('alt') ?? '',
           title: el.getAttribute('title'),
           width: cleanWidth(el.getAttribute('data-np-width')),
+          crop: parseCropText(el.getAttribute('data-np-crop')),
         }),
       },
     ];
   },
 
   renderHTML({ node }) {
-    const { src, alt, title, width } = node.attrs as { src: string; alt: string; title: string | null; width: number | null };
-    return ['img', { 'data-np-src': src, alt, ...(title ? { title } : {}), ...(width ? { 'data-np-width': String(width) } : {}) }];
+    const { src, alt, title, width, crop } = node.attrs as { src: string; alt: string; title: string | null; width: number | null; crop: Crop | null };
+    return ['img', { 'data-np-src': src, alt, ...(title ? { title } : {}), ...(width ? { 'data-np-width': String(width) } : {}), ...(crop ? { 'data-np-crop': cropText(crop) } : {}) }];
   },
 
   parseMarkdown(token) {
     const t = token as { href?: string; text?: string; title?: string | null };
     const sized = SIZED_ALT.exec(t.text ?? '');
     const width = sized ? cleanWidth(sized[2]) : null;
-    return { type: 'image', attrs: { src: t.href ?? '', alt: width ? sized![1]! : (t.text ?? ''), title: t.title ?? null, width } };
+    const { alt, crop } = splitCrop(width ? sized![1]! : (t.text ?? ''));
+    return { type: 'image', attrs: { src: t.href ?? '', alt, title: t.title ?? null, width, crop } };
   },
 
   renderMarkdown(node) {
     const { src, alt, title } = (node.attrs ?? {}) as { src?: string; alt?: string; title?: string | null };
     if (!src) return '';
     const width = cleanWidth(node.attrs?.width);
-    return `![${escapeAlt(alt ?? '')}${width ? `|${width}` : ''}](${markdownTarget(src)}${title ? ` "${title.replace(/"/g, '\\"')}"` : ''})`;
+    const crop = cleanCrop(node.attrs?.crop);
+    return `![${escapeAlt(alt ?? '')}${crop ? `|crop:${cropText(crop)}` : ''}${width ? `|${width}` : ''}](${markdownTarget(src)}${title ? ` "${title.replace(/"/g, '\\"')}"` : ''})`;
   },
 
   addNodeView() {
@@ -297,13 +316,75 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
       const img = document.createElement('img');
       img.className = 'np-image';
       img.draggable = true;
+      // the window a cropped picture is seen through; not there for layout otherwise
+      const frame = document.createElement('span');
+      frame.className = 'np-image-frame';
+      frame.append(img);
       const handle = document.createElement('span');
       handle.className = 'np-image-handle';
       handle.contentEditable = 'false';
-      box.append(img, handle);
+      box.append(frame, handle);
+      let shownCrop: Crop | null = null;
+      let cropping: CropFrame | null = null;
       const size = (width: number | null) => {
-        img.style.width = width ? `${width}px` : '';
+        const { naturalWidth: nw, naturalHeight: nh } = img;
+        const c = img.dataset.state === 'ready' && nw && nh ? shownCrop : null;
+        if (!c) {
+          delete frame.dataset.cropped;
+          frame.removeAttribute('style');
+          img.style.margin = '';
+          img.style.width = width ? `${width}px` : '';
+          return;
+        }
+        frame.dataset.cropped = '';
+        frame.style.width = `${width ?? Math.round((nw * c.w) / 100)}px`;
+        frame.style.aspectRatio = `${(nw * c.w) / (nh * c.h)}`;
+        img.style.width = `${10000 / c.w}%`;
+        // a margin in percent counts from the width of the frame, the top one too
+        img.style.margin = `${(-100 * c.y * nh) / (c.w * nw)}% 0 0 ${(-100 * c.x) / c.w}%`;
       };
+      // the crop needs the picture's proportions
+      img.addEventListener('load', () => {
+        if (!cropping) size(shownWidth);
+      });
+      // Double click: the whole picture comes back under a frame to drag, and the part inside it is kept.
+      box.addEventListener('dblclick', (e) => {
+        const labels = this.options.cropLabels();
+        const { naturalWidth: nw, naturalHeight: nh } = img;
+        if (!labels || !editor.isEditable || cropping || e.target === handle || img.dataset.state !== 'ready' || !nw || !nh) return;
+        e.preventDefault();
+        const before = shownCrop;
+        const limit = box.parentElement?.getBoundingClientRect().width || MAX_IMAGE_WIDTH;
+        const shown = box.getBoundingClientRect().width || nw;
+        // how wide all of the picture is at the size its part shows now: what is kept stays that size
+        const whole = (shown * 100) / (before?.w ?? 100);
+        shownCrop = null;
+        // a small one is shown bigger while it is cropped, or the grips would cover it
+        size(Math.round(Math.min(Math.max(whole, Math.min(nw, 320)), limit, (window.innerHeight * 0.7 * nw) / nh)));
+        box.dataset.cropping = '';
+        img.draggable = false;
+        cropping = openCropFrame(box, before, labels, (crop, focus) => {
+          cropping = null;
+          delete box.dataset.cropping;
+          img.draggable = true;
+          shownCrop = before;
+          size(shownWidth);
+          if (editor.isDestroyed) return;
+          const pos = getPos();
+          const now = typeof pos === 'number' ? editor.state.doc.nodeAt(pos) : null;
+          const same = crop === undefined || (crop ? cropText(crop) : '') === (before ? cropText(before) : '');
+          if (!same && typeof pos === 'number' && now?.type.name === 'image') {
+            const ownSize = Math.abs(whole - nw) <= 1 || (!crop && whole >= limit - 1);
+            const width = ownSize ? null : cleanWidth(Math.max(MIN_IMAGE_WIDTH, Math.min(limit, (whole * (crop?.w ?? 100)) / 100)));
+            const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...now.attrs, crop, width });
+            // a press elsewhere in the note puts the caret there itself
+            if (focus) tr.setSelection(NodeSelection.create(tr.doc, pos));
+            // a step of its own to undo, even right after a resize
+            editor.view.dispatch(closeHistory(tr));
+          }
+          if (focus) editor.view.focus();
+        });
+      });
       const save = (width: number | null) => {
         const pos = getPos();
         if (typeof pos !== 'number') return;
@@ -316,7 +397,7 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
         if (!editor.isEditable || down.button !== 0) return;
         down.preventDefault();
         const startX = down.clientX;
-        const startWidth = img.getBoundingClientRect().width;
+        const startWidth = (frame.dataset.cropped === undefined ? img : frame).getBoundingClientRect().width;
         const limit = box.parentElement?.getBoundingClientRect().width || MAX_IMAGE_WIDTH;
         let width: number | null = null;
         handle.setPointerCapture?.(down.pointerId);
@@ -378,18 +459,27 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null }>({
       const read = (n: PMNode) => {
         show(String(n.attrs.src ?? ''), String(n.attrs.alt ?? ''), (n.attrs.title as string | null) ?? null);
         shownWidth = cleanWidth(n.attrs.width);
+        shownCrop = cleanCrop(n.attrs.crop);
         size(shownWidth);
       };
+      let current = node;
       read(node);
       return {
         dom: box,
         update: (next) => {
           if (next.type.name !== 'image') return false;
+          if (cropping) {
+            // redrawn for another reason (the selection, say): the frame stays. Changed elsewhere: it is out of date.
+            if (next.eq(current)) return true;
+            cropping.close();
+          }
+          current = next;
           read(next);
           return true;
         },
         // the handle is ours: ProseMirror must not start a text selection or a drag of the picture from it
-        stopEvent: (e) => e.target === handle,
+        stopEvent: (e) => e.target === handle || !!cropping?.contains(e.target),
+        destroy: () => cropping?.close(),
         // the width set while dragging is not an edit of the note
         ignoreMutation: () => true,
       };
@@ -402,17 +492,25 @@ export interface CreateExtensionsOptions {
   placeholder?: string | (() => string);
   /** How pictures in the note get their bytes. Without it a picture shows as its alt text. */
   resolveImage?: ResolveImage;
+  /** Text of an empty toggle title. */
+  togglePlaceholder?: () => string;
+  /** Spoken name of a toggle's arrow. */
+  toggleLabel?: () => string;
+  /** Texts of the crop frame. Without them a picture cannot be cropped here (it still shows as cropped elsewhere). */
+  cropLabels?: () => CropLabels | undefined;
 }
 
-export function createExtensions({ placeholder, resolveImage }: CreateExtensionsOptions = {}): Extensions {
+export function createExtensions({ placeholder, resolveImage, togglePlaceholder, toggleLabel, cropLabels }: CreateExtensionsOptions = {}): Extensions {
   return [
-    // StarterKit v3 already brings: headings (# ), bullet/ordered lists, blockquote (> ), code block
+    // StarterKit v3 already brings: headings (# ), bullet/ordered lists, code block
     // (```), horizontal rule (---), bold/italic/strike/code, link (typed and pasted URLs), undo/redo,
     // and the list keymap (Enter continues, Enter on an empty item leaves, Tab / Shift+Tab indent).
     StarterKit.configure({
       // Underline stays on (Cmd+U): Markdown has no underline, so it is saved as `<u>text</u>`, which TipTap
       // reads back as the same mark.
-      // Replaced below by versions that serialize more carefully (see NotepadLink / NotepadParagraph / NotepadCode).
+      // Replaced below by versions that serialize more carefully (see NotepadLink / NotepadParagraph / NotepadCode),
+      // or typed differently (NotepadQuote).
+      blockquote: false,
       code: false,
       link: false,
       paragraph: false,
@@ -422,7 +520,11 @@ export function createExtensions({ placeholder, resolveImage }: CreateExtensions
       trailingNode: false,
     }),
     NotepadParagraph,
+    NotepadQuote,
+    ToggleTitle,
+    Toggle.configure({ ...(togglePlaceholder ? { titlePlaceholder: togglePlaceholder } : {}), ...(toggleLabel ? { buttonLabel: toggleLabel } : {}) }),
     NotepadLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
+    NotepadHighlight,
     // after the link so a code span is written inside it: [`x`](url)
     NotepadCode,
     TaskList,
@@ -430,8 +532,10 @@ export function createExtensions({ placeholder, resolveImage }: CreateExtensions
     TaskInList,
     Typography.configure(TYPOGRAPHY_OPTIONS),
     DoubleArrow,
-    NotepadImage.configure({ resolve: resolveImage ?? null }),
+    NotepadImage.configure({ resolve: resolveImage ?? null, ...(cropLabels ? { cropLabels } : {}) }),
     Placeholder.configure({ placeholder: placeholder ?? '' }),
-    Markdown,
+    // A parser of its own: TipTap registers our syntax on the instance it is given, and the default one is shared
+    // with everything else on the page (and would collect another copy for every note opened).
+    Markdown.configure({ marked: new Marked() as unknown as typeof marked }),
   ];
 }

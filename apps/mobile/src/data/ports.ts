@@ -194,6 +194,8 @@ export interface SendMessageInput {
   attachments?: OutgoingAttachment[];
   /** The agent bubble this message comments on. */
   replyToId?: string;
+  /** The 메모장 note open next to the small chat, so the agent knows what "this note" is. */
+  openNoteId?: string;
 }
 
 /** One message that matched a keyword search (the user's own words in a chat or in 보관소, or the agent's). */

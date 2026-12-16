@@ -1,5 +1,6 @@
-import { mkdir, realpath } from 'node:fs/promises';
-import { basename, isAbsolute, relative, resolve } from 'node:path';
+import { mkdir, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { rt } from './i18n.js';
 import type { Language } from '@tarry/shared';
 
@@ -29,6 +30,28 @@ function inside(root: string, target: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
+/** The folder field takes what people type in a terminal: `~/projects` is under the home folder. */
+function expandHome(p: string): string {
+  return p === '~' || /^~[\\/]/.test(p) ? join(homedir(), p.slice(1)) : p;
+}
+
+/**
+ * The allow-listed folders as a chat can use them: real paths of folders that exist, each once, without those
+ * already inside another one. A whole disk is never taken. `missing` are entries that could not be used.
+ */
+export async function resolveFolders(allowlist: readonly string[]): Promise<{ folders: string[]; missing: string[] }> {
+  const found: string[] = [];
+  const missing: string[] = [];
+  for (const entry of allowlist) {
+    const path = await real(resolve(expandHome(entry)));
+    const isDir = path !== null && (await stat(path).then((s) => s.isDirectory(), () => false));
+    // a control character could break out of its line in the prompt
+    if (!path || !isDir || dirname(path) === path || /[\u0000-\u001f]/.test(path)) missing.push(entry);
+    else if (!found.includes(path)) found.push(path);
+  }
+  return { folders: found.filter((f) => !found.some((o) => o !== f && inside(o, f))), missing };
+}
+
 /**
  * Pick the engine's working directory (PRD 7.1: file-system scope limit).
  * - no request: a private empty sandbox directory (assistant chat),
@@ -47,7 +70,7 @@ export async function resolveWorkspace(
   }
   const roots: string[] = [];
   for (const a of allowlist) {
-    const r = await real(resolve(a));
+    const r = await real(resolve(expandHome(a)));
     if (r) roots.push(r);
   }
   if (roots.length === 0) throw new WorkspaceError(rt(lang, 'noWorkspaceAllowed'));

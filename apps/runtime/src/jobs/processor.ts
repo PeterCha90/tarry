@@ -11,7 +11,8 @@ import type { RuntimeConfig } from '../config.js';
 import { resolveAttachmentsDir, resolveStateDir } from '../config.js';
 import { attachmentsBlock, resolveAttachments } from '../attachments.js';
 import { EventHub, RunEmitter } from '../agui/hub.js';
-import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, replyBlock, turnContextBlock, wikiBlock } from '../engines/prompt.js';
+import { composePrompt, buildSystemPrompt, handoffBlock, historyBlock, memoryBlock, openNoteBlock, replyBlock, turnContextBlock, wikiBlock } from '../engines/prompt.js';
+import { openFolderCommands } from '../engines/openFolder.js';
 import { EngineManager } from '../engines/manager.js';
 import { EngineError, type HistoryMessage } from '../engines/types.js';
 import { categorizePrompt, handleLinkDrop, sanitizeForPrompt, parseCategory, reclassifyUncategorized, type Categorizer } from '../intents/bookmark.js';
@@ -33,7 +34,7 @@ import { checkMcpServer, mcpReport, type McpCheck, type McpReportRow } from '../
 import { expandSkillCommand } from '../catalog/invoke.js';
 import type { Catalog } from '../catalog/registry.js';
 import type { ToolContext } from '../tools/types.js';
-import { resolveWorkspace, WorkspaceError } from '../workspace.js';
+import { resolveFolders, resolveWorkspace, WorkspaceError, type ResolvedWorkspace } from '../workspace.js';
 import { eraseSealedContext, JobFailure, type JobHandlerResult, type VerifiedJob } from './queue.js';
 import type { JobRow } from './verify.js';
 
@@ -357,6 +358,13 @@ export class JobProcessor {
     return { text: data.content, by: data.role };
   }
 
+  /** The note that was open next to the small chat. Only the user's own; gone or not found means no block. */
+  private async loadOpenNote(id: string | undefined): Promise<{ id: string; content: string } | null> {
+    if (!id) return null;
+    const { data } = await this.d.sb.from('notepad_notes').select('id,content').eq('id', id).eq('user_id', this.d.userId).maybeSingle();
+    return data ? { id: data.id as string, content: String(data.content ?? '') } : null;
+  }
+
   private async loadHistory(conversationId: string, job: JobRow, limit: number | null = HISTORY_LIMIT): Promise<HistoryMessage[]> {
     let q = this.d.sb
       .from('messages')
@@ -455,6 +463,9 @@ export class JobProcessor {
     } catch (e) {
       throw new JobFailure(e instanceof WorkspaceError ? e.message : errMessage(e), 'workspace_denied');
     }
+    // a chat works in the private folder plus every folder the user allowed; a job for one folder stays in it
+    const { folders, missing } = p.workspace ? { folders: [], missing: [] } : await resolveFolders(config.workspaces);
+    if (missing.length) this.d.log.warn('allowed folders not usable', { count: missing.length });
 
     const runId = randomUUID();
     const messageId = randomUUID();
@@ -503,6 +514,7 @@ export class JobProcessor {
       lang,
       attachmentsDir: resolveAttachmentsDir(config),
       workDir: ws.cwd,
+      folders,
       ...(config.relayUrl ? { storage: createRelayUploader({ baseUrl: config.relayUrl, sb: this.d.sb, deviceId: this.d.deviceId }) } : {}),
       ...(this.d.wiki ? { wiki: this.d.wiki } : {}),
       ...(this.d.gmail ? { gmail: this.d.gmail } : {}),
@@ -697,7 +709,7 @@ export class JobProcessor {
       egoHint: !capabilities.egoInstalled && a.v.deviceId === this.d.deviceId,
     });
     // the name and the clock also ride with the message: a resumed session never sees a new system prompt
-    const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang });
+    const context = turnContextBlock({ agentName, now, timezone: a.timezone, lang: a.lang, ...this.folderContext(a.engine, a.ws, a.toolCtx.folders ?? []) });
     // the engine acts on the rewritten text; memory and history keep what the user typed
     // files travel with the prompt only: history and memory keep what the user typed
     const attachmentIds = a.p.attachment_transfer_ids ?? [];
@@ -709,11 +721,13 @@ export class JobProcessor {
     // like files, the quoted bubble rides with the prompt only: history and memory keep what the user typed
     const target = await this.loadReplyTarget(a.p.reply_to_message_id, job);
     const reply = target ? replyBlock(target.text, a.lang, target.by) : '';
-    const prompt = composePrompt({ handoff, memory, wiki, context, attachments, reply, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
+    const openNote = await this.loadOpenNote(a.p.open_note_id);
+    const note = openNote ? openNoteBlock(openNote, a.lang) : '';
+    const prompt = composePrompt({ handoff, memory, wiki, context, attachments, note, reply, user: await expandSkillCommand(a.userText, capabilities, a.engine, a.lang) });
 
     const res = await this.d.engines.run(
       a.engine,
-      { prompt, systemPrompt, cwd: a.ws.cwd, sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang, capabilities, ...(found.length ? { attachments: found } : {}) },
+      { prompt, systemPrompt, cwd: a.ws.cwd, folders: a.toolCtx.folders ?? [], sessionId, history, mcp: a.mcp, tools: a.toolCtx, signal: a.signal, lang: a.lang, capabilities, ...(found.length ? { attachments: found } : {}) },
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
@@ -727,6 +741,13 @@ export class JobProcessor {
       const rest = `## ${rt(a.lang, 'memoryUser')}\n${a.userText}\n\n## ${rt(a.lang, 'memoryAssistant')}\n${a.emitter.fullText}`;
       void this.recordMemory(scope, { path, rest, userText: a.userText, answer: a.emitter.fullText, engine: a.engine, cwd: a.ws.cwd, lang: a.lang });
     }
+  }
+
+  /** What the engine is told about folders. Ollama has no file tools; only Claude can run the `open` commands. */
+  private folderContext(engine: Engine, ws: ResolvedWorkspace, folders: string[]): { folders?: string[]; canWrite?: boolean; openDir?: string } {
+    if (engine === 'ollama') return {};
+    const canOpen = engine === 'claude-code' && process.platform === 'darwin' && openFolderCommands([ws.cwd]).length > 0;
+    return { folders, canWrite: this.d.getConfig().engines.allowWrites, ...(canOpen ? { openDir: ws.cwd } : {}) };
   }
 
   /**

@@ -224,6 +224,8 @@ export interface SendInput {
   uploaded?: AttachmentRef[];
   /** The agent message this one comments on. */
   replyToId?: string;
+  /** The 메모장 note open next to the small chat, so the agent knows what "this note" is. */
+  openNoteId?: string;
   /** Called while attachments upload (the sent bytes of the encrypted blob, so slightly above the file size). */
   onUploadProgress?: (p: UploadProgress) => void;
 }

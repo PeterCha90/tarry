@@ -29,6 +29,8 @@ export interface AdapterInput {
   prompt: string;
   systemPrompt: string;
   cwd: string;
+  /** Other folders the user allowed (real paths): readable, and writable when writes are on. */
+  folders?: string[];
   /** Engine session to continue (claude --resume / codex resume). */
   sessionId?: string | null;
   /** Recent messages: used by Ollama (stateless) and when a session cannot be resumed. */

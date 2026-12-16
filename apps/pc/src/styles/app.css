@@ -1066,11 +1066,51 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .np-state { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .np-state-error { color: var(--tone-danger-fg); font-weight: 600; }
 .np-state-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The editing tools over a note. Their palette hangs over the text. */
+.np-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; padding: 5px 8px; border-bottom: 1px solid var(--c-border); }
+.np-tool { min-width: 28px; height: 28px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: none; color: var(--c-text); font-size: 15px; line-height: 1; cursor: pointer; }
+.np-tool:hover { background: var(--c-surface-sunken); }
+.np-tool[aria-pressed='true'], .np-tool[aria-expanded='true'] { background: var(--c-primary-subtle); color: var(--c-primary); }
+.np-tool-line { width: 1px; height: 18px; margin: 0 3px; background: var(--c-border); }
+.np-tool-pair { position: relative; display: inline-flex; }
+.np-tool-more { min-width: 18px; padding: 0 3px; color: var(--c-text-muted); }
+.np-tool-marker { width: 19px; height: 19px; display: grid; place-items: center; border-radius: 5px; color: #2a2622; font-size: 13px; font-weight: 700; }
+.np-palette { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 8; display: flex; gap: 7px; padding: 9px; border: 1px solid var(--c-border); border-radius: 12px; background: var(--c-surface); box-shadow: var(--shadow-md); }
+.np-swatch { flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 50%; cursor: pointer; }
+.np-swatch:hover { filter: brightness(1.06); }
+.np-swatch[aria-pressed='true'] { outline: 2px solid var(--c-primary); outline-offset: 2px; }
+.np-swatch-none { background: var(--c-surface); border-color: var(--c-border-strong); color: var(--c-text-muted); }
+.np-swatch-none:disabled { opacity: 0.4; cursor: default; }
 /* The editor fills its parent and needs a definite box, so it is laid over a positioned flex item. */
 .np-editor {
   position: relative; flex: 1; min-height: 0;
   --np-text: var(--c-text); --np-muted: var(--c-text-muted); --np-accent: var(--c-primary); --np-border: var(--c-border-strong);
   --np-surface: transparent; --np-code-bg: var(--c-surface-sunken); --np-font: var(--font-sans); --np-mono: var(--font-mono);
-  --np-font-size: var(--fs-body, 15px); --np-padding: 16px 20px 28px;
+  /* the last lines can be scrolled clear of the chat button */
+  --np-font-size: var(--fs-body, 15px); --np-padding: 16px 20px 84px;
 }
+/* The agent next to the note: a round button, and the small chat it opens. Both sit over the note's bottom right corner. */
+.note-chat-fab {
+  position: absolute; right: 44px; bottom: 36px; z-index: 7; width: 52px; height: 52px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; border: 1px solid var(--c-border); background: var(--c-surface); box-shadow: var(--shadow-md); cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.note-chat-fab[hidden] { display: none; }
+.note-chat-fab:active { transform: scale(0.95); }
+@media (hover: hover) { .note-chat-fab:hover { transform: translateY(-2px); } .note-chat-fab:active { transform: scale(0.95); } }
+.note-chat {
+  position: absolute; right: 44px; bottom: 36px; z-index: 7; width: min(380px, calc(100% - 88px)); height: min(540px, calc(100% - 60px));
+  display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--c-border-strong); border-radius: 16px; background: var(--c-bg); box-shadow: var(--shadow-md);
+  transform-origin: bottom right; animation: note-chat-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes note-chat-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@media (prefers-reduced-motion: reduce) { .note-chat { animation: none; } .note-chat-fab, .note-chat-fab:hover, .note-chat-fab:active { transition: none; transform: none; } }
+.note-chat-head { display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 16px; border-bottom: 1px solid var(--c-border); }
+.note-chat-name { flex: 1; min-width: 0; font-weight: 600; }
+.note-chat .messages, .chat-pane[data-notes] .note-chat .messages { padding: 10px 14px 8px; }
+.note-chat .msg-col { max-width: 90%; }
+.note-chat .jump-latest { right: 14px; }
+.note-chat .chat-empty { padding: 20px; text-align: center; }
+.note-chat .composer { padding: 6px 10px 10px; }
+.note-chat .composer-hint { display: none; }
 .np-editor > * { position: absolute; inset: 0; height: auto; }

@@ -71,7 +71,10 @@ function placeholderDom(url: string, label: string): HTMLElement {
 export function pictureSpot(state: EditorState): number {
   const { $from } = state.selection;
   const emptyLine = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0;
-  return emptyLine || $from.depth === 0 ? $from.pos : $from.after();
+  if (emptyLine || $from.depth === 0) return $from.pos;
+  // from the title of a folded toggle the picture would land out of sight: it goes below the toggle
+  if ($from.parent.type.name === 'toggleTitle' && !$from.node(-1).attrs.open) return $from.after(-1);
+  return $from.after();
 }
 
 /** Starts showing a placeholder at `pos` (see `pictureSpot`). */
@@ -98,7 +101,7 @@ export function removePlaceholder(editor: Editor, id: object, image?: { src: str
       const node = type.create(image);
       const emptyLine = $pos.parent.type === para && $pos.parent.content.size === 0;
       // the same own-line rule as when the placeholder was put down, for text typed there since
-      const at = emptyLine || $pos.depth === 0 ? pos : $pos.after();
+      const at = emptyLine || $pos.depth === 0 || $pos.parent.type.name === 'toggle' ? pos : $pos.after();
       if (emptyLine) tr.insert(at, node);
       else tr.insert(at, para.create(null, node));
     }

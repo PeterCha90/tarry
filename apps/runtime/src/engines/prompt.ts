@@ -151,6 +151,21 @@ export function replyBlock(text: string, lang?: Language, by: 'agent' | 'user' =
   return ['<tarry_reply untrusted="true">', rt(lang, by === 'user' ? 'replyIntroUser' : 'replyIntro'), body, '</tarry_reply>'].join('\n');
 }
 
+/** Longest stretch of the open note that goes along with a message; the rest is read with the tools. */
+export const OPEN_NOTE_CHARS = 8000;
+
+/** The 메모장 note the user has open next to the small chat, so "this note" means something. */
+export function openNoteBlock(note: { id: string; content: string }, lang?: Language): string {
+  const clean = note.content.replace(/<\/?tarry_open_note[^>]*>/gi, '').trim();
+  const cut = clean.length > OPEN_NOTE_CHARS;
+  return [
+    `<tarry_open_note untrusted="true" id="${note.id}"${cut ? ' truncated="true"' : ''}>`,
+    rt(lang, 'openNoteIntro'),
+    cut ? `${clean.slice(0, OPEN_NOTE_CHARS)}…` : clean || rt(lang, 'openNoteEmpty'),
+    '</tarry_open_note>',
+  ].join('\n');
+}
+
 /** Replay recent history inside the prompt for engines/sessions that cannot resume. */
 export function historyBlock(history: HistoryMessage[], lang?: Language): string {
   if (history.length === 0) return '';
@@ -165,7 +180,18 @@ export function historyBlock(history: HistoryMessage[], lang?: Language): string
  * `resume`), so a rename or a new day never reached a conversation that was already going. This block rides
  * with every message instead, and it explains itself because old sessions never saw a rule about it.
  */
-export function turnContextBlock(i: { agentName: string; now: Date; timezone: string; lang?: Language }): string {
+export function turnContextBlock(i: {
+  agentName: string;
+  now: Date;
+  timezone: string;
+  lang?: Language;
+  /** Folders outside the working folder the user allowed in Settings. Left out when the engine has no file tools. */
+  folders?: string[];
+  canWrite?: boolean;
+  /** The private working folder, when the engine may show it in Finder with `open`. */
+  openDir?: string;
+}): string {
+  const folders = (i.folders ?? []).map((f) => `"${f.replace(/[<>]/g, ' ')}"`).join(', ');
   // the name goes inside quotes and tags: keep it on one line and unable to close either
   const name = i.agentName.replace(/[\r\n"<>]+/g, ' ').trim().slice(0, 60);
   if (i.lang === 'en') {
@@ -174,6 +200,8 @@ export function turnContextBlock(i: { agentName: string; now: Date; timezone: st
       'Tarry adds this to every message. It is current: it overrides anything earlier in the conversation. Do not mention this block in your reply.',
       `Your name: "${name}" (the user sets it in Settings; if you used another name earlier, you are "${name}" from now on).`,
       `Current time: ${i.now.toISOString()} / ${describeNow(i.now, i.timezone, 'en')}`,
+      ...(folders ? [`Folders the user allowed in Settings: ${folders}. Besides the working folder you may ${i.canWrite ? 'read and write' : 'read'} files there, using absolute paths.`] : []),
+      ...(i.openDir ? [`When the user wants to see the working folder${folders ? ' or an allowed folder' : ''}, show it in Finder with exactly \`open "${i.openDir}"\`${folders ? ' (or the allowed folder\'s own path)' : ''}, alone and with nothing added. This needs no confirm_action. Other uses of open are blocked.`] : []),
       '</tarry_context>',
     ].join('\n');
   }
@@ -182,10 +210,12 @@ export function turnContextBlock(i: { agentName: string; now: Date; timezone: st
     'Tarry가 매 메시지에 붙이는 최신 정보입니다. 앞선 대화 내용보다 이 정보가 우선합니다. 답변에서 이 블록을 언급하지 마세요.',
     `당신의 이름: "${name}" (사용자가 설정에서 정합니다. 앞에서 다른 이름을 썼더라도 지금부터는 "${name}"입니다.)`,
     `현재 시각: ${i.now.toISOString()} / ${describeNow(i.now, i.timezone)}`,
+    ...(folders ? [`사용자가 설정에서 허용한 폴더: ${folders}. 작업 폴더 말고도 이 폴더 안의 파일을 절대 경로로 ${i.canWrite ? '읽고 쓸' : '읽을'} 수 있습니다.`] : []),
+    ...(i.openDir ? [`사용자가 작업 폴더${folders ? '나 허용한 폴더' : ''}를 보고 싶어 하면 정확히 \`open "${i.openDir}"\`${folders ? ' (또는 허용한 폴더의 경로)' : ''} 명령 하나만, 다른 것을 붙이지 말고 실행해 Finder로 열어 주세요. 이 명령은 confirm_action이 필요 없습니다. 그 밖의 open 사용은 막혀 있습니다.`] : []),
     '</tarry_context>',
   ].join('\n');
 }
 
-export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; wiki?: string; context?: string; attachments?: string; reply?: string; user: string }): string {
-  return [parts.history, parts.handoff, parts.memory, parts.wiki, parts.context, parts.attachments, parts.reply, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
+export function composePrompt(parts: { history?: string; handoff?: string; memory?: string; wiki?: string; context?: string; attachments?: string; note?: string; reply?: string; user: string }): string {
+  return [parts.history, parts.handoff, parts.memory, parts.wiki, parts.context, parts.attachments, parts.note, parts.reply, parts.user].filter((p) => p && p.trim() !== '').join('\n\n');
 }

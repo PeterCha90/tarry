@@ -20,6 +20,9 @@ describe('bridge', () => {
     expect(parseFromEditor('{"type":"change"}')).toBeNull();
     expect(parseFromEditor('{"type":"image","src":"tarry-file:1"}')).toEqual({ type: 'image', src: 'tarry-file:1' });
     expect(parseFromEditor('{"type":"image"}')).toBeNull();
+    expect(parseFromEditor('{"type":"state","active":["bold","nope"]}')).toEqual({ type: 'state', active: ['bold'], highlight: null });
+    expect(parseFromEditor('{"type":"state","active":["highlight"],"highlight":"green"}')).toEqual({ type: 'state', active: ['highlight'], highlight: 'green' });
+    expect(parseFromEditor('{"type":"state"}')).toBeNull();
     expect(parseFromEditor('{"type":"nope"}')).toBeNull();
     expect(parseFromEditor('not json')).toBeNull();
   });

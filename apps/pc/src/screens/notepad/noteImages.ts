@@ -1,4 +1,4 @@
-import { embedNoteImages, noteFileName, noteImageFileId, noteImageRefs, noteImageSrc } from '@tarry/client';
+import { embedNoteImages, noteFileName, noteImageFileId, noteImageSrc, noteImageUses, type NoteImageCrop } from '@tarry/client';
 import type { StorageFile } from '@tarry/shared';
 import type { TarryClient } from '../../data/ports';
 import { imageMime } from '../../lib/attachmentLocal';
@@ -95,6 +95,31 @@ export async function shrinkImage(file: File): Promise<File> {
     return new File([jpeg], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
   } finally {
     bitmap.close();
+  }
+}
+
+/** The part of a picture a note shows, as a picture of its own; null when this webview cannot read or draw it. */
+export async function cutImage(file: NoteImageBytes, crop: NoteImageCrop): Promise<NoteImageBytes | null> {
+  const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.mime }));
+  try {
+    // an <img> rather than createImageBitmap: it reads SVG too
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const px = (part: number, side: number) => Math.round((part / 100) * side);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, px(crop.w, img.naturalWidth));
+    canvas.height = Math.max(1, px(crop.h, img.naturalHeight));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, -px(crop.x, img.naturalWidth), -px(crop.y, img.naturalHeight), img.naturalWidth, img.naturalHeight);
+    const mime = file.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, mime, 0.9));
+    return blob && { bytes: new Uint8Array(await blob.arrayBuffer()), name: file.name, mime };
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -223,9 +248,11 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
 
   async function exportFile(markdown: string, fallbackName: string) {
     const data = new Map<string, string>();
-    for (const ref of noteImageRefs(markdown)) {
-      const f = await bytesOf(ref);
-      if (f) data.set(ref, `data:${f.mime};base64,${toBase64(f.bytes)}`);
+    for (const { ref, crop, key } of noteImageUses(markdown)) {
+      const whole = await bytesOf(ref);
+      // what was cropped away must not leave in the file: a picture that cannot be cut counts as missing
+      const f = whole && crop ? await cutImage(whole, crop) : whole;
+      if (f) data.set(key, `data:${f.mime};base64,${toBase64(f.bytes)}`);
     }
     const out = embedNoteImages(markdown, data);
     return { name: noteFileName(markdown, fallbackName), bytes: new TextEncoder().encode(out.markdown.endsWith('\n') ? out.markdown : `${out.markdown}\n`), missing: out.missing.length };

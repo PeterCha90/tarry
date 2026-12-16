@@ -15,8 +15,8 @@ import { dueState } from './todoLogic';
 
 /** One ruled line of the notepaper; the red margin sits at PAPER_MARGIN_X (checkbox column to its left). */
 export const PAPER_ROW = 56;
-export const PAPER_MARGIN_X = 62;
-/** The strip at a row's left that holds the drag grip (done rows keep it empty so the checkboxes line up). */
+export const PAPER_MARGIN_X = 48;
+/** The strip at a row's right end that holds the drag grip (done rows keep it empty so the bins line up). */
 export const GRIP_W = GRIP_WIDTH;
 
 export interface TodoRowProps {
@@ -100,29 +100,12 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
           style={[styles.row, { backgroundColor: highlighted ? t.colors.primarySubtle : paper.bg, borderBottomColor: paper.rule }]}
         >
           <View pointerEvents="none" style={[styles.margin, { backgroundColor: paper.margin }]} />
-          <View style={styles.gripCell}>
-            {grip ? (
-              <View
-                accessible
-                accessibilityLabel={tr('todo.reorder', { title: todo.title })}
-                accessibilityHint={tr('todo.reorderHint')}
-                accessibilityActions={actions}
-                onAccessibilityAction={onAction}
-                // a tap on the grip is not a tap on the row: it must not open the editor
-                onStartShouldSetResponder={() => true}
-                testID={`todo-grip-${todo.id}`}
-                style={{ flex: 1, flexDirection: 'row' }}
-              >
-                {grip}
-              </View>
-            ) : null}
-          </View>
           <Pressable
             testID={`todo-check-${todo.id}`}
             accessibilityRole="checkbox"
             accessibilityLabel={tr('todo.doneMark', { title: todo.title })}
             accessibilityState={{ checked: todo.done }}
-            hitSlop={{ top: 10, bottom: 10, left: 0, right: 6 }}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             onPress={() => {
               haptic.success();
               onToggle(todo);
@@ -200,6 +183,23 @@ export const TodoRow = memo(function TodoRow({ todo, categoryName, highlighted, 
           >
             <Icon name="trash-outline" size={18} color={t.colors.textMuted} />
           </Pressable>
+          <View style={styles.gripCell}>
+            {grip ? (
+              <View
+                accessible
+                accessibilityLabel={tr('todo.reorder', { title: todo.title })}
+                accessibilityHint={tr('todo.reorderHint')}
+                accessibilityActions={actions}
+                onAccessibilityAction={onAction}
+                // a tap on the grip is not a tap on the row: it must not open the editor
+                onStartShouldSetResponder={() => true}
+                testID={`todo-grip-${todo.id}`}
+                style={{ flex: 1, flexDirection: 'row' }}
+              >
+                {grip}
+              </View>
+            ) : null}
+          </View>
         </Pressable>
       </ReanimatedSwipeable>
     </Animated.View>
@@ -221,10 +221,10 @@ function CheckBox({ done, reduced }: { done: boolean; reduced: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: PAPER_ROW, paddingRight: 6, borderBottomWidth: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: PAPER_ROW, paddingRight: 2, borderBottomWidth: 1 },
   margin: { position: 'absolute', top: 0, bottom: 0, left: PAPER_MARGIN_X, width: 1.5 },
   gripCell: { width: GRIP_W, alignSelf: 'stretch' },
-  checkCell: { width: PAPER_MARGIN_X - GRIP_W, paddingLeft: 2, alignSelf: 'stretch', alignItems: 'flex-start', justifyContent: 'center' },
+  checkCell: { width: PAPER_MARGIN_X, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   box: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   meta: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },

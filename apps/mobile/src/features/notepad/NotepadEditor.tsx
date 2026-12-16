@@ -3,9 +3,18 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { editorHtml } from '@tarry/notepad-editor/html';
-import { parseFromEditor, toInjectedScript, type EditorTheme, type ToEditor } from '@tarry/notepad-editor/bridge';
+import { parseFromEditor, toInjectedScript, type EditorState, type EditorTheme, type ToEditor } from '@tarry/notepad-editor/bridge';
 import { useTr } from '@/i18n';
+import { usePorts } from '@/data/provider';
+import { pickImage, takePhoto } from '@/native/filePicker';
+import { fileToDataUrl } from '@/native/noteFiles';
+import { prepareNotePicture } from '@/native/notePicture';
 import { useTheme, type Theme } from '@/theme';
+import { ListRow, Separator } from '@/ui/primitives';
+import { Sheet } from '@/ui/Sheet';
+import { useToast } from '@/ui/Toast';
+import { storeNotePicture } from './noteImages';
+import { NoteToolbar } from './NoteToolbar';
 import { useNoteImageResolver } from './useNoteImages';
 
 export interface NotepadEditorProps {
@@ -20,6 +29,8 @@ export interface NotepadEditorProps {
   onChange: (content: string) => void;
   onReady?: () => void;
 }
+
+const NO_TOOLS: EditorState = { active: [], highlight: null };
 
 /** The page accepts a font size from the app so the note reads like the rest of the text; it never goes below 16. */
 function editorTheme(t: Theme): EditorTheme {
@@ -67,12 +78,43 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
     };
   }, []);
 
+  const { storage } = usePorts();
+  const toast = useToast();
+  const [tools, setTools] = useState<EditorState>(NO_TOOLS);
+  const [pictureSheet, setPictureSheet] = useState(false);
+  const pictures = useRef(0);
+
+  /** Shown at the caret at once, under a spinner; the note gets its reference when the picture is stored. */
+  const addPicture = async (pick: typeof pickImage) => {
+    setPictureSheet(false);
+    // the sheet leaves before the system's own screen comes (iOS shows one at a time)
+    await new Promise((r) => setTimeout(r, 260));
+    const picked = await pick();
+    if (!picked.ok) return toast.show({ message: picked.error, tone: 'warning' });
+    if (!picked.value) return;
+    const id = `${noteId}:${++pictures.current}`;
+    try {
+      const file = await prepareNotePicture(picked.value);
+      const url = await fileToDataUrl(file.uri, file.mimeType ?? 'image/jpeg');
+      if (mounted.current) send({ type: 'imageStart', id, preview: url });
+      const image = await storeNotePicture(storage, file, tr('notepad.imageFolder'));
+      if (!mounted.current) return toast.show({ message: tr('notepad.imageLeft'), tone: 'warning' });
+      // the page has the bytes already: it must not ask for them back
+      send({ type: 'image', src: image.src, url });
+      send({ type: 'imageEnd', id, image });
+    } catch (e) {
+      if (mounted.current) send({ type: 'imageEnd', id, image: null });
+      toast.show({ message: tr('notepad.imageFailed', { error: e instanceof Error ? e.message : String(e) }), tone: 'danger' });
+    }
+  };
+
   const theme = useMemo(() => editorTheme(t), [t]);
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const editableRef = useRef(editable);
   editableRef.current = editable;
   const placeholder = tr('notepad.placeholder');
+  const labels = useMemo(() => ({ togglePlaceholder: tr('notepad.togglePlaceholder'), toggle: tr('notepad.toggle'), uploading: tr('notepad.imageUploading') }), [tr]);
 
   const onMessage = useCallback(
     (e: WebViewMessageEvent) => {
@@ -80,7 +122,8 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
       if (!m) return;
       if (m.type === 'ready') {
         sentTheme.current = themeRef.current;
-        send({ type: 'init', content: textRef.current, placeholder, editable: editableRef.current, theme: themeRef.current });
+        send({ type: 'init', content: textRef.current, placeholder, editable: editableRef.current, theme: themeRef.current, labels });
+        setTools(NO_TOOLS);
         setReady(true);
         // a note with nothing in it yet is there to be written in: caret and keyboard without another tap
         if (textRef.current === '' && editableRef.current) send({ type: 'focus' });
@@ -89,6 +132,8 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
         textRef.current = m.content;
         sentRef.current = undefined;
         onChange(m.content);
+      } else if (m.type === 'state') {
+        setTools({ active: m.active, highlight: m.highlight });
       } else if (m.type === 'image') {
         const src = m.src;
         void images.resolve(src).then((url) => {
@@ -96,7 +141,7 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
         });
       }
     },
-    [images, onChange, onReady, placeholder, send],
+    [images, labels, onChange, onReady, placeholder, send],
   );
 
   // dark / light switch while the note is open
@@ -172,6 +217,12 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
           <ActivityIndicator size="small" color={t.colors.primary} />
         </View>
       )}
+      {ready && editable ? <NoteToolbar state={tools} onCommand={(name, color) => send({ type: 'command', name, ...(color !== undefined ? { color } : {}) })} onPicture={() => setPictureSheet(true)} /> : null}
+      <Sheet visible={pictureSheet} onClose={() => setPictureSheet(false)} title={tr('notepad.toolPicture')}>
+        <ListRow icon="images-outline" title={tr('chat.photoLibrary')} onPress={() => void addPicture(pickImage)} testID="note-picture-library" />
+        <Separator />
+        <ListRow icon="camera-outline" title={tr('chat.takePhoto')} onPress={() => void addPicture(takePhoto)} testID="note-picture-camera" />
+      </Sheet>
     </View>
   );
 }

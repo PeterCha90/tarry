@@ -1,6 +1,6 @@
-import { noteImageFileId, noteImageRefs, embedNoteImages, noteFileName } from '@tarry/client';
+import { noteImageFileId, noteImageSrc, noteImageUses, embedNoteImages, noteFileName, type NoteImageCrop } from '@tarry/client';
 import type { StorageFile } from '@tarry/shared';
-import type { ChatAttachment, Store } from '@/data/ports';
+import type { ChatAttachment, OutgoingAttachment, StoragePort, Store } from '@/data/ports';
 import { waitForRestore } from '@/features/storage/restoreWait';
 
 /** How long a picture waits for the storage list to load before it calls its file missing. */
@@ -129,14 +129,64 @@ export interface NoteExport {
   missing: number;
 }
 
-/** What a note exports as: its text with pictures embedded and a file name from its title. Null for an empty note. */
-export async function buildNoteExport(markdown: string, fallbackName: string, resolve: (src: string) => Promise<string | null>): Promise<NoteExport | null> {
+/**
+ * What a note exports as: its text with pictures embedded and a file name from its title. Null for an empty note.
+ * `cut` makes the cropped version of a picture.
+ */
+export async function buildNoteExport(
+  markdown: string,
+  fallbackName: string,
+  resolve: (src: string) => Promise<string | null>,
+  cut: (url: string, crop: NoteImageCrop) => Promise<string | null>,
+): Promise<NoteExport | null> {
   if (markdown.trim() === '') return null;
   const urls = new Map<string, string>();
-  for (const ref of noteImageRefs(markdown)) {
-    const url = await resolve(ref);
-    if (url) urls.set(ref, url);
+  for (const { ref, crop, key } of noteImageUses(markdown)) {
+    const whole = await resolve(ref);
+    // what was cropped away must not leave in the file: a picture that cannot be cut counts as missing
+    const url = whole && crop ? await cut(whole, crop) : whole;
+    if (url) urls.set(key, url);
   }
   const embedded = embedNoteImages(markdown, urls);
   return { text: embedded.markdown, fileName: noteFileName(markdown, fallbackName), missing: embedded.missing.length };
+}
+
+/** Waits for the storage list to be there (it may still be loading right after the app starts). */
+async function storageLoaded(store: Store<{ loading: boolean }>, ms: number): Promise<void> {
+  if (!store.getSnapshot().loading) return;
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      off();
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    const off = store.subscribe(() => {
+      if (!store.getSnapshot().loading) finish();
+    });
+  });
+}
+
+/**
+ * Files a picture in the 저장소 folder for note pictures (the same top-level folder the PC uses, made when it is
+ * missing) and answers with the reference to write into the note. Throws with a message to show.
+ */
+export async function storeNotePicture(
+  storage: Pick<StoragePort, 'state' | 'createFolder' | 'upload'>,
+  file: OutgoingAttachment,
+  folderName: string,
+  loadWaitMs = STORAGE_LOAD_WAIT_MS,
+): Promise<{ src: string; alt: string }> {
+  await storageLoaded(storage.state, loadWaitMs);
+  const find = () => storage.state.getSnapshot().folders.find((f) => f.parent_id === null && f.name === folderName)?.id;
+  let folder = find();
+  if (!folder) {
+    const made = await storage.createFolder(folderName, null);
+    // made a moment ago by another picture or another device
+    folder = made.ok ? made.value.id : find();
+    if (!folder) throw new Error(made.ok ? folderName : made.error);
+  }
+  const res = await storage.upload(file, folder);
+  if (!res.ok) throw new Error(res.error);
+  return { src: noteImageSrc(res.value.id), alt: file.name };
 }
