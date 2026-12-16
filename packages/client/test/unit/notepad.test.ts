@@ -148,6 +148,11 @@ describe('a note as a file', () => {
     expect(noteHeadLines('# <mark class="green">제목</mark>\n<mark>본문</mark>')).toEqual({ title: '제목', preview: '본문' });
   });
 
+  it('shows a table in the preview as the words in it', async () => {
+    const { noteHeadLines } = await import('../../src/notepad.js');
+    expect(noteHeadLines('# 일정\n\n| 시점 | 내용 |\n| --- | :-: |\n| **11월** | 발표 |')).toEqual({ title: '일정', preview: '시점 내용 11월 발표' });
+  });
+
   it('a cropped picture is its own entry, and the file gets the cut one without the crop in its name', () => {
     const a = noteImageSrc('11111111-1111-4111-8111-111111111111');
     const md = `![cat](${a}) ![cat|crop:10,0,80.5,50|320](${a}) ![cat|crop:10,0,80.5,50](${a} "t")`;

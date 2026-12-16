@@ -1,10 +1,10 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import { Image as RNImage, Linking, Text, View, type TextStyle } from 'react-native';
+import { Image as RNImage, Linking, Text, useWindowDimensions, View, type TextStyle } from 'react-native';
 import { radius, spacing } from '@tarry/shared/tokens';
 import { useDyn, useOpenUrl, useUiState } from '../context.js';
 import { hostOf, isHttps, useNow, useResolver } from '../hooks.js';
 import { formatDateKo, formatDateTimeKo, formatRelativeKo, displayValue, parseDateLike } from '../format.js';
-import { parseMarkdown, type Block, type Inline } from '../markdown.js';
+import { inlinePlainText, parseMarkdown, type Block, type Inline } from '../markdown.js';
 import { RenderChild } from '../node.js';
 import { monoFont, textStyle, themedStyles, toneColors, sans } from '../theme.js';
 import type { NodeProps } from '../types.js';
@@ -46,6 +46,14 @@ const useStyles = themedStyles((t) => ({
   link: { color: t.colors.primary, textDecorationLine: 'underline' },
   quote: { borderLeftWidth: 3, borderLeftColor: t.colors.borderStrong, paddingLeft: spacing.md, gap: spacing.xs },
   quoteText: textStyle(t, 'body', { fontStyle: 'italic', color: t.colors.textMuted }),
+  table: { borderWidth: 1, borderColor: t.colors.border, borderRadius: radius.sm, overflow: 'hidden', maxWidth: '100%' },
+  tableHead: { flexDirection: 'row', backgroundColor: t.colors.surfaceSunken },
+  tableRow: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: t.colors.border },
+  // the same for every row (no content in the basis), so the columns line up
+  tableCell: { flexBasis: 0, minWidth: 0, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
+  tableHeadText: textStyle(t, 'label', { fontFamily: sans.semibold, color: t.colors.textMuted }),
+  tableText: textStyle(t, 'label', { color: t.colors.text }),
+  tableCard: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: spacing.xs },
   badge: { alignSelf: 'flex-start', paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full, borderWidth: 1 },
   badgeText: { fontSize: 12, lineHeight: 16, fontFamily: sans.semibold },
   chip: {
@@ -154,6 +162,63 @@ function InlineText({ nodes, onLink }: { nodes: Inline[]; onLink: (url: string) 
   });
 }
 
+/** Rough width of a text in em: Korean and other wide letters count as one, the rest as a bit over half. */
+const emWidth = (text: string): number => Math.max(0, ...text.split('\n').map((line) => [...line].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 1 : 0.58), 0)));
+
+/**
+ * A Markdown table that never scrolls sideways (a sideways swipe belongs to the screen): the columns share the width
+ * by how much is in them and their text wraps. With more columns than fit, each row is a card of "name: value".
+ */
+function MarkdownTable({ block, onLink }: { block: Extract<Block, { t: 'table' }>; onLink: (url: string) => void }) {
+  const { s } = useStyles();
+  const { width } = useWindowDimensions();
+  const em = s.tableText.fontSize ?? 13;
+  // a little under the inside of a chat bubble on the narrowest phone; the box then stretches to the bubble
+  const room = width * 0.62;
+  const padding = spacing.sm * 2;
+  const names = block.head.map(inlinePlainText);
+  const natural = block.head.map((_, i) => Math.max(...[block.head, ...block.rows].map((row) => emWidth(inlinePlainText(row[i]!)))) * em + padding);
+  const total = natural.reduce((a, b) => a + b, 0);
+  if (block.head.length > 3 && total > room && block.rows.length > 0) {
+    return (
+      <View style={[s.table, { minWidth: room }]}>
+        {block.rows.map((row, r) => (
+          <View key={r} style={[s.tableCard, r > 0 ? { borderTopWidth: 1, borderTopColor: s.table.borderColor } : null]}>
+            {row.map((cell, i) =>
+              cell.length === 0 ? null : (
+                <Text key={i} style={s.tableText}>
+                  {names[i] ? <Text style={s.tableHeadText}>{`${names[i]}: `}</Text> : null}
+                  <InlineText nodes={cell} onLink={onLink} />
+                </Text>
+              ),
+            )}
+          </View>
+        ))}
+      </View>
+    );
+  }
+  // a long column must not squeeze a short one to a letter per line
+  const share = natural.map((n) => Math.max(em * 3 + padding, Math.min(n, room * 0.65)));
+  const line = (cells: Inline[][], head: boolean, key?: number) => (
+    <View key={key} style={head ? s.tableHead : s.tableRow}>
+      {cells.map((cell, i) => (
+        <View key={i} style={[s.tableCell, { flexGrow: share[i]! }]}>
+          <Text style={[head ? s.tableHeadText : s.tableText, { textAlign: block.align[i] ?? 'left' }]} {...(head ? { accessibilityRole: 'header' as const } : {})}>
+            <InlineText nodes={cell} onLink={onLink} />
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+  return (
+    // a bubble is as wide as what is in it, and the cells ask for no width of their own
+    <View style={[s.table, { minWidth: Math.min(room, total + 2 * em) }]}>
+      {line(block.head, true)}
+      {block.rows.map((row, r) => line(row, false, r))}
+    </View>
+  );
+}
+
 function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) => void }) {
   const { t, s } = useStyles();
   switch (block.t) {
@@ -177,6 +242,8 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
           </Text>
         </View>
       );
+    case 'table':
+      return <MarkdownTable block={block} onLink={onLink} />;
     case 'rule':
       return <View style={{ height: 1, backgroundColor: t.colors.border }} />;
     case 'code':

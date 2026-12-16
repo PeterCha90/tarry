@@ -28,6 +28,27 @@ describe('markdown', () => {
     expect(blocks[6]).toEqual({ t: 'code', lang: 'ts', text: 'let a = 1;' });
   });
 
+  it('parses tables: alignment, escaped pipes, missing cells, and what is around them', () => {
+    const blocks = parseMarkdown('일정\n| 시점 | 내용 |\n|---|:-:|\n| **11.17** | a \\| b<br>c |\n| 12월 |\n\n끝');
+    expect(blocks.map((b) => b.t)).toEqual(['paragraph', 'table', 'paragraph']);
+    expect(blocks[1]).toEqual({
+      t: 'table',
+      align: ['left', 'center'],
+      head: [[{ t: 'text', text: '시점' }], [{ t: 'text', text: '내용' }]],
+      rows: [
+        [[{ t: 'bold', children: [{ t: 'text', text: '11.17' }] }], [{ t: 'text', text: 'a | b\nc' }]],
+        [[{ t: 'text', text: '12월' }], []],
+      ],
+    });
+    // no outer pipes; a heading ends it
+    expect(parseMarkdown('a | b\n--|--:\n1 | 2\n## 다음')).toMatchObject([{ t: 'table', align: ['left', 'right'], rows: [[[{ text: '1' }], [{ text: '2' }]]] }, { t: 'heading' }]);
+    // still arriving, a rule, or plain text with a pipe: no table
+    expect(parseMarkdown('| a | b |').map((b) => b.t)).toEqual(['paragraph']);
+    expect(parseMarkdown('a | b\n---').map((b) => b.t)).toEqual(['paragraph', 'rule']);
+    expect(parseMarkdown('| a | b |\n|---|').map((b) => b.t)).toEqual(['paragraph']);
+    expect(inlinePlainText(markdownPreview('| a | b |\n|---|---|\n| 1 | 2 |'))).toBe('a b 1 2');
+  });
+
   it('parses inline marks and nesting', () => {
     expect(parseInline('a **b `c`** d')).toMatchObject([{ t: 'text', text: 'a ' }, { t: 'bold', children: [{ t: 'text', text: 'b ' }, { t: 'code', text: 'c' }] }, { t: 'text', text: ' d' }]);
     expect(parseInline('`x*y*`')).toEqual([{ t: 'code', text: 'x*y*' }]);

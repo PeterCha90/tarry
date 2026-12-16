@@ -339,6 +339,41 @@
   background: color-mix(in srgb, var(--_accent) 28%, transparent);
 }
 
+/* A table: as wide as it needs, and scrolling in its own box when that is wider than the note. */
+.np-root .tableWrapper {
+  margin: 0.6em 0;
+  overflow-x: auto;
+}
+.np-root table {
+  min-width: 0 !important;
+  border-collapse: collapse;
+  font-size: 0.94em;
+}
+.np-root th,
+.np-root td {
+  position: relative;
+  min-width: 4.5em;
+  padding: 0.35em 0.65em;
+  border: 1px solid var(--_border);
+  text-align: left;
+  vertical-align: top;
+}
+.np-root th {
+  background: var(--_code-bg);
+  font-weight: 600;
+}
+.np-root th p,
+.np-root td p {
+  margin: 0;
+}
+.np-root .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--_accent) 18%, transparent);
+  pointer-events: none;
+}
+
 /* A picture: on its own line, never wider than the note. Without bytes it is a box with its name. */
 .np-root .np-image-box {
   position: relative;
