@@ -141,6 +141,20 @@ describe('content', () => {
     expect(node).toBeNull();
   });
 
+  it('Markdown tables show cells with their marks and never scroll sideways; a wide one becomes cards', async () => {
+    const view = await renderSurface(root('Markdown', { content: '| 시점 | 내용 |\n|---|---|\n| **11월** | 발표 |' }));
+    expect(screen.getByText('시점')).toBeOnTheScreen();
+    expect(screen.getByText('11월')).toBeOnTheScreen();
+    expect(screen.queryByText(/\|/)).toBeNull();
+    let node: { parent: unknown; props: Record<string, unknown> } | null = screen.getByText('발표');
+    while (node && node.props.horizontal !== true) node = node.parent as typeof node;
+    expect(node).toBeNull();
+    void view;
+    const long = '꽤 길어서 한 줄에 들어가지 않는 내용이에요 정말로 아주 길어요';
+    await renderSurface(root('Markdown', { content: `| 이름 | 값 | 설명 | 비고 |\n|---|---|---|---|\n| 하나 | ${long} | ${long} | 끝 |` }));
+    expect(screen.getByText('비고: 끝')).toBeOnTheScreen();
+  });
+
   it('Markdown never opens non-https links', async () => {
     await renderSurface(root('Markdown', { content: '[나쁜](javascript:alert(1))' }));
     expect(screen.queryByRole('link')).toBeNull();

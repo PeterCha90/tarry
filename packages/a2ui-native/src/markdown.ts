@@ -1,7 +1,7 @@
 /**
  * Minimal, safe Markdown subset parser for the `Markdown` component (pure, no React).
  * Supported: headings, paragraphs, bold/italic/strike, inline code, fenced code, links
- * and bare-URL autolinks (http/https only, like the desktop's GFM renderer), ordered/unordered lists (one level of nesting by indentation), quotes, rules.
+ * and bare-URL autolinks (http/https only, like the desktop's GFM renderer), ordered/unordered lists (one level of nesting by indentation), quotes, rules, tables (GFM).
  * Everything else is shown as plain text. No HTML is ever interpreted.
  */
 
@@ -17,7 +17,10 @@ export type Block =
   | { t: 'code'; lang: string; text: string }
   | { t: 'list'; items: { ordered: boolean; index: number; indent: number; inlines: Inline[] }[] }
   | { t: 'quote'; inlines: Inline[] }
-  | { t: 'rule' };
+  | { t: 'rule' }
+  | { t: 'table'; align: TableAlign[]; head: Inline[][]; rows: Inline[][][] };
+
+export type TableAlign = 'left' | 'center' | 'right';
 
 /** Links and autolinks are http(s) only, the same policy as the desktop renderer (react-markdown + GFM). */
 const HTTP_URL = /^https?:\/\//i;
@@ -146,6 +149,40 @@ const UL = /^(\s*)[-*+]\s+(.*)$/;
 const OL = /^(\s*)(\d+)[.)]\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
 
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** The cells of one table line. A `|` written as `\|` is text; the outer ones are optional. */
+function tableCells(line: string): string[] {
+  const cells = line
+    .trim()
+    .replace(/^\|/, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, '|'));
+  // what is after the closing `|` is not a cell
+  if (cells.length > 1 && cells.at(-1) === '') cells.pop();
+  return cells;
+}
+
+/** A table starting at `lines[at]` (names, then a line of dashes with as many columns), and the line after it. */
+function tableAt(lines: string[], at: number): { block: Extract<Block, { t: 'table' }>; next: number } | null {
+  const rule = lines[at + 1];
+  if (rule === undefined || !lines[at]!.includes('|') || !rule.includes('|') || !TABLE_RULE.test(rule)) return null;
+  const head = tableCells(lines[at]!);
+  const marks = tableCells(rule);
+  if (head.length !== marks.length) return null;
+  const cell = (text: string) => parseInline(text.replace(/<br\s*\/?>/gi, '\n'));
+  const rows: Inline[][][] = [];
+  let next = at + 2;
+  for (; next < lines.length; next++) {
+    const line = lines[next]!;
+    if (line.trim() === '' || FENCE.test(line) || HEADING.test(line) || QUOTE.test(line) || !line.includes('|')) break;
+    const cells = tableCells(line);
+    rows.push(head.map((_, i) => cell(cells[i] ?? '')));
+  }
+  const align = marks.map((m): TableAlign => (m.endsWith(':') ? (m.startsWith(':') ? 'center' : 'right') : 'left'));
+  return { block: { t: 'table', align, head: head.map(cell), rows }, next };
+}
+
 export function parseMarkdown(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, '\n').split('\n');
   const blocks: Block[] = [];
@@ -193,6 +230,13 @@ export function parseMarkdown(src: string): Block[] {
     if (h) {
       flushAll();
       blocks.push({ t: 'heading', level: (h[1] as string).length as 1 | 2 | 3 | 4, inlines: parseInline(h[2] as string) });
+      continue;
+    }
+    const table = tableAt(lines, i);
+    if (table) {
+      flushAll();
+      blocks.push(table.block);
+      i = table.next - 1;
       continue;
     }
     if (RULE.test(line)) {
@@ -257,7 +301,9 @@ export function markdownPreview(src: string): Inline[] {
     if (b.t === 'heading') add([{ t: 'bold', children: previewInlines(b.inlines) }]);
     else if (b.t === 'paragraph' || b.t === 'quote') add(previewInlines(b.inlines));
     else if (b.t === 'code') add(b.text.trim() ? [{ t: 'code', text: b.text.trim().replace(/\s+/g, ' ') }] : []);
-    else if (b.t === 'list') for (const it of b.items) add([{ t: 'text', text: it.ordered ? `${it.index}. ` : '• ' }, ...previewInlines(it.inlines)]);
+    else if (b.t === 'table') {
+      for (const row of [b.head, ...b.rows]) for (const c of row) add(previewInlines(c));
+    } else if (b.t === 'list') for (const it of b.items) add([{ t: 'text', text: it.ordered ? `${it.index}. ` : '• ' }, ...previewInlines(it.inlines)]);
   }
   return mergeText(out);
 }

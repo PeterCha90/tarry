@@ -6,6 +6,7 @@ import Code from '@tiptap/extension-code';
 import Link from '@tiptap/extension-link';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import Paragraph from '@tiptap/extension-paragraph';
+import { renderTableToMarkdown, Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import Typography from '@tiptap/extension-typography';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
@@ -168,6 +169,18 @@ export const NotepadQuote = Blockquote.extend({
     return [wrappingInputRule({ find: /^\s*\|\s$/, type: this.type })];
   },
 });
+
+/**
+ * Tables, as the agent writes them into notes. Without them TipTap drops the whole table and the next save deletes it.
+ * A Markdown cell is one run of text, so a cell holds lines only: no list, toggle or quote that could not be saved.
+ */
+const CELL_LINES = 'paragraph+';
+const NotepadTable = Table.extend({
+  // TipTap puts a blank line of its own around it
+  renderMarkdown: (node, h) => renderTableToMarkdown(node, h).trim(),
+});
+const NotepadTableCell = TableCell.extend({ content: CELL_LINES });
+const NotepadTableHeader = TableHeader.extend({ content: CELL_LINES });
 
 /** A line that Markdown would read as a block (heading, list, quote, rule, fence) rather than text. */
 const BLOCK_START = /^( {0,3})(#{1,6}(?=\s|$)|[-+*](?=\s|$)|\d{1,9}[.)](?=\s|$)|>|`{3,}|~{3,}|(?:-{3,}|\*{3,}|_{3,})\s*$|={3,}\s*$)/gm;
@@ -532,6 +545,10 @@ export function createExtensions({ placeholder, resolveImage, togglePlaceholder,
     TaskInList,
     Typography.configure(TYPOGRAPHY_OPTIONS),
     DoubleArrow,
+    NotepadTable.configure({ resizable: false, renderWrapper: true }),
+    TableRow,
+    NotepadTableHeader,
+    NotepadTableCell,
     NotepadImage.configure({ resolve: resolveImage ?? null, ...(cropLabels ? { cropLabels } : {}) }),
     Placeholder.configure({ placeholder: placeholder ?? '' }),
     // A parser of its own: TipTap registers our syntax on the instance it is given, and the default one is shared
