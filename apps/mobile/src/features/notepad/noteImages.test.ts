@@ -5,6 +5,8 @@ import { buildNoteExport, createNoteImageResolver, imageMime, type NoteImageDeps
 const ID = '11111111-1111-4111-8111-111111111111';
 const ref = `tarry-file:${ID}`;
 
+const noCut = async () => null;
+
 const row = (over: Partial<StorageFile> = {}): StorageFile => ({
   id: ID,
   user_id: 'u',
@@ -152,7 +154,7 @@ describe('resolving a picture reference', () => {
 
 describe('exporting a note', () => {
   it('embeds the pictures and names the file after the title', async () => {
-    const out = await buildNoteExport(`# 제주 여행\n\n![cat](${ref})\n`, '기록', async () => 'data:image/png;base64,AAA');
+    const out = await buildNoteExport(`# 제주 여행\n\n![cat](${ref})\n`, '기록', async () => 'data:image/png;base64,AAA', noCut);
     expect(out).not.toBeNull();
     expect(out!.text).toContain('data:image/png;base64,AAA');
     expect(out!.text).not.toContain('tarry-file:');
@@ -161,14 +163,25 @@ describe('exporting a note', () => {
   });
 
   it('reports a picture that could not be included', async () => {
-    const out = await buildNoteExport(`# 제목\n![a](${ref})`, '기록', async () => null);
+    const out = await buildNoteExport(`# 제목\n![a](${ref})`, '기록', async () => null, noCut);
     expect(out!.missing).toBe(1);
     expect(out!.text).toContain('tarry-file:');
   });
 
+  it('writes a cropped picture as its cut version, and leaves it out when it cannot be cut', async () => {
+    const md = `# 제목\n![a|crop:10,0,50,50|320](${ref})`;
+    const cut = jest.fn(async () => 'data:image/png;base64,CUT');
+    const out = await buildNoteExport(md, '기록', async () => 'data:image/png;base64,ALL', cut);
+    expect(cut).toHaveBeenCalledWith('data:image/png;base64,ALL', { x: 10, y: 0, w: 50, h: 50 });
+    expect(out!.text).toContain('![a|320](data:image/png;base64,CUT)');
+    const failed = await buildNoteExport(md, '기록', async () => 'data:image/png;base64,ALL', noCut);
+    expect(failed!.missing).toBe(1);
+    expect(failed!.text).not.toContain('ALL');
+  });
+
   it('does nothing for an empty note', async () => {
     const resolve = jest.fn(async () => null);
-    expect(await buildNoteExport('  \n', '기록', resolve)).toBeNull();
+    expect(await buildNoteExport('  \n', '기록', resolve, noCut)).toBeNull();
     expect(resolve).not.toHaveBeenCalled();
   });
 });

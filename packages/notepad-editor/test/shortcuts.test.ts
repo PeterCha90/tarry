@@ -10,7 +10,8 @@ describe('typing shortcuts (input rules driven through handleTextInput)', () => 
     ['1. ', 'orderedList'],
     ['[ ] ', 'taskList'],
     ['[] ', 'taskList'],
-    ['> ', 'blockquote'],
+    ['| ', 'blockquote'],
+    ['> ', 'toggle'],
     ['```ts ', 'codeBlock'],
     ['---', 'horizontalRule'],
   ])('"%s" at line start makes a %s', (typed, node) => {

@@ -57,9 +57,9 @@ export async function embedNoteImages(ctx: ToolContext, content: string): Promis
   if (local.size === 0) return { content, stored: 0, web };
   if (!ctx.storage) throw new NoteImageError(t('storageUnavailable'));
 
-  // only from the run's working folder and from the files that came with messages
+  // only from the run's working folder, the folders the user allowed, and the files that came with messages
   const roots: string[] = [];
-  for (const dir of [ctx.workDir, ctx.attachmentsDir]) {
+  for (const dir of [ctx.workDir, ...(ctx.folders ?? []), ctx.attachmentsDir]) {
     if (!dir) continue;
     try {
       roots.push(await realpath(dir));

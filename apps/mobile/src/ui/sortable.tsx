@@ -9,7 +9,7 @@ import { useTheme } from '@/theme';
 /** How long a row takes to step aside or slide home. */
 export const SHIFT_MS = 160;
 
-/** Width of the grip strip at the left of a row in a `SortableStack` (the rows lay out their own side by it). */
+/** Width of the grip strip a row gives its grip in a `SortableStack` (the rows lay out their own side by it). */
 export const GRIP_WIDTH = 24;
 
 export function tick(): void {

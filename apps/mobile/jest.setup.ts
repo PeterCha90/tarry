@@ -134,6 +134,7 @@ jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(async () => ({ canceled: true })),
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'dismiss' })) }));
+jest.mock('expo-image-manipulator', () => ({ SaveFormat: { JPEG: 'jpeg' }, ImageManipulator: { manipulate: jest.fn(() => { throw new Error('not in tests'); }) } }));
 jest.mock('expo-image', () => ({ Image: 'Image' }));
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));

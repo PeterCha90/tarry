@@ -9,7 +9,9 @@ import { useTheme } from '@/theme';
 import { AppText, Button, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
 import { shareTextFile } from '@/native/noteFiles';
+import { cutPicture } from '@/native/notePicture';
 import { buildNoteExport } from './noteImages';
+import { NoteChat } from './NoteChat';
 import { NotepadEditor } from './NotepadEditor';
 import { useNoteImageResolver } from './useNoteImages';
 import { useNoteSession } from './useNoteSession';
@@ -19,12 +21,13 @@ import { useNoteSession } from './useNoteSession';
  * not a route, so leaving the tab leaves the note too).
  */
 /**
- * `onEditingChange` says whether a note is open in the editor. The chat screen turns its sideways swipe off only
+ * `onEditingChange` says whether a note is open in the editor (or the small chat is open over the tab). The chat screen turns its sideways swipe off only
  * then: the editor is a web view where a sideways drag selects text, while the list of notes has nothing like it.
  */
 export function NotepadView({ onEditingChange }: { onEditingChange?: (editing: boolean) => void } = {}) {
   const [open, setOpen] = useState<NotepadNote | null>(null);
-  const editing = open !== null;
+  const [chatOpen, setChatOpen] = useState(false);
+  const editing = open !== null || chatOpen;
   const report = useRef(onEditingChange);
   report.current = onEditingChange;
   useEffect(() => {
@@ -32,8 +35,12 @@ export function NotepadView({ onEditingChange }: { onEditingChange?: (editing: b
   }, [editing]);
   // leaving the tab (or 보관소) with a note open: the swipe is not held off by an editor that is gone
   useEffect(() => () => report.current?.(false), []);
-  if (open) return <NoteScreen key={open.id} note={open} onClose={() => setOpen(null)} />;
-  return <NoteList onOpen={setOpen} />;
+  return (
+    <View style={{ flex: 1 }}>
+      {open ? <NoteScreen key={open.id} note={open} onClose={() => setOpen(null)} /> : <NoteList onOpen={setOpen} />}
+      <NoteChat noteId={open?.id ?? null} open={chatOpen} onOpenChange={setChatOpen} />
+    </View>
+  );
 }
 
 function NoteList({ onOpen }: { onOpen: (note: NotepadNote) => void }) {
@@ -89,7 +96,7 @@ function NoteList({ onOpen }: { onOpen: (note: NotepadNote) => void }) {
           renderItem={({ item }) => <NoteRow note={item} onPress={() => void openNote(item.id)} />}
           ItemSeparatorComponent={Separator}
           ListEmptyComponent={<EmptyState icon="document-text-outline" title={tr('notepad.emptyTitle')} description={tr('notepad.emptyBody')} />}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: t.spacing.xl }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 80 /* the last row clears the chat button */ }}
           keyboardShouldPersistTaps="handled"
         />
       )}
@@ -139,7 +146,7 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
     exportingRef.current = true;
     setExporting(true);
     try {
-      const out = await buildNoteExport(markdown, tr('notepad.exportFallbackName'), images.resolve);
+      const out = await buildNoteExport(markdown, tr('notepad.exportFallbackName'), images.resolve, cutPicture);
       if (!out) return;
       await shareTextFile(out.fileName, out.text);
       if (out.missing > 0) toast.show({ message: tr('notepad.exportMissing', { count: out.missing }), tone: 'warning' });

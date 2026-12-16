@@ -1,0 +1,61 @@
+// The editing commands a host's toolbar can ask for, by name, and which of them are on at the caret.
+import type { Editor } from '@tiptap/core';
+import { DEFAULT_HIGHLIGHT, type EditorCommand, type EditorState, type HighlightColor } from './bridge.js';
+import { highlightAt, setHighlight } from './highlight.js';
+
+/** The blocks and marks of `EditorCommand` that can be "on" at the caret. */
+export function activeCommands(editor: Editor): EditorCommand[] {
+  const on: EditorCommand[] = [];
+  if (editor.isActive('heading')) on.push('heading');
+  if (editor.isActive('bold')) on.push('bold');
+  if (editor.isActive('strike')) on.push('strike');
+  if (editor.isActive('highlight')) on.push('highlight');
+  if (editor.isActive('bulletList')) on.push('bulletList');
+  if (editor.isActive('taskList')) on.push('taskList');
+  if (editor.isActive('toggle')) on.push('toggle');
+  if (editor.isActive('blockquote')) on.push('quote');
+  return on;
+}
+
+export const editorState = (editor: Editor): EditorState => ({ active: activeCommands(editor), highlight: highlightAt(editor) });
+
+/** `color` is for `highlight`: null takes it off. */
+export function runCommand(editor: Editor, name: EditorCommand, color?: HighlightColor | null): void {
+  const c = editor.chain().focus();
+  switch (name) {
+    case 'heading': {
+      // one button for all three sizes: large, medium, small, then plain text again
+      const level = editor.isActive('heading') ? Number(editor.getAttributes('heading').level) : 0;
+      if (level >= 3) c.setParagraph().run();
+      else c.setHeading({ level: (level + 1) as 1 | 2 | 3 }).run();
+      return;
+    }
+    case 'bold':
+      c.toggleBold().run();
+      return;
+    case 'strike':
+      c.toggleStrike().run();
+      return;
+    case 'highlight':
+      setHighlight(editor, color === undefined ? DEFAULT_HIGHLIGHT : color);
+      return;
+    case 'bulletList':
+      c.toggleBulletList().run();
+      return;
+    case 'taskList':
+      c.toggleTaskList().run();
+      return;
+    case 'toggle':
+      c.toggleToggle().run();
+      return;
+    case 'quote':
+      c.toggleBlockquote().run();
+      return;
+    case 'undo':
+      c.undo().run();
+      return;
+    case 'redo':
+      c.redo().run();
+      return;
+  }
+}

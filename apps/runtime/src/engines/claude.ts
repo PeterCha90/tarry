@@ -3,6 +3,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { query as sdkQuery, type Options as SdkOptions, type PermissionMode } from '@anthropic-ai/claude-agent-sdk';
 import type { RuntimeConfig } from '../config.js';
 import { NO_CAPABILITIES } from '../catalog/active.js';
+import { openFolderCommands } from './openFolder.js';
 import { childEnv, probeVersion, resolveBinary } from './process.js';
 import {
   clip,
@@ -179,6 +180,9 @@ export function claudeQueryOptions(
   const allowWrites = e.allowWrites;
   // The SDK fails the whole query when `sandbox.enabled` is set on a platform without a sandbox (native Windows).
   const sandboxed = allowWrites && (platform === 'darwin' || platform === 'linux');
+  const folders = input.folders ?? [];
+  const openCommands = platform === 'darwin' ? openFolderCommands([input.cwd, ...folders]) : [];
+  const excluded = [...(caps.egoBrowser ? [EGO_COMMAND] : []), ...(caps.asideInstalled ? [ASIDE_COMMAND] : []), ...openCommands];
   // No bare Write/Edit here: an allow rule covers every path. acceptEdits approves edits in cwd only.
   const allowed = [
     ...e.claudeAllowedTools,
@@ -186,6 +190,7 @@ export function claudeQueryOptions(
     ...registryServers.map(([name]) => `mcp__${name}`),
     ...(sandboxed && caps.egoBrowser ? [EGO_BASH_RULE] : []),
     ...(sandboxed && caps.asideInstalled ? [ASIDE_BASH_RULE] : []),
+    ...openCommands.map((c) => `Bash(${c})`),
   ];
   const configured: PermissionMode | undefined = e.claudePermissionMode === 'manual' ? 'default' : e.claudePermissionMode;
   const mode: PermissionMode | undefined = configured ?? (allowWrites ? 'acceptEdits' : undefined);
@@ -195,7 +200,8 @@ export function claudeQueryOptions(
     (caps.egoBrowser || caps.asideInstalled) && allowWrites
       ? { ...baseEnv, PATH: [baseEnv.PATH, join(homedir(), '.local', 'bin')].filter(Boolean).join(delimiter) }
       : baseEnv;
-  const attachmentDirs = [...new Set((input.attachments ?? []).map((a) => dirname(a.path)))];
+  // outside cwd: the folders the user allowed, and those of the attached files (~/.tarry/attachments/<id>/)
+  const extraDirs = [...new Set([...folders, ...(input.attachments ?? []).map((a) => dirname(a.path))])];
   const mcpServers: NonNullable<SdkOptions['mcpServers']> = {
     // secrets in env/headers go only into the engine process options; nothing here is logged
     ...Object.fromEntries(
@@ -226,21 +232,19 @@ export function claudeQueryOptions(
     systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.systemPrompt ? { append: input.systemPrompt } : {}) },
     ...(caps.pluginRoot ? { plugins: [{ type: 'local', path: caps.pluginRoot, skipMcpDiscovery: true }], skills: 'all' } : {}),
     ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
-    // the files sit outside cwd (~/.tarry/attachments/<id>/): Read needs their folders
-    ...(attachmentDirs.length ? { additionalDirectories: attachmentDirs } : {}),
+    ...(extraDirs.length ? { additionalDirectories: extraDirs } : {}),
     ...(allowed.length ? { allowedTools: [...new Set(allowed)] } : {}),
     ...(mode ? { permissionMode: mode } : {}),
-    // Bash only runs inside the OS sandbox, which confines writes to cwd; without a sandbox it is not auto-approved
+    // Bash only runs inside the OS sandbox, which confines writes to cwd and the allowed folders; without a sandbox it is not auto-approved
     ...(sandboxed
       ? {
           sandbox: {
             enabled: true,
             autoAllowBashIfSandboxed: true,
             allowUnsandboxedCommands: false,
-            // the browser socket is outside the sandbox; the command still passes the Bash permission rule above
-            ...(caps.egoBrowser || caps.asideInstalled
-              ? { excludedCommands: [...(caps.egoBrowser ? [EGO_COMMAND] : []), ...(caps.asideInstalled ? [ASIDE_COMMAND] : [])] }
-              : {}),
+            ...(folders.length ? { filesystem: { allowWrite: folders } } : {}),
+            // the browser socket and Finder are outside the sandbox; the commands still pass the Bash rules above
+            ...(excluded.length ? { excludedCommands: excluded } : {}),
           },
         }
       : {}),

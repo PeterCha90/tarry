@@ -172,6 +172,7 @@ export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] 
   const images = (input.attachments ?? []).filter((a) => a.kind === 'image' && !a.path.includes(',')).map((a) => a.path);
   // `exec --image` takes a variable number of values, so a flag always follows it (never the `-` prompt marker)
   const args = ['exec', '--json', ...(images.length && !input.sessionId ? ['--image', images.join(',')] : []), '--skip-git-repo-check', '-c', `sandbox_mode=${tomlStr(sandbox)}`, '-c', 'approval_policy="never"'];
+  if (sandbox === 'workspace-write' && input.folders?.length) args.push('-c', `sandbox_workspace_write.writable_roots=[${input.folders.map(tomlStr).join(', ')}]`);
   if (input.mcp) {
     args.push(
       '-c',

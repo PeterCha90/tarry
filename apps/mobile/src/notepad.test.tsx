@@ -1,4 +1,5 @@
 import { Alert, AppState } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import ChatTab from '@/app/(tabs)/index';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -132,7 +133,7 @@ describe('opening a note', () => {
     const init = sentOf('init')[0]!;
     expect(init.content).toBe((await stored(ports, note.id)).content);
     expect(init.editable).toBe(true);
-    expect(init.placeholder).toBe('여기에 적어 보세요. "# "는 제목, "- "는 목록, "[] "는 체크박스가 돼요.');
+    expect(init.placeholder).toBe('여기에 적어 보세요. "# "는 제목, "- "는 목록, "[] "는 체크박스, "> "는 접기가 돼요.');
     expect(init.theme).toMatchObject({ text: expect.any(String), accent: expect.any(String), fontSize: 15 });
     // a note that has text does not grab the keyboard
     expect(sentOf('focus')).toEqual([]);
@@ -538,5 +539,117 @@ describe('the chat tab in the tab bar', () => {
     await act(async () => setActiveConversation(chat.id));
     await pressChatTab();
     expect(appStateStore.getSnapshot().activeConversationId).toBe(chat.id);
+  });
+});
+
+describe('the toolbar of an open note', () => {
+  it('shows only with a note open and passes the tool on to the page', async () => {
+    const { ports } = await openNotepad();
+    expect(screen.queryByTestId('note-toolbar')).toBeNull();
+    await openNote(ports, '제주');
+    expect(screen.getByTestId('note-toolbar')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('note-tool-toggle'));
+    expect(sentOf('command')).toEqual([{ type: 'command', name: 'toggle' }]);
+  });
+
+  it('marks the tools that are on at the caret', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '제주');
+    await act(async () => webViewMock.post({ type: 'state', active: ['bold'] }));
+    expect(screen.getByTestId('note-tool-bold').props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId('note-tool-quote').props.accessibilityState).toMatchObject({ selected: false });
+  });
+
+  it('the highlighter opens its colours; picking one, or none, goes to the page', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '제주');
+    await fireEvent.press(screen.getByTestId('note-tool-highlight'));
+    expect(sentOf('command')).toEqual([]);
+    await fireEvent.press(screen.getByTestId('note-color-green'));
+    expect(sentOf('command')).toEqual([{ type: 'command', name: 'highlight', color: 'green' }]);
+    expect(screen.queryByTestId('note-palette')).toBeNull();
+    await act(async () => webViewMock.post({ type: 'state', active: ['highlight'], highlight: 'green' }));
+    await fireEvent.press(screen.getByTestId('note-tool-highlight'));
+    expect(screen.getByTestId('note-color-green').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId('note-color-none'));
+    expect(sentOf('command')[1]).toEqual({ type: 'command', name: 'highlight', color: null });
+  });
+
+  const pickPicture = async (ports: TarryPorts) => {
+    jest.spyOn(ImagePicker, 'requestMediaLibraryPermissionsAsync').mockResolvedValue({ granted: true } as never);
+    jest.spyOn(ImagePicker, 'launchImageLibraryAsync').mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///p.jpg', fileName: 'p.jpg', mimeType: 'image/jpeg', fileSize: 10 }] } as never);
+    await openNote(ports, '제주');
+    await fireEvent.press(screen.getByTestId('note-tool-picture'));
+    await fireEvent.press(await screen.findByTestId('note-picture-library'));
+  };
+
+  it('a picked picture shows at once, is filed in the note picture folder and then written into the note', async () => {
+    const { ports } = await openNotepad();
+    await pickPicture(ports);
+    await waitFor(() => expect(sentOf('imageEnd')).toHaveLength(1), { timeout: 3000 });
+    const { files, folders } = ports.storage.state.getSnapshot();
+    const folder = folders.find((f) => f.name === '메모장 사진' && f.parent_id === null)!;
+    const file = files.find((f) => f.file_name === 'p.jpg')!;
+    expect(file.folder_id).toBe(folder.id);
+    const start = sentOf('imageStart')[0]!;
+    expect(start.preview).toBe('data:image/png;base64,AA');
+    expect(sentOf('imageEnd')[0]).toEqual({ type: 'imageEnd', id: start.id, image: { src: `tarry-file:${file.id}`, alt: 'p.jpg' } });
+    // the page gets the bytes before the reference, so it never asks for them
+    const kinds = webViewMock.sent.map((m) => m.type);
+    expect(kinds.lastIndexOf('image')).toBeLessThan(kinds.indexOf('imageEnd'));
+  });
+
+  it('takes the spinner away and says why when the picture could not be stored', async () => {
+    const { ports } = await openNotepad((p) => {
+      p.storage.upload = async () => ({ ok: false, error: '연결이 끊겼어요' });
+    });
+    await pickPicture(ports);
+    await waitFor(() => expect(sentOf('imageEnd')).toEqual([expect.objectContaining({ image: null })]), { timeout: 3000 });
+    expect(await screen.findByText(/연결이 끊겼어요/)).toBeTruthy();
+  });
+});
+
+describe('the small chat next to a note', () => {
+  it('opens over the note, sends with the open note to the latest chat, and closes', async () => {
+    const sent: unknown[] = [];
+    const { ports } = await openNotepad((p) => {
+      const send = p.chat.send;
+      p.chat.send = (input) => (sent.push(input), send(input));
+    });
+    const note = await openNote(ports, '제주');
+    await fireEvent.press(screen.getByTestId('note-chat-open'));
+    expect(await screen.findByTestId('note-chat-messages')).toBeTruthy();
+    expect(screen.getByTestId('notepad-webview')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '이 메모 요약해줘');
+    await fireEvent.press(screen.getByTestId('send-button'));
+    const latest = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
+    expect(sent).toEqual([expect.objectContaining({ conversationId: latest.id, text: '이 메모 요약해줘', openNoteId: note.id })]);
+    await fireEvent.press(screen.getByTestId('note-chat-close'));
+    expect(screen.queryByTestId('note-chat')).toBeNull();
+    expect(screen.getByTestId('notepad-note')).toBeTruthy();
+  });
+
+  it('is there on the list too (with no note named), and the big chat is one tap away', async () => {
+    const sent: { openNoteId?: string }[] = [];
+    const { ports } = await openNotepad((p) => {
+      const send = p.chat.send;
+      p.chat.send = (input) => (sent.push(input), send(input));
+    });
+    await fireEvent.press(screen.getByTestId('note-chat-open'));
+    await fireEvent.changeText(await screen.findByTestId('composer-input'), '안녕');
+    await fireEvent.press(screen.getByTestId('send-button'));
+    expect(sent[0]!.openNoteId).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('note-chat-expand'));
+    const latest = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
+    expect(appStateStore.getSnapshot().activeConversationId).toBe(latest.id);
+  });
+
+  it('새 대화 goes on in a chat of its own', async () => {
+    const { ports } = await openNotepad();
+    const before = ports.chat.conversations.getSnapshot().length;
+    await fireEvent.press(screen.getByTestId('note-chat-open'));
+    await fireEvent.press(await screen.findByTestId('note-chat-new'));
+    await waitFor(() => expect(ports.chat.conversations.getSnapshot()).toHaveLength(before + 1));
+    expect(await screen.findByText(/고쳐 달라고 해 보세요/)).toBeTruthy();
   });
 });

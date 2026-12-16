@@ -7,14 +7,56 @@ export type EditorTheme = Partial<
   Record<'text' | 'muted' | 'accent' | 'border' | 'surface' | 'codeBg' | 'font' | 'mono', string>
 > & { fontSize?: number };
 
+/** What the app's toolbar can ask the editor to do at the caret. */
+export const EDITOR_COMMANDS = ['heading', 'bold', 'strike', 'highlight', 'bulletList', 'taskList', 'toggle', 'quote', 'undo', 'redo'] as const;
+export type EditorCommand = (typeof EDITOR_COMMANDS)[number];
+
+/** The colours of the highlighter, as saved in the note. The first is what a highlight without a colour is. */
+export const HIGHLIGHT_COLORS = ['yellow', 'orange', 'pink', 'purple', 'blue', 'green'] as const;
+export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number];
+export const DEFAULT_HIGHLIGHT: HighlightColor = HIGHLIGHT_COLORS[0];
+
+/** How a palette shows each colour. On the text it is the same colour, see-through (see styles.css). */
+export const HIGHLIGHT_SWATCHES: Record<HighlightColor, string> = {
+  yellow: '#ffd60a',
+  orange: '#ff9f43',
+  pink: '#ff6fa5',
+  purple: '#b18cff',
+  blue: '#5ab0ff',
+  green: '#5ccf7a',
+};
+
+/** What is on at the caret, for a toolbar. */
+export interface EditorState {
+  active: EditorCommand[];
+  /** The highlighter's colour there, or null. */
+  highlight: HighlightColor | null;
+}
+
+/** Texts the page shows itself, in the app's language. */
+export interface EditorLabels {
+  /** Shown in an empty toggle title. */
+  togglePlaceholder?: string;
+  /** Spoken name of a toggle's arrow. */
+  toggle?: string;
+  /** Spoken name of the spinner on a picture that is being stored. */
+  uploading?: string;
+}
+
 /** React Native -> page */
 export type ToEditor =
-  | { type: 'init'; content: string; placeholder?: string; editable?: boolean; theme?: EditorTheme }
+  | { type: 'init'; content: string; placeholder?: string; editable?: boolean; theme?: EditorTheme; labels?: EditorLabels }
   /** Replace the document (a remote update from another device). */
   | { type: 'set'; content: string }
   | { type: 'focus' }
   | { type: 'blur' }
   | { type: 'theme'; theme: EditorTheme }
+  /** `color` is for `highlight` only: the colour to put on, or null to take it off. */
+  | { type: 'command'; name: EditorCommand; color?: HighlightColor | null }
+  /** A picture was picked: shown at once at the caret under a spinner. `preview` is a data URL. */
+  | { type: 'imageStart'; id: string; preview: string }
+  /** It is stored (`image`), or could not be (null): the spinner is replaced by the picture or goes away. */
+  | { type: 'imageEnd'; id: string; image: { src: string; alt: string } | null }
   /** The answer to the page's `image` request: something an `<img>` can show (a data URL), or null when the picture is not available. */
   | { type: 'image'; src: string; url: string | null };
 
@@ -24,6 +66,8 @@ export type FromEditor =
   | { type: 'change'; content: string }
   /** The note shows a picture written as `src`: the app answers with a `ToEditor` `image` message. */
   | { type: 'image'; src: string }
+  /** What is on at the caret, for the toolbar. Posted when it changes. */
+  | ({ type: 'state' } & EditorState)
   | { type: 'focus' }
   | { type: 'blur' };
 
@@ -45,7 +89,7 @@ export function toInjectedScript(message: ToEditor): string {
 /** Parse what the page posted; returns null for anything that is not a known `FromEditor` message. */
 export function parseFromEditor(data: string): FromEditor | null {
   try {
-    const msg = JSON.parse(data) as { type?: unknown; content?: unknown; src?: unknown };
+    const msg = JSON.parse(data) as { type?: unknown; content?: unknown; src?: unknown; active?: unknown; highlight?: unknown };
     switch (msg.type) {
       case 'ready':
       case 'focus':
@@ -55,6 +99,8 @@ export function parseFromEditor(data: string): FromEditor | null {
         return typeof msg.content === 'string' ? { type: 'change', content: msg.content } : null;
       case 'image':
         return typeof msg.src === 'string' && msg.src.length > 0 ? { type: 'image', src: msg.src } : null;
+      case 'state':
+        return Array.isArray(msg.active) ? { type: 'state', active: EDITOR_COMMANDS.filter((c) => (msg.active as unknown[]).includes(c)), highlight: HIGHLIGHT_COLORS.find((c) => c === msg.highlight) ?? null } : null;
       default:
         return null;
     }

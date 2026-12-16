@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
 import { createExtensions } from '../src/extensions.js';
+import { dragCrop } from '../src/crop.js';
 import { getMarkdown, makeEditor } from './helpers.js';
 
 const withResolver = (markdown: string, resolveImage: (src: string) => Promise<string | null>) =>
@@ -103,5 +104,117 @@ describe('pictures', () => {
     handle().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
     expect(getMarkdown(editor)).toBe('![cat](tarry-file:1)');
     expect(editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!.style.width).toBe('');
+  });
+});
+
+describe('cropping', () => {
+  const labels = { done: 'Done', reset: 'All', cancel: 'Cancel', frame: 'Crop' };
+  const DATA = 'data:image/png;base64,AAAA';
+  /** An editor in the page whose picture has bytes of 400 x 200 (jsdom does not decode any). */
+  const cropEditor = (name: string, cropLabels: typeof labels | undefined = labels) => {
+    const element = document.createElement('div');
+    document.body.replaceChildren(element);
+    const editor = new Editor({ element, extensions: createExtensions({ cropLabels: () => cropLabels }), content: `![${name}](${DATA})`, contentType: 'markdown' });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    Object.defineProperties(img, { naturalWidth: { value: 400 }, naturalHeight: { value: 200 } });
+    img.dispatchEvent(new Event('load'));
+    const root = () => element.querySelector<HTMLElement>('.np-crop');
+    const open = () => {
+      img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      const r = root();
+      if (r) r.getBoundingClientRect = () => ({ width: 400, height: 200 }) as DOMRect;
+      return r;
+    };
+    const drag = (grip: string, dx: number, dy: number) => {
+      const area = root()!.querySelector<HTMLElement>('.np-crop-area')!;
+      const fire = (on: HTMLElement, type: string, clientX: number, clientY: number) => on.dispatchEvent(new MouseEvent(type, { clientX, clientY, button: 0, bubbles: true, cancelable: true }));
+      fire(area.querySelector<HTMLElement>(`[data-grip="${grip}"]`) ?? area, 'pointerdown', 0, 0);
+      fire(area, 'pointermove', dx, dy);
+      fire(area, 'pointerup', dx, dy);
+    };
+    const key = (k: string) => root()!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    const frame = () => element.querySelector<HTMLElement>('.np-image-frame')!;
+    return { editor, img, root, open, drag, key, frame };
+  };
+
+  it('keeps the part that shows in the name, with and without a width, and leaves other names alone', () => {
+    for (const name of ['cat|crop:10,0,80.5,50|320', 'cat|crop:10,0,80.5,50', 'cat|crop:a,b', 'crop:1,2,3,4']) {
+      const md = `![${name}](tarry-file:1)`;
+      expect(getMarkdown(makeEditor(md))).toBe(md);
+    }
+    expect(makeEditor('![cat|crop:10,0,80.5,50|320](tarry-file:1)').getJSON().content?.[0]?.content?.[0]).toMatchObject({ attrs: { alt: 'cat', width: 320, crop: { x: 10, y: 0, w: 80.5, h: 50 } } });
+  });
+
+  it('shows only that part', () => {
+    const { img, frame } = cropEditor('cat|crop:25,50,50,50|100');
+    expect(frame().dataset.cropped).toBe('');
+    expect(frame().style.width).toBe('100px');
+    expect(img.style.width).toBe('200%');
+    // 50% of a height that is half of the width, at twice the size of the frame
+    expect(img.style.margin).toBe('-50% 0px 0px -50%');
+  });
+
+  it('double click, drag two sides, Enter: the part is kept at the size it had, and one undo brings all back', () => {
+    const c = cropEditor('cat');
+    expect(c.open()).not.toBeNull();
+    c.drag('nw', 100, 50);
+    c.key('Enter');
+    expect(c.root()).toBeNull();
+    expect(getMarkdown(c.editor)).toBe(`![cat|crop:25,25,75,75](${DATA})`);
+    c.editor.commands.undo();
+    expect(getMarkdown(c.editor)).toBe(`![cat](${DATA})`);
+  });
+
+  it('opens on the kept part again, moves it, and can go back to the whole picture', () => {
+    const c = cropEditor('cat|crop:0,0,50,50');
+    c.open();
+    expect(c.frame().dataset.cropped).toBeUndefined();
+    c.drag('area', 40, 1000);
+    // a press anywhere else uses it
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(getMarkdown(c.editor)).toContain('|crop:10,50,50,50');
+    const root = c.open()!;
+    const [reset, , done] = root.querySelectorAll('button');
+    reset!.click();
+    done!.click();
+    expect(getMarkdown(c.editor)).not.toContain('crop');
+  });
+
+  it('Escape gives up, typing does not replace the picture, and nothing changed writes nothing', () => {
+    const c = cropEditor('cat');
+    const onUpdate = vi.fn();
+    c.editor.on('update', onUpdate);
+    c.open();
+    c.drag('e', -100, 0);
+    c.key('x');
+    c.key('Escape');
+    expect(c.root()).toBeNull();
+    c.open();
+    c.key('Enter');
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('is not offered when read-only or when the host gives no texts', () => {
+    const c = cropEditor('cat');
+    c.editor.setEditable(false);
+    expect(c.open()).toBeNull();
+    const off = makeEditor(`![cat](${DATA})`);
+    off.view.dom.querySelector('img')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(off.view.dom.querySelector('.np-crop')).toBeNull();
+  });
+
+  it('a change from elsewhere closes the frame', () => {
+    const c = cropEditor('cat');
+    c.open();
+    c.editor.view.dispatch(c.editor.state.tr.setNodeMarkup(1, undefined, { src: DATA, alt: 'dog', width: 100 }));
+    expect(c.root()).toBeNull();
+    expect(getMarkdown(c.editor)).toBe(`![dog|100](${DATA})`);
+  });
+
+  it('a side stops at the edge of the picture and before the other side', () => {
+    const all = { x: 0, y: 0, w: 100, h: 100 };
+    expect(dragCrop(all, 'w', -30, 0)).toEqual(all);
+    expect(dragCrop(all, 'w', 300, 0, 10)).toEqual({ x: 90, y: 0, w: 10, h: 100 });
+    expect(dragCrop({ x: 20, y: 20, w: 50, h: 50 }, 'move', 90, -90)).toEqual({ x: 50, y: 0, w: 50, h: 50 });
   });
 });

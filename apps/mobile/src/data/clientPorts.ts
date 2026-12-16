@@ -720,7 +720,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         });
         return ensuring;
       },
-      async send({ conversationId, text, engine, attachments, replyToId }) {
+      async send({ conversationId, text, engine, attachments, replyToId, openNoteId }) {
         const files = attachments ?? [];
         const trimmed = text.trim();
         if (!trimmed && files.length === 0) return fail(t('errors.nothingToSend'));
@@ -780,6 +780,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
                 ...(engine ? { engine } : {}),
                 ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
                 ...(replyToId ? { replyToMessageId: replyToId } : {}),
+                ...(openNoteId ? { openNoteId } : {}),
               });
           if (files.length > 0) sentAttachments.set(res.message.id, localAtts.map((a) => ({ ...a, transfer: 'ready' as const })));
           await invalidateChat();

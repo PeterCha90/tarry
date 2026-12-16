@@ -38,6 +38,8 @@ export interface SendMessageInput {
   attachmentTransferIds?: string[];
   /** The agent message this one comments on. Sent only when set, so a database without `reply_to_id` still takes normal messages. */
   replyToMessageId?: string;
+  /** The 메모장 note open next to the chat. Travels with the job only, so "this note" means something to the agent. */
+  openNoteId?: string;
 }
 
 export interface SendMessageResult {
@@ -321,6 +323,7 @@ export function createChatApi(ctx: ClientContext, jobs: JobsApi): ChatApi {
             ...(input.engine ? { engine: input.engine } : {}),
             ...(input.attachmentTransferIds?.length ? { attachment_transfer_ids: input.attachmentTransferIds } : {}),
             ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
+            ...(input.openNoteId ? { open_note_id: input.openNoteId } : {}),
           },
           conversationId: input.conversationId,
           messageId,

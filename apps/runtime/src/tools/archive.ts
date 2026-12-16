@@ -211,7 +211,7 @@ const readWikiPage = defineTool({
 const saveNote = defineTool({
   name: 'save_note',
   description:
-    '보관소 메모장에 새 노트를 만든다 (마크다운 문서, 메모장에서 .md 파일로 내보낼 수 있다). 대화 내용 정리, 회의록, 요약을 메모장에 남겨 달라고 할 때 쓴다. 첫 줄은 "# 제목"으로 쓴다 (목록에 제목으로 보인다). 이미 있는 노트를 고치거나 내용을 덧붙일 때는 이 도구가 아니라 update_note를 쓴다. 그림도 넣을 수 있다: 그림마다 따로 한 줄에 ![설명](경로)로 쓰고, 경로는 작업 폴더 안의 그림 파일(상대 경로)이나 사용자가 보낸 첨부 그림의 경로다 (png, jpg, gif, webp, svg, 한 장 10MB까지). 그 그림은 저장소의 "메모장 사진" 폴더에 들어가고 노트에 보인다. 웹 주소(http)의 그림은 노트에 보이지 않으니, 먼저 작업 폴더에 내려받아 그 파일 경로를 쓴다.',
+    '보관소 메모장에 새 노트를 만든다 (마크다운 문서, 메모장에서 .md 파일로 내보낼 수 있다). 대화 내용 정리, 회의록, 요약을 메모장에 남겨 달라고 할 때 쓴다. 첫 줄은 "# 제목"으로 쓴다 (목록에 제목으로 보인다). 이미 있는 노트를 고치거나 내용을 덧붙일 때는 이 도구가 아니라 update_note를 쓴다. 그림도 넣을 수 있다: 그림마다 따로 한 줄에 ![설명](경로)로 쓰고, 경로는 작업 폴더 안의 그림 파일(상대 경로)이나 사용자가 보낸 첨부 그림의 경로다 (png, jpg, gif, webp, svg, 한 장 10MB까지). 그 그림은 저장소의 "메모장 사진" 폴더에 들어가고 노트에 보인다. 접었다 펴는 토글은 "> [!toggle]- 제목" 한 줄 아래에 내용을 줄마다 "> "로 시작해 쓴다 (- 는 접힌 채, + 는 펼친 채). 형광펜은 <mark>글</mark>(노랑)이나 <mark class="green">글</mark>로 쓴다 (색: orange, pink, purple, blue, green). 웹 주소(http)의 그림은 노트에 보이지 않으니, 먼저 작업 폴더에 내려받아 그 파일 경로를 쓴다.',
   schema: z.object({
     content: z.string().trim().min(1).max(NOTE_MAX_CHARS).describe('노트 전체 내용 (마크다운, 첫 줄은 # 제목, 그림은 ![설명](작업 폴더 안 경로))'),
   }),
@@ -262,7 +262,7 @@ const saveNote = defineTool({
 const updateNote = defineTool({
   name: 'update_note',
   description:
-    '보관소 메모장에 이미 있는 노트를 고친다 (새 노트를 만들지 않는다). 먼저 search_archive(kind=journal)로 노트를 찾고 read_archive_item으로 읽은 다음, 그 id로 부른다. 고치는 방법은 셋 중 하나만 고른다: (1) append = 노트 끝에 덧붙일 글, (2) old_text + new_text = 노트 안에 꼭 한 번 나오는 글 old_text를 new_text로 바꾼다 (지우려면 new_text를 빈 글로), (3) content = 노트 전체를 새 글로 바꾼다 (첫 줄은 "# 제목"). 사용자가 쓴 다른 부분은 그대로 둔다: 한 부분만 고칠 때는 (1)이나 (2)를 쓴다. 긴 노트(read_archive_item이 truncated로 준 노트)는 (3)으로 바꿀 수 없다. 그림은 save_note와 같은 방법으로 넣는다.',
+    '보관소 메모장에 이미 있는 노트를 고친다 (새 노트를 만들지 않는다). 먼저 search_archive(kind=journal)로 노트를 찾고 read_archive_item으로 읽은 다음, 그 id로 부른다. 고치는 방법은 셋 중 하나만 고른다: (1) append = 노트 끝에 덧붙일 글, (2) old_text + new_text = 노트 안에 꼭 한 번 나오는 글 old_text를 new_text로 바꾼다 (지우려면 new_text를 빈 글로), (3) content = 노트 전체를 새 글로 바꾼다 (첫 줄은 "# 제목"). 사용자가 쓴 다른 부분은 그대로 둔다: 한 부분만 고칠 때는 (1)이나 (2)를 쓴다. 긴 노트(read_archive_item이 truncated로 준 노트)는 (3)으로 바꿀 수 없다. 그림과 토글은 save_note와 같은 방법으로 넣는다. 노트에 있는 "> [!toggle]" 줄은 그대로 둔다. 그림 이름 뒤의 "|crop:…"(잘라 낸 영역)과 "|320"(너비), <mark> 형광펜 표시도 지우거나 바꾸지 않는다.',
   schema: z
     .object({
       id: z.string().trim().min(1).max(64).describe('고칠 노트의 id (search_archive가 준 journal 항목)'),

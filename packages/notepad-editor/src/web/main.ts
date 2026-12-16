@@ -2,9 +2,11 @@
 // Talks to React Native through `window.ReactNativeWebView.postMessage` (page -> app) and the
 // global `window.__notepad.receive(json)` that the app calls with injected JavaScript (app -> page).
 import { Editor } from '@tiptap/core';
-import { CHANGE_DEBOUNCE_MS, RECEIVE_FN, type EditorTheme, type FromEditor, type ToEditor } from '../bridge.js';
+import { CHANGE_DEBOUNCE_MS, RECEIVE_FN, type EditorLabels, type EditorTheme, type FromEditor, type ToEditor } from '../bridge.js';
+import { editorState, runCommand } from '../commands.js';
 import { createExtensions, refreshPlaceholder } from '../extensions.js';
 import { getMarkdown, setMarkdown } from '../markdown.js';
+import { addPlaceholder, pictureSpot, removePlaceholder, UploadPlaceholders } from '../uploadPlaceholders.js';
 
 declare global {
   interface Window {
@@ -25,6 +27,15 @@ Type \`- \` for a list, \`[ ] \` for a task, \`# \` for a heading.
 - a -> b
 
 > A quote
+
+> [!toggle]- Folded
+> Inside
+
+> [!toggle]+ Open
+> Inside
+>
+> - a
+> - b
 `;
 
 function post(msg: FromEditor): void {
@@ -92,13 +103,24 @@ function start(): void {
   };
 
   let placeholder = '';
+  let labels: EditorLabels = {};
+  /** Pictures the app is storing, by the app's id. */
+  const uploads = new Map<string, object>();
   const editor = new Editor({
     element,
-    extensions: createExtensions({ placeholder: () => placeholder, resolveImage }),
+    extensions: [
+      ...createExtensions({
+        placeholder: () => placeholder,
+        resolveImage,
+        togglePlaceholder: () => labels.togglePlaceholder ?? 'Toggle',
+        toggleLabel: () => labels.toggle ?? 'Show or hide',
+      }),
+      UploadPlaceholders.configure({ label: () => labels.uploading ?? 'Uploading picture' }),
+    ],
     content: '',
     contentType: 'markdown',
-    // keep the line being typed clear of the keyboard's edge instead of flush against it
-    editorProps: { scrollMargin: 28, scrollThreshold: 28 },
+    // keep the line being typed clear of the app's toolbar on top and of its chat button (and the keyboard) below
+    editorProps: { scrollMargin: { top: 64, bottom: 72, left: 0, right: 0 }, scrollThreshold: { top: 64, bottom: 72, left: 0, right: 0 } },
   });
 
   /** What the app last knew: either sent by us or handed to us. Used to skip no-op changes. */
@@ -121,6 +143,14 @@ function start(): void {
   editor.on('update', () => {
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(flush, CHANGE_DEBOUNCE_MS);
+  });
+  let active = '';
+  editor.on('transaction', () => {
+    const now = editorState(editor);
+    const key = JSON.stringify(now);
+    if (key === active) return;
+    active = key;
+    post({ type: 'state', ...now });
   });
   editor.on('focus', () => post({ type: 'focus' }));
   editor.on('blur', () => {
@@ -158,6 +188,7 @@ function start(): void {
     switch (msg.type) {
       case 'init':
         applyTheme(msg.theme);
+        labels = msg.labels ?? {};
         if (msg.placeholder !== undefined) {
           placeholder = msg.placeholder;
           refreshPlaceholder(editor);
@@ -170,6 +201,27 @@ function start(): void {
       case 'set':
         replace(msg.content);
         break;
+      case 'command':
+        runCommand(editor, msg.name, msg.color);
+        break;
+      case 'imageStart': {
+        const id = {};
+        uploads.set(msg.id, id);
+        addPlaceholder(editor, id, pictureSpot(editor.state), msg.preview);
+        break;
+      }
+      case 'imageEnd': {
+        const id = uploads.get(msg.id);
+        uploads.delete(msg.id);
+        // the page was reloaded in between: the picture still belongs in the note
+        if (!id && !msg.image) break;
+        const at = id ?? {};
+        if (!id) addPlaceholder(editor, at, pictureSpot(editor.state), '');
+        removePlaceholder(editor, at, msg.image ?? undefined);
+        // the note now holds it: do not wait for the pause in typing
+        flush();
+        break;
+      }
       case 'theme':
         applyTheme(msg.theme);
         break;

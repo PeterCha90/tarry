@@ -1,10 +1,24 @@
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
+import type { EditorCommand, EditorState, HighlightColor } from './bridge.js';
+import { editorState, runCommand } from './commands.js';
+import type { CropLabels } from './crop.js';
 import { createExtensions, refreshPlaceholder, type ResolveImage } from './extensions.js';
 import { getMarkdown, setMarkdown } from './markdown.js';
 import { addPlaceholder, pictureSpot, removePlaceholder, UploadPlaceholders } from './uploadPlaceholders.js';
 
+/** What a toolbar outside the editor can do to the note. Everything acts at the caret or on the selection. */
+export interface NotepadEditorHandle {
+  /** `color` is for `highlight`: null takes it off. */
+  run(name: EditorCommand, color?: HighlightColor | null): void;
+  /** Stores pictures and puts them in the note, as if they were dropped there. Needs `uploadImage`. */
+  addImages(files: File[]): void;
+}
+
 export interface NotepadEditorProps {
+  ref?: Ref<NotepadEditorHandle>;
+  /** What is on at the caret, for a toolbar. Called when it changes. */
+  onState?: (state: EditorState) => void;
   /**
    * The Markdown document. When it changes to something other than what the editor last emitted,
    * the document is replaced (an update from another device). The editor's own echoes do not move
@@ -27,6 +41,12 @@ export interface NotepadEditorProps {
   onImageError?: (error: unknown, file: File) => void;
   /** Spoken label of the spinner shown on a picture that is still being stored. */
   uploadingLabel?: string;
+  /** Shown in an empty toggle title. */
+  togglePlaceholder?: string;
+  /** Spoken name of a toggle's arrow. */
+  toggleLabel?: string;
+  /** Texts of the crop frame a double click on a picture opens. Without them pictures cannot be cropped. */
+  cropLabels?: CropLabels;
   /** Dropped files that are not pictures. They are ignored; the host may say so. */
   onRejectedFiles?: (files: File[]) => void;
 }
@@ -40,7 +60,7 @@ const imageFiles = (dt: DataTransfer | null): File[] => Array.from(dt?.files ?? 
  */
 const ECHO_MEMORY = 16;
 
-export function NotepadEditor({ value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles, uploadingLabel }: NotepadEditorProps) {
+export function NotepadEditor({ ref, onState, value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles, uploadingLabel, togglePlaceholder, toggleLabel, cropLabels }: NotepadEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const images = useRef({ resolveImage, uploadImage, onImageError, onRejectedFiles });
@@ -81,12 +101,22 @@ export function NotepadEditor({ value, onChange, placeholder, autoFocus, editabl
   const echoes = useRef<string[]>([value]);
   const labelRef = useRef(uploadingLabel ?? 'Uploading picture');
   labelRef.current = uploadingLabel ?? 'Uploading picture';
+  const cropRef = useRef(cropLabels);
+  cropRef.current = cropLabels;
+  const toggleRef = useRef({ togglePlaceholder, toggleLabel });
+  toggleRef.current = { togglePlaceholder, toggleLabel };
   const placeholderRef = useRef(placeholder ?? '');
   placeholderRef.current = placeholder ?? '';
   // Created once, so a new placeholder never rebuilds the editor (and never interrupts typing).
   const extensions = useMemo(
     () => [
-      ...createExtensions({ placeholder: () => placeholderRef.current, resolveImage: (src) => images.current.resolveImage?.(src) ?? Promise.resolve(null) }),
+      ...createExtensions({
+        placeholder: () => placeholderRef.current,
+        resolveImage: (src) => images.current.resolveImage?.(src) ?? Promise.resolve(null),
+        togglePlaceholder: () => toggleRef.current.togglePlaceholder ?? 'Toggle',
+        cropLabels: () => cropRef.current,
+        toggleLabel: () => toggleRef.current.toggleLabel ?? 'Show or hide',
+      }),
       UploadPlaceholders.configure({ label: () => labelRef.current }),
     ],
     [],
@@ -131,6 +161,36 @@ export function NotepadEditor({ value, onChange, placeholder, autoFocus, editabl
   });
 
   editorRef.current = editor;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      run: (name, color) => {
+        const ed = editorRef.current;
+        if (ed && !ed.isDestroyed && ed.isEditable) runCommand(ed, name, color);
+      },
+      // `addImages` only reads refs, so the one of any render will do
+      addImages: (files) => void addImages(files),
+    }),
+    [],
+  );
+
+  const onStateRef = useRef(onState);
+  onStateRef.current = onState;
+  useEffect(() => {
+    if (!editor) return;
+    let last = '';
+    const tell = () => {
+      const now = editorState(editor);
+      const key = JSON.stringify(now);
+      if (key === last) return;
+      last = key;
+      onStateRef.current?.(now);
+    };
+    tell();
+    editor.on('transaction', tell);
+    return () => void editor.off('transaction', tell);
+  }, [editor]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;

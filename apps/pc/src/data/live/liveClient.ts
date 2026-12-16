@@ -548,6 +548,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         ...(input.engine ? { engine: input.engine } : {}),
         ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}),
         ...(input.replyToId ? { replyToMessageId: input.replyToId } : {}),
+        ...(input.openNoteId ? { openNoteId: input.openNoteId } : {}),
       });
       await invalidate([...qk.chat, 'pc', conversationId], qk.jobs);
     },

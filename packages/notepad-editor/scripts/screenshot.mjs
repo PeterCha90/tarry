@@ -33,7 +33,7 @@ try {
   await page.keyboard.press('Enter');
   await page.keyboard.type('a -> b <- c => d... **bold** and `code` -- not a dash');
   await page.keyboard.press('Enter');
-  await page.keyboard.type('> a quote');
+  await page.keyboard.type('| a quote');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.keyboard.type('---');

@@ -6,6 +6,7 @@ import { useNotepad } from '../../data/hooks';
 import { formatDate, formatTime, isSameDay } from '../../lib/format';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { usePersistentString } from '../../lib/usePersistentString';
+import { NoteChat } from './NoteChat';
 import { NotePane } from './NotePane';
 
 export const NOTEPAD_NOTE_KEY = 'tarry.pc.notepadNote';
@@ -27,11 +28,11 @@ const shortDate = (iso: string, now: Date = new Date()): string => {
 const isFileDrag = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
 
 export function NotepadView() {
-  // Only the note text takes a dropped file (a picture). Anywhere else on this tab the drop is refused,
+  // Only the note text (a picture) and the small chat take a dropped file. Anywhere else on this tab the drop is refused,
   // otherwise the webview would open the dropped file in place of the app.
   useEffect(() => {
     const guard = (e: DragEvent) => {
-      if (!isFileDrag(e) || (e.target instanceof Element && e.target.closest('.ProseMirror'))) return;
+      if (!isFileDrag(e) || (e.target instanceof Element && e.target.closest('.ProseMirror, .note-chat'))) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
     };
@@ -140,6 +141,7 @@ export function NotepadView() {
           hint={t('notepad.emptyBody')}
           action={<Button variant="primary" icon="plus" onClick={() => void newNote()}>{t('notepad.newNote')}</Button>}
         />
+        <NoteChat noteId={null} />
       </div>
     );
   }
@@ -189,6 +191,7 @@ export function NotepadView() {
           />
         )}
       </div>
+      <NoteChat noteId={openId} />
     </div>
   );
 }

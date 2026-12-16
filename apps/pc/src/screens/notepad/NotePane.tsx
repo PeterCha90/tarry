@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NotepadEditor } from '@tarry/notepad-editor';
+import { NotepadEditor, type EditorState, type NotepadEditorHandle } from '@tarry/notepad-editor';
 import '@tarry/notepad-editor/styles.css';
 import { Button, ConfirmDialog, IconButton, errMessage, useToast } from '../../components/ui';
 import { useNotepadNote } from '../../data/hooks';
 import { useNative, useTarryClient } from '../../data/provider';
 import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
+import { NoteToolbar } from './NoteToolbar';
 import { createNoteImages, OLD_IMAGE_FOLDER_NAMES } from './noteImages';
 
 /** Wait this long after the last keystroke before saving. */
@@ -57,6 +58,9 @@ export function NotePane({
   );
   // the picture folder had another name before
   useEffect(() => void images.renameOldFolder(), [images]);
+  const cropLabels = useMemo(() => ({ done: t('notepad.cropDone'), reset: t('notepad.cropReset'), cancel: t('common.cancel'), frame: t('notepad.cropFrame') }), [t]);
+  const editor = useRef<NotepadEditorHandle>(null);
+  const [tools, setTools] = useState<EditorState>({ active: [], highlight: null });
   const [exporting, setExporting] = useState(false);
   const [value, setValue] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('saved');
@@ -234,9 +238,22 @@ export function NotePane({
         <IconButton icon="download" label={t('notepad.export')} aria-busy={exporting || undefined} disabled={value === null || value.trim() === ''} onClick={() => void exportNote()} />
         <IconButton icon="trash" label={t('notepad.delete')} onClick={() => setConfirmDelete(true)} />
       </div>
+      {value !== null && (
+        <NoteToolbar
+          state={tools}
+          onCommand={(name, color) => editor.current?.run(name, color)}
+          onPictures={(files) => {
+            const pictures = files.filter((f) => f.type.startsWith('image/'));
+            if (pictures.length < files.length) toast.show(t('notepad.imageOnly'), 'danger');
+            editor.current?.addImages(pictures);
+          }}
+        />
+      )}
       <div className="np-editor">
         {value !== null && (
           <NotepadEditor
+            ref={editor}
+            onState={setTools}
             value={value}
             onChange={change}
             placeholder={t('notepad.placeholder')}
@@ -245,6 +262,9 @@ export function NotePane({
             resolveImage={images.resolve}
             uploadImage={images.upload}
             uploadingLabel={t('notepad.uploadingImage')}
+            togglePlaceholder={t('notepad.togglePlaceholder')}
+            toggleLabel={t('notepad.toggle')}
+            cropLabels={cropLabels}
             onRejectedFiles={() => toast.show(t('notepad.imageOnly'), 'danger')}
             onImageError={(e, file) => toast.show(t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger')}
           />

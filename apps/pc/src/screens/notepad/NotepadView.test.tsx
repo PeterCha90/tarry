@@ -6,10 +6,14 @@ import { AUTOSAVE_MS } from './NotePane';
 
 // The real editor is tested in @tarry/notepad-editor and needs a layout engine; here it is a plain textarea that
 // reports its text through onChange, which is all the notepad view depends on.
-vi.mock('@tarry/notepad-editor', () => ({
-  NotepadEditor: ({ value, onChange, placeholder, autoFocus }: { value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean }) => (
-    <textarea aria-label="메모 편집기" placeholder={placeholder} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} />
-  ),
+const tools = vi.hoisted(() => ({ run: vi.fn(), addImages: vi.fn(), tell: (_: unknown) => {} }));
+vi.mock('@tarry/notepad-editor', async (actual) => ({
+  ...(await actual<typeof import('@tarry/notepad-editor')>()),
+  NotepadEditor: ({ ref, onState, value, onChange, placeholder, autoFocus }: { ref?: { current: unknown }; onState?: (s: unknown) => void; value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean }) => {
+    if (ref) ref.current = tools;
+    tools.tell = onState ?? tools.tell;
+    return <textarea aria-label="메모 편집기" placeholder={placeholder} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} />;
+  },
 }));
 vi.mock('@tarry/notepad-editor/styles.css', () => ({}));
 
@@ -304,5 +308,88 @@ describe('메모장 as a file', () => {
     await openNotepad();
     type(await editor(), '');
     expect(screen.getByRole('button', { name: '.md 파일로 받기' })).toBeDisabled();
+  });
+});
+
+describe('small chat next to a note', () => {
+  const input = () => screen.findByRole('textbox', { name: '메시지 입력' });
+
+  it('opens over the note, sends with the open note to the newest chat, and Esc closes it', async () => {
+    const { user, client } = await openNotepad();
+    const send = vi.spyOn(client.chat, 'send');
+    const open = screen.getByRole('button', { name: /에게 물어보기/ });
+    await user.click(open);
+    const panel = await screen.findByRole('dialog', { name: '작은 채팅' });
+    const box = await input();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(panel).toContainElement(box);
+    await user.type(box, '이 메모 요약해줘{Enter}');
+    const note = heads(client)[0]!;
+    const chat = client.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
+    await waitFor(() => expect(send).toHaveBeenCalledWith(chat.id, expect.objectContaining({ text: '이 메모 요약해줘', openNoteId: note.id })));
+    expect((await editor()).value).toContain('# 이번 주 계획');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: '작은 채팅' })).not.toBeInTheDocument();
+    expect(open).toHaveFocus();
+  });
+
+  it('새 대화 starts another chat, and 채팅 화면에서 열기 goes to it', async () => {
+    const { user, client } = await openNotepad();
+    const count = client.chat.conversations.getSnapshot().length;
+    await user.click(screen.getByRole('button', { name: /에게 물어보기/ }));
+    const panel = await screen.findByRole('dialog', { name: '작은 채팅' });
+    await input();
+    await user.click(within(panel).getByRole('button', { name: '새 대화' }));
+    expect(await within(panel.isConnected ? panel : await screen.findByRole('dialog', { name: '작은 채팅' })).findByText(/고쳐 달라고 해 보세요/)).toBeInTheDocument();
+    expect(client.chat.conversations.getSnapshot()).toHaveLength(count + 1);
+    await user.click(screen.getByRole('button', { name: '채팅 화면에서 열기' }));
+    expect(await screen.findByText('무엇을 도와드릴까요?')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '메모장' })).not.toBeInTheDocument();
+  });
+
+  it('is there with no notes yet, and names no note', async () => {
+    const { user, client } = await openNotepad({ mock: { demo: false } }, false);
+    const send = vi.spyOn(client.chat, 'send');
+    await user.click(await screen.findByRole('button', { name: /에게 물어보기/ }));
+    await user.type(await input(), '안녕{Enter}');
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(send.mock.calls[0]![1]).not.toHaveProperty('openNoteId');
+  });
+});
+
+describe('메모장 도구', () => {
+  it('passes each tool to the editor and shows what is on', async () => {
+    const { user } = await openNotepad();
+    const bar = within(await screen.findByRole('toolbar', { name: '글 꾸미기' }));
+    await user.click(bar.getByRole('button', { name: '접기' }));
+    expect(tools.run).toHaveBeenLastCalledWith('toggle', undefined);
+    act(() => tools.tell({ active: ['bold'], highlight: null }));
+    expect(bar.getByRole('button', { name: '굵게' })).toHaveAttribute('aria-pressed', 'true');
+    expect(bar.getByRole('button', { name: '인용' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('the highlighter remembers the colour picked in the palette, and can take it off', async () => {
+    const { user } = await openNotepad();
+    const bar = within(await screen.findByRole('toolbar', { name: '글 꾸미기' }));
+    await user.click(bar.getByRole('button', { name: '형광펜 색' }));
+    await user.click(bar.getByRole('button', { name: '초록' }));
+    expect(tools.run).toHaveBeenLastCalledWith('highlight', 'green');
+    expect(bar.queryByRole('button', { name: '초록' })).toBeNull();
+    await user.click(bar.getByRole('button', { name: '형광펜' }));
+    expect(tools.run).toHaveBeenLastCalledWith('highlight', 'green');
+    act(() => tools.tell({ active: ['highlight'], highlight: 'green' }));
+    await user.click(bar.getByRole('button', { name: '형광펜 색' }));
+    await user.click(bar.getByRole('button', { name: '형광펜 지우기' }));
+    expect(tools.run).toHaveBeenLastCalledWith('highlight', null);
+    await user.click(bar.getByRole('button', { name: '형광펜 색' }));
+    await user.keyboard('{Escape}');
+    expect(bar.queryByRole('button', { name: '초록' })).toBeNull();
+  });
+
+  it('adds the pictures picked from the PC', async () => {
+    const { user } = await openNotepad();
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+    await user.upload(await screen.findByTestId('note-picture-input'), file);
+    expect(tools.addImages).toHaveBeenCalledWith([file]);
   });
 });
