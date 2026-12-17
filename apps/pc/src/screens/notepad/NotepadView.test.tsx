@@ -9,10 +9,10 @@ import { AUTOSAVE_MS } from './NotePane';
 const tools = vi.hoisted(() => ({ run: vi.fn(), addImages: vi.fn(), tell: (_: unknown) => {} }));
 vi.mock('@tarry/notepad-editor', async (actual) => ({
   ...(await actual<typeof import('@tarry/notepad-editor')>()),
-  NotepadEditor: ({ ref, onState, value, onChange, placeholder, autoFocus }: { ref?: { current: unknown }; onState?: (s: unknown) => void; value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean }) => {
+  NotepadEditor: ({ ref, pageGuides, onState, value, onChange, placeholder, autoFocus }: { ref?: { current: unknown }; pageGuides?: { labels: { page: string } } | null; onState?: (s: unknown) => void; value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean }) => {
     if (ref) ref.current = tools;
     tools.tell = onState ?? tools.tell;
-    return <textarea aria-label="메모 편집기" placeholder={placeholder} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} />;
+    return <textarea aria-label="메모 편집기" data-pages={pageGuides?.labels.page} placeholder={placeholder} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} />;
   },
 }));
 vi.mock('@tarry/notepad-editor/styles.css', () => ({}));
@@ -320,6 +320,20 @@ describe('메모장 as a file', () => {
     await waitFor(() => expect(revealDownload).toHaveBeenCalledWith('/Users/me/Downloads/Tarry/x.pdf'));
   });
 
+  it('shows the page cuts of the PDF on request, and remembers it for the next note', async () => {
+    const { user } = await openNotepad();
+    expect(await editor()).not.toHaveAttribute('data-pages');
+    const button = screen.getByRole('button', { name: 'PDF 쪽 나눔 보기' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    await user.click(button);
+    expect(await editor()).toHaveAttribute('data-pages', '{n}쪽');
+    await user.click(screen.getByRole('button', { name: '장 볼 것' }));
+    await waitFor(async () => expect((await editor()).value).toContain('우유'));
+    expect(await editor()).toHaveAttribute('data-pages', '{n}쪽');
+    await user.click(screen.getByRole('button', { name: 'PDF 쪽 나눔 보기' }));
+    expect(await editor()).not.toHaveAttribute('data-pages');
+  });
+
   it('has nothing to save for an empty note', async () => {
     await openNotepad();
     type(await editor(), '');
@@ -382,6 +396,13 @@ describe('메모장 도구', () => {
     act(() => tools.tell({ active: ['bold'], highlight: null }));
     expect(bar.getByRole('button', { name: '굵게' })).toHaveAttribute('aria-pressed', 'true');
     expect(bar.getByRole('button', { name: '인용' })).toHaveAttribute('aria-pressed', 'false');
+    // only where the list item can move
+    await user.click(bar.getByRole('button', { name: '들여쓰기' }));
+    expect(tools.run).toHaveBeenCalledTimes(1);
+    act(() => tools.tell({ active: ['bulletList'], highlight: null, canIndent: true }));
+    await user.click(bar.getByRole('button', { name: '들여쓰기' }));
+    expect(tools.run).toHaveBeenLastCalledWith('indent', undefined);
+    expect(bar.getByRole('button', { name: '내어쓰기' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('the highlighter remembers the colour picked in the palette, and can take it off', async () => {

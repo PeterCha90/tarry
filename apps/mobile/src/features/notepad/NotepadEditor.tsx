@@ -14,7 +14,7 @@ import { useTheme, type Theme } from '@/theme';
 import { ListRow, Separator } from '@/ui/primitives';
 import { Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
-import { storeNotePicture } from './noteImages';
+import { PICTURE_ARRIVE_MS, storeNotePicture } from './noteImages';
 import { NoteToolbar } from './NoteToolbar';
 import { useNoteImageResolver } from './useNoteImages';
 
@@ -35,6 +35,8 @@ export interface NotepadEditorProps {
   /** The stored text changed on another device and nothing local is waiting to be saved: show it. */
   remoteContent?: string;
   editable: boolean;
+  /** Shows where the note is cut into pages when it is printed. */
+  pages?: boolean;
   /** The text after the user's edit (the page debounces and flushes on blur and page hide). */
   onChange: (content: string) => void;
   onReady?: () => void;
@@ -42,6 +44,9 @@ export interface NotepadEditorProps {
 
 /** The size the PC prints at, so a note comes out the same from both. */
 const PRINT_FONT_PX = 15;
+
+/** Paper is white: the light colours, also when the app is dark. */
+const PAPER_THEME: EditorTheme = { text: lightColors.text, muted: lightColors.textMuted, accent: lightColors.primary, border: lightColors.borderStrong, codeBg: lightColors.surfaceSunken, fontSize: PRINT_FONT_PX };
 
 const NO_TOOLS: EditorState = { active: [], highlight: null };
 
@@ -64,7 +69,7 @@ function editorTheme(t: Theme): EditorTheme {
  * The live-Markdown editor (a page running in a WebView) behind a small React interface. The page and the app talk
  * through `@tarry/notepad-editor/bridge`: nothing can be injected before the page says `ready`.
  */
-export function NotepadEditor({ ref: handle, noteId, initialContent, remoteContent, editable, onChange, onReady }: NotepadEditorProps) {
+export function NotepadEditor({ ref: handle, noteId, initialContent, remoteContent, editable, pages = false, onChange, onReady }: NotepadEditorProps) {
   const t = useTheme();
   const tr = useTr();
   const ref = useRef<ComponentRef<typeof WebView>>(null);
@@ -96,9 +101,7 @@ export function NotepadEditor({ ref: handle, noteId, initialContent, remoteConte
           };
           const timer = setTimeout(() => done(null), PRINT_WAIT_MS);
           prints.current.set(id, done);
-          // paper is white: the light colours, also when the app is dark
-          const theme = { text: lightColors.text, muted: lightColors.textMuted, accent: lightColors.primary, border: lightColors.borderStrong, codeBg: lightColors.surfaceSunken, fontSize: PRINT_FONT_PX };
-          send({ type: 'print', id, content, title, theme, zoom: PRINT_ZOOM });
+          send({ type: 'print', id, content, title, theme: PAPER_THEME, zoom: PRINT_ZOOM });
         }),
     }),
     [send],
@@ -169,12 +172,12 @@ export function NotepadEditor({ ref: handle, noteId, initialContent, remoteConte
         sentRef.current = undefined;
         onChange(m.content);
       } else if (m.type === 'state') {
-        setTools({ active: m.active, highlight: m.highlight });
+        setTools({ active: m.active, highlight: m.highlight, canIndent: m.canIndent, canOutdent: m.canOutdent });
       } else if (m.type === 'printed') {
         prints.current.get(m.id)?.(m.html);
       } else if (m.type === 'image') {
         const src = m.src;
-        void images.resolve(src).then((url) => {
+        void images.resolve(src, PICTURE_ARRIVE_MS).then((url) => {
           if (mounted.current) send({ type: 'image', src, url });
         });
       }
@@ -188,6 +191,13 @@ export function NotepadEditor({ ref: handle, noteId, initialContent, remoteConte
     sentTheme.current = theme;
     send({ type: 'theme', theme });
   }, [ready, theme, send]);
+
+  // a reloaded page says `ready` again and has no lines yet
+  useEffect(() => {
+    if (!ready || !pages) return;
+    send({ type: 'pages', guides: { theme: PAPER_THEME, zoom: PRINT_ZOOM, labels: { page: tr('notepad.pageCut', { n: '{n}' }), total: tr('notepad.pageTotal', { n: '{n}' }) } } });
+    return () => send({ type: 'pages', guides: null });
+  }, [ready, pages, send, tr]);
 
   // another device saved this note
   useEffect(() => {

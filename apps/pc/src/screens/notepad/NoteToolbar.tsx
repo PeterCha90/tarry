@@ -65,6 +65,13 @@ export function NoteToolbar({ state, onCommand, onPictures }: { state: EditorSta
     </button>
   );
 
+ // aria-disabled, not disabled: a press on a disabled button would take the focus out of the text
+  const shift = (name: 'indent' | 'outdent', label: string, can: boolean | undefined) => (
+    <button type="button" className="np-tool" aria-label={label} title={label} aria-disabled={!can} onClick={() => can && onCommand(name)}>
+      <Icon name={name} size={17} />
+    </button>
+  );
+
   return (
     <div className="np-tools" role="toolbar" aria-label={t('notepad.toolbar')} onMouseDown={(e) => e.preventDefault()}>
       <button type="button" className="np-tool" aria-label={t('notepad.toolPicture')} title={t('notepad.toolPicture')} onClick={() => files.current?.click()}>
@@ -111,6 +118,9 @@ export function NoteToolbar({ state, onCommand, onPictures }: { state: EditorSta
       {tool('taskList', t('notepad.toolTask'), <Icon name="todo" size={17} />)}
       {tool('toggle', t('notepad.toolToggle'), <Icon name="toggle" size={17} />)}
       {tool('quote', t('notepad.toolQuote'), <Icon name="quote" size={17} />)}
+      <span className="np-tool-line" />
+      {shift('outdent', t('notepad.toolOutdent'), state.canOutdent)}
+      {shift('indent', t('notepad.toolIndent'), state.canIndent)}
       <span className="np-tool-line" />
       {tool('undo', t('notepad.toolUndo'), <Icon name="undo" size={17} />)}
       {tool('redo', t('notepad.toolRedo'), <Icon name="redo" size={17} />)}

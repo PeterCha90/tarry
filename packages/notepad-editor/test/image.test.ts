@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
-import { createExtensions } from '../src/extensions.js';
+import { createExtensions, IMAGE_RETRY_MS } from '../src/extensions.js';
 import { dragCrop } from '../src/crop.js';
 import { getMarkdown, makeEditor } from './helpers.js';
 
@@ -36,6 +36,45 @@ describe('pictures', () => {
     expect(imgs()[1]!.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
     expect(imgs()[1]!.alt).toBe('b');
     expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again for a picture that was not there yet, and stops once the note is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      let here = false;
+      const resolve = vi.fn(async () => (here ? 'blob:late' : null));
+      const editor = withResolver('![a](tarry-file:late)\n\n![b](https://example.com/x.png)', resolve);
+      const imgs = Array.from(editor.view.dom.querySelectorAll<HTMLImageElement>('img.np-image'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(imgs.map((i) => i.dataset.state)).toEqual(['missing', 'missing']);
+      expect(resolve).toHaveBeenCalledTimes(2);
+      here = true;
+      await vi.advanceTimersByTimeAsync(IMAGE_RETRY_MS[0]!);
+      expect(imgs.map((i) => i.dataset.state)).toEqual(['ready', 'missing']);
+      expect(imgs[0]!.getAttribute('src')).toBe('blob:late');
+      // the web picture was not asked for again
+      expect(resolve).toHaveBeenCalledTimes(3);
+
+      here = false;
+      const other = withResolver('![a](tarry-file:x)', resolve);
+      await vi.advanceTimersByTimeAsync(0);
+      other.destroy();
+      await vi.advanceTimersByTimeAsync(300_000);
+      window.dispatchEvent(new Event('focus'));
+      expect(resolve).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('looks again when the window gets the focus back', async () => {
+    let here = false;
+    const editor = withResolver('![a](tarry-file:x)', async () => (here ? 'blob:x' : null));
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    here = true;
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(img.dataset.state).toBe('ready'));
   });
 
   it('never loads a picture from the network by itself', () => {

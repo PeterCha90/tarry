@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_SWATCHES, type EditorCommand, type EditorState, type HighlightColor } from '@tarry/notepad-editor/bridge';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText, Icon, PressableScale, type IconName } from '@/ui/primitives';
@@ -14,6 +15,8 @@ interface Tool {
   /** A letter in place of an icon. */
   glyph?: string;
   strike?: boolean;
+  /** Drawn from the Material set: Ionicons has no indent. */
+  indent?: 'format-indent-increase' | 'format-indent-decrease';
 }
 
 const TOOLS = [
@@ -25,6 +28,8 @@ const TOOLS = [
   { name: 'taskList', label: 'notepad.toolTask', icon: 'checkbox-outline' },
   { name: 'toggle', label: 'notepad.toolToggle', icon: 'caret-forward' },
   { name: 'quote', label: 'notepad.toolQuote', glyph: '|' },
+  { name: 'outdent', label: 'notepad.toolOutdent', indent: 'format-indent-decrease' },
+  { name: 'indent', label: 'notepad.toolIndent', indent: 'format-indent-increase' },
   { name: 'undo', label: 'notepad.toolUndo', icon: 'arrow-undo-outline' },
   { name: 'redo', label: 'notepad.toolRedo', icon: 'arrow-redo-outline' },
 ] as const satisfies readonly (Tool & { label: string })[];
@@ -58,6 +63,8 @@ export function NoteToolbar({ state, onCommand, onPicture }: { state: EditorStat
           {TOOLS.map((entry) => {
             const tool: Tool = entry;
             const on = active.includes(tool.name);
+            // only a list item that can move
+            const off = (tool.name === 'indent' && !state.canIndent) || (tool.name === 'outdent' && !state.canOutdent);
             const color = on ? t.colors.primary : t.colors.text;
             return (
               <PressableScale
@@ -65,14 +72,15 @@ export function NoteToolbar({ state, onCommand, onPicture }: { state: EditorStat
                 testID={`note-tool-${tool.name}`}
                 accessibilityRole="button"
                 accessibilityLabel={tr(entry.label)}
-                accessibilityState={{ selected: on }}
+                accessibilityState={off ? { disabled: true } : { selected: on }}
+                disabled={off}
                 haptics
                 onPress={() => {
                   setPalette(tool.name === 'highlight' && !palette);
                   if (tool.name !== 'highlight') onCommand(tool.name);
                 }}
                 scaleTo={0.9}
-                style={[styles.tool, on || (tool.name === 'highlight' && palette) ? { backgroundColor: t.colors.primarySubtle } : null]}
+                style={[styles.tool, on || (tool.name === 'highlight' && palette) ? { backgroundColor: t.colors.primarySubtle } : null, off ? styles.off : null]}
               >
                 {tool.name === 'highlight' ? (
                   <View style={[styles.marker, { backgroundColor: HIGHLIGHT_SWATCHES[highlight ?? HIGHLIGHT_COLORS[0]] }]}>
@@ -80,6 +88,8 @@ export function NoteToolbar({ state, onCommand, onPicture }: { state: EditorStat
                       {tool.glyph}
                     </AppText>
                   </View>
+                ) : tool.indent ? (
+                  <MaterialIcons name={tool.indent} size={21} color={color} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />
                 ) : tool.icon ? (
                   <Icon name={tool.icon} size={tool.name === 'toggle' ? 17 : 20} color={color} />
                 ) : (
@@ -149,6 +159,7 @@ const styles = StyleSheet.create({
   row: { alignItems: 'center', paddingHorizontal: 6, gap: 2 },
   tool: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   line: { width: StyleSheet.hairlineWidth, height: 20, marginHorizontal: 3 },
+  off: { opacity: 0.35 },
   glyph: { fontSize: 17, lineHeight: 22 },
   marker: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   markerGlyph: { fontSize: 15, lineHeight: 19, color: '#2A2622' },

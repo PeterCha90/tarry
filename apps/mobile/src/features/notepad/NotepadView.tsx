@@ -124,6 +124,9 @@ function NoteRow({ note, onPress }: { note: NotepadHead; onPress: () => void }) 
   );
 }
 
+/** Whether the page cuts are shown, for every note until the app is closed. */
+let pagesShown = false;
+
 function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void }) {
   const t = useTheme();
   const tr = useTr();
@@ -142,6 +145,11 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
 
   const editor = useRef<NotepadEditorHandle>(null);
   const [exportSheet, setExportSheet] = useState(false);
+  const [pages, setPages] = useState(pagesShown);
+  const togglePages = () => {
+    pagesShown = !pages;
+    setPages(pagesShown);
+  };
 
   const exportNote = async (kind: 'pdf' | 'md') => {
     setExportSheet(false);
@@ -237,12 +245,13 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
             </AppText>
           )}
         </View>
+        <IconButton name="documents-outline" label={tr('notepad.pages')} {...(pages ? { color: t.colors.primary } : {})} onPress={togglePages} testID="notepad-pages" />
         <IconButton name="share-outline" label={tr('notepad.export')} onPress={() => (session.text().trim() === '' ? undefined : setExportSheet(true))} disabled={exporting} testID="notepad-export" />
         <IconButton name="trash-outline" label={tr('notepad.delete')} onPress={confirmDelete} testID="notepad-delete" />
       </View>
       {/* The web view fills the rest. It is an in-flow child of the screen's keyboard view, so it ends above the
           keyboard and the line being typed stays in sight. */}
-      <NotepadEditor ref={editor} noteId={note.id} initialContent={note.content} {...(session.remote !== undefined ? { remoteContent: session.remote } : {})} editable onChange={session.change} />
+      <NotepadEditor ref={editor} noteId={note.id} initialContent={note.content} {...(session.remote !== undefined ? { remoteContent: session.remote } : {})} editable pages={pages} onChange={session.change} />
       <Sheet visible={exportSheet} onClose={() => setExportSheet(false)} title={tr('notepad.export')}>
         <ListRow icon="document-outline" title={tr('notepad.exportPdf')} onPress={() => void exportNote('pdf')} testID="note-export-pdf" />
         <Separator />

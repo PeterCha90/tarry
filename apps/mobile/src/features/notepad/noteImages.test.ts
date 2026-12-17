@@ -67,6 +67,14 @@ describe('resolving a picture reference', () => {
     expect(await resolver.resolve(ref)).toBeNull();
   });
 
+  it('waits for a picture that arrives after the note that shows it, but only when asked to', async () => {
+    const { resolver, store } = setup({}, []);
+    const shown = resolver.resolve(ref, 5_000);
+    expect(await resolver.resolve(ref)).toBeNull();
+    store.set({ files: [row()] });
+    expect(await shown).toBe('data:image/jpeg;uri=file:///local/cat.jpg');
+  });
+
   it('is the data URL of the local copy', async () => {
     const { resolver, locate } = setup();
     expect(await resolver.resolve(ref)).toBe('data:image/jpeg;uri=file:///local/cat.jpg');

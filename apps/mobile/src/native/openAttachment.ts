@@ -53,9 +53,10 @@ export function confirmPhoneDownload(name: string, tr: ReturnType<typeof useTr>)
  * file is not available. The hook is null without a relay (mock data).
  *
  * `opts.onExpired` is for a caller that can bring an expired file back (a storage entry): when the relay no longer
- * has the file it is called instead of showing the expired toast, and the result is still null.
+ * has the file it is called instead of showing the expired toast, and the result is still null. `opts.quiet`: the
+ * user was told about this file before, so another failure says nothing.
  */
-export type LocateAttachment = (a: ChatAttachment, opts?: { onExpired?: () => void }) => Promise<string | null>;
+export type LocateAttachment = (a: ChatAttachment, opts?: { onExpired?: () => void; quiet?: boolean }) => Promise<string | null>;
 
 export function useAttachmentFile(): LocateAttachment | null {
   const runtime = useClientRuntime();
@@ -83,7 +84,7 @@ export function useAttachmentFile(): LocateAttachment | null {
         return (await receiveTransfer(runtime.relay, row, runtime.fileKey)).uri;
       } catch (e) {
         // said at the top, where the progress of this download was shown
-        receiving.notify({ kind: 'failed', undecryptable: e instanceof Error && e.message === 'undecryptable' });
+        if (!opts?.quiet) receiving.notify({ kind: 'failed', undecryptable: e instanceof Error && e.message === 'undecryptable' });
         return null;
       }
     },

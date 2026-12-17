@@ -11,7 +11,7 @@ import { renderScreen, webViewMock } from '@/test/utils';
 import { sharePdf, shareTextFile } from '@/native/noteFiles';
 import type { NotepadHead, NotepadNote, TarryPorts } from '@/data/ports';
 
-jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined), sharePdf: jest.fn(async () => undefined), PRINT_ZOOM: 0.75 }));
+jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined), sharePdf: jest.fn(async () => undefined), PRINT_ZOOM: 0.9375 }));
 
 const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
 const list = (ports: TarryPorts): NotepadHead[] => ports.notepad.state.getSnapshot().notes;
@@ -446,9 +446,20 @@ describe('pictures and export', () => {
     await fireEvent.press(await screen.findByTestId('note-export-pdf'));
     await waitFor(() => expect(sentOf('print')).toHaveLength(1));
     const asked = sentOf('print')[0] as unknown as { id: string };
-    expect(asked).toMatchObject({ content: '# 새 제목\n\n내용', title: '새 제목', zoom: 0.75, theme: { text: '#2A2622' } });
+    expect(asked).toMatchObject({ content: '# 새 제목\n\n내용', title: '새 제목', zoom: 0.9375, theme: { text: '#2A2622' } });
     await act(async () => webViewMock.post({ type: 'printed', id: asked.id, html: '<p>내용</p>' }));
     await waitFor(() => expect(sharePdf).toHaveBeenCalledWith('새 제목.pdf', '<p>내용</p>'));
+  });
+
+  it('shows the page cuts of the PDF on request and hides them again', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    const last = () => (sentOf('pages') as unknown as { guides: unknown }[]).at(-1)?.guides;
+    expect(last()).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('notepad-pages'));
+    await waitFor(() => expect(last()).toMatchObject({ zoom: 0.9375, theme: { text: '#2A2622', fontSize: 15 }, labels: { page: '{n}쪽', total: '모두 {n}쪽' } }));
+    await fireEvent.press(screen.getByTestId('notepad-pages'));
+    await waitFor(() => expect(last()).toBeNull());
   });
 
   it('says so when the page cannot be made', async () => {
@@ -585,6 +596,10 @@ describe('the toolbar of an open note', () => {
     await act(async () => webViewMock.post({ type: 'state', active: ['bold'] }));
     expect(screen.getByTestId('note-tool-bold').props.accessibilityState).toMatchObject({ selected: true });
     expect(screen.getByTestId('note-tool-quote').props.accessibilityState).toMatchObject({ selected: false });
+    expect(screen.getByTestId('note-tool-indent').props.accessibilityState).toMatchObject({ disabled: true });
+    await act(async () => webViewMock.post({ type: 'state', active: ['bulletList'], canIndent: true }));
+    expect(screen.getByTestId('note-tool-indent').props.accessibilityState).not.toMatchObject({ disabled: true });
+    expect(screen.getByTestId('note-tool-outdent').props.accessibilityState).toMatchObject({ disabled: true });
   });
 
   it('the highlighter opens its colours; picking one, or none, goes to the page', async () => {

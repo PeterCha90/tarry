@@ -3,6 +3,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react
 import type { EditorCommand, EditorState, HighlightColor } from './bridge.js';
 import { editorState, runCommand } from './commands.js';
 import type { CropLabels } from './crop.js';
+import { showPageGuides, type PageGuideOptions } from './pageGuides.js';
 import { createExtensions, refreshPlaceholder, type ResolveImage } from './extensions.js';
 import { getMarkdown, setMarkdown } from './markdown.js';
 import { addPlaceholder, pictureSpot, removePlaceholder, UploadPlaceholders } from './uploadPlaceholders.js';
@@ -27,6 +28,8 @@ export interface NotepadEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   placeholder?: string;
+  /** Shows where the note is cut into pages when it is printed. Keep the object the same between renders. */
+  pageGuides?: PageGuideOptions | null;
   autoFocus?: boolean;
   editable?: boolean;
   className?: string;
@@ -60,7 +63,7 @@ const imageFiles = (dt: DataTransfer | null): File[] => Array.from(dt?.files ?? 
  */
 const ECHO_MEMORY = 16;
 
-export function NotepadEditor({ ref, onState, value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles, uploadingLabel, togglePlaceholder, toggleLabel, cropLabels }: NotepadEditorProps) {
+export function NotepadEditor({ ref, onState, value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles, uploadingLabel, togglePlaceholder, toggleLabel, cropLabels, pageGuides }: NotepadEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const images = useRef({ resolveImage, uploadImage, onImageError, onRejectedFiles });
@@ -211,6 +214,8 @@ export function NotepadEditor({ ref, onState, value, onChange, placeholder, auto
   useEffect(() => {
     if (editor && !editor.isDestroyed && editor.isEditable !== editable) editor.setEditable(editable);
   }, [editor, editable]);
+
+  useEffect(() => (editor && pageGuides ? showPageGuides(editor, pageGuides) : undefined), [editor, pageGuides]);
 
   useEffect(() => {
     if (editor) refreshPlaceholder(editor);
