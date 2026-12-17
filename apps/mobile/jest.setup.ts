@@ -159,7 +159,7 @@ jest.mock('@react-native-community/datetimepicker', () => {
 jest.mock('@expo/vector-icons', () => {
   const React = require('react');
   const Icon = (props: { name: string }) => React.createElement('Icon', props);
-  return { Ionicons: Icon };
+  return { Ionicons: Icon, MaterialIcons: Icon };
 });
 
 jest.mock('react-native-safe-area-context', () => {

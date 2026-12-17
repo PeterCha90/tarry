@@ -1,4 +1,4 @@
-import { renderPrintHtml } from '@tarry/notepad-editor';
+import { renderPrintHtml, type PageGuideOptions, type PageLabels } from '@tarry/notepad-editor';
 import css from '@tarry/notepad-editor/styles.css?inline';
 import { lightColors } from '@tarry/shared/tokens';
 import fontUrl from 'pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url';
@@ -17,6 +17,19 @@ async function fontCss(): Promise<string> {
   }
 }
 
+/** Paper is white: the light colours, also when the app is dark. */
+const PAPER_THEME = {
+  text: lightColors.text,
+  muted: lightColors.textMuted,
+  accent: lightColors.primary,
+  border: lightColors.borderStrong,
+  codeBg: lightColors.surfaceSunken,
+  font: "'Pretendard Variable', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
+};
+
+/** For the lines that show where `notePage` will be cut into pages. */
+export const notePageGuides = (labels: PageLabels): PageGuideOptions => ({ css, theme: PAPER_THEME, labels });
+
 /** The note as a page for A4 paper, always in the light colours. `markdown` has its pictures written into it. */
 export async function notePage(markdown: string, title: string): Promise<string> {
   return renderPrintHtml({
@@ -24,13 +37,6 @@ export async function notePage(markdown: string, title: string): Promise<string>
     css,
     title,
     fontCss: await fontCss(),
-    theme: {
-      text: lightColors.text,
-      muted: lightColors.textMuted,
-      accent: lightColors.primary,
-      border: lightColors.borderStrong,
-      codeBg: lightColors.surfaceSunken,
-      font: "'Pretendard Variable', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
-    },
+    theme: PAPER_THEME,
   });
 }

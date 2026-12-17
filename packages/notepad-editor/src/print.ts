@@ -2,6 +2,7 @@
 // platform's print engine (WebKit, WebView2, Android's WebView), which cuts it into pages and writes the PDF, so
 // the text in the file stays text.
 import { Editor } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { createExtensions } from './extensions.js';
 import { A4_POINTS, type EditorTheme } from './bridge.js';
 
@@ -17,8 +18,8 @@ export interface PrintOptions {
   /** `@font-face` rules the theme's font needs. The page loads nothing from outside. */
   fontCss?: string;
   /**
-   * Size of everything on the page. For an engine that takes a CSS pixel for a point (1/72 inch) instead of 1/96:
-   * 0.75 gives the same page there.
+   * Size of everything on the page, for an engine whose CSS pixel is not 1/96 inch on paper (iOS). The app sets the
+   * page margins there, so any value but 1 leaves them out of the page.
    */
   zoom?: number;
 }
@@ -31,8 +32,7 @@ export interface PrintOptions {
  * The check box is drawn: a window that is not in front (the one that prints) shows the system's without its colour.
  * A table's rows are tables of their own (`data-rows`, see `fixColumns`): WebKit cuts through a row of a real one.
  */
-const PAPER_CSS = `
-@page { size: A4; margin: ${A4_POINTS.marginY}pt ${A4_POINTS.marginX}pt; }
+export const PAPER_CSS = `
 :root { color-scheme: light; }
 html, body { margin: 0; padding: 0; height: auto; background: #fff; }
 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -82,7 +82,7 @@ const escapeHtml = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.cha
 const styleText = (s: string): string => s.replace(/<\/style/gi, '<\\/style');
 
 /** The width of the text on the page in CSS pixels (1/96 inch). `zoom` only makes up for an engine with bigger ones. */
-const TEXT_WIDTH = Math.floor(((A4_POINTS.width - 2 * A4_POINTS.marginX) * 96) / 72);
+export const TEXT_WIDTH = Math.floor(((A4_POINTS.width - 2 * A4_POINTS.marginX) * 96) / 72);
 
 /** Gives the cells of `to` the column widths `from` has on screen, narrowed when the table is wider than the paper. */
 function fixColumns(from: HTMLTableElement, to: HTMLTableElement, zoom: number): void {
@@ -99,8 +99,26 @@ function fixColumns(from: HTMLTableElement, to: HTMLTableElement, zoom: number):
   }
 }
 
-/** The whole page as HTML that needs no script and no network. Needs a DOM. */
-export function renderPrintHtml({ markdown, css, title, theme = {}, fontCss = '', zoom = 1 }: PrintOptions): string {
+export const isPicture = (n: PMNode) => n.type.name === 'image';
+
+/** Text blocks that show something, in reading order. Markdown may drop or add empty ones, so those do not count. */
+export function shownBlocks(doc: PMNode): { node: PMNode; pos: number }[] {
+  const out: { node: PMNode; pos: number }[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    let picture = false;
+    node.forEach((child) => void (picture ||= isPicture(child)));
+    if (picture || node.textContent.trim() !== '') out.push({ node, pos });
+    return false;
+  });
+  return out;
+}
+
+/** The note's own part of the page, and the CSS variables it is drawn with. Needs a DOM. */
+export function renderPrintBody({ markdown, theme = {}, zoom = 1, markBlocks = false }: Pick<PrintOptions, 'markdown' | 'theme' | 'zoom'> & {
+  /** Numbers the blocks `shownBlocks` finds (`data-np-block`), for pageGuides.ts. */
+  markBlocks?: boolean;
+}): { body: string; vars: string } {
   const vars = Object.entries(VARS).flatMap(([key, name]) => {
     const value = theme[key as keyof typeof VARS];
     return value ? [`${name}: ${value};`] : [];
@@ -121,8 +139,13 @@ export function renderPrintHtml({ markdown, css, title, theme = {}, fontCss = ''
     contentType: 'markdown',
     editable: false,
   });
-  let body: string;
   try {
+    if (markBlocks) {
+      shownBlocks(editor.state.doc).forEach(({ pos }, i) => {
+        const dom = editor.view.nodeDOM(pos);
+        if (dom instanceof HTMLElement) dom.dataset.npBlock = String(i);
+      });
+    }
     const page = editor.view.dom.cloneNode(true) as HTMLElement;
     page.removeAttribute('contenteditable');
     page.removeAttribute('tabindex');
@@ -135,19 +158,25 @@ export function renderPrintHtml({ markdown, css, title, theme = {}, fontCss = ''
     page.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((el, i) => el.toggleAttribute('checked', boxes[i]!.checked));
     const tables = editor.view.dom.querySelectorAll('table');
     page.querySelectorAll('table').forEach((el, i) => fixColumns(tables[i]!, el, zoom));
-    body = page.outerHTML;
+    return { body: page.outerHTML, vars: vars.join(' ') };
   } finally {
     editor.destroy();
     host.remove();
   }
-  const zoomCss = zoom === 1 ? '' : `body { zoom: ${zoom}; }`;
+}
+
+/** The whole page as HTML that needs no script and no network. Needs a DOM. */
+export function renderPrintHtml({ markdown, css, title, theme = {}, fontCss = '', zoom = 1 }: PrintOptions): string {
+  const { body, vars } = renderPrintBody({ markdown, theme, zoom });
+  // iOS, the one that needs a zoom, gets its margins from the app and would add these to them
+  const sheetCss = zoom === 1 ? `@page { size: A4; margin: ${A4_POINTS.marginY}pt ${A4_POINTS.marginX}pt; }` : `body { zoom: ${zoom}; }`;
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">
 <title>${escapeHtml(title)}</title>
-<style>${styleText(`${fontCss}\n${css}\n${PAPER_CSS}\n:root { ${vars.join(' ')} }\n${zoomCss}`)}</style>
+<style>${styleText(`${fontCss}\n${css}\n${PAPER_CSS}\n:root { ${vars} }\n${sheetCss}`)}</style>
 </head>
 <body>
 <div class="np-root">${body}</div>

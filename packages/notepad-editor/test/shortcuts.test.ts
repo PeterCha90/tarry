@@ -1,5 +1,6 @@
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { describe, expect, it } from 'vitest';
+import { editorState, runCommand } from '../src/commands.js';
 import { TYPOGRAPHY_OPTIONS } from '../src/extensions.js';
 import { blocks, getMarkdown, makeEditor, press, type } from './helpers.js';
 
@@ -139,6 +140,22 @@ describe('typing shortcuts (input rules driven through handleTextInput)', () => 
       expect(getMarkdown(editor)).toBe('- one\n  - two');
       press(editor, 'Tab', { shiftKey: true });
       expect(getMarkdown(editor)).toBe('- one\n- two');
+    });
+
+    it('the indent commands move an item like Tab, and say when they can', () => {
+      const editor = makeEditor('- [ ] one\n- [ ] two');
+      expect(editorState(editor)).toEqual({ active: ['taskList'], highlight: null, canOutdent: true });
+      editor.commands.setTextSelection(editor.state.doc.content.size - 3);
+      expect(editorState(editor)).toMatchObject({ canIndent: true, canOutdent: true });
+      runCommand(editor, 'indent');
+      expect(getMarkdown(editor)).toBe('- [ ] one\n  - [ ] two');
+      expect(editorState(editor).canIndent).toBeUndefined();
+      runCommand(editor, 'outdent');
+      expect(getMarkdown(editor)).toBe('- [ ] one\n- [ ] two');
+      const plain = makeEditor('text');
+      runCommand(plain, 'indent');
+      expect(getMarkdown(plain)).toBe('text');
+      expect(editorState(plain)).toEqual({ active: [], highlight: null });
     });
 
     it('Enter in a task list continues with an unchecked task', () => {

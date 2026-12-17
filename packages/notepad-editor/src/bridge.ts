@@ -8,7 +8,7 @@ export type EditorTheme = Partial<
 > & { fontSize?: number };
 
 /** What the app's toolbar can ask the editor to do at the caret. */
-export const EDITOR_COMMANDS = ['heading', 'bold', 'strike', 'highlight', 'bulletList', 'taskList', 'toggle', 'quote', 'undo', 'redo'] as const;
+export const EDITOR_COMMANDS = ['heading', 'bold', 'strike', 'highlight', 'bulletList', 'taskList', 'toggle', 'quote', 'outdent', 'indent', 'undo', 'redo'] as const;
 export type EditorCommand = (typeof EDITOR_COMMANDS)[number];
 
 /** The colours of the highlighter, as saved in the note. The first is what a highlight without a colour is. */
@@ -31,6 +31,9 @@ export interface EditorState {
   active: EditorCommand[];
   /** The highlighter's colour there, or null. */
   highlight: HighlightColor | null;
+  /** Whether the list item at the caret can go one level in or out. Left out when it cannot (also outside a list). */
+  canIndent?: boolean;
+  canOutdent?: boolean;
 }
 
 /** Texts the page shows itself, in the app's language. */
@@ -45,6 +48,14 @@ export interface EditorLabels {
 
 /** A4 and the margins a printed note has, in points (1/72 inch), for the hosts' print settings. */
 export const A4_POINTS = { width: 595, height: 842, marginX: 51, marginY: 54 } as const;
+
+/** What the page guides say; `{n}` is the number. */
+export interface PageLabels {
+  /** At a cut: the page that starts there. */
+  page: string;
+  /** Under the note: how many pages it makes. */
+  total: string;
+}
 
 /** React Native -> page */
 export type ToEditor =
@@ -62,6 +73,8 @@ export type ToEditor =
   | { type: 'imageEnd'; id: string; image: { src: string; alt: string } | null }
   /** The answer to the page's `image` request: something an `<img>` can show (a data URL), or null when the picture is not available. */
   | { type: 'image'; src: string; url: string | null }
+  /** Shows where the note is cut into pages when it is printed with this theme and zoom (see pageGuides.ts); null hides it. */
+  | { type: 'pages'; guides: { theme: EditorTheme; zoom: number; labels: PageLabels } | null }
   /** Asks for a note as a printable page (see print.ts). `content` has its pictures written into it. */
   | { type: 'print'; id: string; content: string; title: string; theme: EditorTheme; zoom: number };
 
@@ -96,7 +109,7 @@ export function toInjectedScript(message: ToEditor): string {
 /** Parse what the page posted; returns null for anything that is not a known `FromEditor` message. */
 export function parseFromEditor(data: string): FromEditor | null {
   try {
-    const msg = JSON.parse(data) as { type?: unknown; content?: unknown; src?: unknown; active?: unknown; highlight?: unknown; id?: unknown; html?: unknown };
+    const msg = JSON.parse(data) as { type?: unknown; content?: unknown; src?: unknown; active?: unknown; highlight?: unknown; canIndent?: unknown; canOutdent?: unknown; id?: unknown; html?: unknown };
     switch (msg.type) {
       case 'ready':
       case 'focus':
@@ -109,7 +122,7 @@ export function parseFromEditor(data: string): FromEditor | null {
       case 'printed':
         return typeof msg.id === 'string' ? { type: 'printed', id: msg.id, html: typeof msg.html === 'string' ? msg.html : null } : null;
       case 'state':
-        return Array.isArray(msg.active) ? { type: 'state', active: EDITOR_COMMANDS.filter((c) => (msg.active as unknown[]).includes(c)), highlight: HIGHLIGHT_COLORS.find((c) => c === msg.highlight) ?? null } : null;
+        return Array.isArray(msg.active) ? { type: 'state', active: EDITOR_COMMANDS.filter((c) => (msg.active as unknown[]).includes(c)), highlight: HIGHLIGHT_COLORS.find((c) => c === msg.highlight) ?? null, ...(msg.canIndent === true ? { canIndent: true } : {}), ...(msg.canOutdent === true ? { canOutdent: true } : {}) } : null;
       default:
         return null;
     }

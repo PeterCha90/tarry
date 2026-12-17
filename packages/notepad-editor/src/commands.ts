@@ -17,7 +17,25 @@ export function activeCommands(editor: Editor): EditorCommand[] {
   return on;
 }
 
-export const editorState = (editor: Editor): EditorState => ({ active: activeCommands(editor), highlight: highlightAt(editor) });
+/** The kind of list item the caret is in (the innermost one), or null outside a list. */
+function itemAt(editor: Editor): 'listItem' | 'taskItem' | null {
+  const { $from } = editor.state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    const { name } = $from.node(d).type;
+    if (name === 'listItem' || name === 'taskItem') return name;
+  }
+  return null;
+}
+
+export function editorState(editor: Editor): EditorState {
+  const item = itemAt(editor);
+  return {
+    active: activeCommands(editor),
+    highlight: highlightAt(editor),
+    ...(item && editor.can().sinkListItem(item) ? { canIndent: true } : {}),
+    ...(item && editor.can().liftListItem(item) ? { canOutdent: true } : {}),
+  };
+}
 
 /** `color` is for `highlight`: null takes it off. */
 export function runCommand(editor: Editor, name: EditorCommand, color?: HighlightColor | null): void {
@@ -51,6 +69,15 @@ export function runCommand(editor: Editor, name: EditorCommand, color?: Highligh
     case 'quote':
       c.toggleBlockquote().run();
       return;
+    // the same steps as Tab and Shift+Tab; Markdown has no indent outside a list
+    case 'indent':
+    case 'outdent': {
+      const item = itemAt(editor);
+      if (!item) return;
+      if (name === 'indent') c.sinkListItem(item).run();
+      else c.liftListItem(item).run();
+      return;
+    }
     case 'undo':
       c.undo().run();
       return;

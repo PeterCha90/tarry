@@ -1060,7 +1060,7 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .move-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- 메모장 (notepad tab of the 보관소) ---- */
-.np { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; padding: 8px 28px 20px; }
+.np { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(200px, 33%, 240px) minmax(0, 1fr); gap: 14px; padding: 8px 28px 20px; }
 .np-center { display: flex; align-items: center; justify-content: center; }
 .np-side, .np-main { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; overflow: hidden; }
 .np-pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
@@ -1077,17 +1077,21 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .np-row-meta { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-label, 13px); line-height: var(--lh-label, 18px); }
 .np-row-preview { flex: 1; min-width: 0; }
 .np-row-date { flex: none; font-size: 12px; }
-.np-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 8px 4px 18px; border-bottom: 1px solid var(--c-border); }
-.np-bar[data-leading] { padding-left: 8px; }
+.np-bar { position: relative; z-index: 8; container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 2px; min-height: 44px; padding: 5px 6px; border-bottom: 1px solid var(--c-border); }
 .np-bar-lead { display: flex; align-items: center; gap: 2px; flex: none; }
-.np-state { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-.np-state-error { color: var(--tone-danger-fg); font-weight: 600; }
-.np-state-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The editing tools over a note. Their palette hangs over the text. */
-.np-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; padding: 5px 8px; border-bottom: 1px solid var(--c-border); }
+.np-state { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-right: 4px; white-space: nowrap; }
+.np-state-sign { display: none; }
+.np-state-sign.spinner { width: 12px; height: 12px; }
+.np-fail { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--c-border); }
+.np-state-error { flex: none; color: var(--tone-danger-fg); font-weight: 600; }
+.np-state-why { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The editing tools, on the same line as download and delete. Their palette hangs over the text. */
+.np-tools { display: flex; align-items: center; gap: 1px; }
 .np-tool { min-width: 28px; height: 28px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: none; color: var(--c-text); font-size: 15px; line-height: 1; cursor: pointer; }
-.np-tool:hover { background: var(--c-surface-sunken); }
+.np-tool[aria-disabled='true'] { opacity: 0.35; cursor: default; }
+.np-tool:hover:not([aria-disabled='true']) { background: var(--c-surface-sunken); }
 .np-tool[aria-pressed='true'], .np-tool[aria-expanded='true'] { background: var(--c-primary-subtle); color: var(--c-primary); }
+.np-bar .np-pages-btn[aria-pressed='true'], .np-bar .np-pages-btn[aria-pressed='true']:hover { background: var(--c-primary-subtle); color: var(--c-primary); }
 .np-tool-line { width: 1px; height: 18px; margin: 0 3px; background: var(--c-border); }
 .np-tool-pair { position: relative; display: inline-flex; }
 .np-tool-more { min-width: 18px; padding: 0 3px; color: var(--c-text-muted); }
@@ -1098,6 +1102,30 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .np-swatch[aria-pressed='true'] { outline: 2px solid var(--c-primary); outline-offset: 2px; }
 .np-swatch-none { background: var(--c-surface); border-color: var(--c-border-strong); color: var(--c-text-muted); }
 .np-swatch-none:disabled { opacity: 0.4; cursor: default; }
+/* A narrow pane keeps the one line: tools closer together, the save state as a sign. */
+@container (max-width: 650px) {
+  .np-tools { gap: 0; }
+  .np-tools .np-tool { min-width: 25px; padding: 0 3px; }
+  .np-tools .np-tool-more { min-width: 16px; padding: 0 2px; }
+  .np-tools .np-tool-line { display: none; }
+  .np-state { padding-right: 0; }
+  .np-state-sign { display: block; }
+  .np-state-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .np-bar .icon-btn { width: 28px; height: 28px; }
+}
+@container (max-width: 510px) {
+  .np-tools .np-tool { min-width: 22px; padding: 0 2px; }
+  .np-tools .np-tool-more { min-width: 14px; padding: 0 1px; }
+  .np-bar .icon-btn { width: 24px; height: 28px; }
+}
+/* Too narrow even for that: the tools go under the buttons, on as many lines as they need. */
+@container (max-width: 396px) {
+  .np-tools { order: 1; flex: 1 1 100%; flex-wrap: wrap; }
+  .np-tools .np-tool { min-width: 21px; }
+}
+@container (max-width: 446px) {
+  .np-bar-lead ~ .np-tools { order: 1; flex: 1 1 100%; flex-wrap: wrap; }
+}
 /* The editor fills its parent and needs a definite box, so it is laid over a positioned flex item. */
 .np-editor {
   position: relative; flex: 1; min-height: 0;

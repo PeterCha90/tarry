@@ -9,6 +9,8 @@ export const OLD_IMAGE_FOLDER_NAMES = ['기록 사진'];
 export const NOTE_IMAGE_MAX_EDGE = 2000;
 /** A picture at or under this size and `NOTE_IMAGE_MAX_EDGE` is stored as it is. */
 export const NOTE_IMAGE_KEEP_BYTES = 1_500_000;
+/** How long a picture may lag behind the note that shows it (both come from another device, in any order). */
+export const NOTE_IMAGE_ARRIVE_MS = 20_000;
 /** How long to wait for the Core PC to bring an expired picture back. */
 export const NOTE_IMAGE_RESTORE_MS = 20_000;
 const STORE_READY_MS = 10_000;
@@ -41,6 +43,7 @@ export interface NoteImagesOptions {
   tooLarge: (name: string) => string;
   maxBytes: number;
   restoreMs?: number;
+  arriveMs?: number;
 }
 
 /** Waits until `pick` gives something, or `ms` pass. */
@@ -137,16 +140,18 @@ export function toBase64(bytes: Uint8Array): string {
  */
 export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): NoteImages {
   const restoreMs = opts.restoreMs ?? NOTE_IMAGE_RESTORE_MS;
+  const arriveMs = opts.arriveMs ?? NOTE_IMAGE_ARRIVE_MS;
   /** Object URLs by reference. Only hits are kept: a miss may be a picture that arrives later. */
   const urls = new Map<string, string>();
   const pending = new Map<string, Promise<string | null>>();
 
   const rowOf = (id: string): StorageFile | undefined => client.storage.getSnapshot().files.find((f) => f.id === id);
 
-  async function findRow(id: string): Promise<StorageFile | undefined> {
+  async function findRow(id: string, waitMs: number): Promise<StorageFile | undefined> {
     // right after sign-in the list may not be here yet
     await waitFor(client.storage, () => (client.storage.getSnapshot().loading ? undefined : true), STORE_READY_MS);
-    return rowOf(id);
+    // The note can get here before its picture does. Waiting also keeps the list subscribed, which is what refreshes it.
+    return rowOf(id) ?? (waitMs > 0 ? waitFor(client.storage, () => rowOf(id), waitMs) : undefined);
   }
 
   const fetchRow = (row: StorageFile) => client.chat.fetchAttachment({ id: row.transfer_id, name: row.file_name, size: row.size, mime: row.mime_type });
@@ -158,10 +163,11 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     return !!core && core.id === thisDeviceId;
   };
 
-  async function bytesOf(src: string): Promise<NoteImageBytes | null> {
+  /** `waitMs`: how long to wait for a picture that is not in the list (yet). */
+  async function bytesOf(src: string, waitMs = 0): Promise<NoteImageBytes | null> {
     const id = noteImageFileId(src);
     if (!id) return null;
-    const row = await findRow(id);
+    const row = await findRow(id, waitMs);
     if (!row) return null;
     const done = (f: { bytes: Uint8Array; name: string }, r: StorageFile): NoteImageBytes => ({ bytes: f.bytes, name: r.file_name, mime: imageMime(r.file_name, r.mime_type) });
     try {
@@ -192,7 +198,7 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     if (hit) return Promise.resolve(hit);
     const running = pending.get(src);
     if (running) return running;
-    const p = bytesOf(src)
+    const p = bytesOf(src, arriveMs)
       .then((f) => {
         if (!f || typeof URL.createObjectURL !== 'function') return null;
         const url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: f.mime }));

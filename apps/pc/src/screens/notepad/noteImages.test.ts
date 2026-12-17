@@ -5,7 +5,7 @@ import { createNoteImages } from './noteImages';
 
 const mk = () => createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', demo: false });
 const images = (c: ReturnType<typeof mk>, maxBytes = 1_000_000) =>
-  createNoteImages(c, { folderName: () => '메모장 사진', oldFolderNames: ['기록 사진'], tooLarge: (name) => `${name} 너무 큼`, maxBytes, restoreMs: 20 });
+  createNoteImages(c, { folderName: () => '메모장 사진', oldFolderNames: ['기록 사진'], tooLarge: (name) => `${name} 너무 큼`, maxBytes, restoreMs: 20, arriveMs: 200 });
 const png = (name = 'cat.png') => new File([solidPng(4, 3, [200, 120, 40]) as BlobPart], name, { type: 'image/png' });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -67,6 +67,26 @@ describe('note pictures on the PC', () => {
     expect(await other.resolve(src)).toBe('blob:tarry/1');
     expect(await other.resolve('https://example.com/a.png')).toBeNull();
     expect(await other.resolve('tarry-file:00000000-0000-4000-8000-000000000000')).toBeNull();
+  });
+
+  it('waits for a picture that arrives after the note that shows it', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:tarry/late' }));
+    const c = mk();
+    const { src } = await images(c).upload(png());
+    const real = c.storage.getSnapshot;
+    let here = false;
+    const listeners = new Set<() => void>();
+    vi.spyOn(c.storage, 'getSnapshot').mockImplementation(() => (here ? real() : { ...real(), files: [] }));
+    vi.spyOn(c.storage, 'subscribe').mockImplementation((l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    });
+    const shown = images(c).resolve(src);
+    await vi.waitFor(() => expect(listeners.size).toBe(1));
+    here = true;
+    for (const l of [...listeners]) l();
+    expect(await shown).toBe('blob:tarry/late');
+    expect(listeners.size).toBe(0);
   });
 
   it('exports a note that stands on its own: pictures written in, missing ones counted, named after the first line', async () => {

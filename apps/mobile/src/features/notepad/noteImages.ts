@@ -5,6 +5,8 @@ import { waitForRestore } from '@/features/storage/restoreWait';
 
 /** How long a picture waits for the storage list to load before it calls its file missing. */
 export const STORAGE_LOAD_WAIT_MS = 10_000;
+/** How long a picture may lag behind the note that shows it (both come from another device, in any order). */
+export const PICTURE_ARRIVE_MS = 20_000;
 
 const EXTENSION_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 
@@ -19,14 +21,17 @@ export interface NoteImageDeps {
   store: Store<{ files: StorageFile[]; loading: boolean }>;
   requestRestore: (id: string) => Promise<{ ok: boolean }>;
   /** Null without a relay (sample data): nothing can be fetched, so pictures are unavailable. */
-  locate: ((a: ChatAttachment, opts?: { onExpired?: () => void }) => Promise<string | null>) | null;
+  locate: ((a: ChatAttachment, opts?: { onExpired?: () => void; quiet?: boolean }) => Promise<string | null>) | null;
   toDataUrl: (uri: string, mime: string) => Promise<string>;
   loadWaitMs?: number;
 }
 
 export interface NoteImageResolver {
-  /** A `data:` URL for a picture reference, or null when the picture is not available. Never rejects. */
-  resolve: (src: string) => Promise<string | null>;
+  /**
+   * A `data:` URL for a picture reference, or null when the picture is not available. Never rejects. `arriveMs`: how
+   * long to wait for a picture that is not in the list (yet); an export does not wait.
+   */
+  resolve: (src: string, arriveMs?: number) => Promise<string | null>;
   /** Stops pending waits (they resolve to null); later answers are not wanted. */
   dispose: () => void;
   /** Undoes `dispose` (a development remount runs the cleanup and then the effect again). */
@@ -51,12 +56,15 @@ const toAttachment = (file: StorageFile, transferId: string): ChatAttachment => 
 export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver {
   const inflight = new Map<string, Promise<string | null>>();
   const cancels = new Set<() => void>();
+  /** Pictures that failed before: the page asks again for a while, and one notice is enough. */
+  const failed = new Set<string>();
   let disposed = false;
 
-  const rowFor = async (id: string): Promise<StorageFile | null> => {
+  const rowFor = async (id: string, arriveMs: number): Promise<StorageFile | null> => {
     const find = () => deps.store.getSnapshot().files.find((f) => f.id === id) ?? null;
-    if (deps.store.getSnapshot().loading) {
-      await new Promise<void>((resolve) => {
+    // waiting also keeps the list subscribed, which is what refreshes it
+    const until = (done: () => boolean, ms: number) =>
+      new Promise<void>((resolve) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         let unsubscribe: () => void = () => {};
         const finish = () => {
@@ -67,22 +75,24 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
         };
         cancels.add(finish);
         unsubscribe = deps.store.subscribe(() => {
-          if (!deps.store.getSnapshot().loading) finish();
+          if (done()) finish();
         });
-        timer = setTimeout(finish, deps.loadWaitMs ?? STORAGE_LOAD_WAIT_MS);
-        if (!deps.store.getSnapshot().loading) finish();
+        timer = setTimeout(finish, ms);
+        if (done()) finish();
       });
-    }
+    const loaded = () => !deps.store.getSnapshot().loading;
+    if (!loaded()) await until(loaded, deps.loadWaitMs ?? STORAGE_LOAD_WAIT_MS);
+    if (!find() && arriveMs > 0 && !disposed) await until(() => find() !== null, arriveMs);
     return find();
   };
 
-  const run = async (src: string): Promise<string | null> => {
+  const run = async (src: string, arriveMs: number): Promise<string | null> => {
     const fileId = noteImageFileId(src);
     if (!fileId || !deps.locate) return null;
-    const row = await rowFor(fileId);
+    const row = await rowFor(fileId, arriveMs);
     if (!row || disposed) return null;
     let expired = false;
-    let uri = await deps.locate(toAttachment(row, row.transfer_id), { onExpired: () => void (expired = true) });
+    let uri = await deps.locate(toAttachment(row, row.transfer_id), { onExpired: () => void (expired = true), quiet: failed.has(fileId) });
     if (!uri && expired && !disposed) {
       const asked = await deps.requestRestore(row.id);
       if (!asked.ok || disposed) return null;
@@ -95,20 +105,23 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
         cancels.delete(wait.cancel);
       }
       if (!next || disposed) return null;
-      uri = await deps.locate(toAttachment(row, next), { onExpired: () => {} });
+      uri = await deps.locate(toAttachment(row, next), { onExpired: () => {}, quiet: failed.has(fileId) });
     }
+    if (!uri) failed.add(fileId);
     if (!uri || disposed) return null;
     return deps.toDataUrl(uri, imageMime(row));
   };
 
   return {
-    resolve(src) {
-      const running = inflight.get(src);
+    resolve(src, arriveMs = 0) {
+      // one that waits and one that does not are different questions
+      const key = `${arriveMs} ${src}`;
+      const running = inflight.get(key);
       if (running) return running;
-      const p = run(src)
+      const p = run(src, arriveMs)
         .catch(() => null)
-        .finally(() => inflight.delete(src));
-      inflight.set(src, p);
+        .finally(() => inflight.delete(key));
+      inflight.set(key, p);
       return p;
     },
     enable() {

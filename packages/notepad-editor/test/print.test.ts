@@ -50,5 +50,7 @@ describe('a note as a printable page', () => {
     expect(html).toContain('--np-font-size: 16px;');
     expect(html).toContain('@font-face { font-family: F }');
     expect(html).toContain('zoom: 0.75');
+    expect(html).not.toContain('@page');
+    expect(renderPrintHtml({ markdown: 'a', css, title: 'x' })).toContain('@page');
   });
 });

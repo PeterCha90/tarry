@@ -221,6 +221,12 @@ export function refreshPlaceholder(editor: Editor): void {
 /** Turns the `src` written in the note into something an `<img>` can show, or null when the picture is not available. */
 export type ResolveImage = (src: string) => Promise<string | null>;
 
+/**
+ * When to ask again for a picture that was not available. A note written on another device can arrive before its
+ * pictures do, and a download can fail: without this the box would stay until the note is opened again.
+ */
+export const IMAGE_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
+
 /** Sources an `<img>` may load as they are. Anything else goes through the host's `resolveImage`. */
 const DIRECT_IMAGE = /^(data:image\/|blob:)/i;
 
@@ -442,6 +448,28 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
         img.dataset.state = state;
         img.src = url ?? placeholderImage(img.alt);
       };
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      const ask = (src: string, tries: number) => {
+        clearTimeout(retry);
+        const answer = (url: string | null) => {
+          if (gone || shown !== src || img.dataset.state === 'ready') return;
+          if (url) return set('ready', url);
+          set('missing');
+          const wait = IMAGE_RETRY_MS[tries];
+          // a web address is never loaded, so there is nothing to wait for
+          if (wait === undefined || /^https?:/i.test(src)) return;
+          clearTimeout(retry);
+          retry = setTimeout(() => ask(src, tries + 1), wait);
+        };
+        this.options.resolve?.(src).then(answer, () => answer(null));
+      };
+      // back at the window or back online: a good moment to look again, also after the last try
+      const again = () => {
+        if (shown && img.dataset.state === 'missing' && !/^https?:/i.test(shown)) ask(shown, 0);
+      };
+      window.addEventListener('focus', again);
+      window.addEventListener('online', again);
+      let gone = false;
       const show = (src: string, alt: string, title: string | null) => {
         const renamed = img.alt !== alt;
         img.alt = alt;
@@ -453,21 +481,12 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
           return;
         }
         shown = src;
+        clearTimeout(retry);
         img.setAttribute('data-np-src', src);
         if (DIRECT_IMAGE.test(src)) return set('ready', src);
-        const resolve = this.options.resolve;
-        if (!resolve) return set('missing');
+        if (!this.options.resolve) return set('missing');
         set('loading');
-        resolve(src).then(
-          (url) => {
-            if (shown !== src) return;
-            if (url) set('ready', url);
-            else set('missing');
-          },
-          () => {
-            if (shown === src) set('missing');
-          },
-        );
+        ask(src, 0);
       };
       const read = (n: PMNode) => {
         show(String(n.attrs.src ?? ''), String(n.attrs.alt ?? ''), (n.attrs.title as string | null) ?? null);
@@ -492,7 +511,13 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
         },
         // the handle is ours: ProseMirror must not start a text selection or a drag of the picture from it
         stopEvent: (e) => e.target === handle || !!cropping?.contains(e.target),
-        destroy: () => cropping?.close(),
+        destroy: () => {
+          gone = true;
+          clearTimeout(retry);
+          window.removeEventListener('focus', again);
+          window.removeEventListener('online', again);
+          cropping?.close();
+        },
         // the width set while dragging is not an edit of the note
         ignoreMutation: () => true,
       };

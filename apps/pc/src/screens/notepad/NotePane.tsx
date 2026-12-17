@@ -3,13 +3,15 @@ import { useTranslation } from 'react-i18next';
 import { NotepadEditor, type EditorState, type NotepadEditorHandle } from '@tarry/notepad-editor';
 import '@tarry/notepad-editor/styles.css';
 import { noteFileName } from '@tarry/client';
+import { Icon } from '../../components/Icon';
 import { MenuButton } from '../../components/Menu';
 import { Button, ConfirmDialog, IconButton, errMessage, useToast } from '../../components/ui';
 import { useNotepadNote } from '../../data/hooks';
 import { useNative, useTarryClient } from '../../data/provider';
 import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
+import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { NoteToolbar } from './NoteToolbar';
-import { notePage } from './notePdf';
+import { notePage, notePageGuides } from './notePdf';
 import { createNoteImages, OLD_IMAGE_FOLDER_NAMES } from './noteImages';
 
 /** Wait this long after the last keystroke before saving. */
@@ -62,6 +64,8 @@ export function NotePane({
   // the picture folder had another name before
   useEffect(() => void images.renameOldFolder(), [images]);
   const cropLabels = useMemo(() => ({ done: t('notepad.cropDone'), reset: t('notepad.cropReset'), cancel: t('common.cancel'), frame: t('notepad.cropFrame') }), [t]);
+  const [pagesOn, setPagesOn] = usePersistentFlag('tarry.pc.notePages', false);
+  const pageGuides = useMemo(() => (pagesOn ? notePageGuides({ page: t('notepad.pageCut', { n: '{n}' }), total: t('notepad.pageTotal', { n: '{n}' }) }) : null), [pagesOn, t]);
   const editor = useRef<NotepadEditorHandle>(null);
   const [tools, setTools] = useState<EditorState>({ active: [], highlight: null });
   const [exporting, setExporting] = useState(false);
@@ -239,17 +243,27 @@ export function NotePane({
     <div className="np-main">
       <div className="np-bar" data-leading={leading ? '' : undefined}>
         {leading && <div className="np-bar-lead">{leading}</div>}
-        <div className="np-state" role="status" aria-live="polite">
-          {status === 'saving' && <span className="muted small">{t('notepad.saving')}</span>}
-          {status === 'saved' && <span className="muted small">{t('notepad.saved')}</span>}
-          {status === 'failed' && (
+        {value !== null && (
+          <NoteToolbar
+            state={tools}
+            onCommand={(name, color) => editor.current?.run(name, color)}
+            onPictures={(files) => {
+              const pictures = files.filter((f) => f.type.startsWith('image/'));
+              if (pictures.length < files.length) toast.show(t('notepad.imageOnly'), 'danger');
+              editor.current?.addImages(pictures);
+            }}
+          />
+        )}
+        {/* a word where there is room, only the sign in a narrow pane */}
+        <div className="np-state muted small" role="status" aria-live="polite" title={status === 'failed' ? undefined : t(`notepad.${status}`)}>
+          {status !== 'failed' && (
             <>
-              <span className="np-state-error small">{t('notepad.saveFailed')}</span>
-              {failure && <span className="muted small np-state-why">{failure}</span>}
-              <Button size="sm" variant="ghost" onClick={flush}>{t('notepad.retry')}</Button>
+              {status === 'saving' ? <span className="spinner np-state-sign" /> : <Icon name="check" size={14} className="np-state-sign" />}
+              <span className="np-state-word">{t(`notepad.${status}`)}</span>
             </>
           )}
         </div>
+        <IconButton icon="pages" label={t('notepad.pages')} aria-pressed={pagesOn} className="np-pages-btn" onClick={() => setPagesOn(!pagesOn)} />
         <MenuButton
           icon="download"
           size={18}
@@ -263,22 +277,19 @@ export function NotePane({
         />
         <IconButton icon="trash" label={t('notepad.delete')} onClick={() => setConfirmDelete(true)} />
       </div>
-      {value !== null && (
-        <NoteToolbar
-          state={tools}
-          onCommand={(name, color) => editor.current?.run(name, color)}
-          onPictures={(files) => {
-            const pictures = files.filter((f) => f.type.startsWith('image/'));
-            if (pictures.length < files.length) toast.show(t('notepad.imageOnly'), 'danger');
-            editor.current?.addImages(pictures);
-          }}
-        />
+      {status === 'failed' && (
+        <div className="np-fail small" role="alert">
+          <span className="np-state-error">{t('notepad.saveFailed')}</span>
+          {failure && <span className="muted np-state-why">{failure}</span>}
+          <Button size="sm" variant="ghost" onClick={flush}>{t('notepad.retry')}</Button>
+        </div>
       )}
       <div className="np-editor">
         {value !== null && (
           <NotepadEditor
             ref={editor}
             onState={setTools}
+            pageGuides={pageGuides}
             value={value}
             onChange={change}
             placeholder={t('notepad.placeholder')}

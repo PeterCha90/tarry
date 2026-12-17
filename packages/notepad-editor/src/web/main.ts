@@ -7,6 +7,7 @@ import { editorState, runCommand } from '../commands.js';
 import { createExtensions, refreshPlaceholder } from '../extensions.js';
 import { getMarkdown, setMarkdown } from '../markdown.js';
 import { renderPrintHtml } from '../print.js';
+import { showPageGuides } from '../pageGuides.js';
 import { addPlaceholder, pictureSpot, removePlaceholder, UploadPlaceholders } from '../uploadPlaceholders.js';
 
 declare global {
@@ -103,6 +104,8 @@ function start(): void {
     });
   };
 
+  const pageCss = () => [...document.querySelectorAll('style')].map((el) => el.textContent).join('\n');
+  let hidePages: (() => void) | undefined;
   let placeholder = '';
   let labels: EditorLabels = {};
   /** Pictures the app is storing, by the app's id. */
@@ -233,10 +236,14 @@ function start(): void {
         for (const done of waiting) done(msg.url);
         break;
       }
+      case 'pages':
+        hidePages?.();
+        hidePages = msg.guides ? showPageGuides(editor, { css: pageCss(), ...msg.guides }) : undefined;
+        break;
       case 'print': {
         let html: string | null = null;
         try {
-          const css = [...document.querySelectorAll('style')].map((el) => el.textContent).join('\n');
+          const css = pageCss();
           html = renderPrintHtml({ markdown: msg.content, css, title: msg.title, theme: msg.theme, zoom: msg.zoom });
         } catch {
           // the app says that it did not work

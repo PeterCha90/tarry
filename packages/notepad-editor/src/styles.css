@@ -582,3 +582,44 @@
     border-right-color: #fff;
   }
 }
+
+/* Where the note is cut into pages when it is printed (pageGuides.ts). Lies over the text and takes no room. */
+.np-root > .np-pages {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 0;
+  min-height: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.np-page-cut,
+.np-page-total {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 0;
+}
+
+.np-page-cut {
+  border-top: 1.5px dashed color-mix(in srgb, var(--_accent) 50%, transparent);
+}
+
+.np-page-cut > span,
+.np-page-total > span {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  color: var(--_muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+/* on the left: the host may float a button over the bottom right corner */
+.np-page-total > span {
+  right: auto;
+  left: 14px;
+}
