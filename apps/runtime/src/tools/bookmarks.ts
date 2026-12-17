@@ -1,6 +1,6 @@
 import type { OgMetadata } from '../net/og.js';
 import type { Sb } from '../supabase.js';
-import type { Language } from '@tarry/shared';
+import { parseWebLink, type Language } from '@tarry/shared';
 import { rt } from '../i18n.js';
 
 /** Korean name of the fallback category; English accounts use `uncategorizedName('en')` ('Uncategorized'). */
@@ -54,6 +54,7 @@ export async function saveBookmark(
   userId: string,
   input: { url: string; meta?: Partial<OgMetadata>; title?: string | null; description?: string | null; category?: string | null; lang?: Language },
 ): Promise<SavedBookmark> {
+  if (!parseWebLink(input.url)) throw new Error(`not a valid web link: ${input.url}`);
   const category = normalizeCategory(input.category, input.lang);
   const { data: dup, error: dupErr } = await sb
     .from('bookmarks')

@@ -8,10 +8,10 @@ import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-han
 import { setThemePref } from '@/theme';
 import { AUTOSAVE_MS } from '@/features/notepad/useNoteSession';
 import { renderScreen, webViewMock } from '@/test/utils';
-import { shareTextFile } from '@/native/noteFiles';
+import { sharePdf, shareTextFile } from '@/native/noteFiles';
 import type { NotepadHead, NotepadNote, TarryPorts } from '@/data/ports';
 
-jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined) }));
+jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined), sharePdf: jest.fn(async () => undefined), PRINT_ZOOM: 0.75 }));
 
 const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
 const list = (ports: TarryPorts): NotepadHead[] => ports.notepad.state.getSnapshot().notes;
@@ -434,7 +434,32 @@ describe('pictures and export', () => {
     await openNote(ports, '회의');
     await type('# 새 제목\n\n내용');
     await fireEvent.press(screen.getByTestId('notepad-export'));
+    await fireEvent.press(await screen.findByTestId('note-export-md'));
     await waitFor(() => expect(shareTextFile).toHaveBeenCalledWith('새 제목.md', '# 새 제목\n\n내용'));
+  });
+
+  it('exports a PDF of the page the editor makes, in the light colours', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    await type('# 새 제목\n\n내용');
+    await fireEvent.press(screen.getByTestId('notepad-export'));
+    await fireEvent.press(await screen.findByTestId('note-export-pdf'));
+    await waitFor(() => expect(sentOf('print')).toHaveLength(1));
+    const asked = sentOf('print')[0] as unknown as { id: string };
+    expect(asked).toMatchObject({ content: '# 새 제목\n\n내용', title: '새 제목', zoom: 0.75, theme: { text: '#2A2622' } });
+    await act(async () => webViewMock.post({ type: 'printed', id: asked.id, html: '<p>내용</p>' }));
+    await waitFor(() => expect(sharePdf).toHaveBeenCalledWith('새 제목.pdf', '<p>내용</p>'));
+  });
+
+  it('says so when the page cannot be made', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    await fireEvent.press(screen.getByTestId('notepad-export'));
+    await fireEvent.press(await screen.findByTestId('note-export-pdf'));
+    await waitFor(() => expect(sentOf('print')).toHaveLength(1));
+    const { id } = sentOf('print')[0] as unknown as { id: string };
+    await act(async () => webViewMock.post({ type: 'printed', id, html: null }));
+    expect(await screen.findByText('파일로 내보내지 못했어요')).toBeTruthy();
   });
 
   it('does nothing for an empty note', async () => {
@@ -443,6 +468,7 @@ describe('pictures and export', () => {
     await type('');
     (shareTextFile as jest.Mock).mockClear();
     await fireEvent.press(screen.getByTestId('notepad-export'));
+    expect(screen.queryByTestId('note-export-md')).toBeNull();
     expect(shareTextFile).not.toHaveBeenCalled();
   });
 
@@ -451,6 +477,7 @@ describe('pictures and export', () => {
     await openNote(ports, '회의');
     (shareTextFile as jest.Mock).mockRejectedValueOnce(new Error('disk'));
     await fireEvent.press(screen.getByTestId('notepad-export'));
+    await fireEvent.press(await screen.findByTestId('note-export-md'));
     expect(await screen.findByText('파일로 내보내지 못했어요')).toBeTruthy();
   });
 });

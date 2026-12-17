@@ -295,7 +295,8 @@ describe('메모장 as a file', () => {
     const revealDownload = vi.fn(async () => undefined);
     const { user } = await openNotepad({ native: { ...createBrowserNative(), saveDownload, revealDownload } });
     type(await editor(), '# 회의 메모\n\n결정 사항');
-    await user.click(screen.getByRole('button', { name: '.md 파일로 받기' }));
+    await user.click(screen.getByRole('button', { name: '파일로 받기' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Markdown (.md)' }));
     await waitFor(() => expect(saveDownload).toHaveBeenCalledTimes(1));
     const [name, bytes] = saveDownload.mock.calls[0]!;
     expect(name).toBe('회의 메모.md');
@@ -304,10 +305,25 @@ describe('메모장 as a file', () => {
     await waitFor(() => expect(revealDownload).toHaveBeenCalledWith('/Users/me/Downloads/Tarry/x.md'));
   });
 
+  it('saves the open note as a PDF: the page as it looks, under the note\'s title', async () => {
+    const savePdf = vi.fn(async (_name: string, _html: string) => '/Users/me/Downloads/Tarry/x.pdf');
+    const revealDownload = vi.fn(async () => undefined);
+    const { user } = await openNotepad({ native: { ...createBrowserNative(), savePdf, revealDownload } });
+    type(await editor(), '# 회의 메모\n\n결정 사항');
+    await user.click(screen.getByRole('button', { name: '파일로 받기' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'PDF (A4)' }));
+    await waitFor(() => expect(savePdf).toHaveBeenCalledTimes(1));
+    const [name, html] = savePdf.mock.calls[0]!;
+    expect(name).toBe('회의 메모.pdf');
+    expect(html).toContain('결정 사항');
+    expect(await screen.findByText('회의 메모.pdf 저장됨 · Downloads/Tarry')).toBeInTheDocument();
+    await waitFor(() => expect(revealDownload).toHaveBeenCalledWith('/Users/me/Downloads/Tarry/x.pdf'));
+  });
+
   it('has nothing to save for an empty note', async () => {
     await openNotepad();
     type(await editor(), '');
-    expect(screen.getByRole('button', { name: '.md 파일로 받기' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '파일로 받기' })).toBeDisabled();
   });
 });
 

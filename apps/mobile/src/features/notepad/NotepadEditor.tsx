@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useImperativeHandle, useState, type ComponentRef, type Ref } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -7,8 +7,9 @@ import { parseFromEditor, toInjectedScript, type EditorState, type EditorTheme, 
 import { useTr } from '@/i18n';
 import { usePorts } from '@/data/provider';
 import { pickImage, takePhoto } from '@/native/filePicker';
-import { fileToDataUrl } from '@/native/noteFiles';
+import { fileToDataUrl, PRINT_ZOOM } from '@/native/noteFiles';
 import { prepareNotePicture } from '@/native/notePicture';
+import { lightColors } from '@tarry/shared/tokens';
 import { useTheme, type Theme } from '@/theme';
 import { ListRow, Separator } from '@/ui/primitives';
 import { Sheet } from '@/ui/Sheet';
@@ -17,7 +18,16 @@ import { storeNotePicture } from './noteImages';
 import { NoteToolbar } from './NoteToolbar';
 import { useNoteImageResolver } from './useNoteImages';
 
+export interface NotepadEditorHandle {
+  /** The note as an HTML page for A4 paper, or null when the page could not make it. `markdown` has its pictures in it. */
+  printPage(markdown: string, title: string): Promise<string | null>;
+}
+
+/** The page answers a print request in well under a second; after this long it is not going to. */
+const PRINT_WAIT_MS = 20_000;
+
 export interface NotepadEditorProps {
+  ref?: Ref<NotepadEditorHandle>;
   /** Only for the test id and the remount: the parent keys this component by the note. */
   noteId: string;
   /** What the editor starts with. Read once, when the page says it is ready. */
@@ -29,6 +39,9 @@ export interface NotepadEditorProps {
   onChange: (content: string) => void;
   onReady?: () => void;
 }
+
+/** The size the PC prints at, so a note comes out the same from both. */
+const PRINT_FONT_PX = 15;
 
 const NO_TOOLS: EditorState = { active: [], highlight: null };
 
@@ -51,7 +64,7 @@ function editorTheme(t: Theme): EditorTheme {
  * The live-Markdown editor (a page running in a WebView) behind a small React interface. The page and the app talk
  * through `@tarry/notepad-editor/bridge`: nothing can be injected before the page says `ready`.
  */
-export function NotepadEditor({ noteId, initialContent, remoteContent, editable, onChange, onReady }: NotepadEditorProps) {
+export function NotepadEditor({ ref: handle, noteId, initialContent, remoteContent, editable, onChange, onReady }: NotepadEditorProps) {
   const t = useTheme();
   const tr = useTr();
   const ref = useRef<ComponentRef<typeof WebView>>(null);
@@ -67,6 +80,29 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
   const send = useCallback((message: ToEditor) => {
     ref.current?.injectJavaScript(toInjectedScript(message));
   }, []);
+
+  const prints = useRef(new Map<string, (html: string | null) => void>());
+  const printCount = useRef(0);
+  useImperativeHandle(
+    handle,
+    () => ({
+      printPage: (content, title) =>
+        new Promise((resolve) => {
+          const id = String(++printCount.current);
+          const done = (html: string | null) => {
+            clearTimeout(timer);
+            prints.current.delete(id);
+            resolve(html);
+          };
+          const timer = setTimeout(() => done(null), PRINT_WAIT_MS);
+          prints.current.set(id, done);
+          // paper is white: the light colours, also when the app is dark
+          const theme = { text: lightColors.text, muted: lightColors.textMuted, accent: lightColors.primary, border: lightColors.borderStrong, codeBg: lightColors.surfaceSunken, fontSize: PRINT_FONT_PX };
+          send({ type: 'print', id, content, title, theme, zoom: PRINT_ZOOM });
+        }),
+    }),
+    [send],
+  );
 
   // pictures: every request the page makes is answered (null when the picture is not available), unless we are gone
   const images = useNoteImageResolver();
@@ -134,6 +170,8 @@ export function NotepadEditor({ noteId, initialContent, remoteContent, editable,
         onChange(m.content);
       } else if (m.type === 'state') {
         setTools({ active: m.active, highlight: m.highlight });
+      } else if (m.type === 'printed') {
+        prints.current.get(m.id)?.(m.html);
       } else if (m.type === 'image') {
         const src = m.src;
         void images.resolve(src).then((url) => {

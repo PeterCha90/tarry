@@ -2,6 +2,7 @@ import type { CalendarEvent, GoogleCalendar, Todo } from '@tarry/shared';
 import { filterFound } from './settings/FoundScreen';
 import { describe, expect, it } from 'vitest';
 import { filterBookmarks, hostOf } from './bookmark/BookmarkScreen';
+import { buildCategoryTree, checkState, toggleNode } from './bookmark/categoryTree.logic';
 import { eventsOnDay, layoutDay, monthMatrix, rangeLabel, visibleEvents, weekDays, writableCalendars } from './calendar/calendarLogic';
 import { ALL_TAB, PAGE_SIZE, countByCategory, dueTone, paginate, selectTodos } from './todo/todoLogic';
 import { formatWhen } from '../lib/format';
@@ -51,10 +52,22 @@ describe('bookmark filtering', () => {
   const b = (id: string, o = {}) => ({ id, user_id: 'u', category_id: 'c', url: `https://${id}.dev/x`, title: id, description: null, thumbnail: null, is_read: false, created_at: '', updated_at: '', ...o });
   const list = [b('react', { description: '프론트엔드' }), b('tauri', { is_read: true, category_id: null }), b('figma')];
   it('filters by tab, read state and query', () => {
-    expect(filterBookmarks(list, { tab: 'none', query: '', read: 'all' }).map((x) => x.id)).toEqual(['tauri']);
-    expect(filterBookmarks(list, { tab: 'all', query: '', read: 'unread' }).map((x) => x.id)).toEqual(['react', 'figma']);
-    expect(filterBookmarks(list, { tab: 'all', query: '프론트', read: 'all' }).map((x) => x.id)).toEqual(['react']);
-    expect(filterBookmarks(list, { tab: 'c', query: 'FIG', read: 'all' }).map((x) => x.id)).toEqual(['figma']);
+    expect(filterBookmarks(list, { checked: new Set(['none']), query: '', read: 'all' }).map((x) => x.id)).toEqual(['tauri']);
+    expect(filterBookmarks(list, { checked: new Set<string>(), query: '', read: 'unread' }).map((x) => x.id)).toEqual(['react', 'figma']);
+    expect(filterBookmarks(list, { checked: new Set<string>(), query: '프론트', read: 'all' }).map((x) => x.id)).toEqual(['react']);
+    expect(filterBookmarks(list, { checked: new Set(['c']), query: 'FIG', read: 'all' }).map((x) => x.id)).toEqual(['figma']);
+  });
+  it('groups "A > B" names into a tree, and ticking a parent ticks everything under it', () => {
+    const cats = [{ id: '1', name: '개발 > React' }, { id: '2', name: '생활' }, { id: '3', name: '개발 > AI 에이전트' }, { id: '4', name: '개발' }];
+    const tree = buildCategoryTree(cats, new Map([['1', 2], ['3', 1], ['4', 1]]));
+    expect(tree.map((n) => [n.name, n.count, n.children.map((c) => c.name)])).toEqual([['개발', 4, ['React', 'AI 에이전트']], ['생활', 0, []]]);
+    const dev = tree[0]!;
+    const all = toggleNode(new Set(['2']), dev);
+    expect([...all].sort()).toEqual(['1', '2', '3', '4']);
+    expect(checkState(all, dev)).toBe('on');
+    const some = toggleNode(all, dev.children[0]!);
+    expect(checkState(some, dev)).toBe('some');
+    expect([...toggleNode(all, dev)]).toEqual(['2']);
   });
   it('hostOf strips www and survives bad urls', () => {
     expect(hostOf('https://www.react.dev/blog')).toBe('react.dev');

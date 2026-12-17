@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { NotepadEditor, type EditorState, type NotepadEditorHandle } from '@tarry/notepad-editor';
 import '@tarry/notepad-editor/styles.css';
+import { noteFileName } from '@tarry/client';
+import { MenuButton } from '../../components/Menu';
 import { Button, ConfirmDialog, IconButton, errMessage, useToast } from '../../components/ui';
 import { useNotepadNote } from '../../data/hooks';
 import { useNative, useTarryClient } from '../../data/provider';
 import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
 import { NoteToolbar } from './NoteToolbar';
+import { notePage } from './notePdf';
 import { createNoteImages, OLD_IMAGE_FOLDER_NAMES } from './noteImages';
 
 /** Wait this long after the last keystroke before saving. */
@@ -204,14 +207,26 @@ export function NotePane({
     latest.current.onDeleted(id);
   }
 
-  /** Saves the note as a .md file in Downloads, pictures included, and shows where it went. */
-  async function exportNote() {
+  /** Saves the note as a file in Downloads, pictures included, and shows where it went. */
+  async function exportNote(kind: 'md' | 'pdf') {
     if (exporting || text.current.trim() === '') return;
     setExporting(true);
     try {
-      const file = await images.exportFile(text.current, t('notepad.exportFallbackName'));
-      const path = await native.saveDownload(file.name, file.bytes);
-      toast.show(file.missing > 0 ? t('notepad.exportMissing', { name: file.name, count: file.missing }) : t('chat.fileSaved', { name: file.name }), file.missing > 0 ? 'danger' : undefined);
+      const fallback = t('notepad.exportFallbackName');
+      let name: string;
+      let missing: number;
+      let path: string;
+      if (kind === 'pdf') {
+        const note = await images.embed(text.current);
+        name = noteFileName(text.current, fallback, 'pdf');
+        missing = note.missing;
+        path = await native.savePdf(name, await notePage(note.markdown, name.replace(/\.pdf$/, '')));
+      } else {
+        const file = await images.exportFile(text.current, fallback);
+        ({ name, missing } = file);
+        path = await native.saveDownload(name, file.bytes);
+      }
+      toast.show(missing > 0 ? t('notepad.exportMissing', { name, count: missing }) : t('chat.fileSaved', { name }), missing > 0 ? 'danger' : undefined);
       await native.revealDownload(path).catch(() => undefined);
     } catch (e) {
       toast.show(errMessage(e, t('notepad.exportFailed')), 'danger');
@@ -235,7 +250,17 @@ export function NotePane({
             </>
           )}
         </div>
-        <IconButton icon="download" label={t('notepad.export')} aria-busy={exporting || undefined} disabled={value === null || value.trim() === ''} onClick={() => void exportNote()} />
+        <MenuButton
+          icon="download"
+          size={18}
+          label={t('notepad.export')}
+          busy={exporting}
+          disabled={value === null || value.trim() === ''}
+          items={[
+            { id: 'pdf', label: t('notepad.exportPdf'), onSelect: () => void exportNote('pdf') },
+            { id: 'md', label: t('notepad.exportMd'), onSelect: () => void exportNote('md') },
+          ]}
+        />
         <IconButton icon="trash" label={t('notepad.delete')} onClick={() => setConfirmDelete(true)} />
       </div>
       {value !== null && (

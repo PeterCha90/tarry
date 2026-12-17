@@ -1,4 +1,4 @@
-import type { Bookmark, BookmarkCategory } from '@tarry/shared';
+import { parseWebLink, type Bookmark, type BookmarkCategory } from '@tarry/shared';
 import { TarryError, unwrap, unwrapVoid } from './errors.js';
 import type { ClientContext } from './types.js';
 import { escapeLike, quoteFilterValue } from './util.js';
@@ -124,14 +124,10 @@ export function createBookmarksApi(ctx: ClientContext): BookmarksApi {
     },
 
     async create({ url, title, categoryId }) {
-      let parsed: URL;
-      try {
-        parsed = new URL(url.trim());
-      } catch {
-        throw new TarryError('validation', tr(ctx.language(), 'invalidLink'));
-      }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new TarryError('validation', tr(ctx.language(), 'httpLinkOnly'));
+      const link = parseWebLink(url);
+      if (!link) {
+        const otherScheme = /^(?!https?:)[a-z][a-z0-9+.-]*:\/\//i.test(url.trim());
+        throw new TarryError('validation', tr(ctx.language(), otherScheme ? 'httpLinkOnly' : 'invalidLink'));
       }
       const userId = await ctx.userId();
       const res = await supabase
@@ -139,7 +135,7 @@ export function createBookmarksApi(ctx: ClientContext): BookmarksApi {
         .insert({
           id: ctx.newId(),
           user_id: userId,
-          url: parsed.toString(),
+          url: link,
           title: title ?? null,
           category_id: categoryId ?? null,
         })

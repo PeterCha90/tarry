@@ -43,6 +43,9 @@ export interface EditorLabels {
   uploading?: string;
 }
 
+/** A4 and the margins a printed note has, in points (1/72 inch), for the hosts' print settings. */
+export const A4_POINTS = { width: 595, height: 842, marginX: 51, marginY: 54 } as const;
+
 /** React Native -> page */
 export type ToEditor =
   | { type: 'init'; content: string; placeholder?: string; editable?: boolean; theme?: EditorTheme; labels?: EditorLabels }
@@ -58,7 +61,9 @@ export type ToEditor =
   /** It is stored (`image`), or could not be (null): the spinner is replaced by the picture or goes away. */
   | { type: 'imageEnd'; id: string; image: { src: string; alt: string } | null }
   /** The answer to the page's `image` request: something an `<img>` can show (a data URL), or null when the picture is not available. */
-  | { type: 'image'; src: string; url: string | null };
+  | { type: 'image'; src: string; url: string | null }
+  /** Asks for a note as a printable page (see print.ts). `content` has its pictures written into it. */
+  | { type: 'print'; id: string; content: string; title: string; theme: EditorTheme; zoom: number };
 
 /** page -> React Native */
 export type FromEditor =
@@ -68,6 +73,8 @@ export type FromEditor =
   | { type: 'image'; src: string }
   /** What is on at the caret, for the toolbar. Posted when it changes. */
   | ({ type: 'state' } & EditorState)
+  /** The answer to `print`: a whole HTML document, or null when it could not be made. */
+  | { type: 'printed'; id: string; html: string | null }
   | { type: 'focus' }
   | { type: 'blur' };
 
@@ -89,7 +96,7 @@ export function toInjectedScript(message: ToEditor): string {
 /** Parse what the page posted; returns null for anything that is not a known `FromEditor` message. */
 export function parseFromEditor(data: string): FromEditor | null {
   try {
-    const msg = JSON.parse(data) as { type?: unknown; content?: unknown; src?: unknown; active?: unknown; highlight?: unknown };
+    const msg = JSON.parse(data) as { type?: unknown; content?: unknown; src?: unknown; active?: unknown; highlight?: unknown; id?: unknown; html?: unknown };
     switch (msg.type) {
       case 'ready':
       case 'focus':
@@ -99,6 +106,8 @@ export function parseFromEditor(data: string): FromEditor | null {
         return typeof msg.content === 'string' ? { type: 'change', content: msg.content } : null;
       case 'image':
         return typeof msg.src === 'string' && msg.src.length > 0 ? { type: 'image', src: msg.src } : null;
+      case 'printed':
+        return typeof msg.id === 'string' ? { type: 'printed', id: msg.id, html: typeof msg.html === 'string' ? msg.html : null } : null;
       case 'state':
         return Array.isArray(msg.active) ? { type: 'state', active: EDITOR_COMMANDS.filter((c) => (msg.active as unknown[]).includes(c)), highlight: HIGHLIGHT_COLORS.find((c) => c === msg.highlight) ?? null } : null;
       default:

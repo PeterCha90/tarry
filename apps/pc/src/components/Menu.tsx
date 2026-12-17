@@ -36,14 +36,22 @@ export function placeMenu(trigger: Box, menu: { width: number; height: number },
 }
 
 /**
- * A "⋯" button with a small action menu (WAI-ARIA menu button): arrows, Home/End and type-less navigation,
+ * A "⋯" button (or another `icon`) with a small action menu (WAI-ARIA menu button): arrows, Home/End and type-less navigation,
  * Esc closes and gives focus back to the button, a click outside closes. `onSelect` runs after the menu has
  * closed and focus is back on the button, so a dialog it opens restores focus to a live element.
  *
  * The menu is drawn on `document.body`, at a fixed place worked out from the button. Inside the tile it was cut off
  * by the scrolling list around it (a tile in the first column lost the left half of its menu).
  */
-export function MenuButton({ label, items, className }: { label: string; items: MenuItem[]; className?: string }) {
+export function MenuButton({ label, items, className, icon = 'more', size = 16, disabled, busy }: {
+  label: string;
+  items: MenuItem[];
+  className?: string;
+  icon?: IconName;
+  size?: number;
+  disabled?: boolean;
+  busy?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -115,9 +123,11 @@ export function MenuButton({ label, items, className }: { label: string; items: 
     <span ref={rootRef} className={`menu${className ? ` ${className}` : ''}`} data-open={open || undefined}>
       <IconButton
         ref={triggerRef}
-        icon="more"
-        size={16}
+        icon={icon}
+        size={size}
         label={label}
+        disabled={disabled}
+        aria-busy={busy || undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

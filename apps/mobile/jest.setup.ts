@@ -135,6 +135,7 @@ jest.mock('expo-image-picker', () => ({
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'dismiss' })) }));
 jest.mock('expo-image-manipulator', () => ({ SaveFormat: { JPEG: 'jpeg' }, ImageManipulator: { manipulate: jest.fn(() => { throw new Error('not in tests'); }) } }));
+jest.mock('expo-print', () => ({ printToFileAsync: jest.fn(async () => ({ uri: 'file:///cache/Print/x.pdf', numberOfPages: 1 })) }));
 jest.mock('expo-image', () => ({ Image: 'Image' }));
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));

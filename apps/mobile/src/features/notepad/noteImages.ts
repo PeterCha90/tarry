@@ -125,6 +125,8 @@ export interface NoteExport {
   /** The Markdown with every available picture written into it. */
   text: string;
   fileName: string;
+  /** The same name for a PDF. */
+  pdfName: string;
   /** How many pictures could not be included. */
   missing: number;
 }
@@ -148,7 +150,7 @@ export async function buildNoteExport(
     if (url) urls.set(key, url);
   }
   const embedded = embedNoteImages(markdown, urls);
-  return { text: embedded.markdown, fileName: noteFileName(markdown, fallbackName), missing: embedded.missing.length };
+  return { text: embedded.markdown, fileName: noteFileName(markdown, fallbackName), pdfName: noteFileName(markdown, fallbackName, 'pdf'), missing: embedded.missing.length };
 }
 
 /** Waits for the storage list to be there (it may still be loading right after the app starts). */

@@ -24,6 +24,8 @@ export interface NoteImages {
   resolve(src: string): Promise<string | null>;
   /** Stores a dropped or pasted picture as a 저장소 file and answers with the reference to write into the note. */
   upload(file: File): Promise<{ src: string; alt: string }>;
+  /** The note's text with its pictures written into it. */
+  embed(markdown: string): Promise<{ markdown: string; missing: number }>;
   /** The note as a Markdown file that stands on its own (pictures written into the text). */
   exportFile(markdown: string, fallbackName: string): Promise<{ name: string; bytes: Uint8Array; missing: number }>;
   /** Gives a picture folder that still has an old name today's name. */
@@ -123,7 +125,7 @@ export async function cutImage(file: NoteImageBytes, crop: NoteImageCrop): Promi
   }
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
@@ -246,7 +248,7 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     return { src, alt: file.name };
   }
 
-  async function exportFile(markdown: string, fallbackName: string) {
+  async function embed(markdown: string) {
     const data = new Map<string, string>();
     for (const { ref, crop, key } of noteImageUses(markdown)) {
       const whole = await bytesOf(ref);
@@ -255,7 +257,12 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
       if (f) data.set(key, `data:${f.mime};base64,${toBase64(f.bytes)}`);
     }
     const out = embedNoteImages(markdown, data);
-    return { name: noteFileName(markdown, fallbackName), bytes: new TextEncoder().encode(out.markdown.endsWith('\n') ? out.markdown : `${out.markdown}\n`), missing: out.missing.length };
+    return { markdown: out.markdown, missing: out.missing.length };
+  }
+
+  async function exportFile(markdown: string, fallbackName: string) {
+    const out = await embed(markdown);
+    return { name: noteFileName(markdown, fallbackName), bytes: new TextEncoder().encode(out.markdown.endsWith('\n') ? out.markdown : `${out.markdown}\n`), missing: out.missing };
   }
 
   /** Renames a folder left over from the old name, once the folder list has arrived (it may still be loading). */
@@ -264,5 +271,5 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     if (await waitFor(client.storage, hasOld, 10_000)) await adoptOldFolder();
   }
 
-  return { resolve, upload, exportFile, renameOldFolder };
+  return { resolve, upload, embed, exportFile, renameOldFolder };
 }

@@ -7,12 +7,13 @@ import type { NotepadHead, NotepadNote } from '@/data/ports';
 import { formatDateShort } from '@/lib/format';
 import { useTheme } from '@/theme';
 import { AppText, Button, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
+import { afterSheetsClose, Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
-import { shareTextFile } from '@/native/noteFiles';
+import { sharePdf, shareTextFile } from '@/native/noteFiles';
 import { cutPicture } from '@/native/notePicture';
 import { buildNoteExport } from './noteImages';
 import { NoteChat } from './NoteChat';
-import { NotepadEditor } from './NotepadEditor';
+import { NotepadEditor, type NotepadEditorHandle } from './NotepadEditor';
 import { useNoteImageResolver } from './useNoteImages';
 import { useNoteSession } from './useNoteSession';
 
@@ -139,7 +140,11 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
 
-  const exportNote = async () => {
+  const editor = useRef<NotepadEditorHandle>(null);
+  const [exportSheet, setExportSheet] = useState(false);
+
+  const exportNote = async (kind: 'pdf' | 'md') => {
+    setExportSheet(false);
     if (exportingRef.current) return;
     const markdown = session.text();
     if (markdown.trim() === '') return;
@@ -148,7 +153,15 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
     try {
       const out = await buildNoteExport(markdown, tr('notepad.exportFallbackName'), images.resolve, cutPicture);
       if (!out) return;
-      await shareTextFile(out.fileName, out.text);
+      // the sheet leaves before the system's share sheet comes (iOS shows one at a time)
+      await new Promise<void>((go) => setTimeout(() => afterSheetsClose(go), 60));
+      if (kind === 'pdf') {
+        const html = await editor.current?.printPage(out.text, out.pdfName.replace(/\.pdf$/, ''));
+        if (!html) throw new Error('no page to print');
+        await sharePdf(out.pdfName, html);
+      } else {
+        await shareTextFile(out.fileName, out.text);
+      }
       if (out.missing > 0) toast.show({ message: tr('notepad.exportMissing', { count: out.missing }), tone: 'warning' });
     } catch {
       toast.show({ message: tr('notepad.exportFailed'), tone: 'danger' });
@@ -224,12 +237,17 @@ function NoteScreen({ note, onClose }: { note: NotepadNote; onClose: () => void 
             </AppText>
           )}
         </View>
-        <IconButton name="share-outline" label={tr('notepad.export')} onPress={() => void exportNote()} disabled={exporting} testID="notepad-export" />
+        <IconButton name="share-outline" label={tr('notepad.export')} onPress={() => (session.text().trim() === '' ? undefined : setExportSheet(true))} disabled={exporting} testID="notepad-export" />
         <IconButton name="trash-outline" label={tr('notepad.delete')} onPress={confirmDelete} testID="notepad-delete" />
       </View>
       {/* The web view fills the rest. It is an in-flow child of the screen's keyboard view, so it ends above the
           keyboard and the line being typed stays in sight. */}
-      <NotepadEditor noteId={note.id} initialContent={note.content} {...(session.remote !== undefined ? { remoteContent: session.remote } : {})} editable onChange={session.change} />
+      <NotepadEditor ref={editor} noteId={note.id} initialContent={note.content} {...(session.remote !== undefined ? { remoteContent: session.remote } : {})} editable onChange={session.change} />
+      <Sheet visible={exportSheet} onClose={() => setExportSheet(false)} title={tr('notepad.export')}>
+        <ListRow icon="document-outline" title={tr('notepad.exportPdf')} onPress={() => void exportNote('pdf')} testID="note-export-pdf" />
+        <Separator />
+        <ListRow icon="document-text-outline" title={tr('notepad.exportMd')} onPress={() => void exportNote('md')} testID="note-export-md" />
+      </Sheet>
     </View>
   );
 }

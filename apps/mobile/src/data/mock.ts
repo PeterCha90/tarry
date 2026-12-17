@@ -5,7 +5,7 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
-import { allDayRange, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark, type StorageFile, type StorageFolder } from '@tarry/shared';
+import { allDayRange, parseWebLink, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark, type StorageFile, type StorageFolder } from '@tarry/shared';
 import type {
   AuthState,
   BookmarksState,
@@ -918,8 +918,8 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     bookmarks: {
       state: bookmarksStore,
       async add(url) {
-        const u = url.trim();
-        if (!/^https?:\/\/\S+\.\S+/.test(u)) return fail(t('errors.badLink'));
+        const u = parseWebLink(url);
+        if (!u) return fail(t('errors.badLink'));
         await wait();
         const bm = mkBm(u, u.replace(/^https?:\/\//, '').split('/')[0] ?? u, null, null, false, 0);
         bookmarksStore.update((s) => ({ ...s, bookmarks: [bm, ...s.bookmarks] }));
