@@ -1,12 +1,14 @@
-// Where the note will be cut into pages when it becomes a PDF, shown as dashed lines over the note being written.
+// The A4 view: the note on a sheet as wide as the paper, with the print's own size of text and colours, and dashed
+// lines where it will be cut into pages when it becomes a PDF. Where the window is narrower than the paper, the sheet
+// is drawn smaller as a whole, so every line still ends where it does on paper.
 //
 // The note is laid out once more, out of sight, exactly as print.ts prints it, but in columns as tall as the text of
 // an A4 page: browsers cut text into columns by the same rules as into pages, so the cuts are the real ones. The
-// first text of every column is then looked up in the note on screen, which may be wider or narrower than the paper.
+// first thing of every column is then looked up in the note on screen.
 import type { Editor, JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { A4_POINTS, type EditorTheme, type PageLabels } from './bridge.js';
-import { isPicture, PAPER_CSS, renderPrintBody, shownBlocks, TEXT_WIDTH } from './print.js';
+import { isPicture, pageStops, PAPER_CSS, paperVars, renderPrintBody, TEXT_WIDTH } from './print.js';
 
 export interface PageGuideOptions {
   /** The editor's stylesheet (styles.css) as text. */
@@ -22,27 +24,38 @@ export const PAGE_GUIDE_MS = 400;
 
 const TEXT_HEIGHT = ((A4_POINTS.height - 2 * A4_POINTS.marginY) * 96) / 72;
 const COLUMN_GAP = 100;
+/** The sheet's margins and width in CSS pixels. */
+const MARGIN_X = (A4_POINTS.marginX * 96) / 72;
+const MARGIN_Y = (A4_POINTS.marginY * 96) / 72;
+const SHEET_WIDTH = TEXT_WIDTH + 2 * MARGIN_X;
+/** A page break keeps at least this height, so it can be seen and clicked. */
+const MIN_BREAK = 14;
 
-/** The first thing on a page: a character of a block's text, or one of its pictures. Blocks are counted over the note. */
+/** The first thing on a page: a block (`pageStops`), or a character or picture inside one. */
 export interface PageStart {
-  block: number;
-  at: { char: number } | { picture: number };
+  stop: string;
+  at?: { char: number } | { picture: number };
+  /** Which page starts here; the second is 1. */
+  page: number;
 }
 
 /** The place in the document of a page start; null when the block is not there. */
 export function startPosition(doc: PMNode, start: PageStart): number | null {
-  const block = shownBlocks(doc)[start.block];
+  const block = pageStops(doc).find((s) => s.key === start.stop);
   if (!block) return null;
+  if (!block.node.isTextblock) return block.pos;
   const first = block.pos + 1;
+  const { at } = start;
+  if (!at) return first;
   let seen = 0;
   let found: number | null = null;
   block.node.forEach((child, offset) => {
     if (found !== null) return;
-    if ('picture' in start.at) {
-      if (isPicture(child) && seen++ === start.at.picture) found = first + offset;
+    if ('picture' in at) {
+      if (isPicture(child) && seen++ === at.picture) found = first + offset;
     } else if (child.isText) {
       const length = child.text!.length;
-      if (start.at.char < seen + length) found = first + offset + (start.at.char - seen);
+      if (at.char < seen + length) found = first + offset + (at.char - seen);
       seen += length;
     }
   });
@@ -78,7 +91,7 @@ function measuredMarkdown(editor: Editor): string {
 
 /** Lays the printed note out in page-high columns and reads what each column after the first starts with. */
 async function findPageStarts(markdown: string, { css, theme, zoom = 1 }: PageGuideOptions): Promise<PageStart[]> {
-  const { body, vars } = renderPrintBody({ markdown, theme, zoom, markBlocks: true });
+  const { body, vars } = renderPrintBody({ markdown, theme, zoom, markStops: true });
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position: fixed; top: 0; left: -20000px; width: 0; height: 0; visibility: hidden; pointer-events: none;';
@@ -87,7 +100,8 @@ async function findPageStarts(markdown: string, { css, theme, zoom = 1 }: PageGu
   tree.innerHTML = `<style>:host { all: initial; }
 ${css}
 ${PAPER_CSS}
-.np-root.np-columns { ${vars} width: ${TEXT_WIDTH}px; height: ${TEXT_HEIGHT}px; column-width: ${TEXT_WIDTH}px; column-gap: ${COLUMN_GAP}px; column-fill: auto; }</style>
+.np-root.np-columns { ${vars} width: ${TEXT_WIDTH}px; height: ${TEXT_HEIGHT}px; column-width: ${TEXT_WIDTH}px; column-gap: ${COLUMN_GAP}px; column-fill: auto; }
+.np-columns .np-page-break { -webkit-column-break-after: always; break-after: column; }</style>
 <div style="zoom: ${zoom}"><div class="np-root np-columns">${body}</div></div>`;
   document.body.append(host);
   try {
@@ -110,8 +124,17 @@ ${PAPER_CSS}
     };
     const starts: PageStart[] = [];
     let page = 0;
-    for (const el of tree.querySelectorAll<HTMLElement>('[data-np-block]')) {
-      const block = Number(el.dataset.npBlock);
+    for (const el of tree.querySelectorAll<HTMLElement>('[data-np-stop]')) {
+      const stop = el.dataset.npStop!;
+      if (!stop.startsWith('text')) {
+        const rect = el.getBoundingClientRect();
+        const at = rect.width > 0 ? pageOf(rect) : page;
+        if (at > page) {
+          starts.push({ stop, page: at });
+          page = at;
+        }
+        continue;
+      }
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
       let chars = 0;
       let pictures = 0;
@@ -121,7 +144,7 @@ ${PAPER_CSS}
           // what a folded toggle hides has no size
           const at = rect.width > 0 ? pageOf(rect) : page;
           if (at > page) {
-            starts.push({ block, at: { picture: pictures } });
+            starts.push({ stop, at: { picture: pictures }, page: at });
             page = at;
           }
           pictures++;
@@ -140,7 +163,7 @@ ${PAPER_CSS}
             if (at === null) break;
             // the search stops on the blank before the word that moved
             while (lo < n.length - 1 && /\s/.test(n.data[lo]!)) lo++;
-            starts.push({ block, at: { char: chars + lo } });
+            starts.push({ stop, at: { char: chars + lo }, page: at });
             page = at;
             from = lo;
           }
@@ -154,25 +177,79 @@ ${PAPER_CSS}
   }
 }
 
-/** Shows the page cuts over `editor` and keeps them right while the note changes, until the returned function is called. */
+interface Cut {
+  pos: number;
+  page: number;
+}
+
+/** Shows the note on paper with its page cuts, and keeps them right while it changes, until the returned function is called. */
 export function showPageGuides(editor: Editor, options: PageGuideOptions): () => void {
+  const { dom } = editor.view;
   const layer = document.createElement('div');
   layer.className = 'np-pages';
   layer.setAttribute('aria-hidden', 'true');
-  let cuts: number[] = [];
+  let cuts: Cut[] = [];
   let known = false;
   let stopped = false;
   let run = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
+  /** The caret went to another page, which is only now where it belongs: the view goes after it. */
+  let follow = false;
+  const vars = { ...paperVars(options.theme), '--np-sheet-width': `${SHEET_WIDTH}px`, '--np-sheet-padding': `${MARGIN_Y}px ${MARGIN_X}px` };
+  const OWN_VARS = ['--np-sheet-scale', '--np-sheet-left', '--np-sheet-height', '--np-sheet-rest'];
+  let paper: HTMLElement | null = null;
+  const breaks = () => dom.querySelectorAll<HTMLElement>(':scope > .np-page-break');
+
+  const layPaper = (scroller: HTMLElement) => {
+    if (paper === scroller) return;
+    paper = scroller;
+    scroller.dataset.paper = '';
+    for (const [name, value] of Object.entries(vars)) scroller.style.setProperty(name, value);
+    sizes?.observe(scroller);
+  };
+  const set = (name: string, value: string) => {
+    if (paper!.style.getPropertyValue(name) !== value) paper!.style.setProperty(name, value);
+  };
 
   const draw = () => {
     frame = 0;
-    const scroller = editor.isDestroyed ? null : editor.view.dom.parentElement;
+    const scroller = editor.isDestroyed ? null : dom.parentElement;
     if (stopped || !scroller) return;
+    layPaper(scroller);
     if (layer.parentElement !== scroller) scroller.append(layer);
     if (getComputedStyle(scroller).position === 'static') scroller.style.position = 'relative';
-    const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    const style = getComputedStyle(scroller);
+    const room = scroller.clientWidth - parseFloat(style.paddingLeft || '0') - parseFloat(style.paddingRight || '0');
+    const scale = room > 0 ? Math.min(1, room / SHEET_WIDTH) : 1;
+    set('--np-sheet-scale', scale === 1 ? 'none' : `scale(${scale})`);
+    set('--np-sheet-left', `${Math.max(0, Math.floor((room - SHEET_WIDTH * scale) / 2))}px`);
+
+    const { doc } = editor.state;
+    const here = cuts.filter(({ pos }) => pos <= doc.content.size);
+    // a page break takes the rest of its page: the next one starts right under it
+    let pageTop = dom.getBoundingClientRect().top + MARGIN_Y * scale;
+    const past = [...here];
+    doc.forEach((node, pos) => {
+      if (node.type.name !== 'pageBreak') return;
+      const el = editor.view.nodeDOM(pos);
+      if (!(el instanceof HTMLElement)) return;
+      while (past.length && past[0]!.pos <= pos) pageTop = Math.max(pageTop, startTop(editor, past.shift()!.pos).top);
+      const used = (el.getBoundingClientRect().top - pageTop) / scale;
+      const height = `${Math.max(MIN_BREAK, Math.round(TEXT_HEIGHT - used))}px`;
+      if (el.style.height !== height) el.style.height = height;
+      pageTop = el.getBoundingClientRect().bottom;
+    });
+    for (const { pos } of past) pageTop = Math.max(pageTop, startTop(editor, pos).top);
+    // the last sheet is a whole one
+    const sheet = dom.getBoundingClientRect();
+    set('--np-sheet-height', `${Math.round((pageTop - sheet.top) / scale + TEXT_HEIGHT + MARGIN_Y)}px`);
+    // drawn smaller, it still takes the room of its full size
+    set('--np-sheet-rest', `${Math.round(dom.offsetHeight * (scale - 1))}px`);
+
+    const outer = scroller.getBoundingClientRect();
+    const top = outer.top - scroller.scrollTop;
+    Object.assign(layer.style, { left: `${sheet.left - outer.left + scroller.scrollLeft}px`, right: 'auto', width: `${sheet.width}px` });
     const mark = (y: number, text: string, className: string) => {
       const line = document.createElement('div');
       line.className = className;
@@ -182,17 +259,20 @@ export function showPageGuides(editor: Editor, options: PageGuideOptions): () =>
       line.append(label);
       return line;
     };
-    const { doc } = editor.state;
-    const lines = cuts.flatMap((pos, i) => {
-      if (pos > doc.content.size) return [];
-      return [mark(cutHeight(editor, pos), options.labels.page.replace('{n}', String(i + 2)), 'np-page-cut')];
+    const lines = here.map(({ pos, page }) => {
+      const { top: y, gap } = startTop(editor, pos);
+      return mark(y - gap, options.labels.page.replace('{n}', String(page + 1)), 'np-page-cut');
     });
-    const last = editor.view.dom.lastElementChild;
-    if (known && last) lines.push(mark(last.getBoundingClientRect().bottom + 8, options.labels.total.replace('{n}', String(cuts.length + 1)), 'np-page-total'));
+    const last = dom.lastElementChild;
+    if (known && last) lines.push(mark(last.getBoundingClientRect().bottom + 8, options.labels.total.replace('{n}', String((cuts.at(-1)?.page ?? 0) + 1)), 'np-page-total'));
     layer.replaceChildren(...lines);
+    if (follow) {
+      follow = false;
+      editor.view.dispatch(editor.state.tr.scrollIntoView());
+    }
   };
   const redraw = () => {
-    if (!frame) frame = requestAnimationFrame(draw);
+    if (!frame && !stopped) frame = requestAnimationFrame(draw);
   };
 
   const measure = async () => {
@@ -202,7 +282,10 @@ export function showPageGuides(editor: Editor, options: PageGuideOptions): () =>
       const starts = await findPageStarts(measuredMarkdown(editor), options);
       // the note changed meanwhile: another run is on its way
       if (stopped || mine !== run || editor.isDestroyed || !editor.state.doc.eq(doc)) return;
-      cuts = starts.flatMap((s) => startPosition(doc, s) ?? []);
+      cuts = starts.flatMap((s) => {
+        const pos = startPosition(doc, s);
+        return pos === null ? [] : [{ pos, page: s.page }];
+      });
       known = true;
       redraw();
     } catch {
@@ -214,19 +297,28 @@ export function showPageGuides(editor: Editor, options: PageGuideOptions): () =>
     timer = setTimeout(() => void measure(), PAGE_GUIDE_MS);
   };
 
-  const onTransaction = ({ transaction }: { transaction: { docChanged: boolean; mapping: { map(pos: number): number } } }) => {
+  let broken = breaks().length;
+  const onTransaction = ({ transaction }: { transaction: { docChanged: boolean; scrolledIntoView: boolean; mapping: { map(pos: number): number } } }) => {
     if (!transaction.docChanged) return;
     // until the pages are worked out again the lines move with the text
-    cuts = cuts.map((pos) => transaction.mapping.map(pos));
+    cuts = cuts.map(({ pos, page }) => ({ pos: transaction.mapping.map(pos), page }));
+    const now = breaks().length;
+    if (now !== broken) {
+      // a page was started or given back: that is to be seen at once
+      broken = now;
+      follow = transaction.scrolledIntoView;
+      clearTimeout(timer);
+      void measure();
+    } else later();
     redraw();
-    later();
   };
   editor.on('transaction', onTransaction);
-  const { dom } = editor.view;
   // a picture has its size once it is loaded (`load` does not bubble)
   dom.addEventListener('load', later, true);
   const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(redraw) : null;
   sizes?.observe(dom);
+  if (dom.parentElement) layPaper(dom.parentElement);
+  redraw();
   void measure();
 
   return () => {
@@ -237,21 +329,28 @@ export function showPageGuides(editor: Editor, options: PageGuideOptions): () =>
     dom.removeEventListener('load', later, true);
     sizes?.disconnect();
     layer.remove();
+    breaks().forEach((el) => el.style.removeProperty('height'));
+    if (paper) {
+      delete paper.dataset.paper;
+      for (const name of [...Object.keys(vars), ...OWN_VARS]) paper.style.removeProperty(name);
+    }
   };
 }
 
-/** How high on the screen a cut goes: over the line the next page starts with, or between two blocks. */
-function cutHeight(editor: Editor, pos: number): number {
+/** Where on the screen the page that starts at `pos` begins, and how far over it its line goes. */
+function startTop(editor: Editor, pos: number): { top: number; gap: number } {
   const { view, state } = editor;
   const $pos = state.doc.resolve(pos);
   if ($pos.parentOffset > 0 || !$pos.parent.isTextblock) {
     const dom = view.nodeDOM(pos);
-    if (dom instanceof HTMLElement) return dom.getBoundingClientRect().top - 3;
-    return view.coordsAtPos(pos, 1).top;
+    return dom instanceof HTMLElement ? { top: dom.getBoundingClientRect().top, gap: 3 } : { top: view.coordsAtPos(pos, 1).top, gap: 0 };
   }
   const dom = view.nodeDOM($pos.before());
-  if (!(dom instanceof HTMLElement)) return view.coordsAtPos(pos, 1).top;
+  if (!(dom instanceof HTMLElement)) return { top: view.coordsAtPos(pos, 1).top, gap: 0 };
   // a table is cut between its rows
   const row = dom.closest('tr');
-  return row ? row.getBoundingClientRect().top : dom.getBoundingClientRect().top - 4;
+  if (row) return { top: row.getBoundingClientRect().top, gap: 0 };
+  const { top } = dom.getBoundingClientRect();
+  // right under a page break there is nothing between
+  return { top, gap: dom.previousElementSibling?.classList.contains('np-page-break') ? 0 : 4 };
 }

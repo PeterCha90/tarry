@@ -153,7 +153,7 @@ export function NotepadEditor({ ref: handle, noteId, initialContent, remoteConte
   const editableRef = useRef(editable);
   editableRef.current = editable;
   const placeholder = tr('notepad.placeholder');
-  const labels = useMemo(() => ({ togglePlaceholder: tr('notepad.togglePlaceholder'), toggle: tr('notepad.toggle'), uploading: tr('notepad.imageUploading') }), [tr]);
+  const labels = useMemo(() => ({ togglePlaceholder: tr('notepad.togglePlaceholder'), toggle: tr('notepad.toggle'), pageBreak: tr('notepad.pageBreak'), uploading: tr('notepad.imageUploading') }), [tr]);
 
   const onMessage = useCallback(
     (e: WebViewMessageEvent) => {

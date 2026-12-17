@@ -323,14 +323,14 @@ describe('메모장 as a file', () => {
   it('shows the page cuts of the PDF on request, and remembers it for the next note', async () => {
     const { user } = await openNotepad();
     expect(await editor()).not.toHaveAttribute('data-pages');
-    const button = screen.getByRole('button', { name: 'PDF 쪽 나눔 보기' });
+    const button = screen.getByRole('button', { name: 'A4 용지로 보기' });
     expect(button).toHaveAttribute('aria-pressed', 'false');
     await user.click(button);
     expect(await editor()).toHaveAttribute('data-pages', '{n}쪽');
     await user.click(screen.getByRole('button', { name: '장 볼 것' }));
     await waitFor(async () => expect((await editor()).value).toContain('우유'));
     expect(await editor()).toHaveAttribute('data-pages', '{n}쪽');
-    await user.click(screen.getByRole('button', { name: 'PDF 쪽 나눔 보기' }));
+    await user.click(screen.getByRole('button', { name: 'A4 용지로 보기' }));
     expect(await editor()).not.toHaveAttribute('data-pages');
   });
 

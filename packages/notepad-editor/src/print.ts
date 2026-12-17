@@ -55,6 +55,9 @@ html, body { margin: 0; padding: 0; height: auto; background: #fff; }
 .np-root table[data-rows] tr + tr { margin-top: -1px; }
 .np-root table[data-rows] tr > * { box-sizing: border-box; }
 .np-root table[data-rows] tr > :first-child { border-left: 1px solid var(--_border); }
+/* not empty: WebKit makes one page of two breaks in a row with nothing in them */
+.np-root .np-page-break { height: 1px; margin: 0; break-after: page; }
+.np-root .np-page-break::before, .np-root .np-page-break::after { content: none; }
 .np-root tr, .np-root .np-image-box { break-inside: avoid; }
 .np-root img.np-image { max-height: 235mm; object-fit: contain; object-position: left top; }
 .np-root .np-toggle { display: block; position: relative; padding-left: 1.65em; }
@@ -76,6 +79,17 @@ const VARS: Record<Exclude<keyof EditorTheme, 'fontSize'>, string> = {
   font: '--np-font',
   mono: '--np-mono',
 };
+
+/** The CSS variables a note on paper is drawn with. */
+export function paperVars(theme: EditorTheme = {}): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, name] of Object.entries(VARS)) {
+    const value = theme[key as keyof typeof VARS];
+    if (value) out[name] = value;
+  }
+  out['--np-font-size'] = `${theme.fontSize ?? 15}px`;
+  return out;
+}
 
 const escapeHtml = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Nothing in a stylesheet may end the `<style>` it sits in. */
@@ -101,29 +115,46 @@ function fixColumns(from: HTMLTableElement, to: HTMLTableElement, zoom: number):
 
 export const isPicture = (n: PMNode) => n.type.name === 'image';
 
-/** Text blocks that show something, in reading order. Markdown may drop or add empty ones, so those do not count. */
-export function shownBlocks(doc: PMNode): { node: PMNode; pos: number }[] {
-  const out: { node: PMNode; pos: number }[] = [];
+/** A place where a page can start. */
+export interface Stop {
+  node: PMNode;
+  pos: number;
+  /** The same in the note and in what is printed of it, although Markdown may drop an empty line here and there. */
+  key: string;
+}
+
+/** Every text block, empty line and page break, in reading order. */
+export function pageStops(doc: PMNode): Stop[] {
+  const out: Stop[] = [];
+  let texts = 0;
+  let breaks = 0;
+  let blanks = 0;
   doc.descendants((node, pos) => {
+    if (node.type.name === 'pageBreak') {
+      out.push({ node, pos, key: `break${breaks++}` });
+      blanks = 0;
+    }
     if (!node.isTextblock) return true;
     let picture = false;
     node.forEach((child) => void (picture ||= isPicture(child)));
-    if (picture || node.textContent.trim() !== '') out.push({ node, pos });
+    if (picture || node.textContent.trim() !== '') {
+      out.push({ node, pos, key: `text${texts++}` });
+      blanks = 0;
+    } else {
+      out.push({ node, pos, key: `blank${texts}.${breaks}.${blanks++}` });
+    }
     return false;
   });
   return out;
 }
 
 /** The note's own part of the page, and the CSS variables it is drawn with. Needs a DOM. */
-export function renderPrintBody({ markdown, theme = {}, zoom = 1, markBlocks = false }: Pick<PrintOptions, 'markdown' | 'theme' | 'zoom'> & {
-  /** Numbers the blocks `shownBlocks` finds (`data-np-block`), for pageGuides.ts. */
-  markBlocks?: boolean;
+export function renderPrintBody({ markdown, theme = {}, zoom = 1, markStops = false }: Pick<PrintOptions, 'markdown' | 'theme' | 'zoom'> & {
+  /** Writes the keys of `pageStops` into the page (`data-np-stop`), for pageGuides.ts. */
+  markStops?: boolean;
 }): { body: string; vars: string } {
-  const vars = Object.entries(VARS).flatMap(([key, name]) => {
-    const value = theme[key as keyof typeof VARS];
-    return value ? [`${name}: ${value};`] : [];
-  });
-  vars.push(`--np-font-size: ${theme.fontSize ?? 15}px;`, '--np-padding: 0;');
+  const vars = Object.entries(paperVars(theme)).map(([name, value]) => `${name}: ${value};`);
+  vars.push('--np-padding: 0;');
   // laid out out of sight, as wide as the paper, to read the widths of table columns; in the size the engine draws,
   // because Apple's fonts set small text wider
   const host = document.createElement('div');
@@ -140,10 +171,10 @@ export function renderPrintBody({ markdown, theme = {}, zoom = 1, markBlocks = f
     editable: false,
   });
   try {
-    if (markBlocks) {
-      shownBlocks(editor.state.doc).forEach(({ pos }, i) => {
+    if (markStops) {
+      pageStops(editor.state.doc).forEach(({ pos, key }) => {
         const dom = editor.view.nodeDOM(pos);
-        if (dom instanceof HTMLElement) dom.dataset.npBlock = String(i);
+        if (dom instanceof HTMLElement) dom.dataset.npStop = key;
       });
     }
     const page = editor.view.dom.cloneNode(true) as HTMLElement;
@@ -169,7 +200,9 @@ export function renderPrintBody({ markdown, theme = {}, zoom = 1, markBlocks = f
 export function renderPrintHtml({ markdown, css, title, theme = {}, fontCss = '', zoom = 1 }: PrintOptions): string {
   const { body, vars } = renderPrintBody({ markdown, theme, zoom });
   // iOS, the one that needs a zoom, gets its margins from the app and would add these to them
-  const sheetCss = zoom === 1 ? `@page { size: A4; margin: ${A4_POINTS.marginY}pt ${A4_POINTS.marginX}pt; }` : `body { zoom: ${zoom}; }`;
+  // macOS lays a page out 1.25 times as wide as the paper's text, not 1.33, unless something on it is wider: without
+  // the fixed width a note of plain text would come out larger than one with a table
+  const sheetCss = zoom === 1 ? `@page { size: A4; margin: ${A4_POINTS.marginY}pt ${A4_POINTS.marginX}pt; } .np-root { width: ${TEXT_WIDTH}px; }` : `body { zoom: ${zoom}; }`;
   return `<!doctype html>
 <html>
 <head>

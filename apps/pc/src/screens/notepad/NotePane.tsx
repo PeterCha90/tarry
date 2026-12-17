@@ -300,6 +300,7 @@ export function NotePane({
             uploadingLabel={t('notepad.uploadingImage')}
             togglePlaceholder={t('notepad.togglePlaceholder')}
             toggleLabel={t('notepad.toggle')}
+            pageBreakLabel={t('notepad.pageBreak')}
             cropLabels={cropLabels}
             onRejectedFiles={() => toast.show(t('notepad.imageOnly'), 'danger')}
             onImageError={(e, file) => toast.show(t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger')}
