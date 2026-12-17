@@ -5,6 +5,7 @@ mod device_key;
 mod engines;
 mod error;
 mod keychain;
+mod note_pdf;
 mod recovery;
 mod sidecar;
 mod tray;
@@ -40,6 +41,8 @@ pub fn run() {
         .manage(sidecar::RuntimeManager::default())
         .manage(ai_memory::MemoryManager::default())
         .manage(tray::TrayState::default())
+        .manage(note_pdf::PrintPages::default())
+        .register_uri_scheme_protocol(note_pdf::SCHEME, |ctx, request| note_pdf::serve(ctx.app_handle(), &request))
         .setup(|app| {
             #[cfg(any(windows, target_os = "linux"))]
             {
@@ -101,6 +104,7 @@ pub fn run() {
             commands::platform_info,
             commands::save_download,
             commands::reveal_download,
+            note_pdf::save_note_pdf,
             commands::attachment_save,
             commands::attachment_name,
             commands::attachment_read,

@@ -1,11 +1,13 @@
 import { useMemo, useState, type FormEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Bookmark } from '@tarry/shared';
+import { parseWebLink, type Bookmark } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
-import { Badge, Button, ConfirmDialog, EmptyState, IconButton, Input, Modal, PageHeader, SearchInput, Segmented, Select, Tabs, errMessage, useToast } from '../../components/ui';
+import { Badge, Button, ConfirmDialog, EmptyState, IconButton, Input, Modal, PageHeader, SearchInput, Segmented, Select, errMessage, useToast } from '../../components/ui';
 import { useBookmarks } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { usePersistentString } from '../../lib/usePersistentString';
+import { CategoryTree } from './CategoryTree';
+import { UNCATEGORIZED } from './categoryTree.logic';
 
 type ReadFilter = 'all' | 'unread' | 'read';
 
@@ -22,10 +24,11 @@ export function hostOf(url: string): string {
   }
 }
 
-export function filterBookmarks(list: Bookmark[], opts: { tab: string; query: string; read: ReadFilter }): Bookmark[] {
+/** `checked` holds category ids (and `UNCATEGORIZED`); nothing checked means every bookmark. */
+export function filterBookmarks(list: Bookmark[], opts: { checked: ReadonlySet<string>; query: string; read: ReadFilter }): Bookmark[] {
   const q = opts.query.trim().toLowerCase();
   return list.filter((b) => {
-    if (opts.tab === 'none' ? b.category_id !== null : opts.tab !== 'all' && b.category_id !== opts.tab) return false;
+    if (opts.checked.size > 0 && !opts.checked.has(b.category_id ?? UNCATEGORIZED)) return false;
     if (opts.read === 'unread' && b.is_read) return false;
     if (opts.read === 'read' && !b.is_read) return false;
     if (!q) return true;
@@ -38,7 +41,7 @@ export function BookmarkScreen() {
   const bm = useBookmarks();
   const toast = useToast();
   const native = useNative();
-  const [savedTab, setTab] = usePersistentString<string>(BOOKMARK_TAB_KEY, 'all');
+  const [savedCats, setSavedCats] = usePersistentString<string>(BOOKMARK_TAB_KEY, 'all');
   const [query, setQuery] = useState('');
   const [read, setRead] = usePersistentString<ReadFilter>(BOOKMARK_READ_KEY, 'all', READ_FILTERS);
   const [url, setUrl] = useState('');
@@ -48,26 +51,18 @@ export function BookmarkScreen() {
   const [toDelete, setToDelete] = useState<Bookmark | null>(null);
 
   const uncategorized = bm.bookmarks.filter((b) => b.category_id === null).length;
-  // a remembered category can be gone (deleted, or nothing is uncategorized any more): show All then
-  const tabExists = savedTab === 'none' ? uncategorized > 0 : bm.categories.some((c) => c.id === savedTab);
-  const tab = savedTab === 'all' || tabExists ? savedTab : 'all';
-  const visible = useMemo(() => filterBookmarks(bm.bookmarks, { tab, query, read }), [bm.bookmarks, tab, query, read]);
-  const tabs = [
-    { id: 'all', label: t('common.all'), count: bm.bookmarks.length },
-    ...bm.categories.map((c) => ({ id: c.id, label: c.name, count: bm.bookmarks.filter((b) => b.category_id === c.id).length })),
-    ...(uncategorized > 0 ? [{ id: 'none', label: t('bookmark.uncategorized'), count: uncategorized }] : []),
-  ];
+  // a remembered category can be gone (deleted, or nothing is uncategorized any more): it no longer counts then
+  const checked = useMemo(
+    () => new Set(savedCats.split(',').filter((id) => (id === UNCATEGORIZED ? uncategorized > 0 : bm.categories.some((c) => c.id === id)))),
+    [savedCats, bm.categories, uncategorized],
+  );
+  const visible = useMemo(() => filterBookmarks(bm.bookmarks, { checked, query, read }), [bm.bookmarks, checked, query, read]);
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    let value = url.trim();
-    if (!value) return;
-    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
-    try {
-      new URL(value);
-    } catch {
-      return setAddError(t('bookmark.invalidUrl'));
-    }
+    if (!url.trim()) return;
+    const value = parseWebLink(url);
+    if (!value) return setAddError(t('bookmark.invalidUrl'));
     setAdding(true);
     setAddError(null);
     try {
@@ -101,12 +96,6 @@ export function BookmarkScreen() {
       <PageHeader title={t('nav.bookmark')} actions={<Button icon="folder" onClick={() => setCatsOpen(true)}>{t('common.categories')}</Button>} />
 
       <div className="toolbar">
-        <div className="toolbar-tabs"><Tabs label={t('bookmark.categoriesLabel')} items={tabs} value={tab} onChange={setTab} /></div>
-        <div className="toolbar-search"><SearchInput value={query} onChange={setQuery} placeholder={t('bookmark.searchPlaceholder')} label={t('bookmark.search')} /></div>
-        <Segmented label={t('bookmark.readState')} value={read} onChange={setRead} items={[{ id: 'all', label: t('common.all') }, { id: 'unread', label: t('bookmark.unread') }, { id: 'read', label: t('bookmark.read') }]} />
-      </div>
-
-      <div className="page-scroll">
         <form className={`bm-add${addError ? ' bm-add-invalid' : ''}`} onSubmit={(e) => void add(e)}>
           <span className="bm-add-icon"><Icon name="link" size={17} /></span>
           <input aria-label={t('bookmark.addLink')} placeholder={t('bookmark.addPlaceholder')} value={url} onChange={(e) => { setUrl(e.target.value); setAddError(null); }} disabled={adding} />
@@ -114,42 +103,52 @@ export function BookmarkScreen() {
             {adding ? <span className="spinner" style={{ width: 14, height: 14 }} /> : <Icon name="plus" size={17} />}
           </button>
         </form>
-        {addError && <p className="field-error bm-add-error" role="alert">{addError}</p>}
+        <div className="toolbar-search"><SearchInput value={query} onChange={setQuery} placeholder={t('bookmark.searchPlaceholder')} label={t('bookmark.search')} /></div>
+        <Segmented label={t('bookmark.readState')} value={read} onChange={setRead} items={[{ id: 'all', label: t('common.all') }, { id: 'unread', label: t('bookmark.unread') }, { id: 'read', label: t('bookmark.read') }]} />
+      </div>
 
-        {visible.length === 0 ? (
-          <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? t('bookmark.emptyNone') : t('bookmark.emptyFiltered')} hint={t('bookmark.emptyHint')} />
-        ) : (
-          <ul className="bm-grid">
-            {visible.map((b) => {
-              const cat = bm.categories.find((c) => c.id === b.category_id);
-              return (
-                <li key={b.id} className={`bm-card card${b.is_read ? ' bm-read' : ''}`}>
-                  <a className="bm-thumb" href={b.url} onClick={(e) => open(e, b.url)} aria-label={t('bookmark.open', { title: b.title ?? b.url })}>
-                    {b.thumbnail ? <img src={b.thumbnail} alt="" loading="lazy" /> : <span className="bm-thumb-ph"><Icon name="link" size={28} /></span>}
-                  </a>
-                  <div className="bm-body">
-                    <div className="row">
-                      {cat ? <Badge>{cat.name}</Badge> : <Badge tone="warning">{t('bookmark.uncategorized')}</Badge>}
-                      {!b.is_read && <Badge tone="info">{t('bookmark.unread')}</Badge>}
-                    </div>
-                    <h3 className="bm-title"><a href={b.url} onClick={(e) => open(e, b.url)}>{b.title ?? hostOf(b.url)}</a></h3>
-                    {b.description && <p className="muted small bm-desc">{b.description}</p>}
-                    <p className="muted small truncate">{hostOf(b.url)}</p>
-                  </div>
-                  <div className="bm-actions">
-                    <Select aria-label={t('bookmark.categoryOf', { title: b.title ?? b.url })} className="bm-move" value={b.category_id ?? ''} onChange={(e) => void bm.move(b.id, e.target.value || null)}>
-                      <option value="">{t('bookmark.uncategorized')}</option>
-                      {bm.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </Select>
-                    <IconButton icon="copy" label={t('bookmark.copyLink')} onClick={() => void copyLink(b.url)} />
-                    <IconButton icon={b.is_read ? 'book-open' : 'eye'} label={b.is_read ? t('bookmark.markUnread') : t('bookmark.markRead')} onClick={() => void bm.setRead(b.id, !b.is_read)} />
-                    <IconButton icon="trash" label={t('bookmark.deleteNamed', { title: b.title ?? b.url })} onClick={() => setToDelete(b)} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+      {addError && <p className="field-error bm-add-error" role="alert">{addError}</p>}
+
+      <div className="bm-layout">
+        {bm.categories.length > 0 && (
+          <CategoryTree categories={bm.categories} bookmarks={bm.bookmarks} checked={checked} onChange={(ids) => setSavedCats(ids.size > 0 ? [...ids].join(',') : 'all')} />
         )}
+        <div className="page-scroll">
+          {visible.length === 0 ? (
+            <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? t('bookmark.emptyNone') : t('bookmark.emptyFiltered')} hint={t('bookmark.emptyHint')} />
+          ) : (
+            <ul className="bm-grid">
+              {visible.map((b) => {
+                const cat = bm.categories.find((c) => c.id === b.category_id);
+                return (
+                  <li key={b.id} className={`bm-card card${b.is_read ? ' bm-read' : ''}`}>
+                    <a className="bm-thumb" href={b.url} onClick={(e) => open(e, b.url)} aria-label={t('bookmark.open', { title: b.title ?? b.url })}>
+                      {b.thumbnail ? <img src={b.thumbnail} alt="" loading="lazy" /> : <span className="bm-thumb-ph"><Icon name="link" size={28} /></span>}
+                    </a>
+                    <div className="bm-body">
+                      <div className="row">
+                        {cat ? <Badge>{cat.name}</Badge> : <Badge tone="warning">{t('bookmark.uncategorized')}</Badge>}
+                        {!b.is_read && <Badge tone="info">{t('bookmark.unread')}</Badge>}
+                      </div>
+                      <h3 className="bm-title"><a href={b.url} onClick={(e) => open(e, b.url)}>{b.title ?? hostOf(b.url)}</a></h3>
+                      {b.description && <p className="muted small bm-desc">{b.description}</p>}
+                      <p className="muted small truncate">{hostOf(b.url)}</p>
+                    </div>
+                    <div className="bm-actions">
+                      <Select aria-label={t('bookmark.categoryOf', { title: b.title ?? b.url })} className="bm-move" value={b.category_id ?? ''} onChange={(e) => void bm.move(b.id, e.target.value || null)}>
+                        <option value="">{t('bookmark.uncategorized')}</option>
+                        {bm.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </Select>
+                      <IconButton icon="copy" label={t('bookmark.copyLink')} onClick={() => void copyLink(b.url)} />
+                      <IconButton icon={b.is_read ? 'book-open' : 'eye'} label={b.is_read ? t('bookmark.markUnread') : t('bookmark.markRead')} onClick={() => void bm.setRead(b.id, !b.is_read)} />
+                      <IconButton icon="trash" label={t('bookmark.deleteNamed', { title: b.title ?? b.url })} onClick={() => setToDelete(b)} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
 
       <BookmarkCategories open={catsOpen} onClose={() => setCatsOpen(false)} />

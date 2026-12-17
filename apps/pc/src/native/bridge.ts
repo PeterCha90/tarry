@@ -96,7 +96,9 @@ export interface NativeApi {
   notify(title: string, body: string): Promise<void>;
   /** FILE-2: save an incoming file to ~/Downloads/Tarry; resolves with the saved path. */
   saveDownload(fileName: string, bytes: Uint8Array): Promise<string>;
-  /** Show a file saved by `saveDownload` selected in Finder / Explorer. */
+  /** Prints an HTML page to an A4 PDF in ~/Downloads/Tarry; resolves with the saved path. */
+  savePdf(fileName: string, html: string): Promise<string>;
+  /** Show a file saved by `saveDownload` or `savePdf` selected in Finder / Explorer. */
   revealDownload(path: string): Promise<void>;
   /**
    * Keeps a chat attachment on this PC (`~/.tarry/attachments/<transferId>/<name>`), resolves with its path.
@@ -211,6 +213,8 @@ export async function createTauriNative(): Promise<NativeApi> {
     },
     saveDownload: (fileName, bytes) =>
       invoke<string>('save_download', bytes, { headers: { 'x-file-name': encodeURIComponent(fileName) } }),
+    savePdf: (fileName, html) =>
+      invoke<string>('save_note_pdf', new TextEncoder().encode(html), { headers: { 'x-file-name': encodeURIComponent(fileName) } }),
     revealDownload: (path) => invoke('reveal_download', { path }),
     saveAttachment: (transferId, fileName, bytes) =>
       invoke<string>('attachment_save', bytes, { headers: { 'x-transfer-id': transferId, 'x-file-name': encodeURIComponent(fileName) } }),
@@ -319,6 +323,7 @@ export interface BrowserNativeOptions {
   /** Observers for the OS side effects (tests, e2e). */
   onNotify?: (title: string, body: string) => void;
   onDownload?: (fileName: string, bytes: Uint8Array) => void;
+  onPdf?: (fileName: string, html: string) => void;
   onReveal?: (path: string) => void;
   onOpenExternal?: (url: string) => void;
   onAppIcon?: (icon: AppIconSpec | null) => void;
@@ -443,6 +448,11 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     },
     saveDownload: async (fileName, bytes) => {
       opts.onDownload?.(fileName, bytes);
+      return `~/Downloads/Tarry/${fileName}`;
+    },
+    savePdf: async (fileName, html) => {
+      // a browser cannot print to a file by itself: the page is what there is to look at
+      opts.onPdf?.(fileName, html);
       return `~/Downloads/Tarry/${fileName}`;
     },
     revealDownload: async (path) => {

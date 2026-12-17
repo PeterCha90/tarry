@@ -387,20 +387,37 @@
 /* ---- bookmark ---- */
 /* the link field sits clear of the cards under it; an error stays close to the field it is about */
 /* Paste a link: one compact field with the save button inside it, no wider than a link needs. */
-.bm-add { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 480px; height: 44px; padding: 0 6px 0 14px; margin-bottom: 20px; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: 14px; box-shadow: var(--shadow-sm); transition: border-color var(--motion-fast, 120ms), box-shadow var(--motion-fast, 120ms); }
+.bm-add { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; max-width: 280px; height: 38px; padding: 0 4px 0 12px; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: 999px; transition: border-color var(--motion-fast, 120ms), box-shadow var(--motion-fast, 120ms); }
+.bm-add ~ .toolbar-search { flex: 1 1 180px; max-width: 260px; }
 .bm-add:hover { border-color: color-mix(in srgb, var(--c-border-strong) 60%, var(--c-primary)); }
 .bm-add:focus-within { border-color: var(--c-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 20%, transparent); }
-.bm-add-invalid, .bm-add-invalid:hover, .bm-add-invalid:focus-within { border-color: var(--c-danger); }
+.bm-add-invalid, .bm-add-invalid:hover, .bm-add-invalid:focus-within { border-color: var(--tone-danger-solid); }
 .bm-add-icon { flex: none; display: grid; place-items: center; color: var(--c-text-muted); transition: color var(--motion-fast, 120ms); }
 .bm-add:focus-within .bm-add-icon { color: var(--c-primary); }
 .bm-add input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--c-text); }
 .bm-add input::placeholder { color: var(--c-text-muted); opacity: 0.8; }
 .bm-add input:focus-visible { outline: none; }
-.bm-add-btn { flex: none; width: 32px; height: 32px; border: 0; border-radius: 10px; display: grid; place-items: center; background: var(--c-primary); color: var(--c-primary-text); transition: background var(--motion-fast, 120ms), transform var(--motion-fast, 120ms); }
+.bm-add-btn { flex: none; width: 28px; height: 28px; border: 0; border-radius: 999px; display: grid; place-items: center; background: var(--c-primary); color: var(--c-primary-text); transition: background var(--motion-fast, 120ms), transform var(--motion-fast, 120ms); }
 .bm-add-btn:hover:not(:disabled) { background: var(--c-primary-hover); }
 .bm-add-btn:active:not(:disabled) { transform: scale(0.94); }
 .bm-add-btn:disabled { background: var(--c-surface-sunken); color: var(--c-text-muted); }
-.bm-add-error { margin: -12px 0 16px; }
+.bm-add-error { margin: -6px 0 12px; padding: 0 32px 0 44px; }
+/* categories on the left as a tree to tick, cards on the right; each side scrolls on its own */
+.bm-layout { flex: 1; min-height: 0; display: flex; }
+.bm-layout .page-scroll { min-width: 0; padding-left: 16px; }
+.bm-layout .page-scroll:first-child { padding-left: 32px; }
+.bm-tree { flex: none; width: 216px; overflow: auto; padding: 4px 4px 32px 24px; }
+.bm-tree ul { list-style: none; margin: 0; padding: 0; }
+.bm-tree ul ul { padding-left: 18px; }
+.bm-tree-row { display: flex; align-items: center; border-radius: 8px; }
+.bm-tree-row:hover { background: var(--c-surface-sunken); }
+.bm-tree-fold { flex: none; width: 22px; height: 30px; padding: 0; border: 0; background: none; display: grid; place-items: center; color: var(--c-text-muted); }
+.bm-tree-fold svg { transition: transform var(--motion-fast, 120ms); }
+.bm-tree-fold[aria-expanded='true'] svg { transform: rotate(90deg); }
+.bm-tree-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 0; cursor: pointer; font-size: 13.5px; }
+.bm-tree-label input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--c-primary); cursor: pointer; }
+.bm-tree-name { flex: 1; min-width: 0; }
+.bm-tree-count { flex: none; font-size: 12px; color: var(--c-text-muted); font-variant-numeric: tabular-nums; }
 .bm-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 16px; }
 .bm-card { overflow: hidden; display: flex; flex-direction: column; transition: transform var(--motion-base, 200ms), box-shadow var(--motion-base, 200ms); }
 .bm-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }

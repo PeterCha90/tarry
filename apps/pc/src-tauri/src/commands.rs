@@ -281,7 +281,6 @@ pub fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 // async: a large file must not be read or written on the main thread, which would hold the window still
 #[tauri::command(async)]
 pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
-    use tauri::Manager;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(TarryError::Invalid("expected a raw body".into()));
     };
@@ -290,14 +289,19 @@ pub fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
         .get("x-file-name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("file");
-    let decoded = percent_decode(raw_name);
+    store_download(&app, &percent_decode(raw_name), bytes)
+}
+
+/// Writes `bytes` to `~/Downloads/Tarry/<name>` (or a free `name (n)`), and returns the path.
+pub fn store_download(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<String> {
+    use tauri::Manager;
     let dir = app
         .path()
         .download_dir()
         .map_err(|e| TarryError::Other(e.to_string()))?
         .join("Tarry");
     std::fs::create_dir_all(&dir).map_err(|e| TarryError::Other(e.to_string()))?;
-    let name = safe_file_name(&decoded);
+    let name = safe_file_name(name);
     // the auto-download already stored most incoming files: clicking the chip reuses that copy instead of
     // piling up "name (1).pdf", "name (2).pdf" with the same bytes
     if let Some(same) = existing_copy(&dir, &name, bytes) {
@@ -454,7 +458,7 @@ pub fn reset_app_icon(app: AppHandle) -> Result<()> {
     crate::app_icon::apply(&app, None)
 }
 
-fn percent_decode(s: &str) -> String {
+pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

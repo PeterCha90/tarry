@@ -401,6 +401,8 @@ const ko = {
     leaveStay: '계속 쓰기',
     leaveAnyway: '나가기',
     export: '파일로 내보내기',
+    exportPdf: 'PDF (A4)',
+    exportMd: 'Markdown (.md)',
     exportFallbackName: '메모장',
     exportMissing: '사진 {{count}}개는 포함하지 못했어요',
     exportFailed: '파일로 내보내지 못했어요',

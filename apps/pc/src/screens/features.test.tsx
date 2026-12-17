@@ -357,11 +357,15 @@ describe('bookmark', () => {
   it('lists cards, filters by category, searches and toggles read', async () => {
     const { user, client } = renderApp({ route: '/bookmark' });
     expect(await screen.findByText('React 블로그')).toBeInTheDocument();
-    const tabs = screen.getByRole('tablist', { name: '북마크 카테고리' });
-    await user.click(within(tabs).getByRole('tab', { name: /^디자인/ }));
+    const tree = screen.getByRole('navigation', { name: '북마크 카테고리' });
+    await user.click(within(tree).getByRole('checkbox', { name: /^디자인/ }));
     expect(screen.queryByText('React 블로그')).not.toBeInTheDocument();
     expect(screen.getByText('Figma 블로그')).toBeInTheDocument();
-    await user.click(within(tabs).getByRole('tab', { name: /^전체/ }));
+    await user.click(within(tree).getByRole('checkbox', { name: /^개발/ }));
+    expect(screen.getByText('React 블로그')).toBeInTheDocument();
+    expect(screen.getByText('Figma 블로그')).toBeInTheDocument();
+    await user.click(within(tree).getByRole('checkbox', { name: /^전체/ }));
+    expect(screen.getByText('GeekNews')).toBeInTheDocument();
     await user.type(screen.getByLabelText('북마크 검색'), 'tauri');
     expect(screen.queryByText('React 블로그')).not.toBeInTheDocument();
     expect(screen.getByText('Tauri 2.0')).toBeInTheDocument();
@@ -372,12 +376,12 @@ describe('bookmark', () => {
   it('remembers the category and read filter after the screen is reopened', async () => {
     const first = renderApp({ route: '/bookmark' });
     expect(await screen.findByText('React 블로그')).toBeInTheDocument();
-    await first.user.click(within(screen.getByRole('tablist', { name: '북마크 카테고리' })).getByRole('tab', { name: /^디자인/ }));
+    await first.user.click(within(screen.getByRole('navigation', { name: '북마크 카테고리' })).getByRole('checkbox', { name: /^디자인/ }));
     await first.user.click(screen.getByRole('radio', { name: '안 읽음' }));
     first.unmount();
     renderApp({ route: '/bookmark', keepStorage: true });
-    const again = await screen.findByRole('tablist', { name: '북마크 카테고리' });
-    await waitFor(() => expect(within(again).getByRole('tab', { name: /^디자인/ })).toHaveAttribute('aria-selected', 'true'));
+    const again = await screen.findByRole('navigation', { name: '북마크 카테고리' });
+    await waitFor(() => expect(within(again).getByRole('checkbox', { name: /^디자인/ })).toBeChecked());
     expect(screen.getByRole('radio', { name: '안 읽음' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByText('React 블로그')).not.toBeInTheDocument();
   });
@@ -387,6 +391,31 @@ describe('bookmark', () => {
     await user.type(await screen.findByLabelText('링크 추가'), 'example.org/post{Enter}');
     await waitFor(() => expect(client.bookmarks.getSnapshot().bookmarks[0]?.url).toBe('https://example.org/post'));
     expect(await screen.findByText('북마크에 저장했어요')).toBeInTheDocument();
+  });
+
+  it('nests categories by their path, folds a branch and filters by the whole branch', async () => {
+    const { user, client } = renderApp({ route: '/bookmark' });
+    await screen.findByText('React 블로그');
+    await client.bookmarks.renameCategory(client.bookmarks.getSnapshot().categories[0]!.id, '기술 > 개발');
+    await client.bookmarks.renameCategory(client.bookmarks.getSnapshot().categories[1]!.id, '기술 > 디자인');
+    const tree = screen.getByRole('navigation', { name: '북마크 카테고리' });
+    await user.click(await within(tree).findByRole('checkbox', { name: /^기술/ }));
+    expect(screen.getByText('React 블로그')).toBeInTheDocument();
+    expect(screen.getByText('Figma 블로그')).toBeInTheDocument();
+    expect(screen.queryByText('GeekNews')).not.toBeInTheDocument();
+    await user.click(within(tree).getByRole('checkbox', { name: /^디자인/ }));
+    expect(screen.queryByText('Figma 블로그')).not.toBeInTheDocument();
+    expect(within(tree).getByRole('checkbox', { name: /^기술/ })).toBePartiallyChecked();
+    await user.click(within(tree).getByRole('button', { name: '기술 접기' }));
+    expect(within(tree).queryByRole('checkbox', { name: /^디자인/ })).not.toBeInTheDocument();
+  });
+
+  it('refuses text that is not a link and saves nothing', async () => {
+    const { user, client } = renderApp({ route: '/bookmark' });
+    const before = client.bookmarks.getSnapshot().bookmarks.length;
+    await user.type(await screen.findByLabelText('링크 추가'), 'asdf{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('올바른 링크가 아니에요');
+    expect(client.bookmarks.getSnapshot().bookmarks).toHaveLength(before);
   });
 
   it('the link field has a save button that wakes up once something is typed', async () => {

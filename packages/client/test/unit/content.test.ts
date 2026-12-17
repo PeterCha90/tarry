@@ -325,6 +325,9 @@ describe('bookmarks', () => {
     const api = createBookmarksApi(makeCtx(fake));
     await expect(api.create({ url: 'javascript:alert(1)' })).rejects.toMatchObject({ code: 'validation' });
     await expect(api.create({ url: 'nope' })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.create({ url: 'https://nope' })).rejects.toMatchObject({ code: 'validation' });
+    expect(fake.calls).toHaveLength(0);
+    expect((await api.create({ url: 'a.test/x' })).url).toBe('https://a.test/x');
     expect((await api.create({ url: 'https://a.test/x' })).url).toBe('https://a.test/x');
     fake.calls.length = 0;
     expect(await api.mergeCategories('from', 'into')).toBe(2);

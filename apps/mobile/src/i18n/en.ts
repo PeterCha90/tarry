@@ -403,6 +403,8 @@ const en: typeof ko = {
     leaveStay: 'Keep writing',
     leaveAnyway: 'Leave',
     export: 'Export as a file',
+    exportPdf: 'PDF (A4)',
+    exportMd: 'Markdown (.md)',
     exportFallbackName: 'Notepad',
     exportMissing: '{{count}} pictures could not be included',
     exportFailed: 'Could not export the note',

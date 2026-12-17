@@ -6,6 +6,7 @@ export * from './wiki.js';
 export * from './encoding.js';
 export * from './signing.js';
 export * from './language.js';
+export * from './links.js';
 export * from './reminders.js';
 export * from './calendar.js';
 export * from './core-online.js';

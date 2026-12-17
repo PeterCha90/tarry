@@ -6,6 +6,7 @@ import { CHANGE_DEBOUNCE_MS, RECEIVE_FN, type EditorLabels, type EditorTheme, ty
 import { editorState, runCommand } from '../commands.js';
 import { createExtensions, refreshPlaceholder } from '../extensions.js';
 import { getMarkdown, setMarkdown } from '../markdown.js';
+import { renderPrintHtml } from '../print.js';
 import { addPlaceholder, pictureSpot, removePlaceholder, UploadPlaceholders } from '../uploadPlaceholders.js';
 
 declare global {
@@ -230,6 +231,17 @@ function start(): void {
         const waiting = imageWaiters.get(msg.src) ?? [];
         imageWaiters.delete(msg.src);
         for (const done of waiting) done(msg.url);
+        break;
+      }
+      case 'print': {
+        let html: string | null = null;
+        try {
+          const css = [...document.querySelectorAll('style')].map((el) => el.textContent).join('\n');
+          html = renderPrintHtml({ markdown: msg.content, css, title: msg.title, theme: msg.theme, zoom: msg.zoom });
+        } catch {
+          // the app says that it did not work
+        }
+        post({ type: 'printed', id: msg.id, html });
         break;
       }
       case 'focus':

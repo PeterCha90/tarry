@@ -82,11 +82,11 @@ export function embedNoteImages(markdown: string, urls: ReadonlyMap<string, stri
   return { markdown: out, missing: [...missing] };
 }
 
-/** A file name for a note: its title without characters a file system refuses, or `fallback`. Always ends in `.md`. */
-export function noteFileName(markdown: string, fallback: string): string {
+/** A file name for a note: its title without characters a file system refuses, or `fallback`. Ends in `.md`, or in `ext`. */
+export function noteFileName(markdown: string, fallback: string, ext = 'md'): string {
   const title = noteHeadLines(markdown.slice(0, 240)).title;
   const clean = [...title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').replace(/[. ]+$/, '');
-  return `${clean || fallback}.md`;
+  return `${clean || fallback}.${ext}`;
 }
 
 export interface NotepadNoteHead {
