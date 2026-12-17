@@ -17,6 +17,8 @@ interface Tool {
   strike?: boolean;
   /** Drawn from the Material set: Ionicons has no indent. */
   indent?: 'format-indent-increase' | 'format-indent-decrease';
+  /** From the Material set too. */
+  page?: boolean;
 }
 
 const TOOLS = [
@@ -30,6 +32,7 @@ const TOOLS = [
   { name: 'quote', label: 'notepad.toolQuote', glyph: '|' },
   { name: 'outdent', label: 'notepad.toolOutdent', indent: 'format-indent-decrease' },
   { name: 'indent', label: 'notepad.toolIndent', indent: 'format-indent-increase' },
+  { name: 'pageBreak', label: 'notepad.pageBreak', page: true },
   { name: 'undo', label: 'notepad.toolUndo', icon: 'arrow-undo-outline' },
   { name: 'redo', label: 'notepad.toolRedo', icon: 'arrow-redo-outline' },
 ] as const satisfies readonly (Tool & { label: string })[];
@@ -82,7 +85,9 @@ export function NoteToolbar({ state, onCommand, onPicture }: { state: EditorStat
                 scaleTo={0.9}
                 style={[styles.tool, on || (tool.name === 'highlight' && palette) ? { backgroundColor: t.colors.primarySubtle } : null, off ? styles.off : null]}
               >
-                {tool.name === 'highlight' ? (
+                {tool.page ? (
+                  <MaterialIcons name="insert-page-break" size={20} color={color} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />
+                ) : tool.name === 'highlight' ? (
                   <View style={[styles.marker, { backgroundColor: HIGHLIGHT_SWATCHES[highlight ?? HIGHLIGHT_COLORS[0]] }]}>
                     <AppText weight="bold" style={styles.markerGlyph}>
                       {tool.glyph}

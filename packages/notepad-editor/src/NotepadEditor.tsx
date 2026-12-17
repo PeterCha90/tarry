@@ -28,7 +28,7 @@ export interface NotepadEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   placeholder?: string;
-  /** Shows where the note is cut into pages when it is printed. Keep the object the same between renders. */
+  /** Shows the note on A4 paper, with where it is cut into pages when it is printed. Keep the object the same between renders. */
   pageGuides?: PageGuideOptions | null;
   autoFocus?: boolean;
   editable?: boolean;
@@ -48,6 +48,8 @@ export interface NotepadEditorProps {
   togglePlaceholder?: string;
   /** Spoken name of a toggle's arrow. */
   toggleLabel?: string;
+  /** Written on a page break. */
+  pageBreakLabel?: string;
   /** Texts of the crop frame a double click on a picture opens. Without them pictures cannot be cropped. */
   cropLabels?: CropLabels;
   /** Dropped files that are not pictures. They are ignored; the host may say so. */
@@ -63,7 +65,7 @@ const imageFiles = (dt: DataTransfer | null): File[] => Array.from(dt?.files ?? 
  */
 const ECHO_MEMORY = 16;
 
-export function NotepadEditor({ ref, onState, value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles, uploadingLabel, togglePlaceholder, toggleLabel, cropLabels, pageGuides }: NotepadEditorProps) {
+export function NotepadEditor({ ref, onState, value, onChange, placeholder, autoFocus, editable = true, className, resolveImage, uploadImage, onImageError, onRejectedFiles, uploadingLabel, togglePlaceholder, toggleLabel, pageBreakLabel, cropLabels, pageGuides }: NotepadEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const images = useRef({ resolveImage, uploadImage, onImageError, onRejectedFiles });
@@ -106,8 +108,8 @@ export function NotepadEditor({ ref, onState, value, onChange, placeholder, auto
   labelRef.current = uploadingLabel ?? 'Uploading picture';
   const cropRef = useRef(cropLabels);
   cropRef.current = cropLabels;
-  const toggleRef = useRef({ togglePlaceholder, toggleLabel });
-  toggleRef.current = { togglePlaceholder, toggleLabel };
+  const toggleRef = useRef({ togglePlaceholder, toggleLabel, pageBreakLabel });
+  toggleRef.current = { togglePlaceholder, toggleLabel, pageBreakLabel };
   const placeholderRef = useRef(placeholder ?? '');
   placeholderRef.current = placeholder ?? '';
   // Created once, so a new placeholder never rebuilds the editor (and never interrupts typing).
@@ -119,6 +121,7 @@ export function NotepadEditor({ ref, onState, value, onChange, placeholder, auto
         togglePlaceholder: () => toggleRef.current.togglePlaceholder ?? 'Toggle',
         cropLabels: () => cropRef.current,
         toggleLabel: () => toggleRef.current.toggleLabel ?? 'Show or hide',
+        pageBreakLabel: () => toggleRef.current.pageBreakLabel ?? 'Page break',
       }),
       UploadPlaceholders.configure({ label: () => labelRef.current }),
     ],

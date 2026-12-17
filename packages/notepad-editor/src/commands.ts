@@ -1,6 +1,7 @@
 // The editing commands a host's toolbar can ask for, by name, and which of them are on at the caret.
 import type { Editor } from '@tiptap/core';
 import { DEFAULT_HIGHLIGHT, type EditorCommand, type EditorState, type HighlightColor } from './bridge.js';
+import { insertPageBreak } from './pageBreak.js';
 import { highlightAt, setHighlight } from './highlight.js';
 
 /** The blocks and marks of `EditorCommand` that can be "on" at the caret. */
@@ -78,6 +79,10 @@ export function runCommand(editor: Editor, name: EditorCommand, color?: Highligh
       else c.liftListItem(item).run();
       return;
     }
+    case 'pageBreak':
+      if (!insertPageBreak(editor)) return;
+      editor.commands.focus();
+      return;
     case 'undo':
       c.undo().run();
       return;

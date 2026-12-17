@@ -17,6 +17,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Marked, type marked } from 'marked';
 import { cleanCrop, cropText, openCropFrame, parseCropText, splitCrop, type Crop, type CropFrame, type CropLabels } from './crop.js';
 import { NotepadHighlight } from './highlight.js';
+import { PageBreak } from './pageBreak.js';
 import { Toggle, ToggleTitle } from './toggle.js';
 
 /**
@@ -249,6 +250,9 @@ const placeholderImage = (name: string): string => {
 const escapeAlt = (s: string): string => s.replace(/([\\[\]])/g, '\\$1').replace(/\s+/g, ' ');
 const markdownTarget = (src: string): string => (/[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, '')}>` : src);
 
+/** How much smaller the page is drawn than it is laid out (the A4 view, see pageGuides.ts). */
+const scaleOf = (el: HTMLElement): number => (el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1;
+
 const MIN_IMAGE_WIDTH = 48;
 const MAX_IMAGE_WIDTH = 4000;
 const SIZED_ALT = /^(.*)\|(\d{2,4})$/s;
@@ -373,8 +377,9 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
         if (!labels || !editor.isEditable || cropping || e.target === handle || img.dataset.state !== 'ready' || !nw || !nh) return;
         e.preventDefault();
         const before = shownCrop;
-        const limit = box.parentElement?.getBoundingClientRect().width || MAX_IMAGE_WIDTH;
-        const shown = box.getBoundingClientRect().width || nw;
+        const scale = scaleOf(box);
+        const limit = (box.parentElement?.getBoundingClientRect().width ?? 0) / scale || MAX_IMAGE_WIDTH;
+        const shown = box.getBoundingClientRect().width / scale || nw;
         // how wide all of the picture is at the size its part shows now: what is kept stays that size
         const whole = (shown * 100) / (before?.w ?? 100);
         shownCrop = null;
@@ -416,13 +421,14 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
         if (!editor.isEditable || down.button !== 0) return;
         down.preventDefault();
         const startX = down.clientX;
-        const startWidth = (frame.dataset.cropped === undefined ? img : frame).getBoundingClientRect().width;
-        const limit = box.parentElement?.getBoundingClientRect().width || MAX_IMAGE_WIDTH;
+        const scale = scaleOf(box);
+        const startWidth = (frame.dataset.cropped === undefined ? img : frame).getBoundingClientRect().width / scale;
+        const limit = (box.parentElement?.getBoundingClientRect().width ?? 0) / scale || MAX_IMAGE_WIDTH;
         let width: number | null = null;
         handle.setPointerCapture?.(down.pointerId);
         box.dataset.resizing = '';
         const move = (e: PointerEvent) => {
-          width = cleanWidth(Math.max(MIN_IMAGE_WIDTH, Math.min(limit, startWidth + e.clientX - startX)));
+          width = cleanWidth(Math.max(MIN_IMAGE_WIDTH, Math.min(limit, startWidth + (e.clientX - startX) / scale)));
           size(width);
         };
         const end = (e: PointerEvent) => {
@@ -525,6 +531,14 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
   },
 });
 
+/** A page starts between the blocks of the note itself, never inside a list, a toggle or a table. */
+const NotepadDocument = Node.create({
+  name: 'doc',
+  topNode: true,
+  content: '(block | page)+',
+  renderMarkdown: (node, h) => (node.content ? h.renderChildren(node.content, '\n\n') : ''),
+});
+
 export interface CreateExtensionsOptions {
   /** A function lets the host change the text later (then call `refreshPlaceholder`). */
   placeholder?: string | (() => string);
@@ -534,11 +548,13 @@ export interface CreateExtensionsOptions {
   togglePlaceholder?: () => string;
   /** Spoken name of a toggle's arrow. */
   toggleLabel?: () => string;
+  /** Written on a page break. */
+  pageBreakLabel?: () => string;
   /** Texts of the crop frame. Without them a picture cannot be cropped here (it still shows as cropped elsewhere). */
   cropLabels?: () => CropLabels | undefined;
 }
 
-export function createExtensions({ placeholder, resolveImage, togglePlaceholder, toggleLabel, cropLabels }: CreateExtensionsOptions = {}): Extensions {
+export function createExtensions({ placeholder, resolveImage, togglePlaceholder, toggleLabel, pageBreakLabel, cropLabels }: CreateExtensionsOptions = {}): Extensions {
   return [
     // StarterKit v3 already brings: headings (# ), bullet/ordered lists, code block
     // (```), horizontal rule (---), bold/italic/strike/code, link (typed and pasted URLs), undo/redo,
@@ -550,6 +566,7 @@ export function createExtensions({ placeholder, resolveImage, togglePlaceholder,
       // or typed differently (NotepadQuote).
       blockquote: false,
       code: false,
+      document: false,
       link: false,
       paragraph: false,
       // The trailing empty paragraph it keeps after a list or code block would be saved as an
@@ -557,7 +574,9 @@ export function createExtensions({ placeholder, resolveImage, togglePlaceholder,
       // Enter on an empty item, a triple Enter in a code block and `---` already let you leave a block.
       trailingNode: false,
     }),
+    NotepadDocument,
     NotepadParagraph,
+    PageBreak.configure(pageBreakLabel ? { label: pageBreakLabel } : {}),
     NotepadQuote,
     ToggleTitle,
     Toggle.configure({ ...(togglePlaceholder ? { titlePlaceholder: togglePlaceholder } : {}), ...(toggleLabel ? { buttonLabel: toggleLabel } : {}) }),

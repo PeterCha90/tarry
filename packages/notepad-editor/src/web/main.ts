@@ -118,6 +118,7 @@ function start(): void {
         resolveImage,
         togglePlaceholder: () => labels.togglePlaceholder ?? 'Toggle',
         toggleLabel: () => labels.toggle ?? 'Show or hide',
+        pageBreakLabel: () => labels.pageBreak ?? 'Page break',
       }),
       UploadPlaceholders.configure({ label: () => labels.uploading ?? 'Uploading picture' }),
     ],

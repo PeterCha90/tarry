@@ -105,6 +105,7 @@ describe('noteHeadLines', () => {
     expect(noteHeadLines('> [!toggle]- **준비물**\n> 여권\n> > [!toggle]+ 약\n> > 멀미약')).toEqual({ title: '준비물', preview: '여권 약' });
     expect(noteHeadLines('\\# 제목 아님')).toEqual({ title: '# 제목 아님', preview: '' });
     expect(noteHeadLines('  \n')).toEqual({ title: '', preview: '' });
+    expect(noteHeadLines('\n\n&nbsp;\n\n첫 줄\n\n<div style="break-after: page"></div>\n\n둘째')).toEqual({ title: '첫 줄', preview: '둘째' });
   });
 
   it('leaves pictures out: a line of pictures alone is not the title', async () => {

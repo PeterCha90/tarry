@@ -8,7 +8,7 @@ export type EditorTheme = Partial<
 > & { fontSize?: number };
 
 /** What the app's toolbar can ask the editor to do at the caret. */
-export const EDITOR_COMMANDS = ['heading', 'bold', 'strike', 'highlight', 'bulletList', 'taskList', 'toggle', 'quote', 'outdent', 'indent', 'undo', 'redo'] as const;
+export const EDITOR_COMMANDS = ['heading', 'bold', 'strike', 'highlight', 'bulletList', 'taskList', 'toggle', 'quote', 'outdent', 'indent', 'pageBreak', 'undo', 'redo'] as const;
 export type EditorCommand = (typeof EDITOR_COMMANDS)[number];
 
 /** The colours of the highlighter, as saved in the note. The first is what a highlight without a colour is. */
@@ -40,6 +40,8 @@ export interface EditorState {
 export interface EditorLabels {
   /** Shown in an empty toggle title. */
   togglePlaceholder?: string;
+  /** Written on a page break. */
+  pageBreak?: string;
   /** Spoken name of a toggle's arrow. */
   toggle?: string;
   /** Spoken name of the spinner on a picture that is being stored. */

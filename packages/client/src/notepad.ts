@@ -139,6 +139,7 @@ const plainLine = (line: string): string =>
 export function noteHeadLines(head: string): { title: string; preview: string } {
   const lines = head
     .split('\n')
+    .filter((l) => !/^(?:\s|&nbsp;|<div style="break-after: page"><\/div>)*$/.test(l)) // empty lines and page breaks
     .filter((l) => !/^\s*(-{3,}|\*{3,}|`{3,}.*)\s*$/.test(l) && !/^\s*\|[\s|:-]*-[\s|:-]*$/.test(l))
     .map((l) => (/^\s*\|.*\|\s*$/.test(l) ? l.trim().slice(1, -1).replace(/(?<!\\)\|/g, ' ').replace(/\s+/g, ' ') : l)) // a table row: its cells
     .map(plainLine)

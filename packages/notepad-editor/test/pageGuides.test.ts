@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createExtensions } from '../src/extensions.js';
 import { setMarkdown } from '../src/markdown.js';
 import { showPageGuides, startPosition } from '../src/pageGuides.js';
-import { renderPrintBody, shownBlocks } from '../src/print.js';
+import { pageStops, renderPrintBody } from '../src/print.js';
 
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
 let editor: Editor;
@@ -25,20 +25,22 @@ describe('where the pages begin', () => {
   it('counts the same blocks in the note and in what is printed', () => {
     const { doc } = open(NOTE).state;
     const page = document.createElement('div');
-    page.innerHTML = renderPrintBody({ markdown: NOTE, markBlocks: true }).body;
-    const printed = [...page.querySelectorAll('[data-np-block]')].map((el) => el.textContent);
-    expect(printed).toEqual(shownBlocks(doc).map((b) => b.node.textContent));
+    page.innerHTML = renderPrintBody({ markdown: NOTE, markStops: true }).body;
+    const marked = [...page.querySelectorAll<HTMLElement>('[data-np-stop]')];
+    const printed = marked.map((el) => el.textContent);
+    expect(printed).toEqual(pageStops(doc).map((b) => b.node.textContent));
+    expect(marked.map((el) => el.dataset.npStop)).toEqual(pageStops(doc).map((b) => b.key));
     expect(printed).toContain('two');
   });
 
   it('finds a character past bold text, and a picture', () => {
     const { doc } = open(NOTE).state;
-    const blocks = shownBlocks(doc);
-    const text = startPosition(doc, { block: 1, at: { char: 'first bold '.length } })!;
+    const blocks = pageStops(doc);
+    const text = startPosition(doc, { stop: 'text1', at: { char: 'first bold '.length }, page: 1 })!;
     expect(doc.textBetween(text, text + 5)).toBe('words');
-    const picture = blocks.findIndex((b) => b.node.firstChild?.type.name === 'image');
-    expect(doc.nodeAt(startPosition(doc, { block: picture, at: { picture: 0 } })!)!.type.name).toBe('image');
-    expect(startPosition(doc, { block: 99, at: { char: 0 } })).toBeNull();
+    const picture = blocks.find((b) => b.node.firstChild?.type.name === 'image')!.key;
+    expect(doc.nodeAt(startPosition(doc, { stop: picture, at: { picture: 0 }, page: 1 })!)!.type.name).toBe('image');
+    expect(startPosition(doc, { stop: 'text99', page: 1 })).toBeNull();
   });
 
   it('leaves nothing behind when switched off, and never touches the note', () => {

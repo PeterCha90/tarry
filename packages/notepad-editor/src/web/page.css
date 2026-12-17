@@ -17,6 +17,8 @@ body {
   /* Room for the notch / home indicator when the WebView is edge to edge. */
   /* ... the app's toolbar floats over the top, its chat button over the bottom right. */
   --np-padding: 64px max(16px, env(safe-area-inset-right)) max(88px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  /* the same room around the sheet of the A4 view */
+  --np-desk-padding: 60px 8px max(88px, env(safe-area-inset-bottom));
 }
 
 #editor {

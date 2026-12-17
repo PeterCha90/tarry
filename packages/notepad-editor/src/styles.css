@@ -623,3 +623,80 @@
   right: auto;
   left: 14px;
 }
+
+/* A page started by hand: a quiet line, and on paper (below) the rest of its page. */
+.np-page-break {
+  position: relative;
+  height: 1.6em;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.np-page-break::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--_border);
+}
+.np-page-break::after {
+  content: attr(data-label);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--_border);
+  color: var(--_text);
+  font-size: 11px;
+  line-height: 16px;
+  transform: translate(-50%, -50%);
+}
+.np-page-break.ProseMirror-selectednode {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--_accent) 14%, transparent);
+}
+/* the first line of a page starts at its very top */
+.np-root .ProseMirror > .np-page-break + * {
+  margin-top: 0;
+}
+
+/* The A4 view (pageGuides.ts): a white sheet on a desk, laid out like the print (PAPER_CSS in print.ts). */
+.np-root[data-paper] {
+  padding: var(--np-desk-padding, 16px);
+  /* the sheet always fits; its full size is still counted as something to scroll to */
+  overflow-x: hidden;
+  background: rgba(127, 127, 127, 0.16);
+}
+.np-root[data-paper] > .ProseMirror {
+  width: var(--np-sheet-width);
+  min-height: var(--np-sheet-height, 0);
+  margin: 0 0 var(--np-sheet-rest, 0) var(--np-sheet-left, 0);
+  padding: var(--np-sheet-padding);
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+  color-scheme: light;
+  transform: var(--np-sheet-scale, none);
+  transform-origin: 0 0;
+}
+.np-root[data-paper] .np-page-break {
+  margin-top: 0;
+}
+.np-root[data-paper] .np-page-break::before {
+  content: none;
+}
+.np-root[data-paper] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.np-root[data-paper] table {
+  max-width: 100%;
+}
+.np-root[data-paper] th,
+.np-root[data-paper] td {
+  min-width: 0;
+}
+.np-root[data-paper] img.np-image {
+  max-height: 235mm;
+}
