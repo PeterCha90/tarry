@@ -64,7 +64,7 @@ class MemTransport implements MemoryTransport {
   async close() {}
 }
 
-async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog; wiki?: boolean; vault?: SecretVault; probeBrowser?: ConstructorParameters<typeof JobProcessor>[0]['probeBrowser'] } = {}) {
+async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unknown>; memory?: boolean; current?: Engine; catalog?: Catalog; wiki?: boolean; vault?: SecretVault; probeBrowser?: ConstructorParameters<typeof JobProcessor>[0]['probeBrowser']; summaryBatch?: { size?: number; waitMs?: number } } = {}) {
   const db = new FakeSupabase();
   const stateDir = mkdtempSync(join(tmpdir(), 'tarry-proc-'));
   const config = testConfig({ stateDir, ...(opts.memory ? { memory: { baseUrl: 'http://127.0.0.1:9' } } : {}), ...opts.config });
@@ -108,6 +108,8 @@ async function setup(opts: { engines?: FakeEngine[]; config?: Record<string, unk
     catalog: opts.catalog ?? makeCatalog(),
     now: () => NOW,
     attachmentWaitMs: 100,
+    // one exchange per summary call, unless a test is about batching
+    summaryBatch: opts.summaryBatch ?? { size: 1 },
     fetchOg: async (url) => ({ url, title: 'React 공식 문서', description: '배우기', thumbnail: null, siteName: null, ok: true }),
   });
   return { db, proc, manager, envelopes, hub, transport, memory, sessions, confirm, stateDir, engines, mcp, wikiStore, wiki };
@@ -522,6 +524,66 @@ describe('memory card summaries', () => {
     await settle();
     expect(writesOf(t)).toHaveLength(0);
     expect(e.calls).toHaveLength(1);
+  });
+});
+
+describe('memory card summaries in batches', () => {
+  const writesOf = (t: Awaited<ReturnType<typeof setup>>) => t.transport.calls.filter((x) => x.name === 'memory_write_page');
+  /** Answers a batch prompt with one card per conversation, titled after its number. */
+  const batching = () =>
+    new FakeEngine('claude-code', (i, s) => {
+      const ns = [...i.prompt.matchAll(/<conversation n="(\d+)"/g)].map((m) => Number(m[1]));
+      if (ns.length) s.appendText(JSON.stringify({ cards: ns.map((n) => ({ n, title: `카드 ${n}`, description: `설명 ${n}` })) }));
+      else if (i.prompt.includes('<conversation untrusted')) s.appendText('{"title":"혼자","description":"하나만 왔어요"}');
+      else s.appendText('답');
+    });
+
+  it('waits until enough exchanges have gathered, then asks once for all of them', async () => {
+    const e = batching();
+    const t = await setup({ engines: [e], memory: true, summaryBatch: { size: 3, waitMs: 60_000 } });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '첫 번째 질문' }), sig);
+    await t.proc.handle(job(t.db, 'chat', { prompt: '두 번째 질문' }), sig);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(e.calls).toHaveLength(2); // two chats, no summary call yet
+    expect(writesOf(t)).toHaveLength(2);
+
+    await t.proc.handle(job(t.db, 'chat', { prompt: '세 번째 질문' }), sig);
+    await vi.waitFor(() => expect(writesOf(t)).toHaveLength(6), { timeout: 5000 });
+    expect(e.calls).toHaveLength(4); // three chats and one summary call
+    const prompt = e.calls[3]!.prompt;
+    expect(prompt).toContain('첫 번째 질문');
+    expect(prompt).toContain('세 번째 질문');
+    const w = writesOf(t);
+    // each card went to its own page
+    for (const [k, n] of [1, 2, 3].entries()) {
+      const rewrite = w.slice(3).find((x) => x.args.path === w[k]!.args.path)!;
+      expect(String(rewrite.args.body)).toMatch(new RegExp(`^# 카드 ${n}\\n\\n> 설명 ${n} ¶`));
+    }
+  });
+
+  it('summarizes what is waiting when asked to flush, and drops it on stop', async () => {
+    const e = batching();
+    const t = await setup({ engines: [e], memory: true, summaryBatch: { size: 5, waitMs: 60_000 } });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '하나' }), sig);
+    await vi.waitFor(() => expect(writesOf(t)).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    await t.proc.flushSummaries();
+    expect(writesOf(t)).toHaveLength(2);
+    expect(String(writesOf(t)[1]!.args.body)).toMatch(/^# 혼자/);
+
+    await t.proc.handle(job(t.db, 'chat', { prompt: '둘' }), sig);
+    await vi.waitFor(() => expect(writesOf(t)).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 20));
+    t.proc.stopSummaries();
+    await t.proc.flushSummaries();
+    expect(writesOf(t)).toHaveLength(3);
+  });
+
+  it('summarizes after the wait when no more exchanges come', async () => {
+    const e = batching();
+    const t = await setup({ engines: [e], memory: true, summaryBatch: { size: 5, waitMs: 40 } });
+    await t.proc.handle(job(t.db, 'chat', { prompt: '혼자 온 질문' }), sig);
+    await vi.waitFor(() => expect(writesOf(t)).toHaveLength(2), { timeout: 5000 });
   });
 });
 
