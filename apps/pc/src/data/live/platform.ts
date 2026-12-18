@@ -5,6 +5,7 @@
 import type { AuthStorage, DeviceKeyRecord, KeyStore } from '@tarry/client';
 import type { Engine } from '@tarry/shared';
 import type { NativeApi } from '../../native/bridge';
+import type { EngineOptions } from '../ports';
 import { createStore, type MutableStore } from '../store';
 
 export interface KeyValueStorage {
@@ -92,6 +93,8 @@ export interface LocalSettings {
   autoStartOnLogin: boolean;
   /** Engines may create and edit files inside the working folders. */
   allowWrites: boolean;
+  /** Model and thinking level per engine (missing = the engine's default). */
+  engineOptions: EngineOptions;
   /** Engines found on this PC (onboarding / Settings > Core). */
   detectedEngines: Engine[];
   /** Engine used when a chat does not name one. */
@@ -107,6 +110,7 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   workspaceFolders: [],
   autoStartOnLogin: false,
   allowWrites: true,
+  engineOptions: {},
   detectedEngines: [],
   defaultEngine: null,
   shownNotificationIds: [],

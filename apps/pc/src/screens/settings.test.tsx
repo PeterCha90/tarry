@@ -273,6 +273,22 @@ describe('settings', () => {
       await waitFor(() => expect(client.settings.getSnapshot().allowWrites).toBe(false));
     });
 
+    it('model and thinking level of the engine in use', async () => {
+      const { user, client } = renderApp({ route: '/settings' });
+      const section = await screen.findByLabelText('AI 엔진', { selector: 'section, div' });
+      await user.selectOptions(within(section).getByRole('combobox', { name: '모델' }), 'sonnet');
+      await user.selectOptions(within(section).getByRole('combobox', { name: '생각 깊이 (Thinking)' }), 'high');
+      await waitFor(() => expect(client.settings.getSnapshot().engineOptions['claude-code']).toEqual({ model: 'sonnet', thinking: 'high' }));
+      // a model that is not in the list is typed in
+      await user.selectOptions(within(section).getByRole('combobox', { name: '모델' }), 'custom');
+      const input = within(section).getByRole('textbox', { name: '모델 이름' });
+      await user.clear(input);
+      await user.type(input, 'my-model{Enter}');
+      await waitFor(() => expect(client.settings.getSnapshot().engineOptions['claude-code']?.model).toBe('my-model'));
+      await user.selectOptions(within(section).getByRole('combobox', { name: '모델' }), '');
+      await waitFor(() => expect(client.settings.getSnapshot().engineOptions['claude-code']).toEqual({ thinking: 'high' }));
+    });
+
     it('a failed write switch shows a toast and keeps the old value', async () => {
       const { user, client } = renderApp({ route: '/settings' });
       vi.spyOn(client.settings, 'setAllowWrites').mockRejectedValue(new Error('runtime unreachable'));

@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TarryClient as Sdk } from '@tarry/client';
 import { createBrowserNative, type RuntimeEvent } from '../../native/bridge';
 import { createStore } from '../store';
-import { createRuntimeController } from './runtime';
-import { createAllowWritesSetter, createCatalogPort, createGmailPort } from './localControls';
+import { createRuntimeController, engineOptionConfig } from './runtime';
+import { createAllowWritesSetter, createCatalogPort, createEngineOptionSetter, createGmailPort } from './localControls';
 import { DEFAULT_LOCAL_SETTINGS, type LocalSettings } from './platform';
 
 async function readyController(settings: LocalSettings, nativeOver: Record<string, unknown> = {}, fail = false, extra: Record<string, unknown> = {}) {
@@ -44,7 +44,11 @@ describe('runtime config', () => {
     const { rt, store, calls } = await readyController({ ...DEFAULT_LOCAL_SETTINGS, workspaceFolders: ['/w'] });
     store.set({ ...store.getSnapshot(), allowWrites: false });
     await rt.reloadConfig();
-    expect(calls.at(-1)).toEqual({ action: 'reload_config', config: { workspaces: ['/w'], engines: { allowWrites: false } } });
+    expect(calls.at(-1)).toEqual({
+      action: 'reload_config',
+      // unset model and thinking settings go as null: the running runtime returns to its defaults
+      config: { workspaces: ['/w'], engines: { allowWrites: false, claudeModel: null, claudeEffort: null, codexModel: null, codexEffort: null, ollamaModel: null, ollamaThink: null } },
+    });
   });
 
   it('control sends the catalog commands as given', async () => {
@@ -145,6 +149,35 @@ describe('live catalog port', () => {
 const patchable = (store: ReturnType<typeof createStore<LocalSettings>>) => ({
   getSnapshot: store.getSnapshot,
   patch: (p: Partial<LocalSettings>) => store.set({ ...store.getSnapshot(), ...p }),
+});
+
+describe('engine model and thinking', () => {
+  it('stores the choice per engine and tells the running runtime', async () => {
+    const { rt, store, calls } = await readyController(DEFAULT_LOCAL_SETTINGS);
+    const settings = patchable(store);
+    const set = createEngineOptionSetter(settings, rt);
+    await set('claude-code', { model: 'sonnet' });
+    await set('claude-code', { thinking: 'high' });
+    await set('ollama', { thinking: 'off' });
+    expect(settings.getSnapshot().engineOptions).toEqual({ 'claude-code': { model: 'sonnet', thinking: 'high' }, ollama: { thinking: 'off' } });
+    expect(calls.at(-1)).toMatchObject({ action: 'reload_config', config: { engines: { claudeModel: 'sonnet', claudeEffort: 'high', codexModel: null, ollamaThink: false } } });
+    await set('claude-code', { model: null });
+    expect(settings.getSnapshot().engineOptions['claude-code']).toEqual({ thinking: 'high' });
+    expect(calls.at(-1)).toMatchObject({ config: { engines: { claudeModel: null, claudeEffort: 'high' } } });
+  });
+
+  it('rolls back when the runtime refuses', async () => {
+    const { rt, store, setFail } = await readyController(DEFAULT_LOCAL_SETTINGS);
+    const settings = patchable(store);
+    setFail(true);
+    await expect(createEngineOptionSetter(settings, rt)('codex', { model: 'x' })).rejects.toThrow('boom');
+    expect(settings.getSnapshot().engineOptions).toEqual({});
+  });
+
+  it('the start config leaves unset values out and drops a level the engine does not have', () => {
+    expect(engineOptionConfig({ codex: { model: ' m ', thinking: 'max' } }, undefined, false)).toEqual({ codexModel: 'm' });
+    expect(engineOptionConfig({}, 'llama3', false)).toEqual({ ollamaModel: 'llama3' });
+  });
 });
 
 describe('allow writes setter', () => {

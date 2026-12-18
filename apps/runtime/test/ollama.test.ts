@@ -135,6 +135,26 @@ describe('OllamaAdapter', () => {
     expect(sink.text).toContain('우유 사기');
   });
 
+  it('sends the thinking switch, and answers without it when the model cannot think', async () => {
+    const run = async (think: boolean | undefined, refuse: boolean) => {
+      const o = await fakeOllama((b) =>
+        refuse && b.think !== undefined ? { status: 400, body: JSON.stringify({ error: '"gemma:2b" does not support thinking' }) } : { body: fx('ollama-final-text.ndjson') },
+      );
+      const sink = new RecordingSink();
+      await new OllamaAdapter(() => testConfig({ engines: { ollamaUrl: o.url, ...(think === undefined ? {} : { ollamaThink: think }) } })).run(
+        { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal },
+        sink,
+      );
+      return { o, sink };
+    };
+    expect((await run(undefined, false)).o.requests[0].think).toBeUndefined();
+    expect((await run(false, false)).o.requests[0].think).toBe(false);
+    const r = await run(true, true);
+    expect(r.o.requests[0].think).toBe(true);
+    expect(r.o.requests[1].think).toBeUndefined();
+    expect(r.sink.text).toContain('우유 사기');
+  });
+
   it('exposes every Tarry tool as a function definition', () => {
     const names = ollamaToolDefs().map((t) => t.function.name);
     expect(names).toEqual(

@@ -135,6 +135,13 @@ describe('claudeQueryOptions', () => {
     expect(bare.model).toBe('haiku');
   });
 
+  it('the thinking level goes to chat runs only, and is left out when unset', () => {
+    const cfg = testConfig({ engines: { claudeEffort: 'high' } });
+    expect(claudeQueryOptions(cfg, { ...base, mcp: null }, '/bin/claude', new AbortController()).effort).toBe('high');
+    expect(claudeQueryOptions(cfg, { ...base, mcp: null, bare: true }, '/bin/claude', new AbortController()).effort).toBeUndefined();
+    expect(claudeQueryOptions(testConfig(), { ...base, mcp: null }, '/bin/claude', new AbortController()).effort).toBeUndefined();
+  });
+
   it("turns Claude Code's own auto-memory off (Tarry's memory is ai-memory only), despite CLAUDE_* env stripping", () => {
     process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '0';
     const o = claudeQueryOptions(testConfig({ engines: { anthropicApiKey: 'k' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());

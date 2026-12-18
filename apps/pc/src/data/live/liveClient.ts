@@ -65,7 +65,7 @@ import {
   type KeyValueStorage,
   type SettingsStore,
 } from './platform';
-import { createAllowWritesSetter, createCatalogPort, createGmailPort, createUsagePort } from './localControls';
+import { createAllowWritesSetter, createEngineOptionSetter, createCatalogPort, createGmailPort, createUsagePort } from './localControls';
 import { createPresenceBeat } from './presence';
 import { sealJson } from '@tarry/relay/client';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
@@ -1030,7 +1030,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
 
   // ---- settings -----------------------------------------------------------------------
   const settingsPort: TarryClient['settings'] = {
-    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin, allowWrites: s.allowWrites })),
+    ...derived([settings], (s): SettingsState => ({ workspaceFolders: s.workspaceFolders, autoStartOnLogin: s.autoStartOnLogin, allowWrites: s.allowWrites, engineOptions: s.engineOptions ?? {} })),
     async addWorkspaceFolder(path) {
       const p = path.trim().replace(/[\\/]+$/, '') || path.trim();
       if (!p) return;
@@ -1047,6 +1047,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       settings.patch({ autoStartOnLogin: enabled });
     },
     setAllowWrites: createAllowWritesSetter(settings, runtime),
+    setEngineOption: createEngineOptionSetter(settings, runtime),
   };
 
   // ---- skills and MCP: the runtime owns the registry, every call is a control command ----
