@@ -91,10 +91,17 @@ export function makeSyncStore(admin: AdminClient): SyncStore {
       return data as EventRow | null;
     },
     async listSyncedEventsFrom(userId, calendarId, fromIso) {
-      const { data, error } = await admin.from('calendar_events').select(EVENT_COLS)
-        .eq('user_id', userId).eq('calendar_id', calendarId).not('google_event_id', 'is', null).gte('start_at', fromIso);
-      if (error) fail('event_list', error.message);
-      return (data ?? []) as EventRow[];
+      // the API returns at most 1000 rows per request: read every page, or a big calendar keeps rows Google dropped
+      const PAGE = 1000;
+      const rows: EventRow[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await admin.from('calendar_events').select(EVENT_COLS)
+          .eq('user_id', userId).eq('calendar_id', calendarId).not('google_event_id', 'is', null).gte('start_at', fromIso)
+          .order('id', { ascending: true }).range(from, from + PAGE - 1);
+        if (error) fail('event_list', error.message);
+        rows.push(...((data ?? []) as EventRow[]));
+        if (!data || data.length < PAGE) return rows;
+      }
     },
     async insertPulled(userId, calendarId, googleId, fields: EventFields) {
       const { error } = await admin.from('calendar_events').upsert(

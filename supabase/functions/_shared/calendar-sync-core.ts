@@ -105,6 +105,8 @@ export interface SyncContext {
   now?: () => number;
   /** initial window of a full sync */
   initialLookbackDays?: number;
+  /** how far ahead events are kept (default 730 days); the daily reconcile moves the window forward */
+  horizonDays?: number;
 }
 
 /**
@@ -133,6 +135,7 @@ export function createAccessTokenSource(deps: {
 }
 
 const DAY_MS = 86_400_000;
+export const DEFAULT_HORIZON_DAYS = 730;
 
 export interface PullResult {
   fetched: number;
@@ -284,6 +287,10 @@ export async function pull(
 
   const result: PullResult = { fetched: 0, inserted: 0, updated: 0, deleted: 0, full: !calendar.sync_token };
   const timeMin = new Date(now - (ctx.initialLookbackDays ?? 90) * DAY_MS).toISOString();
+  // Repeating events are listed one row per occurrence. Without an end Google goes on for decades, and the first
+  // sync of a busy calendar then never finishes within one invocation.
+  const horizonMs = now + (ctx.horizonDays ?? DEFAULT_HORIZON_DAYS) * DAY_MS;
+  const timeMax = new Date(horizonMs).toISOString();
   let syncToken = calendar.sync_token ?? undefined;
   let pageToken: string | undefined;
   let nextSyncToken: string | undefined;
@@ -296,7 +303,7 @@ export async function pull(
   for (;;) {
     let page;
     try {
-      page = await cal.listEvents({ syncToken, pageToken, timeMin: syncToken ? undefined : timeMin });
+      page = await cal.listEvents({ syncToken, pageToken, ...(syncToken ? {} : { timeMin, timeMax }) });
     } catch (e) {
       if (e instanceof GoogleApiError && e.status === 410 && syncToken && !restarted) {
         // sync token expired: forget it and do a full resync
@@ -316,7 +323,7 @@ export async function pull(
     for (const item of page.items) {
       result.fetched++;
       seen.add(item.id);
-      await applyGoogleItem(ctx, userId, calendarId, item, result, pendingDeletes, restoreOwn);
+      await applyGoogleItem(ctx, userId, calendarId, item, result, pendingDeletes, restoreOwn, horizonMs);
     }
     if (page.nextPageToken) {
       pageToken = page.nextPageToken;
@@ -328,12 +335,12 @@ export async function pull(
 
   if (result.full) {
     // a full listing only contains live events: drop synced rows Google no longer has
-    for (const row of await ctx.store.listSyncedEventsFrom(userId, calendarId, timeMin)) {
-      if (row.google_event_id && !seen.has(row.google_event_id)) {
-        await ctx.store.deleteEvent(row.id);
-        result.deleted++;
-      }
-    }
+    const vanished = (await ctx.store.listSyncedEventsFrom(userId, calendarId, timeMin))
+      .filter((row) => row.google_event_id && !seen.has(row.google_event_id));
+    await mapLimit(vanished, 8, async (row) => {
+      await ctx.store.deleteEvent(row.id);
+      result.deleted++;
+    });
   }
 
   await ctx.store.updateCalendar(userId, calendarId, {
@@ -352,6 +359,7 @@ async function applyGoogleItem(
   r: PullResult,
   pendingDeletes: Set<string>,
   restoreOwn = false,
+  horizonMs = Infinity,
 ): Promise<void> {
   const ownId = tarryIdOf(item);
   const byGoogle = await ctx.store.getEventByGoogleId(userId, calendarId, item.id);
@@ -373,6 +381,8 @@ async function applyGoogleItem(
   if (!fields) return;
 
   if (!existing) {
+    // an incremental listing has no time window: occurrences past the horizon wait for the daily reconcile
+    if (Date.parse(fields.start_at) > horizonMs) return;
     // created by Tarry but the row is gone: normally its delete is on the way to Google. Right after the calendar
     // was switched on the row went with the calendar instead (a local delete), so Google's copy is taken back.
     if (ownId && !restoreOwn) return;
