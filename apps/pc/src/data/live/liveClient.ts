@@ -65,7 +65,7 @@ import {
   type KeyValueStorage,
   type SettingsStore,
 } from './platform';
-import { createAllowWritesSetter, createCatalogPort, createGmailPort } from './localControls';
+import { createAllowWritesSetter, createCatalogPort, createGmailPort, createUsagePort } from './localControls';
 import { createPresenceBeat } from './presence';
 import { sealJson } from '@tarry/relay/client';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
@@ -1263,6 +1263,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     settings: settingsPort,
     catalog: catalogPort,
     gmail: gmailPort,
+    usage: createUsagePort(runtime),
     language: {
       async get() {
         const { data: s } = await sdk.supabase.auth.getSession();

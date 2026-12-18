@@ -15,11 +15,14 @@ import {
 } from './types.js';
 import { rt } from '../i18n.js';
 import type { Language } from '@tarry/shared';
+import type { UsageKind, UsageRun } from '../usage.js';
 
 export class EngineManager {
   private readonly adapters: Map<Engine, EngineAdapter>;
   private infos = new Map<Engine, EngineInfo>();
   private currentEngine: Engine | null = null;
+  /** Told about every finished run, for the usage log. */
+  onUsage: ((run: UsageRun) => void) | null = null;
 
   constructor(
     private readonly getConfig: () => RuntimeConfig,
@@ -78,18 +81,36 @@ export class EngineManager {
    * no session, or resuming fails, the recent history is replayed inside the prompt instead (Ollama always
    * gets the history as chat messages).
    */
-  async run(engine: Engine, input: AdapterInput, sink: AdapterSink): Promise<AdapterResult> {
+  async run(engine: Engine, input: AdapterInput, sink: AdapterSink, kind: UsageKind = 'chat'): Promise<AdapterResult> {
     const a = this.adapter(engine);
     const prepared = this.prepare(a, input);
     try {
-      return await a.run(prepared, sink);
+      return this.used(engine, kind, await a.run(prepared, sink));
     } catch (e) {
       if (e instanceof EngineError && e.code === 'resume_failed') {
         this.log.warn('session resume failed; replaying history', { engine });
-        return a.run(this.prepare(a, { ...input, sessionId: null }), sink);
+        return this.used(engine, kind, await a.run(this.prepare(a, { ...input, sessionId: null }), sink));
       }
       throw e;
     }
+  }
+
+  /**
+   * Background jobs are short, frequent and need no deep reasoning, so they do not run on the chat model.
+   * Sorting text into the wiki gets the middle model, the rest the smallest.
+   */
+  private backgroundModel(engine: Engine, kind: UsageKind): string | undefined {
+    if (engine !== 'claude-code') return undefined;
+    return this.getConfig().engines.claudeBackgroundModel ?? (kind === 'wiki' ? 'sonnet' : 'haiku');
+  }
+
+  private used(engine: Engine, kind: UsageKind, r: AdapterResult): AdapterResult {
+    try {
+      this.onUsage?.({ engine, kind, usage: r.usage, ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}), ...(r.sessionId ? { sessionId: r.sessionId } : {}) });
+    } catch (e) {
+      this.log.warn('usage hook failed', { error: errMessage(e) });
+    }
+    return r;
   }
 
   private prepare(a: EngineAdapter, input: AdapterInput): AdapterInput {
@@ -100,7 +121,7 @@ export class EngineManager {
   }
 
   /** Tool-less single completion (bookmark categorisation etc.). Returns the full answer text. */
-  async oneShot(engine: Engine, prompt: string, opts: { cwd: string; signal?: AbortSignal; timeoutMs?: number; lang?: Language }): Promise<string> {
+  async oneShot(engine: Engine, prompt: string, opts: { cwd: string; signal?: AbortSignal; timeoutMs?: number; lang?: Language; kind?: UsageKind }): Promise<string> {
     await mkdir(opts.cwd, { recursive: true });
     let text = '';
     const sink: AdapterSink = {
@@ -114,9 +135,10 @@ export class EngineManager {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? 60_000);
     const onAbort = () => ac.abort();
+    const model = this.backgroundModel(engine, opts.kind ?? 'other');
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const r = await this.adapter(engine).run(
+      const r = this.used(engine, opts.kind ?? 'other', await this.adapter(engine).run(
         {
           prompt,
           systemPrompt: rt(opts.lang, 'oneShotSystem'),
@@ -125,9 +147,11 @@ export class EngineManager {
           mcp: null,
           tools: null,
           signal: ac.signal,
+          bare: true,
+          ...(model ? { model } : {}),
         },
         sink,
-      );
+      ));
       return text || r.finalText || '';
     } finally {
       clearTimeout(timer);

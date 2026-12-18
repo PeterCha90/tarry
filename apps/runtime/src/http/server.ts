@@ -27,6 +27,7 @@ export const ControlCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('mcp_remove'), name: z.string().min(1) }),
   z.object({ action: z.literal('catalog_set_enabled'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1), enabled: z.boolean() }),
   z.object({ action: z.literal('catalog_import'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1) }),
+  z.object({ action: z.literal('usage_get') }),
   z.object({ action: z.literal('gmail_status') }),
   z.object({ action: z.literal('gmail_connect') }),
   z.object({ action: z.literal('gmail_disconnect') }),

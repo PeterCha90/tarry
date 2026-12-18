@@ -414,6 +414,7 @@ const en: typeof ko = {
     toolPicture: 'Add a picture',
     toolHeading: 'Heading',
     toolBold: 'Bold',
+    toolUnderline: 'Underline',
     toolStrike: 'Strikethrough',
     toolHighlight: 'Highlighter',
     highlightNone: 'Remove highlight',

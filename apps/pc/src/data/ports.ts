@@ -506,6 +506,33 @@ export interface GmailPort {
   subscribe(cb: (s: GmailStatus) => void): () => void;
 }
 
+// ---- AI usage ---------------------------------------------------------------------------
+
+export type UsageKind = 'chat' | 'wiki' | 'summary' | 'title' | 'bookmark' | 'other';
+
+export interface UsageTotals {
+  /** Estimated, in USD. */
+  costUsd: number;
+  runs: number;
+  tokens: number;
+}
+
+/** What the AI engine used on the Core PC (`usage_get`). Costs are the engine's own estimate. */
+export interface UsageSummary {
+  today: UsageTotals;
+  last7: UsageTotals;
+  last30: UsageTotals;
+  /** Last 30 days, biggest first. */
+  byKind: (UsageTotals & { kind: UsageKind })[];
+  /** Runs whose engine reported no cost: tokens only. */
+  unpricedRuns: number;
+}
+
+export interface UsagePort {
+  /** `null` when the runtime is not running, cannot be reached, or is too old to know. */
+  summary(): Promise<UsageSummary | null>;
+}
+
 // ---- language ---------------------------------------------------------------------------
 
 /** Account-level UI language (`profiles.locale`). `get()` is `null` when it is unavailable or invalid. */
@@ -543,6 +570,7 @@ export interface TarryClient {
   settings: SettingsPort;
   catalog: CatalogPort;
   gmail: GmailPort;
+  usage: UsagePort;
   language: LanguagePort;
   /** Live only: the theme follows the account across devices. Without it the theme stays local. */
   theme?: ThemeAccountPort;

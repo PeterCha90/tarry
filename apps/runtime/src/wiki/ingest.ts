@@ -113,6 +113,7 @@ export async function ingestWith(
   o: { cwd: string; lang?: Language; signal?: AbortSignal; timeoutMs?: number },
 ): Promise<IngestResult | null> {
   const answer = await engines.oneShot(engine, ingestPrompt({ ...input, ...(o.lang ? { lang: o.lang } : {}) }), {
+    kind: 'wiki',
     cwd: o.cwd,
     ...(o.lang ? { lang: o.lang } : {}),
     ...(o.signal ? { signal: o.signal } : {}),

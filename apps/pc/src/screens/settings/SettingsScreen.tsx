@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
-import { useAuth, useCalendar, useCoreStatus, useGmail, useMockControls, useProfile, useReminders, useSettings } from '../../data/hooks';
+import { useAuth, useCalendar, useCoreStatus, useGmail, useMockControls, useUsage, useProfile, useReminders, useSettings } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { useAppLanguage } from '../../i18n/LanguageProvider';
@@ -238,6 +238,55 @@ function EngineSection() {
         </div>
         <Switch label={t('settings.engine.allowWrites')} checked={s.allowWrites} onChange={(v) => void s.setAllowWrites(v).catch((e) => toast.show(errMessage(e), 'danger'))} />
       </div>
+      <UsageBlock />
+    </>
+  );
+}
+
+const usd = (v: number): string => (v > 0 && v < 0.01 ? '<$0.01' : `$${v.toFixed(2)}`);
+const compact = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}K` : String(n));
+
+function UsageBlock() {
+  const { t } = useTranslation();
+  const { usage, refresh } = useUsage();
+  const head = (
+    <div className="setting-row">
+      <div className="grow">
+        <strong>{t('settings.usage.title')}</strong>
+        <p className="muted small">{t('settings.usage.hint')}</p>
+      </div>
+      <Button variant="ghost" icon="refresh" onClick={() => void refresh()}>{t('settings.usage.refresh')}</Button>
+    </div>
+  );
+  if (!usage) return <>{head}<p className="muted small">{usage === null ? t('settings.usage.unavailable') : t('common.loading')}</p></>;
+  const spans = [['today', usage.today], ['last7', usage.last7], ['last30', usage.last30]] as const;
+  const total = usage.last30.costUsd;
+  return (
+    <>
+      {head}
+      <div className="usage-spans" data-testid="usage-spans">
+        {spans.map(([key, v]) => (
+          <div key={key} className="usage-span">
+            <span className="muted small">{t(`settings.usage.${key}`)}</span>
+            <strong>{usd(v.costUsd)}</strong>
+            <span className="muted small">{t('settings.usage.tokens', { n: compact(v.tokens) })}</span>
+          </div>
+        ))}
+      </div>
+      {usage.byKind.length === 0 ? <p className="muted small">{t('settings.usage.empty')}</p> : (
+        <ul className="usage-kinds" aria-label={t('settings.usage.byKind')}>
+          {usage.byKind.map((k) => (
+            <li key={k.kind}>
+              <span className="grow">{t(`settings.usage.kind.${k.kind}`)}</span>
+              <span className="muted small">{t('settings.usage.runs', { n: k.runs })}</span>
+              <span className="muted small">{t('settings.usage.tokens', { n: compact(k.tokens) })}</span>
+              <strong>{usd(k.costUsd)}</strong>
+              <span className="muted small usage-share">{total > 0 ? `${Math.round((k.costUsd / total) * 100)}%` : ''}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {usage.unpricedRuns > 0 && <p className="muted small">{t('settings.usage.unpriced', { n: usage.unpricedRuns })}</p>}
     </>
   );
 }

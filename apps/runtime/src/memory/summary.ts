@@ -126,6 +126,7 @@ export async function summarizeWith(
   o: { cwd: string; lang?: Language; signal?: AbortSignal; timeoutMs?: number },
 ): Promise<PageSummary | null> {
   const answer = await engines.oneShot(engine, summaryPrompt(text, o.lang), {
+    kind: 'summary',
     cwd: o.cwd,
     lang: o.lang,
     ...(o.signal ? { signal: o.signal } : {}),

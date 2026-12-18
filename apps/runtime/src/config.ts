@@ -30,6 +30,10 @@ export const ConfigSchema = z.object({
       ollamaUrl: z.url().default('http://127.0.0.1:11434'),
       ollamaModel: z.string().min(1).optional(),
       claudeModel: z.string().min(1).optional(),
+      /** Model for the short background jobs (wiki, summaries, titles). Default: a small model, see backgroundModel(). */
+      claudeBackgroundModel: z.string().min(1).optional(),
+      /** A chat session whose context grew past this many tokens is not continued: the next message starts a new one. */
+      sessionMaxContextTokens: z.number().int().positive().default(80_000),
       codexModel: z.string().min(1).optional(),
       /** Engine used when a job does not name one. */
       defaultEngine: EngineSchema.optional(),
@@ -49,6 +53,7 @@ export const ConfigSchema = z.object({
       claudeAllowedTools: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
       codexSandbox: 'workspace-write' as const,
       allowWrites: true,
+      sessionMaxContextTokens: 80_000,
       runTimeoutMs: 30 * 60_000,
     })),
   memory: z

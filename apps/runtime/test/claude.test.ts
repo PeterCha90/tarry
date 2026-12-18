@@ -82,6 +82,17 @@ describe('ClaudeStreamParser', () => {
   });
 });
 
+describe('context size', () => {
+  it('reports what the last main-loop call was given', () => {
+    const p = new ClaudeStreamParser(new RecordingSink());
+    const msg = (usage: object, parent: string | null = null) => JSON.stringify({ type: 'assistant', parent_tool_use_id: parent, message: { id: 'm', content: [], usage } });
+    p.feed(msg({ input_tokens: 10, cache_creation_input_tokens: 1000, cache_read_input_tokens: 20_000, output_tokens: 50 }));
+    p.feed(msg({ input_tokens: 5, cache_creation_input_tokens: 300, cache_read_input_tokens: 21_000, output_tokens: 9 }));
+    p.feed(msg({ input_tokens: 1, cache_read_input_tokens: 400 }, 'tool-1'));   // a subagent's call does not count
+    expect(p.contextTokens).toBe(21_305);
+  });
+});
+
 describe('claudeQueryOptions', () => {
   const base = { prompt: 'p', systemPrompt: 'SYS', cwd: '/w', tools: null, signal: new AbortController().signal };
 
@@ -111,6 +122,17 @@ describe('claudeQueryOptions', () => {
     const o = claudeQueryOptions(testConfig(), { ...base, mcp: null, attachments: [att('/s/a/x.png'), att('/s/a/y.png'), att('/s/b/z.png')] }, '/bin/claude', new AbortController());
     expect(o.additionalDirectories).toEqual(['/s/a', '/s/b']);
     expect(claudeQueryOptions(testConfig(), { ...base, mcp: null }, '/bin/claude', new AbortController()).additionalDirectories).toBeUndefined();
+  });
+
+  it('a plain completion sends only its own short prompt, no tools, and can name its model', () => {
+    const chat = claudeQueryOptions(testConfig({ engines: { claudeModel: 'opus' } }), { ...base, mcp: null }, '/bin/claude', new AbortController());
+    expect(chat.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
+    expect(chat.tools).toBeUndefined();
+    expect(chat.model).toBe('opus');
+    const bare = claudeQueryOptions(testConfig({ engines: { claudeModel: 'opus' } }), { ...base, mcp: null, bare: true, model: 'haiku' }, '/bin/claude', new AbortController());
+    expect(bare.systemPrompt).toBe(base.systemPrompt);
+    expect(bare.tools).toEqual([]);
+    expect(bare.model).toBe('haiku');
   });
 
   it("turns Claude Code's own auto-memory off (Tarry's memory is ai-memory only), despite CLAUDE_* env stripping", () => {

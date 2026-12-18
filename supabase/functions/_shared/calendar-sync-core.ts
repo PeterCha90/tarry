@@ -79,6 +79,8 @@ export interface SyncStore {
   listSyncedEventsFrom(userId: string, calendarId: string, fromIso: string): Promise<EventRow[]>;
   /** creates a row marked as pulled (synced_at = updated_at). `id` reuses a Tarry id. */
   insertPulled(userId: string, calendarId: string, googleId: string, fields: EventFields): Promise<void>;
+  /** the same for many rows in one request (a first sync has hundreds); stores without it insert one by one */
+  insertPulledMany?(userId: string, calendarId: string, items: PulledInsert[]): Promise<void>;
   updatePulled(eventId: string, googleId: string, fields: EventFields): Promise<void>;
   /** local delete of one event (it is gone in Google already): no push, no tombstone */
   deleteEvent(eventId: string): Promise<void>;
@@ -94,6 +96,34 @@ export interface SyncStore {
   /** Google ids of the pending deletes of one calendar */
   listTombstoneIds(userId: string, calendarId: string): Promise<string[]>;
   deleteTombstone(userId: string, calendarId: string, googleEventId: string): Promise<void>;
+}
+
+export interface PulledInsert {
+  googleId: string;
+  fields: EventFields;
+}
+
+/** A full sync reads the calendar's rows once and writes new ones in batches, instead of two requests per event. */
+interface FullSyncBatch {
+  known: Map<string, EventRow>;
+  inserts: Map<string, EventFields>;
+}
+const INSERT_BATCH = 200;
+const BEGINNING = '0001-01-01T00:00:00.000Z';
+
+async function flushInserts(ctx: SyncContext, userId: string, calendarId: string, batch: FullSyncBatch): Promise<void> {
+  const items = [...batch.inserts].map(([googleId, fields]) => ({ googleId, fields }));
+  batch.inserts.clear();
+  if (items.length === 0) return;
+  if (ctx.store.insertPulledMany) {
+    try {
+      await ctx.store.insertPulledMany(userId, calendarId, items);
+      return;
+    } catch (e) {
+      console.error(`batch insert failed for ${userId}/${calendarId}, inserting one by one`, e);
+    }
+  }
+  await mapLimit(items, 8, (it) => ctx.store.insertPulled(userId, calendarId, it.googleId, it.fields));
 }
 
 export interface SyncContext {
@@ -299,8 +329,13 @@ export async function pull(
   // first pull since the calendar was switched on: Tarry-made events whose rows were dropped with it come back
   const restoreOwn = !calendar.last_synced_at;
   let restarted = false;
+  let batch: FullSyncBatch | null = null;
 
   for (;;) {
+    if (!syncToken && !batch) {
+      const rows = await ctx.store.listSyncedEventsFrom(userId, calendarId, BEGINNING);
+      batch = { known: new Map(rows.map((row) => [row.google_event_id as string, row])), inserts: new Map() };
+    }
     let page;
     try {
       page = await cal.listEvents({ syncToken, pageToken, ...(syncToken ? {} : { timeMin, timeMax }) });
@@ -323,8 +358,9 @@ export async function pull(
     for (const item of page.items) {
       result.fetched++;
       seen.add(item.id);
-      await applyGoogleItem(ctx, userId, calendarId, item, result, pendingDeletes, restoreOwn, horizonMs);
+      await applyGoogleItem(ctx, userId, calendarId, item, result, pendingDeletes, restoreOwn, horizonMs, batch);
     }
+    if (batch && batch.inserts.size >= INSERT_BATCH) await flushInserts(ctx, userId, calendarId, batch);
     if (page.nextPageToken) {
       pageToken = page.nextPageToken;
       continue;
@@ -333,10 +369,13 @@ export async function pull(
     break;
   }
 
+  if (batch) await flushInserts(ctx, userId, calendarId, batch);
+
   if (result.full) {
     // a full listing only contains live events: drop synced rows Google no longer has
-    const vanished = (await ctx.store.listSyncedEventsFrom(userId, calendarId, timeMin))
-      .filter((row) => row.google_event_id && !seen.has(row.google_event_id));
+    const fromMs = Date.parse(timeMin);
+    const vanished = [...(batch?.known.values() ?? [])]
+      .filter((row) => Date.parse(row.start_at) >= fromMs && row.google_event_id && !seen.has(row.google_event_id));
     await mapLimit(vanished, 8, async (row) => {
       await ctx.store.deleteEvent(row.id);
       result.deleted++;
@@ -360,14 +399,16 @@ async function applyGoogleItem(
   pendingDeletes: Set<string>,
   restoreOwn = false,
   horizonMs = Infinity,
+  batch: FullSyncBatch | null = null,
 ): Promise<void> {
   const ownId = tarryIdOf(item);
-  const byGoogle = await ctx.store.getEventByGoogleId(userId, calendarId, item.id);
+  const byGoogle = batch ? batch.known.get(item.id) ?? null : await ctx.store.getEventByGoogleId(userId, calendarId, item.id);
   const byOwn = byGoogle ? null : ownId ? await ctx.store.getEventById(userId, ownId) : null;
   if (byOwn && byOwn.calendar_id !== calendarId) return;   // the same Tarry event seen through another calendar
   const existing = byGoogle ?? byOwn;
 
   if (item.status === 'cancelled') {
+    batch?.inserts.delete(item.id);
     if (existing) {
       await ctx.store.deleteEvent(existing.id);
       r.deleted++;
@@ -387,6 +428,11 @@ async function applyGoogleItem(
     // was switched on the row went with the calendar instead (a local delete), so Google's copy is taken back.
     if (ownId && !restoreOwn) return;
     if (pendingDeletes.has(item.id)) return;   // deleted in Tarry, the delete has not reached Google yet: do not resurrect
+    if (batch) {
+      if (!batch.inserts.has(item.id)) r.inserted++;
+      batch.inserts.set(item.id, fields);
+      return;
+    }
     await ctx.store.insertPulled(userId, calendarId, item.id, fields);
     r.inserted++;
     return;
