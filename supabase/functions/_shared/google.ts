@@ -138,7 +138,7 @@ export interface EventsPage {
 }
 
 export interface CalendarPort {
-  listEvents(p: { syncToken?: string; pageToken?: string; timeMin?: string }): Promise<EventsPage>;
+  listEvents(p: { syncToken?: string; pageToken?: string; timeMin?: string; timeMax?: string }): Promise<EventsPage>;
   /** events created by Tarry carry a private extended property tarry_event_id */
   findByTarryId(tarryEventId: string): Promise<GoogleEvent | null>;
   getEvent(id: string): Promise<GoogleEvent | null>;
@@ -211,10 +211,14 @@ export function createCalendarApi(accessToken: string, calendarId: string, fetch
   const call = makeCall(accessToken, fetchImpl);
 
   return {
-    async listEvents({ syncToken, pageToken, timeMin }) {
+    async listEvents({ syncToken, pageToken, timeMin, timeMax }) {
       const q = new URLSearchParams({ maxResults: '250', singleEvents: 'true', showDeleted: 'true' });
+      // Google refuses a time window together with a sync token: the window belongs to the full listing only
       if (syncToken) q.set('syncToken', syncToken);
-      else if (timeMin) q.set('timeMin', timeMin);
+      else {
+        if (timeMin) q.set('timeMin', timeMin);
+        if (timeMax) q.set('timeMax', timeMax);
+      }
       if (pageToken) q.set('pageToken', pageToken);
       const data = await call('GET', `${cal}/events?${q}`);
       return {

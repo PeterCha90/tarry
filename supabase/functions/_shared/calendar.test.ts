@@ -642,3 +642,33 @@ Deno.test('token refresh records the granted scopes (and only when they changed)
   });
   assertEquals(await flaky({ ...t.acct, granted_scopes: null }), 'y');
 });
+
+Deno.test('pull: a full sync is bounded two years ahead; later occurrences are neither kept nor inserted', async () => {
+  const now = Date.parse('2026-12-18T00:00:00Z');
+  const far = row({ id: 'far', google_event_id: 'g-far', start_at: '2056-12-08T00:00:00.000Z', end_at: '2056-12-08T01:00:00.000Z', synced_at: 'x' });
+  const { store, events, acct, cal: pcal } = fakeStore([far]);
+  const { cal } = fakeCalendar({ full: { items: [gev('g1')], sync: 'tok-1' } });
+  const windows: { timeMin?: string; timeMax?: string; syncToken?: string }[] = [];
+  const list = cal.listEvents;
+  cal.listEvents = (p) => {
+    windows.push(p);
+    return list(p);
+  };
+  await pull({ ...ctxOf(store, cal), now: () => now }, acct, pcal);
+  assertEquals(windows[0].timeMax, new Date(now + 730 * 86_400_000).toISOString());
+  assertEquals([...events.values()].map((e) => e.google_event_id), ['g1']);   // the 2056 row left
+
+  // incremental: Google sends every occurrence of a changed series, the window has to be applied here
+  const { cal: cal2 } = fakeCalendar({
+    'tok-1': { items: [gev('g2'), gev('g-2056', { start: { dateTime: '2056-01-01T00:00:00Z' }, end: { dateTime: '2056-01-01T01:00:00Z' } })], sync: 'tok-2' },
+  });
+  const seen: { timeMax?: string }[] = [];
+  const list2 = cal2.listEvents;
+  cal2.listEvents = (p) => {
+    seen.push(p);
+    return list2(p);
+  };
+  await pull({ ...ctxOf(store, cal2), now: () => now }, acct, pcal);
+  assertEquals(seen[0].timeMax, undefined);
+  assertEquals([...events.values()].map((e) => e.google_event_id).sort(), ['g1', 'g2']);
+});
