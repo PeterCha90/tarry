@@ -90,6 +90,37 @@ describe('create_event / list_events', () => {
     expect(listed.events[0]).toMatchObject({ title: '치과', description: '보험증 챙기기' });
   });
 
+  it('adds an event to another connected calendar by name, and says which calendars exist when the name is wrong', async () => {
+    const db = new FakeSupabase().seed('google_calendars', [
+      { user_id: USER, calendar_id: 'primary', summary: 'me@example.com', access_role: 'owner', is_primary: true, selected: true },
+      { user_id: USER, calendar_id: 'fam@group.calendar.google.com', summary: '우리 가족', access_role: 'writer', is_primary: false, selected: true },
+      { user_id: USER, calendar_id: 'holiday@group', summary: '대한민국의 휴일', access_role: 'reader', is_primary: false, selected: true },
+      { user_id: USER, calendar_id: 'off@group', summary: '동호회', access_role: 'writer', is_primary: false, selected: false },
+    ]);
+    const { ctx } = makeToolContext(db);
+    const r = await callTool(ctx, 'create_event', { title: '외식', start_at: '2026-12-06T18:00:00', calendar: '가족' });
+    expect(r.isError).toBeUndefined();
+    expect(db.tables.calendar_events?.[0]).toMatchObject({ title: '외식', calendar_id: 'fam@group.calendar.google.com' });
+
+    await callTool(ctx, 'create_event', { title: '치과', start_at: '2026-12-06T15:00:00' });
+    await callTool(ctx, 'create_event', { title: '운동', start_at: '2026-12-06T07:00:00', calendar: '내 캘린더' });
+    expect('calendar_id' in (db.tables.calendar_events?.[1] ?? {})).toBe(false);
+    expect('calendar_id' in (db.tables.calendar_events?.[2] ?? {})).toBe(false);
+
+    const missing = await callTool(ctx, 'create_event', { title: 'x', start_at: '2026-12-06T15:00:00', calendar: '회사' });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain('우리 가족');
+    const readOnly = await callTool(ctx, 'create_event', { title: 'x', start_at: '2026-12-06T15:00:00', calendar: '휴일' });
+    expect(readOnly.text).toContain('보기 전용');
+    const off = await callTool(ctx, 'create_event', { title: 'x', start_at: '2026-12-06T15:00:00', calendar: '동호회' });
+    expect(off.text).toContain('꺼져');
+    expect(db.tables.calendar_events).toHaveLength(3);
+
+    const listed = parse(await callTool(ctx, 'list_events', { from: '2026-12-06T00:00:00', to: '2026-12-07T00:00:00' }));
+    expect(listed.events.find((e: any) => e.title === '외식').calendar).toBe('우리 가족');
+    expect('calendar' in listed.events.find((e: any) => e.title === '치과')).toBe(false);
+  });
+
   it('creates a one-hour event from a local start time and plans reminders', async () => {
     const { ctx, db } = makeToolContext();
     const r = await callTool(ctx, 'create_event', { title: '치과', start_at: '2026-12-06T15:00:00' });

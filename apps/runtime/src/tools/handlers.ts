@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { allDayDates, allDayRange, DEFAULT_REMINDER_OFFSETS_MIN, planReminders } from '@tarry/shared';
+import { allDayDates, allDayRange, DEFAULT_REMINDER_OFFSETS_MIN, isWritableCalendar, planReminders } from '@tarry/shared';
 import { catalogOutline, renderUiInputSchema } from '@tarry/a2ui';
 import { errMessage } from '../log.js';
 import { normalizeDateTime, ymdInTz } from '../time.js';
@@ -215,7 +215,7 @@ const completeTodo = defineTool({
 const createEvent = defineTool({
   name: 'create_event',
   description:
-    '캘린더 일정을 만든다. end_at이 없으면 1시간짜리(종일이면 하루)로 만든다. "내일 3시 치과" 같은 표현은 현재 시각 기준으로 계산해서 start_at에 넣는다. 생일·기념일처럼 시간이 없는 일정은 all_day=true에 start_at을 날짜만(YYYY-MM-DD) 넣고, 여러 날이면 end_at에 마지막 날(포함)을 넣는다.',
+    '캘린더 일정을 만든다. end_at이 없으면 1시간짜리(종일이면 하루)로 만든다. "내일 3시 치과" 같은 표현은 현재 시각 기준으로 계산해서 start_at에 넣는다. 생일·기념일처럼 시간이 없는 일정은 all_day=true에 start_at을 날짜만(YYYY-MM-DD) 넣고, 여러 날이면 end_at에 마지막 날(포함)을 넣는다. 사용자가 연결된 다른 구글 캘린더(예: 가족, 회사, 공유받은 캘린더)를 말하면 calendar에 그 이름을 넣는다. 말하지 않으면 비워 둔다(내 캘린더).',
   schema: z.object({
     title: z.string().trim().min(1).max(200),
     start_at: dateTimeArg,
@@ -223,12 +223,63 @@ const createEvent = defineTool({
     all_day: z.boolean().default(false),
     description: z.string().max(2000).optional(),
     location: z.string().max(300).optional(),
+    calendar: z.string().trim().min(1).max(200).optional(),
   }),
-  async handler(ctx, a) {
+  async handler(ctx, a0) {
+    const { calendar, ...a } = a0;
+    let calendarId: string | undefined;
+    if (calendar) {
+      const found = await resolveCalendar(ctx, calendar);
+      if ('error' in found) return fail(found.error);
+      calendarId = found.calendarId;
+    }
+    return await createEventIn(ctx, a, calendarId);
+  },
+});
+
+type CalendarChoice = { calendar_id: string; summary: string | null; access_role: string | null; is_primary: boolean; selected: boolean };
+
+/** Name of a calendar as the user knows it. */
+function calendarName(ctx: ToolContext, c: Pick<CalendarChoice, 'summary' | 'is_primary'>): string {
+  return c.is_primary ? rt(ctx.lang, 'myCalendar') : (c.summary ?? '');
+}
+
+/**
+ * Finds the connected calendar the user named: exact name first, then a partial match. Only calendars that are
+ * switched on and that the user may write to count; otherwise the event could not reach Google.
+ */
+async function resolveCalendar(ctx: ToolContext, wanted: string): Promise<{ calendarId: string | undefined } | { error: string }> {
+  const { data, error } = await ctx.sb
+    .from('google_calendars')
+    .select('calendar_id,summary,access_role,is_primary,selected')
+    .eq('user_id', ctx.userId);
+  if (error) return { error: rt(ctx.lang, 'eventReadFailed', { error: error.message }) };
+  const all = (data ?? []) as CalendarChoice[];
+  const usable = all.filter((c) => c.is_primary || (c.selected && isWritableCalendar(c as Parameters<typeof isWritableCalendar>[0])));
+  const key = wanted.toLowerCase();
+  const mine = ['primary', rt('ko', 'myCalendar'), rt('en', 'myCalendar').toLowerCase()];
+  if (mine.includes(key)) return { calendarId: undefined };
+  const names = usable.filter((c) => !c.is_primary).map((c) => ({ c, name: (c.summary ?? '').toLowerCase() }));
+  const exact = names.filter((n) => n.name === key || n.c.calendar_id.toLowerCase() === key);
+  const hits = exact.length ? exact : names.filter((n) => n.name.includes(key) || key.includes(n.name));
+  const list = usable.map((c) => calendarName(ctx, c)).join(', ') || rt(ctx.lang, 'myCalendar');
+  if (hits.length === 1) return { calendarId: hits[0]!.c.calendar_id };
+  if (hits.length > 1) return { error: rt(ctx.lang, 'manyCalendarsMatch', { name: wanted, list: hits.map((h) => calendarName(ctx, h.c)).join(', ') }) };
+  const readOnly = all.find((c) => !c.is_primary && (c.summary ?? '').toLowerCase().includes(key));
+  if (readOnly) return { error: rt(ctx.lang, readOnly.selected ? 'calendarReadOnly' : 'calendarOff', { name: readOnly.summary ?? wanted, list }) };
+  return { error: rt(ctx.lang, 'calendarNotFound', { name: wanted, list }) };
+}
+
+async function createEventIn(
+  ctx: ToolContext,
+  a: { title: string; start_at: string; end_at?: string; all_day: boolean; description?: string; location?: string },
+  calendarId: string | undefined,
+) {
+  {
     if (a.all_day) {
       const range = allDayArgs(ctx, a.start_at, a.end_at);
       if ('error' in range) return fail(range.error);
-      return await insertEvent(ctx, a, range.start_at, range.end_at);
+      return await insertEvent(ctx, a, range.start_at, range.end_at, calendarId);
     }
     const s = dt(ctx, a.start_at, 'start_at');
     if ('error' in s) return fail(s.error);
@@ -241,15 +292,16 @@ const createEvent = defineTool({
       endIso = new Date(Date.parse(s.iso) + 3600_000).toISOString();
     }
     if (Date.parse(endIso) < Date.parse(s.iso)) return fail(rt(ctx.lang, 'endBeforeStart'));
-    return await insertEvent(ctx, a, s.iso, endIso);
-  },
-});
+    return await insertEvent(ctx, a, s.iso, endIso, calendarId);
+  }
+}
 
 async function insertEvent(
   ctx: ToolContext,
   a: { title: string; all_day: boolean; description?: string; location?: string },
   startIso: string,
   endIso: string,
+  calendarId?: string,
 ) {
   const { data, error } = await ctx.sb
     .from('calendar_events')
@@ -261,12 +313,13 @@ async function insertEvent(
       all_day: a.all_day,
       description: a.description ?? null,
       location: a.location ?? null,
+      ...(calendarId ? { calendar_id: calendarId } : {}),
     })
     .select('id,title,start_at,end_at,all_day')
     .single();
   if (error) return fail(rt(ctx.lang, 'eventSaveFailed', { error: error.message }));
   const reminders = await applyDefaultReminders(ctx, { type: 'event', id: data.id, at: startIso, kind: 'start' });
-  return ok(json({ ...forAgent(data), reminders }));
+  return ok(json({ ...forAgent(data), reminders, ...(calendarId ? { calendar_id: calendarId } : {}) }));
 }
 
 /** All-day events go to the agent as dates: their stored 00:00 UTC reads as 09:00 in Seoul. */
@@ -279,7 +332,7 @@ function forAgent<T extends { all_day?: boolean | null; start_at: string; end_at
 
 const listEvents = defineTool({
   name: 'list_events',
-  description: '기간 안의 캘린더 일정을 조회한다. 기본은 지금부터 14일.',
+  description: '기간 안의 캘린더 일정을 조회한다. 기본은 지금부터 14일. 내 캘린더가 아닌 일정에는 calendar(캘린더 이름)가 붙는다.',
   schema: z.object({ from: dateTimeArg.optional(), to: dateTimeArg.optional(), limit: limitArg(50) }),
   async handler(ctx, a) {
     const fromIso = a.from ? dt(ctx, a.from, 'from') : { iso: ctx.now().toISOString() };
@@ -288,14 +341,25 @@ const listEvents = defineTool({
     if ('error' in toIso) return fail(toIso.error);
     const { data, error } = await ctx.sb
       .from('calendar_events')
-      .select('id,title,start_at,end_at,all_day,location,description')
+      .select('id,title,start_at,end_at,all_day,location,description,calendar_id')
       .eq('user_id', ctx.userId)
       .gte('end_at', fromIso.iso)
       .lte('start_at', toIso.iso)
       .order('start_at', { ascending: true })
       .limit(a.limit);
     if (error) return fail(rt(ctx.lang, 'eventReadFailed', { error: error.message }));
-    return ok(json({ count: data?.length ?? 0, events: (data ?? []).map(forAgent) }));
+    const rows = (data ?? []) as Array<{ calendar_id?: string | null; start_at: string; end_at: string; all_day?: boolean | null }>;
+    // only looked up when an event sits in another calendar; a failed lookup just leaves the name out
+    const names = new Map<string, string>();
+    if (rows.some((e) => e.calendar_id && e.calendar_id !== 'primary')) {
+      const cals = await ctx.sb.from('google_calendars').select('calendar_id,summary').eq('user_id', ctx.userId);
+      for (const c of (cals.data ?? []) as Array<{ calendar_id: string; summary: string | null }>) if (c.summary) names.set(c.calendar_id, c.summary);
+    }
+    const events = rows.map(({ calendar_id, ...e }) => {
+      const name = calendar_id && calendar_id !== 'primary' ? names.get(calendar_id) : undefined;
+      return { ...forAgent(e), ...(name ? { calendar: name } : {}) };
+    });
+    return ok(json({ count: events.length, events }));
   },
 });
 
