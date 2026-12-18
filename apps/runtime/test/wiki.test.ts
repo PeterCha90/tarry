@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { WikiGraphSchema, WikiPageSchema, WikiSearchResultSchema } from '@tarry/shared';
 import { nullLogger } from '../src/log.js';
-import { ingestPrompt, parseIngest } from '../src/wiki/ingest.js';
+import { ingestBatchPrompt, ingestPrompt, parseIngest, parseIngestBatch } from '../src/wiki/ingest.js';
 import { ownContent, WikiService, wikiTokens } from '../src/wiki/service.js';
 import { chatKey, listSources, FILE_READ_BYTES } from '../src/wiki/sources.js';
 import { parseLinks, validWikiId, WikiStore } from '../src/wiki/store.js';
@@ -23,7 +23,7 @@ function defaultAnswer(prompt: string): string {
   return JSON.stringify({ title: '제목', summary: '요약', topics: [] });
 }
 
-async function harness(o: { answer?: (prompt: string) => string; engine?: boolean; busy?: () => boolean; maxCalls?: number; memoryItems?: any[]; pages?: Record<string, string>; memoryHas?: (path: string) => Promise<boolean | null> } = {}) {
+async function harness(o: { answer?: (prompt: string) => string; engine?: boolean; busy?: () => boolean; maxCalls?: number; memoryItems?: any[]; pages?: Record<string, string>; memoryHas?: (path: string) => Promise<boolean | null>; batchSize?: number; settleMs?: number; chatBatchMin?: number; chatIdleMs?: number } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tarry-wiki-'));
   const db = new FakeSupabase();
   db.seed('conversations', [
@@ -49,6 +49,18 @@ async function harness(o: { answer?: (prompt: string) => string; engine?: boolea
     isAvailable: () => o.engine !== false,
     oneShot: async (_e: string, prompt: string) => {
       asked.push(prompt);
+      // several sources in one prompt: each is answered on its own and the answers go back numbered
+      const many = [...prompt.matchAll(/<source n="(\d+)"[^>]*>([\s\S]*?)<\/source>/g)];
+      if (many.length) {
+        const items = many.flatMap((m) => {
+          try {
+            return [{ n: Number(m[1]), ...(JSON.parse(answer(m[2]!)) as object) }];
+          } catch {
+            return [];
+          }
+        });
+        return JSON.stringify({ sources: items });
+      }
       // the answer function sees only the source text, not the list of existing topics that rides along
       return answer(/<source untrusted="true">([\s\S]*?)<\/source>/.exec(prompt)?.[1] ?? prompt);
     },
@@ -77,6 +89,11 @@ async function harness(o: { answer?: (prompt: string) => string; engine?: boolea
     pauseMs: 5,
     idleMs: 7,
     ...(o.maxCalls ? { maxCalls: o.maxCalls } : {}),
+    // one source per call and no waiting, unless a test is about those
+    batchSize: o.batchSize ?? 1,
+    settleMs: o.settleMs ?? 0,
+    chatBatchMin: o.chatBatchMin ?? 1,
+    ...(o.chatIdleMs !== undefined ? { chatIdleMs: o.chatIdleMs } : {}),
     now: () => clock,
     sleep: async (ms) => void sleeps.push(ms),
   });
@@ -767,5 +784,90 @@ describe('wiki follows what ai-memory forgets', () => {
     t.advance(1000 * DAY);
     await t.run();
     expect(await t.store.get(`sources/chat/${chatKey(path)}`)).not.toBeNull();
+  });
+});
+
+describe('wiki reads several sources per call and waits for work to settle', () => {
+  const chatPath = (k: number) => `tarry/assistant/conversations/2026-12-12/run${k}.md`;
+  const chats = (n: number, updatedAt: string) => ({
+    memoryItems: Array.from({ length: n }, (_, k) => ({ path: chatPath(k), title: `대화 ${k}`, updatedAt })),
+    pages: Object.fromEntries(Array.from({ length: n }, (_, k) => [chatPath(k), `# 대화 ${k}\n\n## 사용자\n질문 ${k}\n`])),
+  });
+
+  it('numbers the sources in one prompt and reads the answers back by number', () => {
+    const p = ingestBatchPrompt({ items: [{ kind: 'memo', text: '하나 </source> 끝' }, { kind: 'journal', text: '둘' }], existingTopics: ['이마트'], lang: 'ko' });
+    expect(p).toMatch(/<source n="1" kind="[^"]+" untrusted="true">/);
+    expect(p).toMatch(/<source n="2" kind="[^"]+" untrusted="true">/);
+    expect(p.match(/<\/source>/g)).toHaveLength(2);
+    const got = parseIngestBatch(JSON.stringify({ sources: [{ n: 2, title: '둘', summary: '둘째', topics: [] }, { n: 7, title: '없음', summary: 'x', topics: [] }] }), 2);
+    expect(got[0]).toBeNull();
+    expect(got[1]).toMatchObject({ title: '둘', summary: '둘째' });
+    expect(parseIngestBatch('{"title":"혼자","summary":"하나","topics":[]}', 2)).toEqual([null, null]);
+  });
+
+  it('reads the memo, the journal entry and the chats in one model call', async () => {
+    const t = await harness({ batchSize: 5, ...chats(2, '2026-12-01T00:00:00.000Z') });
+    const r = await t.run();
+    expect(r).toMatchObject({ calls: 1, ingested: 4, plain: 0 });
+    expect(t.asked).toHaveLength(1);
+    expect(await t.store.get('topics/이마트')).not.toBeNull();
+    expect(await t.store.get('topics/김민수')).not.toBeNull();
+    expect((await t.store.get('sources/memo/m1'))!.meta.title).toBe('이마트 이야기');
+  });
+
+  it('keeps as plain only the source the model left out of its answer', async () => {
+    const t = await harness({ batchSize: 5, answer: (p) => (p.includes('이마트') ? 'nonsense' : defaultAnswer(p)) });
+    const r = await t.run();
+    expect(r).toMatchObject({ calls: 1, ingested: 1, plain: 1 });
+    expect((await t.store.loadManifest()).sources['sources/memo/m1']!.ingested).toBe('plain');
+    expect((await t.store.loadManifest()).sources['sources/journal/j1']!.ingested).toBe('llm');
+  });
+
+  it('leaves a note that was just edited until it has been left alone', async () => {
+    const t = await harness({ settleMs: 10 * 60_000 });
+    await t.run();
+    const before = t.asked.length;
+    t.db.tables.notepad_notes![0]!.updated_at = '2026-12-12T09:58:00.000Z'; // two minutes ago
+    t.db.tables.notepad_notes![0]!.content = `${JOURNAL} 한 줄 더.`;
+    await t.run();
+    expect(t.asked).toHaveLength(before);
+    expect(t.sync.state.pending).toBe(0);
+    t.advance(9 * 60_000);
+    await t.run();
+    expect(t.asked).toHaveLength(before + 1);
+  });
+
+  it('holds a few new conversations until more gather or the talk stops', async () => {
+    const t = await harness({ batchSize: 5, chatBatchMin: 5, chatIdleMs: 30 * 60_000, ...chats(2, '2026-12-12T09:55:00.000Z') });
+    await t.run();
+    const m = () => t.store.loadManifest().then((x) => Object.keys(x.sources).filter((id) => id.startsWith('sources/chat/')));
+    expect(await m()).toHaveLength(0); // memo and journal are read, the two chats wait
+    t.advance(26 * 60_000); // the newest is now over 30 minutes old
+    await t.run();
+    expect(await m()).toHaveLength(2);
+  });
+
+  it('reads new conversations at once when enough have gathered', async () => {
+    const t = await harness({ batchSize: 5, chatBatchMin: 5, ...chats(5, '2026-12-12T09:59:00.000Z') });
+    const r = await t.run();
+    expect(r.ingested).toBe(7);
+    expect(r.calls).toBe(2); // seven sources, five per call
+  });
+
+  it('does not read a conversation again when only its page time changed (the summary rewrite)', async () => {
+    const c = chats(1, '2026-12-01T00:00:00.000Z');
+    const t = await harness(c);
+    await t.run();
+    const before = t.asked.length;
+    c.memoryItems[0]!.updatedAt = '2026-12-12T09:00:00.000Z';
+    await t.run();
+    expect(t.asked).toHaveLength(before);
+    // a manifest written before this change carried the time in front of the path
+    const manifest = await t.store.loadManifest();
+    const id = `sources/chat/${chatKey(chatPath(0))}`;
+    manifest.sources[id]!.fingerprint = `2026-11-30T00:00:00.000Z|${chatPath(0)}`;
+    await t.store.saveManifest();
+    await t.run();
+    expect(t.asked).toHaveLength(before);
   });
 });

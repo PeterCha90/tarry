@@ -439,6 +439,7 @@ export class Runtime {
       /* best effort */
     }
     await this.queue?.stop().catch(() => undefined);
+    this.processor?.stopSummaries();
     await this.bookmarkEnricher?.stop().catch(() => undefined);
     await this.wikiSync?.stop().catch(() => undefined);
     await this.http?.close().catch(() => undefined);

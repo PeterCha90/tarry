@@ -3,7 +3,8 @@
 import type { Engine, Language } from '@tarry/shared';
 import type { EngineManager } from '../engines/manager.js';
 import { errMessage, type Logger } from '../log.js';
-import { ingestWith, lintOrphans, plainIngest, removeSourcePage, writeSource, EXISTING_TOPICS_IN_PROMPT } from './ingest.js';
+import { ingestBatchWith, lintOrphans, plainIngest, removeSourcePage, writeSource, EXISTING_TOPICS_IN_PROMPT, INGEST_BATCH, type IngestResult } from './ingest.js';
+import type { LoadedSource } from './sources.js';
 import type { RawSource, SourceListing } from './sources.js';
 import { nodeKindOf, WikiStore } from './store.js';
 
@@ -11,6 +12,11 @@ export const MAX_CALLS_PER_PASS = 25;
 
 /** How often the wiki asks ai-memory whether the conversations it no longer lists are still remembered. */
 export const FORGOTTEN_CHECK_MS = 6 * 60 * 60 * 1000;
+/** A note or file changed this recently is probably still being edited: it is read once it has been left alone. */
+export const SETTLE_MS = 10 * 60_000;
+/** New conversations wait until there are this many, or until the newest one is this old. */
+export const CHAT_BATCH_MIN = 5;
+export const CHAT_IDLE_MS = 30 * 60_000;
 
 export interface WikiSyncDeps {
   store: WikiStore;
@@ -41,6 +47,11 @@ export interface WikiSyncDeps {
   /** `requestSync()` waits this long for more requests before it runs a pass. */
   debounceMs?: number;
   maxCalls?: number;
+  /** Sources per model call. */
+  batchSize?: number;
+  settleMs?: number;
+  chatBatchMin?: number;
+  chatIdleMs?: number;
   /** A source read "plain" is offered to a model again after this long. */
   retryPlainMs?: number;
   now?: () => Date;
@@ -239,41 +250,61 @@ export class WikiSync {
     for (const src of listing.sources) {
       if (forgotten.has(src.id)) continue;
       const m = manifest.sources[src.id];
-      if (!m || m.fingerprint !== src.fingerprint) todo.push({ src, retry: false });
-      else if (m.ingested === 'plain') todo.push({ src, retry: true });
+      // a conversation used to carry its page's time in the fingerprint: that part is ignored
+      const same = !!m && (m.fingerprint === src.fingerprint || (src.kind === 'chat' && m.fingerprint.endsWith(src.fingerprint)));
+      if (!same) todo.push({ src, retry: false });
+      else if (m!.ingested === 'plain') todo.push({ src, retry: true });
     }
     // new and changed first, newest first; plain sources waiting for a model come last
     todo.sort((a, b) => Number(a.retry) - Number(b.retry) || b.src.updatedAt.localeCompare(a.src.updatedAt));
     // pending counts only work that can run now: a plain source waits for an engine, and for its retry backoff
     const blocked = (m: { at: string }) => !engine || nowMs - Date.parse(m.at || '0') < retryMs;
-    this.pending = todo.filter((t) => !t.retry || !blocked(manifest.sources[t.src.id]!)).length;
+
+    // Work that waits on purpose. A note still being edited is read once, when it has been left alone, not after
+    // every pause. New conversations are read several at a time: when enough have gathered, or the talk has stopped.
+    const age = (src: RawSource) => {
+      const at = Date.parse(src.updatedAt);
+      return Number.isFinite(at) ? nowMs - at : Infinity;
+    };
+    const settleMs = this.d.settleMs ?? SETTLE_MS;
+    const newChats = todo.filter((t) => !t.retry && t.src.kind === 'chat');
+    const holdChats =
+      !!engine && newChats.length > 0 && newChats.length < (this.d.chatBatchMin ?? CHAT_BATCH_MIN) && Math.min(...newChats.map((t) => age(t.src))) < (this.d.chatIdleMs ?? CHAT_IDLE_MS);
+    const held = (t: { src: RawSource; retry: boolean }) => !t.retry && !!engine && (t.src.kind === 'chat' ? holdChats : age(t.src) < settleMs);
+    const queue = todo.filter((t) => !held(t) && !(t.retry && blocked(manifest.sources[t.src.id]!)));
+    this.pending = queue.length;
 
     const maxCalls = this.d.maxCalls ?? MAX_CALLS_PER_PASS;
+    const size = engine ? Math.max(1, this.d.batchSize ?? INGEST_BATCH) : 1;
     const lang = await this.d.language();
     let failed = false;
-    for (const { src, retry } of todo) {
+    for (let at = 0; at < queue.length && !failed; at += size) {
       if (signal.aborted) return this.finish(r, 'aborted');
       if (!this.d.enabled()) return this.finish(r, 'disabled');
-      if (retry && blocked(manifest.sources[src.id]!)) continue;
       if (!(await this.waitIdle(signal))) return this.finish(r, 'aborted');
       if (engine && r.calls >= maxCalls) {
         await this.close(r);
         return { ...r, stopped: 'limit' };
       }
 
-      let loaded;
-      try {
-        loaded = await src.load();
-      } catch (e) {
-        this.d.log.debug('wiki: source not loaded', `${src.id}: ${errMessage(e)}`);
-        continue;
+      const chunk: Array<{ src: RawSource; retry: boolean; loaded: LoadedSource }> = [];
+      for (const t of queue.slice(at, at + size)) {
+        let loaded;
+        try {
+          loaded = await t.src.load();
+        } catch (e) {
+          this.d.log.debug('wiki: source not loaded', `${t.src.id}: ${errMessage(e)}`);
+          continue;
+        }
+        if (!loaded) {
+          this.pending = Math.max(0, this.pending - 1);
+          continue;
+        }
+        chunk.push({ ...t, loaded });
       }
-      if (!loaded) {
-        this.pending = Math.max(0, this.pending - 1);
-        continue;
-      }
+      if (chunk.length === 0) continue;
 
-      let result = null;
+      let results: (IngestResult | null)[] = chunk.map(() => null);
       if (engine) {
         r.calls++;
         try {
@@ -282,7 +313,12 @@ export class WikiSync {
             .sort((a, b) => b.links.length - a.links.length)
             .slice(0, EXISTING_TOPICS_IN_PROMPT)
             .map((p) => p.meta.title);
-          result = await ingestWith(this.d.engines, engine, { kind: src.kind, text: loaded.text, existingTopics: existing }, { cwd: this.d.cwd, lang, signal });
+          results = await ingestBatchWith(
+            this.d.engines,
+            engine,
+            { items: chunk.map((c) => ({ kind: c.src.kind, text: c.loaded.text })), existingTopics: existing },
+            { cwd: this.d.cwd, lang, signal },
+          );
         } catch (e) {
           if (signal.aborted) return this.finish(r, 'aborted');
           this.d.log.debug('wiki: engine failed', errMessage(e));
@@ -290,37 +326,42 @@ export class WikiSync {
         }
       }
       if (!this.d.enabled()) return this.finish(r, 'disabled');
-      const how = result ? 'llm' : 'plain';
-      if (!result) {
-        // a source that is already there as plain stays as it is; the model just did not help this time
-        if (retry) {
-          manifest.sources[src.id]!.at = this.now().toISOString();
+
+      let usedModel = false;
+      for (const [k, { src, retry, loaded }] of chunk.entries()) {
+        let result = results[k] ?? null;
+        const how = result ? 'llm' : 'plain';
+        if (!result) {
+          // a source that is already there as plain stays as it is; the model just did not help this time
+          if (retry) {
+            manifest.sources[src.id]!.at = this.now().toISOString();
+            await store.saveManifest();
+            this.pending = Math.max(0, this.pending - 1);
+            continue;
+          }
+          result = plainIngest(src, loaded);
+        }
+        const done = result;
+        let skipped = false;
+        await store.exclusive(async () => {
+          // forgotten while the model was reading it: do not write it back
+          if (manifest.forgotten.includes(src.id)) {
+            skipped = true;
+            return;
+          }
+          const written = await writeSource(store, src, loaded, done, how, new Set(manifest.forgotten));
+          manifest.sources[src.id] = { fingerprint: src.fingerprint, ingested: how, topics: written.topics, title: written.title, at: this.now().toISOString() };
           await store.saveManifest();
-          this.pending = Math.max(0, this.pending - 1);
-          if (failed) break;
-          continue;
-        }
-        result = plainIngest(src, loaded);
+          await store.appendLog('ingest', src.kind, written.title);
+        });
+        this.pending = Math.max(0, this.pending - 1);
+        if (skipped) continue;
+        if (how === 'llm') {
+          r.ingested++;
+          usedModel = true;
+        } else r.plain++;
       }
-      const done = result;
-      let skipped = false;
-      await store.exclusive(async () => {
-        // forgotten while the model was reading it: do not write it back
-        if (manifest.forgotten.includes(src.id)) {
-          skipped = true;
-          return;
-        }
-        const written = await writeSource(store, src, loaded, done, how, new Set(manifest.forgotten));
-        manifest.sources[src.id] = { fingerprint: src.fingerprint, ingested: how, topics: written.topics, title: written.title, at: this.now().toISOString() };
-        await store.saveManifest();
-        await store.appendLog('ingest', src.kind, written.title);
-      });
-      this.pending = Math.max(0, this.pending - 1);
-      if (skipped) continue;
-      if (how === 'llm') r.ingested++;
-      else r.plain++;
-      if (failed) break;
-      if (how === 'llm') await sleep(this.d.pauseMs ?? 5_000, signal);
+      if (!failed && usedModel) await sleep(this.d.pauseMs ?? 5_000, signal);
     }
     // the rest runs on the next pass: do not keep the apps polling while the engine is failing
     if (failed) this.pending = 0;

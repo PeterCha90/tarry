@@ -17,13 +17,13 @@ export const site = {
   },
   /** Store or download links. `null` shows the platform as "coming soon". */
   downloads: {
-    mac: 'https://relay.tarry.here/releases/pc/Tarry_0.1.15_aarch64.dmg' as string | null,
-    windows: 'https://relay.tarry.here/releases/pc/Tarry_0.1.15_x64-setup.exe' as string | null,
+    mac: 'https://relay.tarry.here/releases/pc/Tarry_0.1.16_aarch64.dmg' as string | null,
+    windows: 'https://relay.tarry.here/releases/pc/Tarry_0.1.16_x64-setup.exe' as string | null,
     ios: null as string | null,
     android: null as string | null,
   },
   /** The Intel Mac build, offered in one line under the download cards. `null` leaves the line out. */
-  macIntel: 'https://relay.tarry.here/releases/pc/Tarry_0.1.15_x86_64.dmg' as string | null,
+  macIntel: 'https://relay.tarry.here/releases/pc/Tarry_0.1.16_x86_64.dmg' as string | null,
   /** Footer links to the legal pages appear only once the pages exist. */
   legal: { privacy: true, terms: false },
   /**

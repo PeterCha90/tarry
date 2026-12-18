@@ -265,7 +265,8 @@ async function listChats(d: SourceDeps): Promise<RawSource[]> {
     out.push({
       id: wikiSourceId('chat', chatKey(path)),
       kind: 'chat',
-      fingerprint: `${at}|${path}`,
+      // the page's time is left out: writing its summary back changes the time, not what the wiki reads from it
+      fingerprint: `|${path}`,
       updatedAt: at,
       hint: h.title ?? 'chat',
       origin: `memory/${path}`,

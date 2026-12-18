@@ -20,7 +20,7 @@ import { fallbackTitle, parseTitle, shouldRetitle, titlePrompt, type TitleMessag
 import { errMessage, type Logger } from '../log.js';
 import { McpGateway } from '../mcp/server.js';
 import { isNoMemoryRequest, MemoryService, type MemoryScope } from '../memory/service.js';
-import { summarizeWith } from '../memory/summary.js';
+import { SummaryBatcher } from '../memory/summary.js';
 import { extractUrls, isLinkDrop, type OgMetadata } from '../net/og.js';
 import { SessionStore } from '../sessions.js';
 import type { WikiService } from '../wiki/service.js';
@@ -67,6 +67,8 @@ export interface ProcessorDeps {
   confirmTimeoutMs?: number;
   /** How long to wait for attachment copies the PC app is still downloading (default 60 s). */
   attachmentWaitMs?: number;
+  /** Memory card summaries: exchanges per engine call, and how long the last one waits for company. */
+  summaryBatch?: { size?: number; waitMs?: number };
 }
 
 type ChatPayload = JobPayloadMap['chat'];
@@ -95,9 +97,16 @@ export class JobProcessor {
   private reclassifying = false;
 
   private readonly langs: LanguageResolver;
+  private readonly summaries: SummaryBatcher;
 
   constructor(private readonly d: ProcessorDeps) {
     this.langs = new LanguageResolver(d.sb, d.userId, () => this.now().getTime());
+    this.summaries = new SummaryBatcher({ engines: d.engines, onError: (e) => d.log.debug('memory summary failed', errMessage(e)), ...d.summaryBatch });
+  }
+
+  /** Forget the exchanges still waiting for a summary (shutdown): their pages keep the first title. */
+  stopSummaries(): void {
+    this.summaries.stop();
   }
 
   /** The user's language (profiles.locale), cached for a few minutes. */
@@ -772,14 +781,21 @@ export class JobProcessor {
     // a remembered exchange is a new source for the wiki
     if (wrote && this.d.wiki?.enabled) this.d.wiki.requestSync();
     if (!wrote || !this.d.engines.isAvailable(m.engine)) return;
-    try {
-      const text = `${rt(m.lang, 'memoryUser')}: ${sanitizeForPrompt(m.userText, 600)}\n${rt(m.lang, 'memoryAssistant')}: ${sanitizeForPrompt(m.answer, 1200)}`;
-      const summary = await summarizeWith(this.d.engines, m.engine, text, { cwd: m.cwd, lang: m.lang });
-      if (!summary) return;
-      await this.d.memory.writePage(scope, { path: m.path, kind: 'conversation', title: summary.title, description: summary.description, abstract: summary.title, body: m.rest });
-    } catch (e) {
-      this.d.log.debug('memory summary failed', errMessage(e));
-    }
+    // the card's title and description come later, several exchanges per engine call
+    this.summaries.add({
+      text: `${rt(m.lang, 'memoryUser')}: ${sanitizeForPrompt(m.userText, 600)}\n${rt(m.lang, 'memoryAssistant')}: ${sanitizeForPrompt(m.answer, 1200)}`,
+      engine: m.engine,
+      cwd: m.cwd,
+      lang: m.lang,
+      apply: async (summary) => {
+        await this.d.memory.writePage(scope, { path: m.path, kind: 'conversation', title: summary.title, description: summary.description, abstract: summary.title, body: m.rest });
+      },
+    });
+  }
+
+  /** Summarize the exchanges that are still waiting for their card text (tests, and before a planned stop). */
+  flushSummaries(): Promise<void> {
+    return this.summaries.flush();
   }
 
   /**
