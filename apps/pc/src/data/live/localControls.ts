@@ -1,5 +1,5 @@
 import type { CatalogView } from '@tarry/shared';
-import type { CatalogPort, GmailPort, GmailStatus } from '../ports';
+import type { CatalogPort, GmailPort, GmailStatus, UsagePort, UsageSummary, UsageTotals } from '../ports';
 import type { LocalSettings, SettingsStore } from './platform';
 import type { RuntimeController } from './runtime';
 
@@ -91,6 +91,36 @@ export function createGmailPort(runtime: Pick<RuntimeController, 'control' | 'on
         const s = gmailStatusFromEvent(payload);
         if (s) cb(s);
       });
+    },
+  };
+}
+
+const isTotals = (v: unknown): v is UsageTotals => {
+  const o = v as Record<string, unknown> | null;
+  return !!o && typeof o.costUsd === 'number' && typeof o.runs === 'number' && typeof o.tokens === 'number';
+};
+
+function toUsageSummary(v: unknown): UsageSummary | null {
+  const o = v as Record<string, unknown> | null;
+  if (!o || !isTotals(o.today) || !isTotals(o.last7) || !isTotals(o.last30) || !Array.isArray(o.byKind)) return null;
+  return {
+    today: o.today,
+    last7: o.last7,
+    last30: o.last30,
+    byKind: o.byKind.filter((k): k is UsageSummary['byKind'][number] => isTotals(k) && typeof (k as { kind?: unknown }).kind === 'string'),
+    unpricedRuns: typeof o.unpricedRuns === 'number' ? o.unpricedRuns : 0,
+  };
+}
+
+/** The usage log lives in the runtime. A runtime from before this command answers with an error: that reads as "unknown". */
+export function createUsagePort(runtime: Control): UsagePort {
+  return {
+    async summary() {
+      try {
+        return toUsageSummary((await runtime.control({ action: 'usage_get' })).usage);
+      } catch {
+        return null;
+      }
     },
   };
 }

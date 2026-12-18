@@ -319,7 +319,7 @@ export class JobProcessor {
     let next: string | null = null;
     if (engine && this.d.engines.isAvailable(engine)) {
       try {
-        const answer = await this.d.engines.oneShot(engine, titlePrompt(msgs, await this.agentName(lang), lang), { cwd, timeoutMs: 45_000, lang });
+        const answer = await this.d.engines.oneShot(engine, titlePrompt(msgs, await this.agentName(lang), lang), { cwd, timeoutMs: 45_000, lang, kind: 'title' });
         next = parseTitle(answer);
       } catch (e) {
         this.d.log.warn('conversation title failed', errMessage(e));
@@ -414,7 +414,7 @@ export class JobProcessor {
     return async (meta, existing) => {
       const engine = preferred && this.d.engines.isAvailable(preferred) ? preferred : this.d.engines.current;
       if (!engine) return null;
-      const answer = await this.d.engines.oneShot(engine, categorizePrompt(meta, existing, lang), { cwd, signal, timeoutMs: 45_000, lang });
+      const answer = await this.d.engines.oneShot(engine, categorizePrompt(meta, existing, lang), { cwd, signal, timeoutMs: 45_000, lang, kind: 'bookmark' });
       return parseCategory(answer);
     };
   }
@@ -731,7 +731,16 @@ export class JobProcessor {
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
-    if (convId) await this.d.sessions.record(convId, a.engine, a.ws.cwd, res.sessionId);
+    if (convId) {
+      await this.d.sessions.record(convId, a.engine, a.ws.cwd, res.sessionId);
+      // A long session is sent whole with every message. Past the limit it is let go: the next message starts a
+      // new one from the recent messages and memory.
+      const limit = this.d.getConfig().engines.sessionMaxContextTokens;
+      if ((res.contextTokens ?? 0) > limit) {
+        this.d.log.info('chat session grew past the limit; the next message starts a new one', { conversationId: convId, contextTokens: res.contextTokens, limit });
+        await this.d.sessions.dropSession(convId, a.engine);
+      }
+    }
 
     // MEM-5: Tarry's engines run without ai-memory hooks (and Claude's own auto-memory is off), so Tarry
     // records the exchange itself, whichever engine answered.

@@ -34,6 +34,7 @@ import { createBlobStore } from './agui/blobs.js';
 import { AuthError, connectSupabase, RealtimeBroadcaster, replaceSession, type Sb } from './supabase.js';
 import { SecretVault } from './secrets/vault.js';
 import { ConfirmBroker } from './tools/render.js';
+import { UsageLog } from './usage.js';
 
 export const RUNTIME_VERSION = '0.1.0';
 
@@ -61,6 +62,7 @@ export class Runtime {
   private stateEmitter!: StateEmitter;
   private state!: SharedStateManager;
   private engines!: EngineManager;
+  private usage!: UsageLog;
   private memory!: MemoryService;
   private wikiSync: WikiSync | null = null;
   private mcp!: McpGateway;
@@ -176,6 +178,8 @@ export class Runtime {
     }
 
     this.engines = this.o.engines ?? new EngineManager(getConfig, log);
+    this.usage = new UsageLog(join(stateDir, 'usage.jsonl'), log);
+    this.engines.onUsage = (run) => void this.usage.record(run);
     this.memory = new MemoryService({
       getConfig,
       log,
@@ -396,6 +400,8 @@ export class Runtime {
         this.syncEngineState();
         return { reloaded: true, engines: this.engines.available(), memory: this.memory.current };
       }
+      case 'usage_get':
+        return { usage: await this.usage.summary() };
       case 'gmail_status':
         return { ...(await this.gmailOrThrow().status()) };
       case 'gmail_connect':

@@ -9,6 +9,7 @@ export function activeCommands(editor: Editor): EditorCommand[] {
   const on: EditorCommand[] = [];
   if (editor.isActive('heading')) on.push('heading');
   if (editor.isActive('bold')) on.push('bold');
+  if (editor.isActive('underline')) on.push('underline');
   if (editor.isActive('strike')) on.push('strike');
   if (editor.isActive('highlight')) on.push('highlight');
   if (editor.isActive('bulletList')) on.push('bulletList');
@@ -51,6 +52,9 @@ export function runCommand(editor: Editor, name: EditorCommand, color?: Highligh
     }
     case 'bold':
       c.toggleBold().run();
+      return;
+    case 'underline':
+      c.toggleUnderline().run();
       return;
     case 'strike':
       c.toggleStrike().run();

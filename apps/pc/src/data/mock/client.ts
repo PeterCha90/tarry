@@ -1056,6 +1056,20 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         settingsStore.update((s) => ({ ...s, allowWrites: v }));
       },
     },
+    usage: {
+      summary: async () => ({
+        today: { costUsd: 0.42, runs: 9, tokens: 310_000 },
+        last7: { costUsd: 6.8, runs: 120, tokens: 5_400_000 },
+        last30: { costUsd: 21.35, runs: 410, tokens: 17_900_000 },
+        byKind: [
+          { kind: 'chat', costUsd: 13.9, runs: 64, tokens: 11_200_000 },
+          { kind: 'wiki', costUsd: 5.3, runs: 240, tokens: 4_800_000 },
+          { kind: 'summary', costUsd: 2.0, runs: 96, tokens: 1_800_000 },
+          { kind: 'title', costUsd: 0.15, runs: 10, tokens: 100_000 },
+        ],
+        unpricedRuns: 0,
+      }),
+    },
     gmail: {
       async status() {
         await wait();

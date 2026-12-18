@@ -15,6 +15,7 @@ interface Tool {
   /** A letter in place of an icon. */
   glyph?: string;
   strike?: boolean;
+  underline?: boolean;
   /** Drawn from the Material set: Ionicons has no indent. */
   indent?: 'format-indent-increase' | 'format-indent-decrease';
   /** From the Material set too. */
@@ -24,6 +25,7 @@ interface Tool {
 const TOOLS = [
   { name: 'heading', label: 'notepad.toolHeading', glyph: 'H' },
   { name: 'bold', label: 'notepad.toolBold', glyph: 'B' },
+  { name: 'underline', label: 'notepad.toolUnderline', glyph: 'U', underline: true },
   { name: 'strike', label: 'notepad.toolStrike', glyph: 'S', strike: true },
   { name: 'highlight', label: 'notepad.toolHighlight', glyph: 'A' },
   { name: 'bulletList', label: 'notepad.toolBullet', icon: 'list' },
@@ -98,7 +100,7 @@ export function NoteToolbar({ state, onCommand, onPicture }: { state: EditorStat
                 ) : tool.icon ? (
                   <Icon name={tool.icon} size={tool.name === 'toggle' ? 17 : 20} color={color} />
                 ) : (
-                  <AppText weight="bold" style={[styles.glyph, { color }, tool.strike ? styles.strike : null]}>
+                  <AppText weight="bold" style={[styles.glyph, { color }, tool.strike ? styles.strike : null, tool.underline ? styles.underline : null]}>
                     {tool.glyph}
                   </AppText>
                 )}
@@ -172,4 +174,5 @@ const styles = StyleSheet.create({
   swatchTouch: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 3 },
   strike: { textDecorationLine: 'line-through' },
+  underline: { textDecorationLine: 'underline' },
 });

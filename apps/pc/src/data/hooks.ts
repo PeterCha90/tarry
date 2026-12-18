@@ -6,6 +6,7 @@ import type {
   CatalogPort,
   ChatState,
   GmailStatus,
+  UsageSummary,
   Store,
   SendInput,
   TarryClient,
@@ -409,6 +410,19 @@ export function useCatalog() {
 /** How long the screen keeps asking after "connect" (the person is choosing an account in the browser). */
 export const GMAIL_POLL_MS = 2_000;
 export const GMAIL_WAIT_LIMIT_MS = 5 * 60_000;
+
+/** What the AI engine used. `undefined` while loading, `null` when the runtime cannot say. */
+export function useUsage() {
+  const c = useTarryClient();
+  const [usage, setUsage] = useState<UsageSummary | null | undefined>(undefined);
+  const refresh = useCallback(async () => {
+    setUsage(await c.usage.summary().catch(() => null));
+  }, [c]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  return { usage, refresh };
+}
 
 /**
  * Gmail connection of the Core PC. `status` is `undefined` while loading and `null` when the runtime is not

@@ -55,6 +55,14 @@ export class SessionStore {
     await this.persist();
   }
 
+  /** Stop continuing the engine's session of a conversation: its next run starts a new one from recent history. */
+  async dropSession(conversationId: string, engine: Engine): Promise<void> {
+    const cur = this.data.get(conversationId);
+    if (!cur?.sessions[engine]) return;
+    delete cur.sessions[engine];
+    await this.persist();
+  }
+
   async setPendingHandoff(conversationId: string, handoff: { from: Engine; to: Engine; text: string }): Promise<void> {
     const cur = this.data.get(conversationId) ?? { sessions: {}, updatedAt: 0 };
     cur.pendingHandoff = handoff;

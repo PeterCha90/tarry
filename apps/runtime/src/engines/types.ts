@@ -45,6 +45,10 @@ export interface AdapterInput {
   capabilities?: RunCapabilities;
   /** Files the user attached to this message (local plain copies). */
   attachments?: LocalAttachment[];
+  /** Model for this run only, in place of the configured one. */
+  model?: string;
+  /** A plain completion: no built-in tools, and `systemPrompt` is the whole system prompt. */
+  bare?: boolean;
 }
 
 export interface AdapterResult {
@@ -52,6 +56,10 @@ export interface AdapterResult {
   /** Final answer text as reported by the engine (used when nothing was streamed). */
   finalText?: string;
   usage?: unknown;
+  /** The engine's own cost estimate in USD. Claude: the session's running total, not this run alone. */
+  costUsd?: number;
+  /** Size of the context the last model call was given, when the engine reports it. */
+  contextTokens?: number;
 }
 
 export class EngineError extends Error {

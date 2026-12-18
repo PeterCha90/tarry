@@ -8,7 +8,7 @@ export type EditorTheme = Partial<
 > & { fontSize?: number };
 
 /** What the app's toolbar can ask the editor to do at the caret. */
-export const EDITOR_COMMANDS = ['heading', 'bold', 'strike', 'highlight', 'bulletList', 'taskList', 'toggle', 'quote', 'outdent', 'indent', 'pageBreak', 'undo', 'redo'] as const;
+export const EDITOR_COMMANDS = ['heading', 'bold', 'underline', 'strike', 'highlight', 'bulletList', 'taskList', 'toggle', 'quote', 'outdent', 'indent', 'pageBreak', 'undo', 'redo'] as const;
 export type EditorCommand = (typeof EDITOR_COMMANDS)[number];
 
 /** The colours of the highlighter, as saved in the note. The first is what a highlight without a colour is. */

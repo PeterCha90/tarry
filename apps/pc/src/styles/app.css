@@ -1159,3 +1159,13 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .note-chat .composer { padding: 6px 10px 10px; }
 .note-chat .composer-hint { display: none; }
 .np-editor > * { position: absolute; inset: 0; height: auto; }
+
+/* Settings: AI usage */
+.usage-spans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 4px 0 12px; }
+.usage-span { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--c-border); border-radius: 12px; }
+.usage-span strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.usage-kinds { list-style: none; margin: 0 0 8px; padding: 0; }
+.usage-kinds li { display: flex; align-items: baseline; gap: 14px; padding: 8px 0; font-variant-numeric: tabular-nums; }
+.usage-kinds li + li { border-top: 1px solid var(--c-border); }
+.usage-kinds strong { min-width: 64px; text-align: right; }
+.usage-share { min-width: 36px; text-align: right; }

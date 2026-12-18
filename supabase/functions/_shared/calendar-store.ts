@@ -110,6 +110,14 @@ export function makeSyncStore(admin: AdminClient): SyncStore {
       );
       if (error) fail('event_insert', error.message);
     },
+    async insertPulledMany(userId, calendarId, items) {
+      const syncedAt = new Date().toISOString();
+      const { error } = await admin.from('calendar_events').upsert(
+        items.map((it) => ({ user_id: userId, calendar_id: calendarId, google_event_id: it.googleId, ...it.fields, synced_at: syncedAt })),
+        { onConflict: 'user_id,calendar_id,google_event_id' },
+      );
+      if (error) fail('event_insert', error.message);
+    },
     async updatePulled(eventId, googleId, fields: EventFields) {
       const { error } = await admin.from('calendar_events')
         .update({ google_event_id: googleId, ...fields, synced_at: new Date().toISOString() })

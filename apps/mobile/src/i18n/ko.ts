@@ -412,6 +412,7 @@ const ko = {
     toolPicture: '사진 넣기',
     toolHeading: '제목',
     toolBold: '굵게',
+    toolUnderline: '밑줄',
     toolStrike: '취소선',
     toolHighlight: '형광펜',
     highlightNone: '형광펜 지우기',

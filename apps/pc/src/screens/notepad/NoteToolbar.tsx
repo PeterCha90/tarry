@@ -94,6 +94,7 @@ export function NoteToolbar({ state, onCommand, onPictures }: { state: EditorSta
       <span className="np-tool-line" />
       {tool('heading', t('notepad.toolHeading'), <b>H</b>)}
       {tool('bold', t('notepad.toolBold'), <b>B</b>)}
+      {tool('underline', t('notepad.toolUnderline'), <u>U</u>)}
       {tool('strike', t('notepad.toolStrike'), <s>S</s>)}
       <div className="np-tool-pair" ref={picker}>
         <button type="button" className="np-tool" aria-label={t('notepad.toolHighlight')} title={t('notepad.toolHighlight')} aria-pressed={state.highlight !== null} onClick={() => onCommand('highlight', state.highlight ?? color)}>

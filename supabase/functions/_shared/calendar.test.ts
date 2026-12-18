@@ -672,3 +672,29 @@ Deno.test('pull: a full sync is bounded two years ahead; later occurrences are n
   assertEquals(seen[0].timeMax, undefined);
   assertEquals([...events.values()].map((e) => e.google_event_id).sort(), ['g1', 'g2']);
 });
+
+Deno.test('pull: a first sync reads the rows once and writes new events in batches, not one request per event', async () => {
+  const now = Date.parse('2026-12-18T00:00:00Z');
+  const kept = row({ id: 'kept', google_event_id: 'g0', synced_at: 'x' });
+  const { store, events, acct, cal: pcal } = fakeStore([kept]);
+  const items = Array.from({ length: 450 }, (_, i) => gev(`g${i}`));
+  const { cal } = fakeCalendar({ full: { items: [...items, gev('g7')], sync: 'tok-1' } });   // g7 listed twice
+  let lookups = 0;
+  const batches: number[] = [];
+  const byGoogle = store.getEventByGoogleId;
+  store.getEventByGoogleId = (...a) => {
+    lookups++;
+    return byGoogle(...a);
+  };
+  store.insertPulledMany = async (u, c, list) => {
+    batches.push(list.length);
+    for (const it of list) await store.insertPulled(u, c, it.googleId, it.fields);
+  };
+  const res = await pull({ ...ctxOf(store, cal), now: () => now }, acct, pcal);
+  assertEquals(lookups, 0);
+  assertEquals(batches.reduce((a, b) => a + b, 0), 449);
+  assertEquals(batches.length <= 3, true);
+  assertEquals('skipped' in res ? -1 : res.inserted, 449);
+  assertEquals(new Set([...events.values()].map((e) => e.google_event_id)).size, 450);
+  assertEquals(events.size, 450);
+});

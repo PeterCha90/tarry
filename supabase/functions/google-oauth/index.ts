@@ -1,5 +1,5 @@
 import { adminClient, makeAuthenticate } from '../_shared/auth.ts';
-import { syncAccount } from '../_shared/calendar-sync-core.ts';
+import { discoverCalendars, syncAccount } from '../_shared/calendar-sync-core.ts';
 import { googleConfig, makeSyncContext } from '../_shared/calendar-store.ts';
 import { hmacSha256, toB64Url } from '../_shared/crypto.ts';
 import { env, functionsPublicUrl, requireEnv } from '../_shared/env.ts';
@@ -36,10 +36,16 @@ Deno.serve(createHandler({
     const ctx = makeSyncContext(admin);
     const account = await ctx.store.getAccount(userId);
     if (!account) return;
+    // The calendar list is read before the browser goes back to the app, so the app finds it. The first event sync
+    // of a busy calendar takes longer than a redirect should wait, so it runs after the response.
+    await discoverCalendars(ctx, account);
     // watch channels that cannot be created (local dev, Google refusing) are covered by the poll fallback
-    await syncAccount(ctx, account, {
+    const sync = syncAccount(ctx, account, {
       watch: { address: `${functionsPublicUrl()}/calendar-sync/webhook`, channelToken },
-    });
+    }).then(() => {}, (e) => console.error('initial calendar sync failed', e));
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (runtime?.waitUntil) runtime.waitUntil(sync);
+    else await sync;
   },
   disconnect: (userId) => disconnectGoogle(admin, userId),
 }));

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getMarkdown, makeEditor, press, type } from './helpers.js';
+import { activeCommands, runCommand } from '../src/commands.js';
 
 const selectAll = (editor: ReturnType<typeof makeEditor>) => editor.commands.selectAll();
 
@@ -13,6 +14,16 @@ describe('underline (Cmd+U)', () => {
     expect(press(editor, 'u', MOD)).toBe(true);
     expect(editor.isActive('underline')).toBe(true);
     expect(getMarkdown(editor)).toBe('<u>hello</u>');
+  });
+
+  it('the toolbar command underlines too, and reports it as on', () => {
+    const editor = makeEditor('hello');
+    selectAll(editor);
+    runCommand(editor, 'underline');
+    expect(getMarkdown(editor)).toBe('<u>hello</u>');
+    expect(activeCommands(editor)).toContain('underline');
+    runCommand(editor, 'underline');
+    expect(getMarkdown(editor)).toBe('hello');
   });
 
   it('reads <u> back as underline, so it survives save and reload', () => {

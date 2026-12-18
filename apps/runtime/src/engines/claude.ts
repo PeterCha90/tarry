@@ -45,6 +45,8 @@ export class ClaudeStreamParser {
   sessionId?: string;
   finalText?: string;
   usage?: unknown;
+  costUsd?: number;
+  contextTokens?: number;
   error?: string;
   sawResult = false;
 
@@ -123,6 +125,12 @@ export class ClaudeStreamParser {
   private onAssistant(o: J): void {
     if (o.parent_tool_use_id) return;
     const msg = o.message as J | undefined;
+    const u = msg?.usage as J | undefined;
+    if (u) {
+      const n = (v: unknown) => (typeof v === 'number' ? v : 0);
+      const size = n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens);
+      if (size > 0) this.contextTokens = size;
+    }
     const streamed = typeof msg?.id === 'string' && this.streamedMessages.has(msg.id);
     for (const b of (msg?.content ?? []) as J[]) {
       if (b.type === 'text' && !streamed && typeof b.text === 'string') {
@@ -150,6 +158,7 @@ export class ClaudeStreamParser {
     this.sawResult = true;
     if (typeof o.session_id === 'string') this.sessionId = o.session_id;
     this.usage = o.usage;
+    if (typeof o.total_cost_usd === 'number') this.costUsd = o.total_cost_usd;
     if (typeof o.result === 'string') this.finalText = o.result;
     if (o.is_error || (typeof o.subtype === 'string' && o.subtype !== 'success')) {
       this.error = (typeof o.result === 'string' && o.result) || String(o.subtype ?? 'error');
@@ -229,7 +238,10 @@ export function claudeQueryOptions(
     // hard wall for file tools even if a mode would let an outside write through
     settings: { autoMemoryEnabled: false, ...(allowWrites ? { permissions: { blockWritesOutsideWorkingDirectories: true } } : {}) },
     // same prompt the CLI used (`-p --append-system-prompt`): Claude Code's preset plus Tarry's part
-    systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.systemPrompt ? { append: input.systemPrompt } : {}) },
+    // A plain completion needs neither Claude Code's long prompt nor its tools: both are sent, and paid for, on every call.
+    ...(input.bare && input.systemPrompt
+      ? { systemPrompt: input.systemPrompt, tools: [] }
+      : { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, ...(input.systemPrompt ? { append: input.systemPrompt } : {}) } }),
     ...(caps.pluginRoot ? { plugins: [{ type: 'local', path: caps.pluginRoot, skipMcpDiscovery: true }], skills: 'all' } : {}),
     ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
     ...(extraDirs.length ? { additionalDirectories: extraDirs } : {}),
@@ -248,7 +260,7 @@ export function claudeQueryOptions(
           },
         }
       : {}),
-    ...(e.claudeModel ? { model: e.claudeModel } : {}),
+    ...(input.model ?? e.claudeModel ? { model: input.model ?? e.claudeModel } : {}),
     ...(input.sessionId ? { resume: input.sessionId } : {}),
   };
 }
@@ -309,7 +321,7 @@ export class ClaudeAdapter implements EngineAdapter {
     if (stoppedBy === 'timeout') throw new EngineError(rt(input.lang, 'timedOut'), 'timeout');
     if (parser.error) throw failure(parser.error, input);
     if (!parser.sawResult) throw failure(rt(input.lang, 'claudeNoResult'), input);
-    return { sessionId: parser.sessionId, finalText: parser.finalText, usage: parser.usage };
+    return { sessionId: parser.sessionId, finalText: parser.finalText, usage: parser.usage, ...(parser.costUsd !== undefined ? { costUsd: parser.costUsd } : {}), ...(parser.contextTokens !== undefined ? { contextTokens: parser.contextTokens } : {}) };
   }
 }
 

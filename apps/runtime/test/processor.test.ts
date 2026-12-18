@@ -540,6 +540,16 @@ describe('sessions, history and engine switch handoff (MEM-4)', () => {
     expect(again.get('c1')).toMatchObject({ lastEngine: 'claude-code', sessions: { 'claude-code': { sessionId: 'sess-2' } } });
   });
 
+  it('lets go of a session that grew past the limit: the next message starts a new one', async () => {
+    let n = 0;
+    const sizes = [20_000, 90_000, 5_000];
+    const claude = new FakeEngine('claude-code', (_i, s) => (s.appendText('ok'), { sessionId: `sess-${n + 1}`, contextTokens: sizes[n++] }));
+    const t = await setup({ engines: [claude] });
+    for (const prompt of ['1', '2', '3', '4']) await t.proc.handle(job(t.db, 'chat', { prompt }, { conversation: 'c1' }), sig);
+    // 20K: continued. 90K: over the 80K default, so the third run has no session. 5K: continued again.
+    expect(claude.calls.map((c) => c.sessionId)).toEqual([null, 'sess-1', null, 'sess-3']);
+  });
+
   it('replays recent history when there is no session to resume', async () => {
     const claude = new FakeEngine('claude-code', (_i, s) => s.appendText('ok'));
     const t = await setup({ engines: [claude] });
