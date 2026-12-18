@@ -186,6 +186,7 @@ export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] 
     );
   }
   if (e.codexModel) args.push('-m', e.codexModel);
+  if (e.codexEffort && !input.bare) args.push('-c', `model_reasoning_effort=${tomlStr(e.codexEffort)}`);
   if (input.sessionId) {
     args.push('resume', input.sessionId);
     // `resume --image` takes one (comma-delimited) value, so the `-` after it is safe

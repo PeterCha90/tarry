@@ -459,13 +459,24 @@ export interface SettingsState {
   autoStartOnLogin: boolean;
   /** Engines may create and edit files inside the working folders. */
   allowWrites: boolean;
+  /** Model and thinking level per engine. A missing value means the engine's own default. */
+  engineOptions: EngineOptions;
 }
+
+/** Thinking: an effort level for Claude and Codex, 'on' or 'off' for Ollama. */
+export interface EngineOption {
+  model?: string;
+  thinking?: string;
+}
+export type EngineOptions = Partial<Record<Engine, EngineOption>>;
 
 export interface SettingsPort extends Store<SettingsState> {
   addWorkspaceFolder(path: string): Promise<void>;
   removeWorkspaceFolder(path: string): Promise<void>;
   setAutoStart(enabled: boolean): Promise<void>;
   setAllowWrites(enabled: boolean): Promise<void>;
+  /** Set or clear (null) the model or thinking level of one engine. */
+  setEngineOption(engine: Engine, patch: { model?: string | null; thinking?: string | null }): Promise<void>;
 }
 
 // ---- skills and MCP ---------------------------------------------------------------------

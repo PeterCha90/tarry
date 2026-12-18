@@ -425,6 +425,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     workspaceFolders: demo ? ['/Users/peter/projects/tarry'] : [],
     autoStartOnLogin: false,
     allowWrites: true,
+    engineOptions: {},
   });
 
   // ---- skills and MCP (in memory; the live runtime owns the real registry) -------------
@@ -1054,6 +1055,18 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async setAllowWrites(v) {
         settingsStore.update((s) => ({ ...s, allowWrites: v }));
+      },
+      async setEngineOption(engine, patch) {
+        settingsStore.update((s) => {
+          const next = { ...(s.engineOptions[engine] ?? {}) };
+          for (const key of ['model', 'thinking'] as const) {
+            const v = patch[key];
+            if (v === undefined) continue;
+            if (v === null || v.trim() === '') delete next[key];
+            else next[key] = v.trim();
+          }
+          return { ...s, engineOptions: { ...s.engineOptions, [engine]: next } };
+        });
       },
     },
     usage: {

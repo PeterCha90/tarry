@@ -11,7 +11,7 @@ import type { TarryClient as Sdk } from '@tarry/client';
 import type { Engine } from '@tarry/shared';
 import { t as tr } from '../../i18n';
 import type { NativeApi, NativeUnsubscribe, RuntimeEvent, RuntimeSnapshot } from '../../native/bridge';
-import type { Store } from '../ports';
+import type { EngineOptions, Store } from '../ports';
 import { createStore } from '../store';
 import type { LocalSettings } from './platform';
 
@@ -80,6 +80,34 @@ export interface RuntimeController extends Store<RuntimeView> {
   /** The `RuntimeSnapshot` shape the UI already knows. */
   snapshot(): RuntimeSnapshot;
   dispose(): void;
+}
+
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const CODEX_EFFORTS = ['low', 'medium', 'high'];
+
+/**
+ * The runtime's names for the model and thinking settings. On a reload an unset value is sent as null, which
+ * takes the running runtime back to its default; the start config just leaves it out.
+ */
+export function engineOptionConfig(options: EngineOptions | undefined, ollamaFallback: string | undefined, forReload: boolean): Record<string, unknown> {
+  const o = options ?? {};
+  const model = (v: string | undefined) => v?.trim() || undefined;
+  const oneOf = (v: string | undefined, allowed: string[]) => (v && allowed.includes(v) ? v : undefined);
+  const think = o.ollama?.thinking;
+  const values: Record<string, unknown> = {
+    claudeModel: model(o['claude-code']?.model),
+    claudeEffort: oneOf(o['claude-code']?.thinking, CLAUDE_EFFORTS),
+    codexModel: model(o.codex?.model),
+    codexEffort: oneOf(o.codex?.thinking, CODEX_EFFORTS),
+    ollamaModel: model(o.ollama?.model) ?? ollamaFallback,
+    ollamaThink: think === 'on' ? true : think === 'off' ? false : undefined,
+  };
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(values)) {
+    if (v !== undefined) out[k] = v;
+    else if (forReload) out[k] = null;
+  }
+  return out;
 }
 
 export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeController {
@@ -166,7 +194,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       device: { id: deviceId },
       engines: {
         ...(s.defaultEngine ? { defaultEngine: s.defaultEngine } : {}),
-        ...(deps.ollamaModel ? { ollamaModel: deps.ollamaModel } : {}),
+        ...engineOptionConfig(s.engineOptions, deps.ollamaModel, false),
         allowWrites: s.allowWrites,
       },
       workspaces: s.workspaceFolders,
@@ -329,7 +357,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       const cfg = await buildConfig();
       const s = deps.settings.getSnapshot();
       // the secrets are Rust-owned and already in the running process; send only what can change here
-      await sendControl({ action: 'reload_config', config: { workspaces: cfg.workspaces, engines: { allowWrites: s.allowWrites } } });
+      await sendControl({ action: 'reload_config', config: { workspaces: cfg.workspaces, engines: { allowWrites: s.allowWrites, ...engineOptionConfig(s.engineOptions, deps.ollamaModel, true) } } });
     },
 
     snapshot(): RuntimeSnapshot {

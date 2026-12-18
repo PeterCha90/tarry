@@ -231,6 +231,7 @@ function EngineSection() {
           {core.availableEngines.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
         </Select>
       </div>
+      {core.engine && <EngineOptionRows key={core.engine} engine={core.engine} />}
       <div className="setting-row">
         <div className="grow">
           <strong>{t('settings.engine.allowWrites')}</strong>
@@ -239,6 +240,83 @@ function EngineSection() {
         <Switch label={t('settings.engine.allowWrites')} checked={s.allowWrites} onChange={(v) => void s.setAllowWrites(v).catch((e) => toast.show(errMessage(e), 'danger'))} />
       </div>
       <UsageBlock />
+    </>
+  );
+}
+
+const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku'] as const;
+type ThinkingLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'on' | 'off';
+const THINKING_LEVELS: Record<Engine, readonly ThinkingLevel[]> = {
+  'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['low', 'medium', 'high'],
+  ollama: ['on', 'off'],
+};
+
+/** Model and thinking level of the engine in use. Empty means the engine's own default. */
+function EngineOptionRows({ engine }: { engine: Engine }) {
+  const { t } = useTranslation();
+  const s = useSettings();
+  const toast = useToast();
+  const saved = s.engineOptions[engine] ?? {};
+  const presets: readonly (typeof CLAUDE_MODELS)[number][] = engine === 'claude-code' ? CLAUDE_MODELS : [];
+  const [custom, setCustom] = useState(() => !!saved.model && !(presets as readonly string[]).includes(saved.model));
+  const [draft, setDraft] = useState(saved.model ?? '');
+  const set = (patch: { model?: string | null; thinking?: string | null }) => void s.setEngineOption(engine, patch).catch((e) => toast.show(errMessage(e), 'danger'));
+  const commit = () => {
+    if (draft.trim() !== (saved.model ?? '')) set({ model: draft.trim() || null });
+  };
+  const modelInput = (
+    <Input
+      aria-label={t('settings.engine.modelName')}
+      className="select-w"
+      value={draft}
+      placeholder={t(`settings.engine.modelPlaceholder.${engine}`)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+    />
+  );
+  return (
+    <>
+      <div className="setting-row">
+        <div className="grow">
+          <strong>{t('settings.engine.model')}</strong>
+          <p className="muted small">{t('settings.engine.modelHint')}</p>
+        </div>
+        <div className="row">
+          {presets.length > 0 && (
+            <Select
+              aria-label={t('settings.engine.model')}
+              className="select-w"
+              value={custom ? 'custom' : (saved.model ?? '')}
+              onChange={(e) => {
+                const v = e.target.value;
+                setCustom(v === 'custom');
+                if (v === 'custom') return;
+                setDraft(v);
+                set({ model: v || null });
+              }}
+            >
+              <option value="">{t('settings.engine.default')}</option>
+              {presets.map((m) => <option key={m} value={m}>{t(`settings.engine.models.${m}`)}</option>)}
+              <option value="custom">{t('settings.engine.custom')}</option>
+            </Select>
+          )}
+          {(presets.length === 0 || custom) && modelInput}
+        </div>
+      </div>
+      <div className="setting-row">
+        <div className="grow">
+          <strong>{t('settings.engine.thinking')}</strong>
+          <p className="muted small">{t('settings.engine.thinkingHint')}</p>
+        </div>
+        <Select aria-label={t('settings.engine.thinking')} className="select-w" value={saved.thinking ?? ''} onChange={(e) => set({ thinking: e.target.value || null })}>
+          <option value="">{t('settings.engine.default')}</option>
+          {THINKING_LEVELS[engine].map((v) => <option key={v} value={v}>{t(`settings.engine.levels.${v}`)}</option>)}
+        </Select>
+      </div>
     </>
   );
 }

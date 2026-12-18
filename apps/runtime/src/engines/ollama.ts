@@ -128,14 +128,20 @@ export class OllamaAdapter implements EngineAdapter {
       { role: 'user', content: input.prompt + (await ollamaAttachmentText(input.attachments ?? [], input.lang)) },
     ];
     let useTools = Boolean(input.tools);
+    // the user's thinking switch is for chat; a model that cannot think answers without it
+    let think = input.bare ? undefined : this.getConfig().engines.ollamaThink;
     let usage: unknown;
     let finalText = '';
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       let turn: { text: string; calls: OllamaToolCall[]; usage?: unknown };
       try {
-        turn = await this.chat(model, messages, useTools ? [...ollamaToolDefs(), ...(bridge?.defs ?? [])] : null, input, sink);
+        turn = await this.chat(model, messages, useTools ? [...ollamaToolDefs(), ...(bridge?.defs ?? [])] : null, input, sink, think);
       } catch (e) {
+        if (think !== undefined && e instanceof EngineError && /does not support thinking/i.test(e.message)) {
+          think = undefined;
+          continue;
+        }
         if (useTools && e instanceof EngineError && /does not support tools/i.test(e.message)) {
           useTools = false; // text-only model: still answers, just without tools
           continue;
@@ -175,6 +181,7 @@ export class OllamaAdapter implements EngineAdapter {
     tools: ReturnType<typeof ollamaToolDefs> | OllamaMcpBridge['defs'] | null,
     input: AdapterInput,
     sink: AdapterSink,
+    think?: boolean,
   ): Promise<{ text: string; calls: OllamaToolCall[]; usage?: unknown }> {
     const c = this.getConfig();
     let res: Response;
@@ -182,7 +189,7 @@ export class OllamaAdapter implements EngineAdapter {
       res = await fetch(this.url('/api/chat'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: true, ...(tools ? { tools } : {}) }),
+        body: JSON.stringify({ model, messages, stream: true, ...(tools ? { tools } : {}), ...(think !== undefined ? { think } : {}) }),
         signal: AbortSignal.any([input.signal, AbortSignal.timeout(c.engines.runTimeoutMs)]),
       });
     } catch (e) {

@@ -20,3 +20,11 @@ describe('config seams for the skill and MCP registry', () => {
     expect(NO_CAPABILITIES).toEqual({ pluginRoot: null, skills: [], mcpServers: {}, egoBrowser: false, egoInstalled: false });
   });
 });
+
+describe('a null in a config patch', () => {
+  it('takes the setting back to its default', async () => {
+    const { mergeConfig } = await import('../src/config.js');
+    const base = { engines: { claudeModel: 'opus', claudeEffort: 'high', allowWrites: true }, workspaces: ['/w'] };
+    expect(mergeConfig(base, { engines: { claudeModel: null, claudeEffort: 'low', codexModel: null } })).toEqual({ engines: { claudeEffort: 'low', allowWrites: true }, workspaces: ['/w'] });
+  });
+});

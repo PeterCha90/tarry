@@ -35,6 +35,11 @@ export const ConfigSchema = z.object({
       /** A chat session whose context grew past this many tokens is not continued: the next message starts a new one. */
       sessionMaxContextTokens: z.number().int().positive().default(80_000),
       codexModel: z.string().min(1).optional(),
+      /** How hard the chat model thinks. Unset: the engine's own default. Background jobs never use these. */
+      claudeEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+      codexEffort: z.enum(['low', 'medium', 'high']).optional(),
+      /** Ollama thinking on or off, for models that can think. Unset: the model's default. */
+      ollamaThink: z.boolean().optional(),
       /** Engine used when a job does not name one. */
       defaultEngine: EngineSchema.optional(),
       /** Explicit binary paths (otherwise looked up on PATH). */
@@ -131,7 +136,11 @@ export function resolveAttachmentsDir(config: RuntimeConfig): string {
 export function mergeConfig(base: unknown, patch: unknown): unknown {
   if (isObj(base) && isObj(patch)) {
     const out: Record<string, unknown> = { ...base };
-    for (const [k, v] of Object.entries(patch)) out[k] = k in base ? mergeConfig(base[k], v) : v;
+    for (const [k, v] of Object.entries(patch)) {
+      // null takes a setting back to its default (JSON has no undefined)
+      if (v === null) delete out[k];
+      else out[k] = k in base ? mergeConfig(base[k], v) : v;
+    }
     return out;
   }
   return patch === undefined ? base : patch;

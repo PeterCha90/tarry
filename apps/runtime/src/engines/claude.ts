@@ -261,6 +261,8 @@ export function claudeQueryOptions(
         }
       : {}),
     ...(input.model ?? e.claudeModel ? { model: input.model ?? e.claudeModel } : {}),
+    // the thinking level is for chat; a background job stays cheap
+    ...(!input.bare && e.claudeEffort ? { effort: e.claudeEffort } : {}),
     ...(input.sessionId ? { resume: input.sessionId } : {}),
   };
 }

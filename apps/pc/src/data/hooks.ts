@@ -355,6 +355,7 @@ export function useSettings() {
     removeWorkspaceFolder: c.settings.removeWorkspaceFolder,
     setAutoStart: c.settings.setAutoStart,
     setAllowWrites: c.settings.setAllowWrites,
+    setEngineOption: c.settings.setEngineOption,
   };
 }
 

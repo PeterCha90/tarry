@@ -51,6 +51,16 @@ describe('CodexStreamParser', () => {
 });
 
 describe('codexArgs', () => {
+  it('names the model and the thinking level for chat, and leaves the level out of background jobs', () => {
+    const cfg = testConfig({ engines: { codexModel: 'some-model', codexEffort: 'high' } });
+    const chat = codexArgs(cfg, { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal });
+    expect(chat.join(' ')).toContain('-m some-model');
+    expect(chat).toContain('model_reasoning_effort="high"');
+    const bg = codexArgs(cfg, { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, bare: true, signal: new AbortController().signal });
+    expect(bg.join(' ')).not.toContain('model_reasoning_effort');
+    expect(codexArgs(testConfig(), { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal }).join(' ')).not.toContain('model_reasoning_effort');
+  });
+
   const base = { prompt: 'p', systemPrompt: '', cwd: '/w', tools: null, signal: new AbortController().signal };
 
   it('configures the MCP server through -c overrides and reads the prompt from stdin', () => {
