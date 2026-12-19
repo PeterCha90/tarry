@@ -1,4 +1,4 @@
-import { applyAppIcon, decideAppIcon, iconNameForPreset, type AlternateIconsApi } from './appIcon';
+import { applyAppIcon, decideAppIcon, iconNameForPreset, requestAppIcon, type AlternateIconsApi } from './appIcon';
 
 function fakeApi(current: string | null = null, supports = true): AlternateIconsApi & { setAlternateAppIcon: jest.Mock } {
   return {
@@ -66,5 +66,75 @@ describe('applyAppIcon', () => {
     const api = fakeApi(null);
     api.setAlternateAppIcon.mockRejectedValueOnce(new Error('denied'));
     await expect(applyAppIcon({ kind: 'set', name: 'Dog02' }, api)).resolves.toBe(false);
+  });
+});
+
+describe('requestAppIcon', () => {
+  /** Lets the queued request reach the native call. */
+  const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  /** An api that remembers the icon it was given, like the phone does. */
+  function liveApi(start: string | null = null) {
+    let current = start;
+    const calls: (string | null)[] = [];
+    let release: (() => void) | null = null;
+    const api: AlternateIconsApi = {
+      supportsAlternateIcons: true,
+      getAppIconName: () => current,
+      setAlternateAppIcon: jest.fn(async (n: string | null) => {
+        calls.push(n);
+        if (calls.length === 1) await new Promise<void>((r) => (release = r));
+        current = n;
+        return n;
+      }),
+    };
+    return { api, calls, current: () => current, release: () => release?.() };
+  }
+
+  it('waits for the change before it and drops the ones a newer request replaced', async () => {
+    const p = liveApi();
+    const first = requestAppIcon({ kind: 'set', name: 'Dog01' }, p.api, 0);
+    await flush(); // the first change is now in flight
+    const second = requestAppIcon({ kind: 'set', name: 'Dog02' }, p.api, 0);
+    const third = requestAppIcon({ kind: 'set', name: 'Dog03' }, p.api, 0);
+    await flush();
+    expect(p.calls).toEqual(['Dog01']); // the others wait their turn
+    p.release();
+    expect(await first).toBe(true);
+    expect(await second).toBe(false);
+    expect(await third).toBe(true);
+    expect(p.calls).toEqual(['Dog01', 'Dog03']);
+    expect(p.current()).toBe('Dog03');
+  });
+
+  it('tries once more after a failure', async () => {
+    let current: string | null = null;
+    const set = jest
+      .fn<Promise<string | null>, [string | null]>()
+      .mockRejectedValueOnce(new Error('busy'))
+      .mockImplementation(async (n) => (current = n));
+    const api: AlternateIconsApi = { supportsAlternateIcons: true, getAppIconName: () => current, setAlternateAppIcon: set };
+    expect(await requestAppIcon({ kind: 'set', name: 'Dog05' }, api, 0)).toBe(true);
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(current).toBe('Dog05');
+  });
+
+  it('gives up after the second failure without throwing', async () => {
+    const api = fakeApi();
+    api.setAlternateAppIcon.mockRejectedValue(new Error('busy'));
+    await expect(requestAppIcon({ kind: 'set', name: 'Dog06' }, api, 0)).resolves.toBe(false);
+    expect(api.setAlternateAppIcon).toHaveBeenCalledTimes(2);
+  });
+
+  it('keep does not cancel a change that is waiting', async () => {
+    const p = liveApi();
+    const first = requestAppIcon({ kind: 'set', name: 'Dog01' }, p.api, 0);
+    await flush();
+    const second = requestAppIcon({ kind: 'set', name: 'Dog04' }, p.api, 0);
+    expect(await requestAppIcon({ kind: 'keep' }, p.api, 0)).toBe(false);
+    p.release();
+    await first;
+    expect(await second).toBe(true);
+    expect(p.current()).toBe('Dog04');
   });
 });
