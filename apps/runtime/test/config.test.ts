@@ -7,6 +7,12 @@ describe('config seams for the skill and MCP registry', () => {
     expect(testConfig().engines.allowWrites).toBe(true);
   });
 
+  it('accepts a model per task for both engines and rejects empty ones', () => {
+    const e = testConfig({ engines: { claudeWikiModel: 'a', claudeLightModel: 'b', codexWikiModel: 'c', codexLightModel: 'd' } }).engines;
+    expect([e.claudeWikiModel, e.claudeLightModel, e.codexWikiModel, e.codexLightModel]).toEqual(['a', 'b', 'c', 'd']);
+    for (const k of ['claudeWikiModel', 'claudeLightModel', 'codexWikiModel', 'codexLightModel']) expect(() => testConfig({ engines: { [k]: '' } })).toThrow();
+  });
+
   it('accepts engines.allowWrites: false', () => {
     expect(testConfig({ engines: { allowWrites: false } }).engines.allowWrites).toBe(false);
   });

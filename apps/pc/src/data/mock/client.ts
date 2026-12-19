@@ -49,6 +49,7 @@ import type {
   TarryClient,
   TodosState,
   GmailStatus,
+  ModelsState,
 } from '../ports';
 import { createStore } from '../store';
 import {
@@ -1059,7 +1060,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async setEngineOption(engine, patch) {
         settingsStore.update((s) => {
           const next = { ...(s.engineOptions[engine] ?? {}) };
-          for (const key of ['model', 'thinking'] as const) {
+          for (const key of ['model', 'wikiModel', 'lightModel', 'thinking'] as const) {
             const v = patch[key];
             if (v === undefined) continue;
             if (v === null || v.trim() === '') delete next[key];
@@ -1068,6 +1069,16 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
           return { ...s, engineOptions: { ...s.engineOptions, [engine]: next } };
         });
       },
+    },
+    models: {
+      ...createStore<ModelsState>({
+        catalog: {
+          'claude-code': { fetchedAt: ts(), models: [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }] },
+          codex: { fetchedAt: ts(), models: [{ id: 'gpt-5.5', name: 'GPT-5.5' }, { id: 'gpt-5.5-mini', name: 'GPT-5.5 Mini' }] },
+        },
+        unavailable: [],
+      }),
+      refresh: async () => undefined,
     },
     usage: {
       summary: async () => ({

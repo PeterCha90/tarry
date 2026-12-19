@@ -36,7 +36,7 @@ async function readyController(settings: LocalSettings, nativeOver: Record<strin
   await rt.attach();
   emit({ kind: 'status', status: { type: 'ready', port: 1234, controlToken: 'tok' } });
   await vi.waitFor(() => expect(rt.getSnapshot().phase).toBe('ready'));
-  return { rt, store, calls, setFail: (v: boolean) => { fail = v; } };
+  return { rt, store, calls, emit: (e: RuntimeEvent) => emit(e), setFail: (v: boolean) => { fail = v; } };
 }
 
 describe('runtime config', () => {
@@ -47,8 +47,18 @@ describe('runtime config', () => {
     expect(calls.at(-1)).toEqual({
       action: 'reload_config',
       // unset model and thinking settings go as null: the running runtime returns to its defaults
-      config: { workspaces: ['/w'], engines: { allowWrites: false, claudeModel: null, claudeEffort: null, codexModel: null, codexEffort: null, ollamaModel: null, ollamaThink: null } },
+      config: { workspaces: ['/w'], engines: { allowWrites: false, claudeModel: null, claudeWikiModel: null, claudeLightModel: null, claudeEffort: null, codexModel: null, codexWikiModel: null, codexLightModel: null, codexEffort: null, ollamaModel: null, ollamaThink: null } },
     });
+  });
+
+  it('forwards model_unavailable lines to onModelStatus and calls onReady after ready', async () => {
+    const onModelStatus = vi.fn();
+    const onReady = vi.fn();
+    const { emit } = await readyController(DEFAULT_LOCAL_SETTINGS, {}, false, { onModelStatus, onReady });
+    expect(onReady).toHaveBeenCalledTimes(1);
+    const line = { type: 'error', code: 'model_unavailable', message: 'gone', fatal: false, engine: 'codex', model: 'm', slot: 'wiki' };
+    emit({ kind: 'status', status: line });
+    await vi.waitFor(() => expect(onModelStatus).toHaveBeenCalledWith(line));
   });
 
   it('control sends the catalog commands as given', async () => {
@@ -172,6 +182,25 @@ describe('engine model and thinking', () => {
     setFail(true);
     await expect(createEngineOptionSetter(settings, rt)('codex', { model: 'x' })).rejects.toThrow('boom');
     expect(settings.getSnapshot().engineOptions).toEqual({});
+  });
+
+  it('maps the wiki and light models of both engines', () => {
+    expect(engineOptionConfig({ 'claude-code': { wikiModel: 'w', lightModel: ' l ' }, codex: { wikiModel: 'cw' } }, undefined, true)).toMatchObject({
+      claudeWikiModel: 'w', claudeLightModel: 'l', codexWikiModel: 'cw', codexLightModel: null, claudeModel: null,
+    });
+    expect(engineOptionConfig({}, undefined, false)).not.toHaveProperty('claudeWikiModel');
+  });
+
+  it('sets and clears wikiModel and lightModel', async () => {
+    const { rt, store, calls } = await readyController(DEFAULT_LOCAL_SETTINGS);
+    const settings = patchable(store);
+    const set = createEngineOptionSetter(settings, rt);
+    await set('codex', { wikiModel: ' a ', lightModel: 'b' });
+    expect(settings.getSnapshot().engineOptions.codex).toEqual({ wikiModel: 'a', lightModel: 'b' });
+    expect(calls.at(-1)).toMatchObject({ config: { engines: { codexWikiModel: 'a', codexLightModel: 'b' } } });
+    await set('codex', { wikiModel: null });
+    expect(settings.getSnapshot().engineOptions.codex).toEqual({ lightModel: 'b' });
+    expect(calls.at(-1)).toMatchObject({ config: { engines: { codexWikiModel: null, codexLightModel: 'b' } } });
   });
 
   it('the start config leaves unset values out and drops a level the engine does not have', () => {

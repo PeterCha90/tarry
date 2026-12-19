@@ -412,6 +412,13 @@ export function useCatalog() {
 export const GMAIL_POLL_MS = 2_000;
 export const GMAIL_WAIT_LIMIT_MS = 5 * 60_000;
 
+/** The model catalog and the notices about models that are gone. */
+export function useModels() {
+  const c = useTarryClient();
+  const state = useStore(c.models);
+  return { ...state, refresh: c.models.refresh };
+}
+
 /** What the AI engine used. `undefined` while loading, `null` when the runtime cannot say. */
 export function useUsage() {
   const c = useTarryClient();

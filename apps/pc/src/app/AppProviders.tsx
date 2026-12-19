@@ -7,6 +7,7 @@ import { NativeProvider, TarryDataProvider } from '../data/provider';
 import type { TarryClient } from '../data/ports';
 import type { NativeApi } from '../native/bridge';
 import { LanguageProvider } from '../i18n/LanguageProvider';
+import { ModelNotices } from './ModelNotices';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { ThemeSync } from '../theme/ThemeSync';
 
@@ -29,7 +30,10 @@ export function AppProviders({
   let tree = (
     <TarryDataProvider client={client} disposeOnUnmount={!live}>
       <ThemeSync />
-      <LanguageProvider>{children}</LanguageProvider>
+      <LanguageProvider>
+        <ModelNotices />
+        {children}
+      </LanguageProvider>
     </TarryDataProvider>
   );
   if (surfaceRenderer) tree = <SurfaceRendererProvider renderer={surfaceRenderer}>{tree}</SurfaceRendererProvider>;

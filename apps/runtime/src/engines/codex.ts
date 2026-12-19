@@ -6,6 +6,7 @@ import { childEnv, probeVersion, resolveBinary, runProcess } from './process.js'
 import {
   clip,
   EngineError,
+  isModelUnavailable,
   type AdapterInput,
   type AdapterResult,
   type AdapterSink,
@@ -185,7 +186,9 @@ export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] 
       'mcp_servers.tarry.startup_timeout_sec=20',
     );
   }
-  if (e.codexModel) args.push('-m', e.codexModel);
+  // Order matters: an explicit default beats a per-run model, which beats the configured chat model
+  const model = input.defaultModel ? undefined : (input.model ?? e.codexModel);
+  if (model) args.push('-m', model);
   if (e.codexEffort && !input.bare) args.push('-c', `model_reasoning_effort=${tomlStr(e.codexEffort)}`);
   if (input.sessionId) {
     args.push('resume', input.sessionId);
@@ -262,7 +265,9 @@ export class CodexAdapter implements EngineAdapter {
   }
 }
 
-function classify(message: string, input: AdapterInput): EngineError {
+export function classify(message: string, input: AdapterInput): EngineError {
+  // First: an API 404 for a missing model also says "not found", and must not drop the session
+  if (isModelUnavailable(message)) return new EngineError(message, 'model_unavailable');
   if (input.sessionId && /no (recorded )?(session|conversation|rollout)|not found/i.test(message)) {
     return new EngineError(message, 'resume_failed');
   }

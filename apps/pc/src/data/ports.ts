@@ -28,6 +28,8 @@ import type {
   Engine,
   MemoryStatus,
   Message,
+  ModelCatalogData,
+  ModelUnavailableNotice,
   Reminder,
   ReminderDefaults,
   Subscription,
@@ -466,8 +468,12 @@ export interface SettingsState {
 /** Thinking: an effort level for Claude and Codex, 'on' or 'off' for Ollama. */
 export interface EngineOption {
   model?: string;
+  /** Wiki and light-task models; unset follows the engine default. */
+  wikiModel?: string;
+  lightModel?: string;
   thinking?: string;
 }
+export type EngineOptionPatch = Partial<Record<'model' | 'wikiModel' | 'lightModel' | 'thinking', string | null>>;
 export type EngineOptions = Partial<Record<Engine, EngineOption>>;
 
 export interface SettingsPort extends Store<SettingsState> {
@@ -476,7 +482,7 @@ export interface SettingsPort extends Store<SettingsState> {
   setAutoStart(enabled: boolean): Promise<void>;
   setAllowWrites(enabled: boolean): Promise<void>;
   /** Set or clear (null) the model or thinking level of one engine. */
-  setEngineOption(engine: Engine, patch: { model?: string | null; thinking?: string | null }): Promise<void>;
+  setEngineOption(engine: Engine, patch: EngineOptionPatch): Promise<void>;
 }
 
 // ---- skills and MCP ---------------------------------------------------------------------
@@ -539,6 +545,14 @@ export interface UsageSummary {
   unpricedRuns: number;
 }
 
+export interface ModelsState {
+  catalog: ModelCatalogData;
+  unavailable: ModelUnavailableNotice[];
+}
+export interface ModelsPort extends Store<ModelsState> {
+  refresh(): Promise<void>;
+}
+
 export interface UsagePort {
   /** `null` when the runtime is not running, cannot be reached, or is too old to know. */
   summary(): Promise<UsageSummary | null>;
@@ -582,6 +596,7 @@ export interface TarryClient {
   catalog: CatalogPort;
   gmail: GmailPort;
   usage: UsagePort;
+  models: ModelsPort;
   language: LanguagePort;
   /** Live only: the theme follows the account across devices. Without it the theme stays local. */
   theme?: ThemeAccountPort;

@@ -60,6 +60,10 @@ const M = {
     ko: '도구를 사용하지 말고 요청한 형식으로만 짧게 답하세요.',
     en: 'Do not use any tools. Reply briefly, only in the requested format.',
   },
+  modelUnavailable: {
+    ko: '모델 `{model}`를 더 이상 쓸 수 없어서 기본 모델로 대신 실행했어요. PC 설정 > 엔진에서 모델을 다시 골라주세요.',
+    en: 'The model `{model}` is no longer available, so the default model ran instead. Pick a model again in Settings > Engine on your PC.',
+  },
   toolError: { ko: '오류: {text}', en: 'Error: {text}' },
   aborted: { ko: '중단됐어요', en: 'Stopped' },
   timedOut: { ko: '시간 제한을 넘겼어요', en: 'Timed out' },

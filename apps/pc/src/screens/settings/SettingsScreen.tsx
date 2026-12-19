@@ -7,7 +7,8 @@ import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
-import { connectGoogleWithMail, useAuth, useCalendar, useCoreStatus, useGmail, useMockControls, useUsage, useProfile, useReminders, useSettings } from '../../data/hooks';
+import { connectGoogleWithMail, useAuth, useModels, useCalendar, useCoreStatus, useGmail, useMockControls, useUsage, useProfile, useReminders, useSettings } from '../../data/hooks';
+import type { EngineOptionPatch } from '../../data/ports';
 import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { useAppLanguage } from '../../i18n/LanguageProvider';
@@ -17,6 +18,8 @@ import { ReconnectBanner } from '../calendar/CalendarScreen';
 import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
 import { useAppUpdate } from '../../lib/appUpdate';
 import { SUPPORT_URL } from '../../lib/support';
+import { formatDate, formatTime } from '../../lib/format';
+import { ModelSelect } from './ModelSelect';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
 import { SkillsSection } from './SkillsSection';
@@ -258,7 +261,6 @@ function EngineSection() {
   );
 }
 
-const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku'] as const;
 type ThinkingLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'on' | 'off';
 const THINKING_LEVELS: Record<Engine, readonly ThinkingLevel[]> = {
   'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -266,60 +268,27 @@ const THINKING_LEVELS: Record<Engine, readonly ThinkingLevel[]> = {
   ollama: ['on', 'off'],
 };
 
-/** Model and thinking level of the engine in use. Empty means the engine's own default. */
+/** Models per task and thinking level of the engine in use. Empty means the engine's own default. */
 function EngineOptionRows({ engine }: { engine: Engine }) {
   const { t } = useTranslation();
   const s = useSettings();
   const toast = useToast();
+  const { catalog, refresh } = useModels();
   const saved = s.engineOptions[engine] ?? {};
-  const presets: readonly (typeof CLAUDE_MODELS)[number][] = engine === 'claude-code' ? CLAUDE_MODELS : [];
-  const [custom, setCustom] = useState(() => !!saved.model && !(presets as readonly string[]).includes(saved.model));
-  const [draft, setDraft] = useState(saved.model ?? '');
-  const set = (patch: { model?: string | null; thinking?: string | null }) => void s.setEngineOption(engine, patch).catch((e) => toast.show(errMessage(e), 'danger'));
-  const commit = () => {
-    if (draft.trim() !== (saved.model ?? '')) set({ model: draft.trim() || null });
-  };
-  const modelInput = (
-    <Input
-      aria-label={t('settings.engine.modelName')}
-      className="select-w"
-      value={draft}
-      placeholder={t(`settings.engine.modelPlaceholder.${engine}`)}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
-      }}
-    />
-  );
+  const set = (patch: EngineOptionPatch) => void s.setEngineOption(engine, patch).catch((e) => toast.show(errMessage(e), 'danger'));
+  const fetchedAt = catalog[engine]?.fetchedAt;
+  const checked = fetchedAt && !Number.isNaN(Date.parse(fetchedAt)) ? new Date(fetchedAt) : null;
   return (
     <>
+      <ModelSelect engine={engine} slot="chat" value={saved.model} onChange={(v) => set({ model: v })} />
+      {/* Ollama keeps its single model: it has no separate background models */}
+      {engine !== 'ollama' && <ModelSelect engine={engine} slot="wiki" value={saved.wikiModel} onChange={(v) => set({ wikiModel: v })} />}
+      {engine !== 'ollama' && <ModelSelect engine={engine} slot="light" value={saved.lightModel} onChange={(v) => set({ lightModel: v })} />}
       <div className="setting-row">
         <div className="grow">
-          <strong>{t('settings.engine.model')}</strong>
-          <p className="muted small">{t('settings.engine.modelHint')}</p>
+          {checked && <p className="muted small">{t('settings.engine.modelsUpdated', { when: `${formatDate(checked, false)} ${formatTime(checked)}` })}</p>}
         </div>
-        <div className="row">
-          {presets.length > 0 && (
-            <Select
-              aria-label={t('settings.engine.model')}
-              className="select-w"
-              value={custom ? 'custom' : (saved.model ?? '')}
-              onChange={(e) => {
-                const v = e.target.value;
-                setCustom(v === 'custom');
-                if (v === 'custom') return;
-                setDraft(v);
-                set({ model: v || null });
-              }}
-            >
-              <option value="">{t('settings.engine.default')}</option>
-              {presets.map((m) => <option key={m} value={m}>{t(`settings.engine.models.${m}`)}</option>)}
-              <option value="custom">{t('settings.engine.custom')}</option>
-            </Select>
-          )}
-          {(presets.length === 0 || custom) && modelInput}
-        </div>
+        <Button variant="ghost" icon="refresh" onClick={() => void refresh().catch((e) => toast.show(errMessage(e), 'danger'))}>{t('settings.engine.refreshModels')}</Button>
       </div>
       <div className="setting-row">
         <div className="grow">

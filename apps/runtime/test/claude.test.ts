@@ -135,6 +135,12 @@ describe('claudeQueryOptions', () => {
     expect(bare.model).toBe('haiku');
   });
 
+  it('defaultModel leaves the model out even when one is configured or named', () => {
+    const cfg = testConfig({ engines: { claudeModel: 'opus' } });
+    expect(claudeQueryOptions(cfg, { ...base, mcp: null, defaultModel: true }, '/bin/claude', new AbortController())).not.toHaveProperty('model');
+    expect(claudeQueryOptions(cfg, { ...base, mcp: null, model: 'haiku', defaultModel: true }, '/bin/claude', new AbortController())).not.toHaveProperty('model');
+  });
+
   it('the thinking level goes to chat runs only, and is left out when unset', () => {
     const cfg = testConfig({ engines: { claudeEffort: 'high' } });
     expect(claudeQueryOptions(cfg, { ...base, mcp: null }, '/bin/claude', new AbortController()).effort).toBe('high');
@@ -324,6 +330,32 @@ describe('ClaudeAdapter.run (Agent SDK)', () => {
     const noSession = new ClaudeStreamParser(new RecordingSink());
     noSession.feed(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'No conversation found with session ID: abc' }));
     expect(noSession.error).toContain('No conversation found');
+  });
+
+  it('classifies a model that does not exist (a success-subtype error result) as model_unavailable', async () => {
+    const result = { type: 'result', subtype: 'success', is_error: true, api_error_status: 404, session_id: 's1', result: "There's an issue with the selected model (tarry-no-such-model). It may not exist or you may not have access to it.", usage: {} };
+    const p = new ClaudeStreamParser(new RecordingSink());
+    p.feed(JSON.stringify(result));
+    expect(p.error).toContain('selected model');
+    const q: ClaudeQuery = async function* () {
+      yield result;
+    };
+    await expect(new ClaudeAdapter(cfg, q).run(input(), new RecordingSink())).rejects.toMatchObject({ code: 'model_unavailable' });
+  });
+
+  it('drops the engine error sentence of a missing model so the chat reply is not polluted', async () => {
+    const q = fakeQuery('claude-missing-model.jsonl');
+    const sink = new RecordingSink();
+    await expect(new ClaudeAdapter(cfg, q.impl).run(input(), sink)).rejects.toMatchObject({ name: 'EngineError', code: 'model_unavailable' });
+    expect(sink.text).toBe('');
+  });
+
+  it('still shows the text of a synthetic message when the run did not fail', () => {
+    const sink = new RecordingSink();
+    const p = new ClaudeStreamParser(sink);
+    p.feed(JSON.stringify({ type: 'assistant', message: { id: 'm1', model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } }));
+    p.feed(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'No response requested.', session_id: 's', usage: {} }));
+    expect(sink.text).toBe('No response requested.');
   });
 
   it('refuses to run without an API key (API-key mode only)', async () => {

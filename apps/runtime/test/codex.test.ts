@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, writeFileSync, mkdirSync, mkdtempSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CodexAdapter, CodexStreamParser, codexArgs } from '../src/engines/codex.js';
+import { CodexAdapter, CodexStreamParser, classify, codexArgs } from '../src/engines/codex.js';
 import type { AdapterInput } from '../src/engines/types.js';
 import { codexSupports } from '../src/catalog/target.js';
 import { codexConfigToml, linkCodexSkills, writeCodexConfig } from '../src/engines/codexConfig.js';
@@ -51,6 +51,16 @@ describe('CodexStreamParser', () => {
 });
 
 describe('codexArgs', () => {
+
+  it('a run model beats the configured one, and defaultModel drops both', () => {
+    const input = { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal };
+    const cfg = testConfig({ engines: { codexModel: 'm1' } });
+    const args = (extra: object) => codexArgs(cfg, { ...input, ...extra });
+    expect(args({}).slice(args({}).indexOf('-m'), args({}).indexOf('-m') + 2)).toEqual(['-m', 'm1']);
+    const a = args({ model: 'm2' });
+    expect(a.slice(a.indexOf('-m'), a.indexOf('-m') + 2)).toEqual(['-m', 'm2']);
+    expect(args({ model: 'm2', defaultModel: true })).not.toContain('-m');
+  });
   it('names the model and the thinking level for chat, and leaves the level out of background jobs', () => {
     const cfg = testConfig({ engines: { codexModel: 'some-model', codexEffort: 'high' } });
     const chat = codexArgs(cfg, { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal });
@@ -156,6 +166,32 @@ function runWith(capabilities: AdapterInput['capabilities'], over: Record<string
   );
   return { dir, done, rec: () => JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8')), home: join(dir, 'codex-home') };
 }
+
+describe('CodexAdapter.run, model that does not exist', () => {
+  it('classifies the error as model_unavailable despite the earlier metadata warning', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-codex-'));
+    process.env.FAKE_OUT = join(dir, 'out.json');
+    process.env.FAKE_FIXTURE = new URL('./fixtures/codex-model-gone.jsonl', import.meta.url).pathname;
+    process.env.FAKE_EXIT = '1';
+    await expect(
+      new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'x' }, stateDir: dir })).run(
+        { prompt: 'x', systemPrompt: '', cwd: dir, mcp: null, tools: null, signal: new AbortController().signal },
+        new RecordingSink(),
+      ),
+    ).rejects.toMatchObject({ code: 'model_unavailable' });
+  });
+});
+
+describe('codex classify', () => {
+  const inp = (sessionId: string | null) => ({ prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal, sessionId });
+  it('a missing model on a resumed session is model_unavailable, not resume_failed', () => {
+    const msg = 'unexpected status 404 Not Found: {"error":{"message":"The model `x` does not exist or you do not have access to it."}}';
+    expect(classify(msg, inp('sess-1'))).toMatchObject({ code: 'model_unavailable' });
+  });
+  it.each(['no rollout found for thread id abc', 'session not found'])('%s on a resumed session is still resume_failed', (msg) => {
+    expect(classify(msg, inp('sess-1'))).toMatchObject({ code: 'resume_failed' });
+  });
+});
 
 describe('Codex registry capabilities', () => {
   it('writes registry MCP servers to CODEX_HOME, not argv', async () => {
