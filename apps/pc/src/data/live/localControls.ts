@@ -1,5 +1,5 @@
 import type { CatalogView, Engine } from '@tarry/shared';
-import type { CatalogPort, GmailPort, GmailStatus, UsagePort, UsageSummary, UsageTotals } from '../ports';
+import type { CatalogPort, EngineOptionPatch, GmailPort, GmailStatus, UsagePort, UsageSummary, UsageTotals } from '../ports';
 import type { LocalSettings, SettingsStore } from './platform';
 import type { RuntimeController } from './runtime';
 
@@ -49,10 +49,10 @@ export function createAllowWritesSetter(settings: Pick<SettingsStore, 'getSnapsh
 
 /** Model or thinking level of one engine; null clears it. Like writes, a change the runtime did not take is put back. */
 export function createEngineOptionSetter(settings: Pick<SettingsStore, 'getSnapshot' | 'patch'>, runtime: Pick<RuntimeController, 'reloadConfig'>) {
-  return async (engine: Engine, patch: { model?: string | null; thinking?: string | null }): Promise<void> => {
+  return async (engine: Engine, patch: EngineOptionPatch): Promise<void> => {
     const previous = settings.getSnapshot().engineOptions ?? {};
     const next = { ...(previous[engine] ?? {}) };
-    for (const key of ['model', 'thinking'] as const) {
+    for (const key of ['model', 'wikiModel', 'lightModel', 'thinking'] as const) {
       const v = patch[key];
       if (v === undefined) continue;
       if (v === null || v.trim() === '') delete next[key];

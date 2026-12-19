@@ -60,6 +60,10 @@ export interface RuntimeControllerDeps {
   memoryWanted?(): boolean;
   /** How long start() waits for ai-memory to become ready (ms). */
   memoryWaitMs?: number;
+  /** `models` and `model_unavailable` status lines, for the model catalog store. */
+  onModelStatus?(line: Record<string, unknown>): void;
+  /** The runtime is up and the control port is set. */
+  onReady?(): void;
   EventSourceImpl?: typeof EventSource;
   fetchImpl?: typeof fetch;
 }
@@ -97,7 +101,11 @@ export function engineOptionConfig(options: EngineOptions | undefined, ollamaFal
   const values: Record<string, unknown> = {
     claudeModel: model(o['claude-code']?.model),
     claudeEffort: oneOf(o['claude-code']?.thinking, CLAUDE_EFFORTS),
+    claudeWikiModel: model(o['claude-code']?.wikiModel),
+    claudeLightModel: model(o['claude-code']?.lightModel),
     codexModel: model(o.codex?.model),
+    codexWikiModel: model(o.codex?.wikiModel),
+    codexLightModel: model(o.codex?.lightModel),
     codexEffort: oneOf(o.codex?.thinking, CODEX_EFFORTS),
     ollamaModel: model(o.ollama?.model) ?? ollamaFallback,
     ollamaThink: think === 'on' ? true : think === 'off' ? false : undefined,
@@ -216,8 +224,12 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
         control = { port, token };
         set({ phase: 'ready', port, error: null, revokedReason: null });
         openSse(port, token);
+        deps.onReady?.();
         break;
       }
+      case 'models':
+        deps.onModelStatus?.(status);
+        break;
       case 'session': {
         const access = String(status.accessToken ?? '');
         const refresh = String(status.refreshToken ?? '');
@@ -228,7 +240,10 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
       }
       case 'error':
         if (status.fatal) set({ phase: 'error', error: String(status.message ?? tr('runtime.error')) });
-        else log(`error ${String(status.code ?? '')}: ${String(status.message ?? '')}`);
+        else {
+          log(`error ${String(status.code ?? '')}: ${String(status.message ?? '')}`);
+          if (status.code === 'model_unavailable') deps.onModelStatus?.(status);
+        }
         break;
       case 'revoked': {
         closeSse();

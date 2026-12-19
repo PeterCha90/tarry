@@ -69,6 +69,7 @@ import { createAllowWritesSetter, createEngineOptionSetter, createCatalogPort, c
 import { createPresenceBeat } from './presence';
 import { sealJson } from '@tarry/relay/client';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
+import { createModelsStore } from './models';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
 import { clockStore, createStore, derived, queryStore as queryStoreBase } from './stores';
@@ -330,7 +331,11 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const queryStore = <T,>(key: readonly unknown[], fn: () => Promise<T>) => queryStoreBase(qc, key, fn, gate);
 
   // ---- runtime ------------------------------------------------------------------------
+  // the store needs the runtime for control commands and the runtime needs the store for status lines
+  let modelsStore: ReturnType<typeof createModelsStore> | null = null;
   const runtime = createRuntimeController({
+    onModelStatus: (line) => modelsStore?.onStatus(line),
+    onReady: () => void modelsStore?.pull(),
     native: nativeRaw,
     sdk,
     supabaseUrl: env.supabaseUrl,
@@ -350,6 +355,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       void qc.invalidateQueries({ queryKey: qk.devices });
     },
   });
+
+  modelsStore = createModelsStore(runtime);
 
   // ---- devices / core -----------------------------------------------------------------
   const devicesQ = queryStore([...qk.deviceList, false], () => sdk.devices.list({ includeRevoked: false }));
@@ -1265,6 +1272,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     catalog: catalogPort,
     gmail: gmailPort,
     usage: createUsagePort(runtime),
+    models: modelsStore,
     language: {
       async get() {
         const { data: s } = await sdk.supabase.auth.getSession();
