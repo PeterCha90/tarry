@@ -19,3 +19,4 @@ export { Constants as DatabaseConstants } from './database.types.js';
 export * from './dog-presets.js';
 export * from './catalog.js';
 export * from './engines.js';
+export * from './models.js';

@@ -51,6 +51,16 @@ describe('CodexStreamParser', () => {
 });
 
 describe('codexArgs', () => {
+
+  it('a run model beats the configured one, and defaultModel drops both', () => {
+    const input = { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal };
+    const cfg = testConfig({ engines: { codexModel: 'm1' } });
+    const args = (extra: object) => codexArgs(cfg, { ...input, ...extra });
+    expect(args({}).slice(args({}).indexOf('-m'), args({}).indexOf('-m') + 2)).toEqual(['-m', 'm1']);
+    const a = args({ model: 'm2' });
+    expect(a.slice(a.indexOf('-m'), a.indexOf('-m') + 2)).toEqual(['-m', 'm2']);
+    expect(args({ model: 'm2', defaultModel: true })).not.toContain('-m');
+  });
   it('names the model and the thinking level for chat, and leaves the level out of background jobs', () => {
     const cfg = testConfig({ engines: { codexModel: 'some-model', codexEffort: 'high' } });
     const chat = codexArgs(cfg, { prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal });

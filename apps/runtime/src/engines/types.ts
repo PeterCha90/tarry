@@ -47,6 +47,8 @@ export interface AdapterInput {
   attachments?: LocalAttachment[];
   /** Model for this run only, in place of the configured one. */
   model?: string;
+  /** Use the engine's own default model: ignores the configured model and `model`. */
+  defaultModel?: boolean;
   /** A plain completion: no built-in tools, and `systemPrompt` is the whole system prompt. */
   bare?: boolean;
 }

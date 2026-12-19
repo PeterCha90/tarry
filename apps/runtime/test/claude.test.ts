@@ -135,6 +135,12 @@ describe('claudeQueryOptions', () => {
     expect(bare.model).toBe('haiku');
   });
 
+  it('defaultModel leaves the model out even when one is configured or named', () => {
+    const cfg = testConfig({ engines: { claudeModel: 'opus' } });
+    expect(claudeQueryOptions(cfg, { ...base, mcp: null, defaultModel: true }, '/bin/claude', new AbortController())).not.toHaveProperty('model');
+    expect(claudeQueryOptions(cfg, { ...base, mcp: null, model: 'haiku', defaultModel: true }, '/bin/claude', new AbortController())).not.toHaveProperty('model');
+  });
+
   it('the thinking level goes to chat runs only, and is left out when unset', () => {
     const cfg = testConfig({ engines: { claudeEffort: 'high' } });
     expect(claudeQueryOptions(cfg, { ...base, mcp: null }, '/bin/claude', new AbortController()).effort).toBe('high');

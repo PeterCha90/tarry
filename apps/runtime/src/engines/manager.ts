@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import type { Engine } from '@tarry/shared';
+import type { Engine, ModelSlot } from '@tarry/shared';
 import type { RuntimeConfig } from '../config.js';
 import { errMessage, type Logger } from '../log.js';
 import { ClaudeAdapter } from './claude.js';
@@ -16,6 +16,11 @@ import {
 import { rt } from '../i18n.js';
 import type { Language } from '@tarry/shared';
 import type { UsageKind, UsageRun } from '../usage.js';
+
+/** Which model slot a kind of run uses: wiki sorting has its own, the other background jobs share one. */
+export function slotOf(kind: UsageKind): ModelSlot {
+  return kind === 'chat' || kind === 'wiki' ? kind : 'light';
+}
 
 export class EngineManager {
   private readonly adapters: Map<Engine, EngineAdapter>;
@@ -97,11 +102,21 @@ export class EngineManager {
 
   /**
    * Background jobs are short, frequent and need no deep reasoning, so they do not run on the chat model.
-   * Sorting text into the wiki gets the middle model, the rest the smallest.
+   * Claude: wiki sorting gets the middle model, the rest the smallest. Codex: undefined means the chat model.
    */
-  private backgroundModel(engine: Engine, kind: UsageKind): string | undefined {
-    if (engine !== 'claude-code') return undefined;
-    return this.getConfig().engines.claudeBackgroundModel ?? (kind === 'wiki' ? 'sonnet' : 'haiku');
+  modelFor(engine: Engine, kind: UsageKind): string | undefined {
+    const e = this.getConfig().engines;
+    const slot = slotOf(kind);
+    if (engine === 'claude-code') {
+      if (slot === 'chat') return e.claudeModel;
+      if (slot === 'wiki') return e.claudeWikiModel ?? e.claudeBackgroundModel ?? 'sonnet';
+      return e.claudeLightModel ?? e.claudeBackgroundModel ?? 'haiku';
+    }
+    if (engine === 'codex') {
+      if (slot === 'chat') return e.codexModel;
+      return slot === 'wiki' ? e.codexWikiModel : e.codexLightModel;
+    }
+    return undefined;
   }
 
   private used(engine: Engine, kind: UsageKind, r: AdapterResult): AdapterResult {
@@ -135,7 +150,7 @@ export class EngineManager {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? 60_000);
     const onAbort = () => ac.abort();
-    const model = this.backgroundModel(engine, opts.kind ?? 'other');
+    const model = this.modelFor(engine, opts.kind ?? 'other');
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
       const r = this.used(engine, opts.kind ?? 'other', await this.adapter(engine).run(

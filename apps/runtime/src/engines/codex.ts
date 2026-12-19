@@ -185,7 +185,9 @@ export function codexArgs(config: RuntimeConfig, input: AdapterInput): string[] 
       'mcp_servers.tarry.startup_timeout_sec=20',
     );
   }
-  if (e.codexModel) args.push('-m', e.codexModel);
+  // Order matters: an explicit default beats a per-run model, which beats the configured chat model
+  const model = input.defaultModel ? undefined : (input.model ?? e.codexModel);
+  if (model) args.push('-m', model);
   if (e.codexEffort && !input.bare) args.push('-c', `model_reasoning_effort=${tomlStr(e.codexEffort)}`);
   if (input.sessionId) {
     args.push('resume', input.sessionId);
