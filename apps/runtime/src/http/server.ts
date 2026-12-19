@@ -27,6 +27,8 @@ export const ControlCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('mcp_remove'), name: z.string().min(1) }),
   z.object({ action: z.literal('catalog_set_enabled'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1), enabled: z.boolean() }),
   z.object({ action: z.literal('catalog_import'), kind: z.enum(['skill', 'mcp']), name: z.string().min(1) }),
+  z.object({ action: z.literal('models_get') }),
+  z.object({ action: z.literal('models_refresh') }),
   z.object({ action: z.literal('usage_get') }),
   z.object({ action: z.literal('gmail_status') }),
   z.object({ action: z.literal('gmail_connect') }),
@@ -58,7 +60,7 @@ const MAX_SSE_BUFFER = 8 * 1024 * 1024;
  * Loopback HTTP for the Tauri host / PC webview:
  *  GET  /health   liveness (no secrets)
  *  GET  /events   SSE of AG-UI envelopes (`data: {runId,seq,event}`), bearer via header or `?token=`
- *  POST /control  {action: switch_engine | reload_config | redetect_engines | catalog_* | skill_* | mcp_* | gmail_* | shutdown}, bearer required
+ *  POST /control  {action: switch_engine | reload_config | redetect_engines | models_* | catalog_* | skill_* | mcp_* | gmail_* | shutdown}, bearer required
  * Guards: Host must be loopback (DNS-rebinding), browser Origin must be allow-listed.
  */
 export class LocalHttpServer {

@@ -5,12 +5,14 @@ import { Catalog } from './catalog/registry.js';
 import { GmailService } from './gmail/service.js';
 import { catalogControl, isCatalogCommand } from './catalog/control.js';
 import { startCatalogPublisher } from './catalog/publish.js';
-import { DEFAULT_LANGUAGE, publicKeyFromSecret, type Language } from '@tarry/shared';
+import { DEFAULT_LANGUAGE, publicKeyFromSecret, type Engine, type Language } from '@tarry/shared';
 import { EventHub, StateEmitter } from './agui/hub.js';
 import { pruneAttachments } from './attachments.js';
 import { ConfigError, mergeConfig, parseConfig, resolveAttachmentsDir, resolveStateDir, type RuntimeConfig } from './config.js';
 import { DeviceGuard, RevokedMarker, type DeviceRow } from './device/guard.js';
 import { EngineManager } from './engines/manager.js';
+import { claudeModelFetcher, codexModelFetcher, type ModelFetcher } from './engines/modelCatalog.js';
+import { ModelPublisher } from './engines/modelPublisher.js';
 import { ControlCommandSchema, LocalHttpServer, type ControlCommand } from './http/server.js';
 import { rt } from './i18n.js';
 import { JobProcessor } from './jobs/processor.js';
@@ -50,6 +52,8 @@ export interface RuntimeOptions {
   fetchOg?: (url: string) => Promise<OgMetadata & { ok: boolean }>;
   engines?: EngineManager;
   catalog?: Catalog;
+  /** Test seam: model list fetchers, so tests never call a real engine. */
+  modelFetchers?: Partial<Record<Engine, ModelFetcher>>;
 }
 
 /** Wires everything together. One instance per process. */
@@ -63,6 +67,7 @@ export class Runtime {
   private state!: SharedStateManager;
   private engines!: EngineManager;
   private usage!: UsageLog;
+  private models: ModelPublisher | null = null;
   private memory!: MemoryService;
   private wikiSync: WikiSync | null = null;
   private mcp!: McpGateway;
@@ -254,6 +259,15 @@ export class Runtime {
       await this.processor.recoverInterrupted();
       await this.engines.detect();
       this.syncEngineState();
+      this.models = new ModelPublisher({
+        file: join(stateDir, 'model-catalog.json'),
+        fetchers: this.o.modelFetchers ?? { 'claude-code': claudeModelFetcher(getConfig), codex: codexModelFetcher(getConfig, log) },
+        isAvailable: (e) => this.engines.available().includes(e),
+        log,
+        status,
+      });
+      this.engines.onModelUnavailable = (n) => this.models?.notice(n);
+      await this.models.start();
 
       this.broadcaster = new RealtimeBroadcaster(this.sb, this.userId, log);
       await this.broadcaster.start();
@@ -381,6 +395,7 @@ export class Runtime {
         await this.engines.detect();
         this.syncEngineState();
         void this.processor.reclassify(this.abort.signal);
+        void this.models?.refresh();
         return { engines: this.engines.list() };
       }
       case 'reload_config': {
@@ -398,8 +413,13 @@ export class Runtime {
         if (JSON.stringify(next.memory) !== JSON.stringify(prev.memory)) await this.memory.start();
         await this.engines.detect();
         this.syncEngineState();
+        void this.models?.refresh();
         return { reloaded: true, engines: this.engines.available(), memory: this.memory.current };
       }
+      case 'models_get':
+        return { ...(this.models?.get() ?? { engines: {}, unavailable: [] }) };
+      case 'models_refresh':
+        return { ...((await this.models?.refresh({ force: true })) ?? { engines: {}, unavailable: [] }) };
       case 'usage_get':
         return { usage: await this.usage.summary() };
       case 'gmail_status':
@@ -429,6 +449,7 @@ export class Runtime {
     this.stopped = true;
     this.abort.abort();
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.models?.stop();
     this.guard?.stop();
     this.stopCatalogPublisher?.();
     this.gmail?.close();

@@ -1,4 +1,4 @@
-import type { SharedState } from '@tarry/shared';
+import type { Engine, ModelCatalogData, ModelSlot, SharedState } from '@tarry/shared';
 
 /**
  * Status lines for the Tauri host: one JSON object per line on stdout.
@@ -9,7 +9,8 @@ export type StatusLine =
   | { type: 'ready'; port: number; mcpPort: number; controlToken: string; pid: number; version: string }
   | { type: 'state'; state: SharedState }
   | { type: 'session'; accessToken: string; refreshToken: string; expiresAt: number | null }
-  | { type: 'error'; code: string; message: string; fatal: boolean }
+  | { type: 'error'; code: string; message: string; fatal: boolean; engine?: Engine; model?: string; slot?: ModelSlot }
+  | { type: 'models'; engines: ModelCatalogData }
   | { type: 'revoked'; reason: 'revoked_at' | 'not_core' | 'device_missing' | 'previously_revoked'; deviceId: string }
   | { type: 'stopped' };
 
