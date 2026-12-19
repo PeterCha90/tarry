@@ -5,7 +5,7 @@ import { allDayDates, allDayRange, ymdLocal, type CalendarEvent, type GoogleCale
 import { Icon } from '../../components/Icon';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Banner, Button, Card, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Textarea, errMessage, useToast } from '../../components/ui';
-import { useCalendar, useReminders } from '../../data/hooks';
+import { connectGoogleWithMail, useCalendar, useGmail, useReminders } from '../../data/hooks';
 import { addDays, addMonths, formatDate, formatHour, formatTime, formatTime24, fromLocalInput, isSameDay, startOfDay, toLocalInput, weekdayName } from '../../lib/format';
 import { eventColor, eventsOnDay, isEventWritable, isToday, layoutDay, monthMatrix, rangeLabel, visibleEvents, weekDays, writableCalendars, type CalendarView } from './calendarLogic';
 import { CalendarFilter } from './CalendarFilter';
@@ -74,6 +74,7 @@ function saveView(v: CalendarView): void {
 export function CalendarScreen() {
   const { t } = useTranslation();
   const cal = useCalendar();
+  const gmail = useGmail();
   const toast = useToast();
   const [view, setView] = useState<CalendarView>(loadView);
   const [anchor, setAnchor] = useState(() => new Date());
@@ -103,7 +104,10 @@ export function CalendarScreen() {
               onClick={async () => {
                 setConnecting(true);
                 setConnectError(null);
-                try { await cal.connectGoogle(); toast.show(t('calendar.connected')); }
+                try {
+                  const mail = await connectGoogleWithMail(cal, gmail);
+                  toast.show(t(mail === 'started' ? 'calendar.connectedMailNext' : mail === 'failed' ? 'calendar.connectedMailFailed' : 'calendar.connected'));
+                }
                 catch (e) { setConnectError(errMessage(e)); }
                 finally { setConnecting(false); }
               }}
