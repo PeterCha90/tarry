@@ -110,6 +110,41 @@ describe('settings: Gmail', () => {
     expect(f.gmail.connect).toHaveBeenCalledTimes(1);
   });
 
+  it('one Google connect: the calendar first, then the Gmail sign-in starts by itself', async () => {
+    const f = fakeClient({ configured: true, connected: false });
+    f.client.mockControls!.setGoogleConnected(false);
+    const calConnect = vi.spyOn(f.client.calendar, 'connectGoogle');
+    const { user } = renderApp({ route: '/settings', client: f.client });
+    await user.click(await screen.findByRole('button', { name: 'Google 연결하기' }));
+    await waitFor(() => expect(f.gmail.connect).toHaveBeenCalledTimes(1));
+    expect(calConnect).toHaveBeenCalledTimes(1);
+    expect(calConnect.mock.invocationCallOrder[0]).toBeLessThan((f.gmail.connect as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!);
+    expect(await screen.findByText(/이어서 Gmail 허용 창이 열려요/)).toBeInTheDocument();
+    const sec = await gmailSection();
+    expect(await within(sec).findByText('브라우저에서 계정을 고르고 허용해 주세요')).toBeInTheDocument();
+  });
+
+  it('one Google connect: Gmail already connected or not set up is left alone', async () => {
+    for (const status of [{ configured: true, connected: true, email: 'me@gmail.com' }, { configured: false, connected: false }]) {
+      const f = fakeClient(status);
+      f.client.mockControls!.setGoogleConnected(false);
+      const { user, unmount } = renderApp({ route: '/settings', client: f.client });
+      await user.click(await screen.findByRole('button', { name: 'Google 연결하기' }));
+      expect(await screen.findByText('Google 캘린더를 연결했어요')).toBeInTheDocument();
+      expect(f.gmail.connect).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it('one Google connect: a Gmail failure keeps the calendar connected and says so', async () => {
+    const f = fakeClient({ configured: true, connected: false }, { connect: vi.fn(async () => { throw new Error('boom'); }) });
+    f.client.mockControls!.setGoogleConnected(false);
+    const { user } = renderApp({ route: '/settings', client: f.client });
+    await user.click(await screen.findByRole('button', { name: 'Google 연결하기' }));
+    expect(await screen.findByText(/Gmail은 설정에서 따로 연결해 주세요/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '지금 동기화' })).toBeInTheDocument();
+  });
+
   it('mock mode: connected with a demo address; disconnect and connect toggle', async () => {
     const { user } = renderApp({ route: '/settings' });
     const sec = await gmailSection();

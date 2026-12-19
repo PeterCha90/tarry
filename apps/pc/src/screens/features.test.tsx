@@ -586,7 +586,8 @@ describe('google calendars', () => {
 
   it('shows the calendar list empty state when Google is not connected', async () => {
     renderApp({ route: '/settings', mock: { googleConnected: false } });
-    expect(await screen.findByText(/Calendar 탭에서 연결하면/)).toBeInTheDocument();
+    expect(await screen.findByText(/캘린더와 Gmail을 함께 쓸 수 있어요/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Google 연결하기' })).toBeInTheDocument();
   });
 
   it('opens an event of a read-only calendar without save or delete', async () => {

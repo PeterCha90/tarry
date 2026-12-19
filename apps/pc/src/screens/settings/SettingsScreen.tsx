@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../../components/Icon';
 import { ProfilePicker } from '../../components/ProfilePicker';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Avatar, Badge, Button, Card, ConfirmDialog, Field, IconButton, Input, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
-import { useAuth, useCalendar, useCoreStatus, useGmail, useMockControls, useUsage, useProfile, useReminders, useSettings } from '../../data/hooks';
+import { connectGoogleWithMail, useAuth, useCalendar, useCoreStatus, useGmail, useMockControls, useUsage, useProfile, useReminders, useSettings } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
 import { useAppLanguage } from '../../i18n/LanguageProvider';
@@ -59,6 +59,7 @@ export function SettingsScreen() {
   const core = useCoreStatus();
   const mock = useMockControls();
   const cal = useCalendar();
+  const gmail = useGmail();
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   // coming back from a page one level down (e.g. "found on this computer"): land on the section it belongs to
   const returnTo = (useLocation().state as { section?: string } | null)?.section;
@@ -78,8 +79,8 @@ export function SettingsScreen() {
           <Section id="s-engine" icon="sparkle" title={t('settings.engine.title')} desc={t('settings.engine.desc')}><EngineSection /></Section>
           {core.isThisDeviceCore && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}
           {core.isThisDeviceCore && <Section id="s-skills" icon="sparkle" title={t('settings.skills.title')} desc={t('settings.skills.desc')}><SkillsSection /></Section>}
-          <Section id="s-gcal" icon="calendar" title={t('settings.gcal.title')} desc={t('settings.gcal.desc')}><GoogleCalendars /></Section>
-          <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection /></Section>
+          <Section id="s-gcal" icon="calendar" title={t('settings.gcal.title')} desc={t('settings.gcal.desc')}><GoogleCalendars gmail={gmail} /></Section>
+          <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection gmail={gmail} /></Section>
           <Section id="s-notify" icon="bell" title={t('settings.notify.title')} desc={t('settings.notify.desc')}><ReminderDefaults /></Section>
           <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>
           <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>
@@ -107,14 +108,28 @@ export function SettingsScreen() {
   );
 }
 
-function GoogleCalendars() {
+function GoogleCalendars({ gmail }: { gmail: ReturnType<typeof useGmail> }) {
   const { t } = useTranslation();
   const cal = useCalendar();
   const toast = useToast();
   const [syncing, setSyncing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
   if (!cal.googleConnected) {
-    return <p className="muted small">{t('settings.gcal.notConnected')}</p>;
+    const connect = async () => {
+      setConnecting(true);
+      try {
+        const mail = await connectGoogleWithMail(cal, gmail);
+        toast.show(t(mail === 'started' ? 'calendar.connectedMailNext' : mail === 'failed' ? 'calendar.connectedMailFailed' : 'calendar.connected'));
+      } catch (e) { toast.show(errMessage(e), 'danger'); }
+      finally { setConnecting(false); }
+    };
+    return (
+      <div className="stack">
+        <p className="muted small">{t('settings.gcal.notConnected')}</p>
+        <div className="row"><Button variant="primary" icon="calendar" loading={connecting} onClick={() => void connect()}>{t('settings.gcal.connect')}</Button></div>
+      </div>
+    );
   }
   async function toggle(id: string, v: boolean) {
     setBusyId(id);
@@ -155,9 +170,8 @@ function GoogleCalendars() {
   );
 }
 
-function GmailSection() {
+function GmailSection({ gmail }: { gmail: ReturnType<typeof useGmail> }) {
   const { t } = useTranslation();
-  const gmail = useGmail();
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
   const { status, waiting, timedOut } = gmail;
