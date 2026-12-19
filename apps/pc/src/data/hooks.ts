@@ -501,6 +501,26 @@ export function useGmail() {
   return { status, waiting, timedOut, connect, cancel, disconnect, refresh };
 }
 
+/**
+ * One click for both Google connections: the calendar first, then the Gmail sign-in on the Core PC.
+ * They stay two Google pages because the mailbox key must not leave this PC, while the calendar key lives on the server.
+ * A calendar failure throws. Gmail is 'skipped' when it is already connected, not set up, or this is not the Core PC.
+ */
+export async function connectGoogleWithMail(
+  cal: { connectGoogle(): Promise<void> },
+  gmail: Pick<ReturnType<typeof useGmail>, 'refresh' | 'connect'>,
+): Promise<'started' | 'skipped' | 'failed'> {
+  await cal.connectGoogle();
+  try {
+    const s = await gmail.refresh();
+    if (!s?.configured || (s.connected && !s.needsReconnect)) return 'skipped';
+    await gmail.connect();
+    return 'started';
+  } catch {
+    return 'failed';
+  }
+}
+
 export function useMockControls(): TarryClient['mockControls'] {
   return useTarryClient().mockControls;
 }
