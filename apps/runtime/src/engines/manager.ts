@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import type { Engine, ModelSlot } from '@tarry/shared';
+import type { Engine, ModelSlot, ModelUnavailableNotice } from '@tarry/shared';
 import type { RuntimeConfig } from '../config.js';
 import { errMessage, type Logger } from '../log.js';
 import { ClaudeAdapter } from './claude.js';
@@ -28,6 +28,9 @@ export class EngineManager {
   private currentEngine: Engine | null = null;
   /** Told about every finished run, for the usage log. */
   onUsage: ((run: UsageRun) => void) | null = null;
+  /** Told once per engine and model when a gone model made a run fall back to the default. */
+  onModelUnavailable: ((n: ModelUnavailableNotice) => void) | null = null;
+  private readonly reportedGone = new Set<string>();
 
   constructor(
     private readonly getConfig: () => RuntimeConfig,
@@ -88,15 +91,53 @@ export class EngineManager {
    */
   async run(engine: Engine, input: AdapterInput, sink: AdapterSink, kind: UsageKind = 'chat'): Promise<AdapterResult> {
     const a = this.adapter(engine);
-    const prepared = this.prepare(a, input);
-    try {
-      return this.used(engine, kind, await a.run(prepared, sink));
-    } catch (e) {
-      if (e instanceof EngineError && e.code === 'resume_failed') {
-        this.log.warn('session resume failed; replaying history', { engine });
-        return this.used(engine, kind, await a.run(this.prepare(a, { ...input, sessionId: null }), sink));
+    // chat: the adapter applies the configured model itself; other kinds get theirs here
+    const model = input.model ?? this.modelFor(engine, kind);
+    let sessionId = input.sessionId;
+    const attempt = async (extra: Partial<AdapterInput>): Promise<AdapterResult> => {
+      const go = () => a.run(this.prepare(a, { ...input, ...(kind !== 'chat' && model ? { model } : {}), sessionId, ...extra }), sink);
+      try {
+        return await go();
+      } catch (e) {
+        if (e instanceof EngineError && e.code === 'resume_failed') {
+          this.log.warn('session resume failed; replaying history', { engine });
+          sessionId = null;
+          return go();
+        }
+        throw e;
       }
-      throw e;
+    };
+    return this.used(engine, kind, await this.withModelFallback(engine, kind, model, attempt));
+  }
+
+  /**
+   * Runs `exec`; when the chosen model no longer exists, repeats once on the engine's default model.
+   * Callers only get a fallback when a model was chosen: with none, the default already ran.
+   */
+  private async withModelFallback(
+    engine: Engine,
+    kind: UsageKind,
+    model: string | undefined,
+    exec: (extra: Partial<AdapterInput>) => Promise<AdapterResult>,
+  ): Promise<AdapterResult> {
+    try {
+      return await exec({});
+    } catch (e) {
+      if (!model || !(e instanceof EngineError) || e.code !== 'model_unavailable') throw e;
+      const slot = slotOf(kind);
+      this.log.warn('model unavailable; retrying on the default model', { engine, model, slot });
+      const r = await exec({ defaultModel: true });
+      const key = `${engine}\n${model}`;
+      const first = !this.reportedGone.has(key);
+      if (first) {
+        this.reportedGone.add(key);
+        try {
+          this.onModelUnavailable?.({ engine, model, slot });
+        } catch (err) {
+          this.log.warn('model notice hook failed', { error: errMessage(err) });
+        }
+      }
+      return { ...r, modelFallback: { model, slot, first } };
     }
   }
 
@@ -153,20 +194,24 @@ export class EngineManager {
     const model = this.modelFor(engine, opts.kind ?? 'other');
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const r = this.used(engine, opts.kind ?? 'other', await this.adapter(engine).run(
-        {
-          prompt,
-          systemPrompt: rt(opts.lang, 'oneShotSystem'),
-          lang: opts.lang,
-          cwd: opts.cwd,
-          mcp: null,
-          tools: null,
-          signal: ac.signal,
-          bare: true,
-          ...(model ? { model } : {}),
-        },
-        sink,
-      ));
+      const r = this.used(engine, opts.kind ?? 'other', await this.withModelFallback(engine, opts.kind ?? 'other', model, (extra) => {
+        text = ''; // a failed first attempt may have streamed something
+        return this.adapter(engine).run(
+          {
+            prompt,
+            systemPrompt: rt(opts.lang, 'oneShotSystem'),
+            lang: opts.lang,
+            cwd: opts.cwd,
+            mcp: null,
+            tools: null,
+            signal: ac.signal,
+            bare: true,
+            ...(model ? { model } : {}),
+            ...extra,
+          },
+          sink,
+        );
+      }));
       return text || r.finalText || '';
     } finally {
       clearTimeout(timer);

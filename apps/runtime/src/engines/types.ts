@@ -1,4 +1,4 @@
-import type { Engine, Language } from '@tarry/shared';
+import type { Engine, Language, ModelSlot } from '@tarry/shared';
 import type { LocalAttachment } from '../attachments.js';
 import { rt } from '../i18n.js';
 import type { RunCapabilities } from '../catalog/active.js';
@@ -62,16 +62,28 @@ export interface AdapterResult {
   costUsd?: number;
   /** Size of the context the last model call was given, when the engine reports it. */
   contextTokens?: number;
+  /** Set only when the chosen model was gone and the run was repeated on the engine's default model. */
+  modelFallback?: { model: string; slot: ModelSlot; /** First time this engine and model pair is reported in this runtime. */ first: boolean };
 }
 
 export class EngineError extends Error {
   constructor(
     message: string,
-    readonly code: 'unavailable' | 'auth' | 'failed' | 'aborted' | 'resume_failed' | 'timeout' = 'failed',
+    readonly code: 'unavailable' | 'auth' | 'failed' | 'aborted' | 'resume_failed' | 'timeout' | 'model_unavailable' = 'failed',
   ) {
     super(message);
     this.name = 'EngineError';
   }
+}
+
+/** True when an engine error message says the requested model does not exist or is not usable for this account. */
+export function isModelUnavailable(message: string): boolean {
+  return (
+    /issue with the selected model/i.test(message) ||
+    /model\b.{0,80}\b(is )?not supported/i.test(message) ||
+    /model\b.{0,80}\b(does not exist|do not have access|not found|deprecated|decommissioned)/i.test(message) ||
+    /unknown model/i.test(message)
+  );
 }
 
 export interface EngineInfo {

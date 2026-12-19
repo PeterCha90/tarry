@@ -6,6 +6,7 @@ import { childEnv, probeVersion, resolveBinary, runProcess } from './process.js'
 import {
   clip,
   EngineError,
+  isModelUnavailable,
   type AdapterInput,
   type AdapterResult,
   type AdapterSink,
@@ -268,6 +269,7 @@ function classify(message: string, input: AdapterInput): EngineError {
   if (input.sessionId && /no (recorded )?(session|conversation|rollout)|not found/i.test(message)) {
     return new EngineError(message, 'resume_failed');
   }
+  if (isModelUnavailable(message)) return new EngineError(message, 'model_unavailable');
   if (/invalid api key|incorrect api key|unauthorized|401/i.test(message)) return new EngineError(message, 'auth');
   return new EngineError(message, 'failed');
 }

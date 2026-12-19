@@ -740,6 +740,7 @@ export class JobProcessor {
       a.emitter,
     );
     if (!a.emitter.fullText.trim() && res.finalText) a.emitter.appendText(res.finalText);
+    if (res.modelFallback?.first) a.emitter.appendText('\n\n' + rt(a.lang, 'modelUnavailable', { model: res.modelFallback.model }));
     if (convId) {
       await this.d.sessions.record(convId, a.engine, a.ws.cwd, res.sessionId);
       // A long session is sent whole with every message. Past the limit it is let go: the next message starts a

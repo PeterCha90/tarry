@@ -332,6 +332,17 @@ describe('ClaudeAdapter.run (Agent SDK)', () => {
     expect(noSession.error).toContain('No conversation found');
   });
 
+  it('classifies a model that does not exist (a success-subtype error result) as model_unavailable', async () => {
+    const result = { type: 'result', subtype: 'success', is_error: true, api_error_status: 404, session_id: 's1', result: "There's an issue with the selected model (tarry-no-such-model). It may not exist or you may not have access to it.", usage: {} };
+    const p = new ClaudeStreamParser(new RecordingSink());
+    p.feed(JSON.stringify(result));
+    expect(p.error).toContain('selected model');
+    const q: ClaudeQuery = async function* () {
+      yield result;
+    };
+    await expect(new ClaudeAdapter(cfg, q).run(input(), new RecordingSink())).rejects.toMatchObject({ code: 'model_unavailable' });
+  });
+
   it('refuses to run without an API key (API-key mode only)', async () => {
     const q = fakeQuery('claude-event-tool.jsonl');
     const a = new ClaudeAdapter(() => testConfig({ engines: { claudePath: FAKE } }), q.impl);

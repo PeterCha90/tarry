@@ -9,6 +9,7 @@ import {
   clip,
   displayToolName,
   EngineError,
+  isModelUnavailable,
   type AdapterInput,
   type AdapterResult,
   type AdapterSink,
@@ -331,6 +332,7 @@ function failure(message: string, input: AdapterInput): EngineError {
   if (input.sessionId && /no conversation found|session.*not found|could not find session/i.test(message)) {
     return new EngineError(message, 'resume_failed');
   }
+  if (isModelUnavailable(message)) return new EngineError(message, 'model_unavailable');
   if (/invalid api key|authentication|401|x-api-key/i.test(message)) return new EngineError(message, 'auth');
   return new EngineError(message, 'failed');
 }

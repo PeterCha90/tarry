@@ -167,6 +167,21 @@ function runWith(capabilities: AdapterInput['capabilities'], over: Record<string
   return { dir, done, rec: () => JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8')), home: join(dir, 'codex-home') };
 }
 
+describe('CodexAdapter.run, model that does not exist', () => {
+  it('classifies the error as model_unavailable despite the earlier metadata warning', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-codex-'));
+    process.env.FAKE_OUT = join(dir, 'out.json');
+    process.env.FAKE_FIXTURE = new URL('./fixtures/codex-model-gone.jsonl', import.meta.url).pathname;
+    process.env.FAKE_EXIT = '1';
+    await expect(
+      new CodexAdapter(() => testConfig({ engines: { codexPath: FAKE, openaiApiKey: 'x' }, stateDir: dir })).run(
+        { prompt: 'x', systemPrompt: '', cwd: dir, mcp: null, tools: null, signal: new AbortController().signal },
+        new RecordingSink(),
+      ),
+    ).rejects.toMatchObject({ code: 'model_unavailable' });
+  });
+});
+
 describe('Codex registry capabilities', () => {
   it('writes registry MCP servers to CODEX_HOME, not argv', async () => {
     const r = runWith({ pluginRoot: null, skills: [], mcpServers: { ha, fs }, egoBrowser: false, egoInstalled: false });

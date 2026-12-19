@@ -223,6 +223,15 @@ describe('chat job: AG-UI run + persistence (PRD 4.5, GUI-1)', () => {
     expect(t.envelopes.at(-1)!.event).toMatchObject({ message: 'Invalid API key', code: 'auth' });
   });
 
+  it('ends the chat answer with a note when the model fell back, once per model', async () => {
+    const t = await setup({ engines: [new FakeEngine('claude-code', (_i, sink) => { sink.appendText('답이에요'); return { modelFallback: { model: 'gone', slot: 'chat', first: true } }; })] });
+    await t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig);
+    expect(agentMsg(t.db)[0]!.content).toMatch(/^답이에요\n\n.*`gone`/s);
+    const t2 = await setup({ engines: [new FakeEngine('claude-code', (_i, sink) => { sink.appendText('답이에요'); return { modelFallback: { model: 'gone', slot: 'chat', first: false } }; })] });
+    await t2.proc.handle(job(t2.db, 'chat', { prompt: 'x' }), sig);
+    expect(agentMsg(t2.db)[0]!.content).toBe('답이에요');
+  });
+
   it('fails fast when no engine is available or the requested one is missing', async () => {
     const t = await setup({ engines: [] });
     await expect(t.proc.handle(job(t.db, 'chat', { prompt: 'x' }), sig)).rejects.toMatchObject({ code: 'no_engine' });
