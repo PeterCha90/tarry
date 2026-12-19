@@ -1,7 +1,12 @@
 <p align="center">
   <img src="https://img.shields.io/badge/personal-assistant-blueviolet?style=for-the-badge" alt="Personal Assistant" />
-  <img src="https://img.shields.io/badge/version-0.1.0-blue?style=for-the-badge" alt="Version" />
-  <img src="https://img.shields.io/badge/status-planning-orange?style=for-the-badge" alt="Status: Planning" />
+  <img src="https://img.shields.io/badge/version-0.1.17-blue?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-brightgreen?style=for-the-badge" alt="Platform" />
+  <img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="License" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/tarry.webp" alt="Tarry, a goldendoodle" width="120" />
 </p>
 
 <h1 align="center">🐶 Tarry</h1>
@@ -9,27 +14,22 @@
 
 <p align="center">
   Chat from your phone or any PC, and Tarry runs the AI already installed on your main PC,<br/>
-  <b>Claude Code, Codex, and Ollama</b>, with <b>todos, bookmarks, calendar, and long-term memory</b> in one chat.
+  <b>Claude Code, Codex, or Ollama</b>, and saves the result as <b>todos, bookmarks, calendar events and notes</b> you can see.
 </p>
 
 <p align="center">
-  One user. One core PC. Files gone once delivered.
+  One user. One core PC. The saved result is on screen.
 </p>
 
 ---
 
-```
-You  ▸ 금요일까지 보고서 쓰기
-🐶   ▸ ✍️ Todo에 추가했어요 · 업무 · 마감 12/11 (금) 18:00 · 2시간 전에 알려드릴게요
+<p align="center">
+  <img src="docs/readme/overview-ko.png" alt="Tarry on the phone: pick a dog, connect the Core PC, ask in chat, and the result lands in the Todo, Calendar and Bookmark tabs" />
+</p>
 
-You  ▸ https://example.com/react-compiler-deep-dive
-🐶   ▸ 🔖 개발 > React 카테고리에 저장했어요
-
-You  ▸ (engine: Codex) 어제 Claude랑 하던 리팩터링 이어서 해줘
-🐶   ▸ 🧠 handoff를 받았어요. auth 모듈 분리까지 끝났고, 테스트 2개가 남아 있어요
-```
-
-> Concept sample from the PRD. Nothing is implemented yet.
+<p align="center">
+  <img src="docs/readme/pc-todo-ko.png" alt="Tarry on the PC: the Todo tab with due dates, reminders and categories" width="820" />
+</p>
 
 ---
 
@@ -39,41 +39,108 @@ You  ▸ (engine: Codex) 어제 Claude랑 하던 리팩터링 이어서 해줘
 
 ## Features
 
-| Feature           | Description                                                                 |
-| ----------------- | --------------------------------------------------------------------------- |
-| `💬 Chat`         | One chat history synced across the core PC, extra PCs, and mobile           |
-| `🤖 AI engines`   | Runs Claude Code, Codex, or Ollama installed on the core PC                 |
-| `✍️ Todo`         | Categories as tabs plus an "All" tab, due date per task                     |
-| `🔖 Bookmark`     | Links dropped into chat are saved and sorted into categories by the agent   |
-| `🗓️ Calendar`     | Two-way Google Calendar sync with full CRUD, Google sign-in required        |
-| `🔔 Reminders`    | Push notification 2 hours before a todo is due or an event starts (default) |
-| `📁 File relay`   | Deleted from relay and storage once every device has it, 2 days at most     |
-| `🧠 Memory`       | Long-term memory and engine handoff via ai-memory, stored on the core PC only |
-| `🎨 Generative UI`| The agent draws cards, forms, and simple charts in chat via AG-UI + A2UI    |
-| `🐶 Agent profile`| 10 default puppy profiles, or your own image and name                       |
+| Feature            | Description                                                                    |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `💬 Chat`          | One chat history across the core PC, other PCs and the phone                    |
+| `🤖 AI engines`    | Runs Claude Code, Codex or Ollama installed on the core PC, with model and thinking level per engine |
+| `✍️ Todo`          | Categories as tabs, due dates, reminders, drag to reorder                       |
+| `🔖 Bookmark`      | A link dropped into chat is saved with a title and sorted into a category       |
+| `🗓️ Calendar`      | Two-way Google Calendar sync, including shared and work calendars               |
+| `✉️ Gmail`         | Finds and reads mail, writes drafts, and sends only after you approve a card    |
+| `📝 Notes`         | A notepad Tarry can read and edit, with photos                                  |
+| `🔔 Reminders`     | Push notifications before a todo is due or an event starts                      |
+| `📁 Files`         | Sent between devices through a relay and deleted from it once delivered         |
+| `🧠 Memory`        | What Tarry learns from your chats, kept on the core PC and shown as a map       |
+| `🎨 Generative UI` | Tarry draws cards, forms and simple charts in chat (AG-UI + A2UI)               |
+| `💸 Usage`         | Tokens and estimated cost per engine in settings                                |
+| `🐶 Profile`       | Ten painted dogs to choose from, or your own picture and name                   |
 
-The **core PC** is the one machine that runs the AI engines and the memory server. Other devices sign in to the same account and send requests through Supabase. If the core PC is offline, AI requests queue up; todos, bookmarks, and calendar keep working.
+The **core PC** is the one machine that runs the AI engines and keeps the memory. Other devices sign in to the same account and send requests to it. While the core PC is off, AI requests wait in a queue; todos, bookmarks and the calendar keep working.
 
-### Stack
-
-| Part            | Technology                          |
-| --------------- | ----------------------------------- |
-| `Mobile`        | React Native                        |
-| `PC`            | React + Tauri                       |
-| `Backend`       | Supabase                            |
-| `File relay`    | Cloudflare (Workers, R2)            |
-| `Memory`        | [ai-memory](https://github.com/akitaonrails/ai-memory) |
-| `Agent ↔ UI`    | [AG-UI](https://docs.ag-ui.com) 1.0 |
-| `Generative UI` | [A2UI](https://github.com/a2ui-project/a2ui) v0.9.1 |
-| `PC design`     | [Astryx](https://astryx.atmeta.com/) |
-
-The component list the agent can draw is in [`docs/UI-CATALOG.md`](docs/UI-CATALOG.md).
+Gmail is limited to test accounts until Google finishes verifying the app.
 
 ---
 
 ## Installation
 
-Not available yet. Tarry is in the planning stage; the product spec is in [`PRD.md`](PRD.md).
+Download the PC app for macOS (Apple silicon or Intel) or Windows from **[tarry.here](https://tarry.here)**. The iPhone and Android apps are in store review and are not downloadable yet.
+
+The core PC needs at least one engine installed:
+
+| Engine        | Install                                             | Key                                  |
+| ------------- | --------------------------------------------------- | ------------------------------------ |
+| `Claude Code` | [code.claude.com](https://code.claude.com)          | `ANTHROPIC_API_KEY` (`sk-ant-...`)   |
+| `Codex`       | [developers.openai.com/codex](https://developers.openai.com/codex) | `OPENAI_API_KEY` (`sk-...`) |
+| `Ollama`      | [ollama.com](https://ollama.com)                    | None, it runs on the PC              |
+
+Ollama is in the app but is the least tested of the three.
+
+---
+
+## Usage
+
+1. Install the PC app on the PC that has Claude Code or Codex, and sign up with your email.
+2. That PC becomes the **core PC**. Open Settings, then **Engine API keys**, and paste your key. It is stored in this PC's keychain only and is never sent to a server.
+3. On the phone, sign in with the same account and connect to the core PC by QR code or pairing code.
+4. Ask in chat. The result is saved in the matching tab, where you can check it.
+
+| You say                                  | Where it lands                              |
+| ---------------------------------------- | ------------------------------------------- |
+| `금요일까지 주간 보고서 쓰기`              | Todo tab, with the due date and a reminder  |
+| `내일 오후 3시에 치과 일정 잡아줘`         | Calendar tab, and Google Calendar           |
+| `https://example.com/article`            | Bookmark tab, with a title and a category   |
+| `지난주에 온 견적 메일 찾아줘`             | Chat, with the mail quoted                  |
+
+To connect Google, open Settings and press **Connect Google**. Google asks twice, first for the calendar and then for Gmail, because the key to your mailbox stays on the core PC while the calendar key is kept on the server.
+
+---
+
+## What the AI costs
+
+Tarry is free and has no subscription. The engines run on **your own API key**, so what they use is billed by Anthropic or OpenAI, not by Tarry.
+
+| Engine        | Plan credit that applies                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| `Claude Code` | Claude **Max: $100** and **Ultra: $200** of API credits every month. Team plans get a shared pool of up to $500 |
+| `Codex`       | None. ChatGPT Pro API credits **do not cover Codex run with an API key**; it is billed at standard API rates |
+| `Ollama`      | Free, runs on your PC                                                                     |
+
+If you already pay for Claude Max or Ultra, the monthly API credits cover Tarry's Claude usage. To use them:
+
+1. On claude.ai, open **Settings > Billing**, find **API credits**, and select **Link organization**.
+2. In the linked Claude Console organization, create an API key.
+3. Paste that key into Tarry's Settings, under **Engine API keys**.
+
+| Condition       | Detail                                                                      |
+| --------------- | --------------------------------------------------------------------------- |
+| `Waiting time`  | New subscribers get credits after seven days on an eligible plan            |
+| `One organization` | A plan links to one Console organization, and only support can change it |
+| `Expiry`        | Unused credits end with each billing cycle and do not roll over             |
+| `Shared`        | Every API key in the linked organization draws from the same balance        |
+| `Pro plan`      | Not included. The credits are for Max, Ultra and Team                       |
+
+Tarry does not sign in with your Claude or ChatGPT subscription. Both companies restrict third-party apps from running on plan sign-in, so the API key is the supported way.
+
+Checked on 2026-12-19. Plans change, so read the official pages before relying on these numbers: [Anthropic: monthly API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans), [OpenAI: API credits for ChatGPT subscribers](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
+
+---
+
+## Build from source
+
+The released apps talk to the maintainer's hosted backend. To run your own copy you need Node 24, pnpm 11, Docker, the Supabase CLI 2.x and Rust.
+
+```bash
+pnpm install
+supabase start                        # local Postgres, auth and Edge Functions in Docker
+pnpm --filter @tarry/pc dev:env       # writes apps/pc/.env.local from the local stack
+pnpm typecheck && pnpm test
+pnpm --filter @tarry/pc dev           # PC app in the browser
+cd apps/pc && pnpm tauri dev          # PC app as a desktop window
+pnpm --filter @tarry/mobile start     # phone app (Expo dev client)
+cd apps/relay && npx wrangler dev     # file relay
+```
+
+To try the screens without a backend, set `VITE_TARRY_MOCK=1` in `apps/pc/.env.local`. Gmail needs your own Google "Desktop app" OAuth client in `VITE_GOOGLE_DESKTOP_CLIENT_ID` and `VITE_GOOGLE_DESKTOP_CLIENT_SECRET`; without them the Gmail section says it is not ready.
 
 ---
 
@@ -81,18 +148,44 @@ Not available yet. Tarry is in the planning stage; the product spec is in [`PRD.
 
 ```
 tarry/
-├── docs/
-│   ├── README-ko.md   # Korean README
-│   └── UI-CATALOG.md  # A2UI component catalog (Korean)
-├── PRD.md             # Product requirements (Korean)
-└── README.md
+├── apps/
+│   ├── pc/               # Desktop app (Tauri + React)
+│   ├── mobile/           # Phone app (Expo + React Native)
+│   ├── runtime/          # Runs on the core PC: engines, tools, memory, Gmail
+│   ├── relay/            # File relay (Cloudflare Worker)
+│   └── web/              # tarry.here (Next.js)
+├── packages/
+│   ├── a2ui/             # Generative UI catalog and validation
+│   ├── a2ui-react/       # A2UI renderer for the PC
+│   ├── a2ui-native/      # A2UI renderer for the phone
+│   ├── client/           # Data layer shared by the PC and the phone
+│   ├── notepad-editor/   # Notes editor (Tiptap)
+│   └── shared/           # Types, schemas and crypto helpers
+├── supabase/             # Migrations, Edge Functions and tests
+└── docs/
+    ├── ARCHITECTURE.md   # How the parts talk to each other
+    ├── UI-CATALOG.md     # Components the agent can draw (Korean)
+    └── README-ko.md      # Korean README
 ```
+
+### Stack
+
+| Part            | Technology                                                    |
+| --------------- | ------------------------------------------------------------- |
+| `PC`            | Tauri (Rust), React, Vite                                     |
+| `Mobile`        | Expo, React Native                                            |
+| `Runtime`       | Node, Claude Agent SDK, Model Context Protocol                |
+| `Backend`       | Supabase (Postgres, Auth, Edge Functions)                     |
+| `File relay`    | Cloudflare Workers                                            |
+| `Memory`        | [ai-memory](https://github.com/akitaonrails/ai-memory)        |
+| `Agent ↔ UI`    | [AG-UI](https://docs.ag-ui.com), [A2UI](https://github.com/a2ui-project/a2ui) |
+| `Editor`        | Tiptap                                                        |
 
 ---
 
 ## License
 
-No license yet. All rights reserved.
+[MIT](LICENSE)
 
 ---
 
