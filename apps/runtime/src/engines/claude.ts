@@ -55,6 +55,8 @@ export class ClaudeStreamParser {
   private readonly started = new Set<string>();
   private readonly blocks = new Map<number, { type: string; id?: string }>();
   private textStreamed = false;
+  /** Text of synthetic assistant messages, held back until the result shows whether the run failed. */
+  private syntheticText = '';
 
   constructor(private readonly sink: AdapterSink, private readonly lang?: Language) {}
 
@@ -133,8 +135,14 @@ export class ClaudeStreamParser {
       if (size > 0) this.contextTokens = size;
     }
     const streamed = typeof msg?.id === 'string' && this.streamedMessages.has(msg.id);
+    // The SDK writes its own error sentence as a synthetic assistant message; hold it until the result says whether the run failed
+    const synthetic = msg?.model === '<synthetic>';
     for (const b of (msg?.content ?? []) as J[]) {
       if (b.type === 'text' && !streamed && typeof b.text === 'string') {
+        if (synthetic) {
+          this.syntheticText += b.text;
+          continue;
+        }
         this.textStreamed = true;
         this.sink.appendText(b.text);
       } else if (b.type === 'tool_use' && typeof b.id === 'string' && !this.started.has(b.id)) {
@@ -157,12 +165,17 @@ export class ClaudeStreamParser {
 
   private onResult(o: J): void {
     this.sawResult = true;
+    const held = this.syntheticText;
+    this.syntheticText = '';
     if (typeof o.session_id === 'string') this.sessionId = o.session_id;
     this.usage = o.usage;
     if (typeof o.total_cost_usd === 'number') this.costUsd = o.total_cost_usd;
     if (typeof o.result === 'string') this.finalText = o.result;
     if (o.is_error || (typeof o.subtype === 'string' && o.subtype !== 'success')) {
       this.error = (typeof o.result === 'string' && o.result) || String(o.subtype ?? 'error');
+    } else if (held) {
+      this.textStreamed = true;
+      this.sink.appendText(held);
     } else if (!this.textStreamed && this.finalText) {
       this.textStreamed = true;
       this.sink.appendText(this.finalText);

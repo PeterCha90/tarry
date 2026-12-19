@@ -78,6 +78,8 @@ export class EngineError extends Error {
 
 /** True when an engine error message says the requested model does not exist or is not usable for this account. */
 export function isModelUnavailable(message: string): boolean {
+  // Codex only warns when it has no metadata for a model; the model still runs
+  if (/model metadata/i.test(message)) return false;
   return (
     /issue with the selected model/i.test(message) ||
     /model\b.{0,80}\b(is )?not supported/i.test(message) ||

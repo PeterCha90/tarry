@@ -61,6 +61,21 @@ describe('ModelPublisher', () => {
     pub.stop();
   });
 
+  it('shares one fetch between overlapping refreshes', async () => {
+    const { pub, fetch } = make();
+    let release!: () => void;
+    fetch.mockImplementation(() => new Promise<ModelEntry[]>((r) => { release = () => r(M); }));
+    const a = pub.refresh({ force: true });
+    const b = pub.refresh({ force: true });
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+    await Promise.all([a, b]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockImplementation(async () => M);
+    await pub.refresh({ force: true });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('emits a non-fatal model_unavailable error and keeps the notice for late windows', async () => {
     const { pub, status } = make();
     await pub.start();

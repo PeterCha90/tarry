@@ -13,6 +13,7 @@ export class ModelPublisher {
   private readonly catalog: ModelCatalog;
   private readonly notices: ModelUnavailableNotice[] = [];
   private timer: NodeJS.Timeout | null = null;
+  private inFlight: Promise<ModelsView> | null = null;
 
   constructor(
     private readonly o: {
@@ -46,9 +47,15 @@ export class ModelPublisher {
     this.timer = null;
   }
 
-  async refresh(opts: { force?: boolean } = {}): Promise<ModelsView> {
-    await this.catalog.refresh(opts);
-    return this.get();
+  /** Overlapping calls (one per settings change) share one run, so two fetches never write the same file. */
+  refresh(opts: { force?: boolean } = {}): Promise<ModelsView> {
+    this.inFlight ??= this.catalog
+      .refresh(opts)
+      .then(() => this.get())
+      .finally(() => {
+        this.inFlight = null;
+      });
+    return this.inFlight;
   }
 
   /** The manager reports each gone model once; keep it so a PC window opened later still sees it. */

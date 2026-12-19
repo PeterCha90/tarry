@@ -30,7 +30,7 @@ export const ConfigSchema = z.object({
       ollamaUrl: z.url().default('http://127.0.0.1:11434'),
       ollamaModel: z.string().min(1).optional(),
       claudeModel: z.string().min(1).optional(),
-      /** Model for the short background jobs (wiki, summaries, titles). Default: a small model, see modelFor(). */
+      /** Legacy fallback for both the wiki and light slots when their own setting is empty; see modelFor(). */
       claudeBackgroundModel: z.string().min(1).optional(),
       /** Per-task models. Unset: fall back as described in modelFor(). */
       claudeWikiModel: z.string().min(1).optional(),

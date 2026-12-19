@@ -343,6 +343,21 @@ describe('ClaudeAdapter.run (Agent SDK)', () => {
     await expect(new ClaudeAdapter(cfg, q).run(input(), new RecordingSink())).rejects.toMatchObject({ code: 'model_unavailable' });
   });
 
+  it('drops the engine error sentence of a missing model so the chat reply is not polluted', async () => {
+    const q = fakeQuery('claude-missing-model.jsonl');
+    const sink = new RecordingSink();
+    await expect(new ClaudeAdapter(cfg, q.impl).run(input(), sink)).rejects.toMatchObject({ name: 'EngineError', code: 'model_unavailable' });
+    expect(sink.text).toBe('');
+  });
+
+  it('still shows the text of a synthetic message when the run did not fail', () => {
+    const sink = new RecordingSink();
+    const p = new ClaudeStreamParser(sink);
+    p.feed(JSON.stringify({ type: 'assistant', message: { id: 'm1', model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } }));
+    p.feed(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'No response requested.', session_id: 's', usage: {} }));
+    expect(sink.text).toBe('No response requested.');
+  });
+
   it('refuses to run without an API key (API-key mode only)', async () => {
     const q = fakeQuery('claude-event-tool.jsonl');
     const a = new ClaudeAdapter(() => testConfig({ engines: { claudePath: FAKE } }), q.impl);

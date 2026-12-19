@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelEntry } from '@tarry/shared';
-import { claudeModelFetcher, codexModelFetcher, MODEL_REFRESH_MS, ModelCatalog, parseClaudeModels, parseCodexModels } from '../src/engines/modelCatalog.js';
+import { claudeModelFetcher, codexModelFetcher, MODEL_REFRESH_MS, MODEL_REFRESH_SLACK_MS, ModelCatalog, parseClaudeModels, parseCodexModels } from '../src/engines/modelCatalog.js';
 import { testConfig } from './helpers/config.js';
 import { nullLogger } from '../src/log.js';
 
@@ -55,10 +55,22 @@ describe('ModelCatalog', () => {
     const c = make(f, { now: () => t });
     await c.refresh();
     expect(f).toHaveBeenCalledTimes(1);
-    t = T0 + MODEL_REFRESH_MS - 60_000;
+    t = T0 + MODEL_REFRESH_MS - MODEL_REFRESH_SLACK_MS - 60_000;
     await c.refresh();
     expect(f).toHaveBeenCalledTimes(1);
     t = T0 + MODEL_REFRESH_MS;
+    await c.refresh();
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it('a tick a few minutes early still refreshes, so a 12 hour timer is not stretched to 24', async () => {
+    let t = T0;
+    const f = vi.fn(async () => M1);
+    const c = make(f, { now: () => t });
+    await c.refresh();
+    t = T0 + MODEL_REFRESH_MS - MODEL_REFRESH_SLACK_MS + 1000;
+    await c.refresh();
+    expect(f).toHaveBeenCalledTimes(2);
+    t += MODEL_REFRESH_MS - MODEL_REFRESH_SLACK_MS - 1000;
     await c.refresh();
     expect(f).toHaveBeenCalledTimes(2);
   });

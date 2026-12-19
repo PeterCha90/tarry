@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, writeFileSync, mkdirSync, mkdtempSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CodexAdapter, CodexStreamParser, codexArgs } from '../src/engines/codex.js';
+import { CodexAdapter, CodexStreamParser, classify, codexArgs } from '../src/engines/codex.js';
 import type { AdapterInput } from '../src/engines/types.js';
 import { codexSupports } from '../src/catalog/target.js';
 import { codexConfigToml, linkCodexSkills, writeCodexConfig } from '../src/engines/codexConfig.js';
@@ -179,6 +179,17 @@ describe('CodexAdapter.run, model that does not exist', () => {
         new RecordingSink(),
       ),
     ).rejects.toMatchObject({ code: 'model_unavailable' });
+  });
+});
+
+describe('codex classify', () => {
+  const inp = (sessionId: string | null) => ({ prompt: 'x', systemPrompt: '', cwd: '/tmp', mcp: null, tools: null, signal: new AbortController().signal, sessionId });
+  it('a missing model on a resumed session is model_unavailable, not resume_failed', () => {
+    const msg = 'unexpected status 404 Not Found: {"error":{"message":"The model `x` does not exist or you do not have access to it."}}';
+    expect(classify(msg, inp('sess-1'))).toMatchObject({ code: 'model_unavailable' });
+  });
+  it.each(['no rollout found for thread id abc', 'session not found'])('%s on a resumed session is still resume_failed', (msg) => {
+    expect(classify(msg, inp('sess-1'))).toMatchObject({ code: 'resume_failed' });
   });
 });
 

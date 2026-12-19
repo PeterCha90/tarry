@@ -22,6 +22,9 @@ export function slotOf(kind: UsageKind): ModelSlot {
   return kind === 'chat' || kind === 'wiki' ? kind : 'light';
 }
 
+/** What Claude background slots run on when the user chose nothing, and where a gone chosen model falls back first. */
+const CLAUDE_BUILTIN_MODEL = { wiki: 'sonnet', light: 'haiku' } as const;
+
 export class EngineManager {
   private readonly adapters: Map<Engine, EngineAdapter>;
   private infos = new Map<Engine, EngineInfo>();
@@ -95,8 +98,24 @@ export class EngineManager {
     const own = input.model ?? this.modelFor(engine, kind);
     const model = own ?? this.chatFallbackModel(engine);
     let sessionId = input.sessionId;
+    // A turn that already ran a tool has side effects, so it is never re-run on another model.
+    let tools = 0;
+    const counting: AdapterSink = {
+      appendText: (d) => sink.appendText(d),
+      toolStart: (id, name) => {
+        tools++;
+        sink.toolStart(id, name);
+      },
+      toolArgs: (id, d) => sink.toolArgs(id, d),
+      toolEnd: (id) => sink.toolEnd(id),
+      toolResult: (id, c) => sink.toolResult(id, c),
+      toolCall: (id, name, args, result) => {
+        tools++;
+        sink.toolCall(id, name, args, result);
+      },
+    };
     const attempt = async (extra: Partial<AdapterInput>): Promise<AdapterResult> => {
-      const go = () => a.run(this.prepare(a, { ...input, ...(kind !== 'chat' && own ? { model: own } : {}), sessionId, ...extra }), sink);
+      const go = () => a.run(this.prepare(a, { ...input, ...(kind !== 'chat' && own ? { model: own } : {}), sessionId, ...extra }), counting);
       try {
         return await go();
       } catch (e) {
@@ -108,38 +127,60 @@ export class EngineManager {
         throw e;
       }
     };
-    return this.used(engine, kind, await this.withModelFallback(engine, kind, model, attempt));
+    // The retried Claude session already holds the failed turn (same prompt plus the synthetic error), which is harmless.
+    return this.used(engine, kind, await this.withModelFallback(engine, kind, model, own ? slotOf(kind) : 'chat', attempt, () => tools === 0));
   }
 
   /**
-   * Runs `exec`; when the chosen model no longer exists, repeats once on the engine's default model.
-   * Callers only get a fallback when a model was chosen: with none, the default already ran.
+   * Runs `exec`; when the chosen model no longer exists, retries without it. Claude wiki and light slots
+   * try the built-in model for that slot first, then the engine default; everything else goes straight to
+   * the default. The steps are a fixed short list, so this cannot loop. Callers only get a fallback when a
+   * model was chosen: with none, the default already ran. `holder` is the slot whose setting holds the
+   * model (a Codex background job may be running on the chat model). `mayRetry` blocks a retry when the
+   * failed attempt already had side effects.
    */
   private async withModelFallback(
     engine: Engine,
     kind: UsageKind,
     model: string | undefined,
+    holder: ModelSlot,
     exec: (extra: Partial<AdapterInput>) => Promise<AdapterResult>,
+    mayRetry: () => boolean = () => true,
   ): Promise<AdapterResult> {
+    const gone = (e: unknown): e is EngineError => e instanceof EngineError && e.code === 'model_unavailable';
+    let first: unknown;
     try {
       return await exec({});
     } catch (e) {
-      if (!model || !(e instanceof EngineError) || e.code !== 'model_unavailable') throw e;
-      const slot = slotOf(kind);
-      this.log.warn('model unavailable; retrying on the default model', { engine, model, slot });
-      const r = await exec({ defaultModel: true });
-      const key = `${engine}\n${model}`;
-      const first = !this.reportedGone.has(key);
-      if (first) {
-        this.reportedGone.add(key);
-        try {
-          this.onModelUnavailable?.({ engine, model, slot });
-        } catch (err) {
-          this.log.warn('model notice hook failed', { error: errMessage(err) });
-        }
-      }
-      return { ...r, modelFallback: { model, slot, first } };
+      if (!model || !gone(e) || !mayRetry()) throw e;
+      first = e;
     }
+    this.log.warn('model unavailable; retrying on a fallback model', { engine, model, slot: holder });
+    const builtin = engine === 'claude-code' && holder !== 'chat' ? CLAUDE_BUILTIN_MODEL[holder] : undefined;
+    const steps: Partial<AdapterInput>[] = [...(builtin && builtin !== model ? [{ model: builtin }] : []), { defaultModel: true }];
+    let last = first;
+    let result: AdapterResult | undefined;
+    for (const step of steps) {
+      try {
+        result = await exec(step);
+        break;
+      } catch (err) {
+        if (!gone(err) || !mayRetry()) throw err;
+        last = err;
+      }
+    }
+    if (!result) throw last;
+    const key = `${engine}\n${model}`;
+    const isFirst = !this.reportedGone.has(key);
+    if (isFirst) {
+      this.reportedGone.add(key);
+      try {
+        this.onModelUnavailable?.({ engine, model, slot: holder });
+      } catch (err) {
+        this.log.warn('model notice hook failed', { error: errMessage(err) });
+      }
+    }
+    return { ...result, modelFallback: { model, slot: holder, first: isFirst } };
   }
 
   /**
@@ -151,8 +192,8 @@ export class EngineManager {
     const slot = slotOf(kind);
     if (engine === 'claude-code') {
       if (slot === 'chat') return e.claudeModel;
-      if (slot === 'wiki') return e.claudeWikiModel ?? e.claudeBackgroundModel ?? 'sonnet';
-      return e.claudeLightModel ?? e.claudeBackgroundModel ?? 'haiku';
+      if (slot === 'wiki') return e.claudeWikiModel ?? e.claudeBackgroundModel ?? CLAUDE_BUILTIN_MODEL.wiki;
+      return e.claudeLightModel ?? e.claudeBackgroundModel ?? CLAUDE_BUILTIN_MODEL.light;
     }
     if (engine === 'codex') {
       if (slot === 'chat') return e.codexModel;
@@ -201,7 +242,7 @@ export class EngineManager {
     const model = own ?? this.chatFallbackModel(engine);
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const r = this.used(engine, opts.kind ?? 'other', await this.withModelFallback(engine, opts.kind ?? 'other', model, (extra) => {
+      const r = this.used(engine, opts.kind ?? 'other', await this.withModelFallback(engine, opts.kind ?? 'other', model, own ? slotOf(opts.kind ?? 'other') : 'chat', (extra) => {
         text = ''; // a failed first attempt may have streamed something
         return this.adapter(engine).run(
           {

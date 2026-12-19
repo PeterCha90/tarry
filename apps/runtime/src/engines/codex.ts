@@ -265,11 +265,12 @@ export class CodexAdapter implements EngineAdapter {
   }
 }
 
-function classify(message: string, input: AdapterInput): EngineError {
+export function classify(message: string, input: AdapterInput): EngineError {
+  // First: an API 404 for a missing model also says "not found", and must not drop the session
+  if (isModelUnavailable(message)) return new EngineError(message, 'model_unavailable');
   if (input.sessionId && /no (recorded )?(session|conversation|rollout)|not found/i.test(message)) {
     return new EngineError(message, 'resume_failed');
   }
-  if (isModelUnavailable(message)) return new EngineError(message, 'model_unavailable');
   if (/invalid api key|incorrect api key|unauthorized|401/i.test(message)) return new EngineError(message, 'auth');
   return new EngineError(message, 'failed');
 }

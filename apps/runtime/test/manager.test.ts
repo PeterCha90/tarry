@@ -48,21 +48,22 @@ describe('isModelUnavailable', () => {
     ['Rate limit reached for model gpt-x', false],
     ['invalid api key', false],
     ['No conversation found with session ID abc', false],
+    ['Model metadata for `gpt-x` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.', false],
   ])('%s -> %s', (m, want) => expect(isModelUnavailable(m)).toBe(want));
 });
 
 describe('model fallback', () => {
   const gone = () => new EngineError('The model is gone', 'model_unavailable');
   /** Fake Claude: records every call; `script` decides what each call does. */
-  function setup(engines: Record<string, unknown>, script?: (i: AdapterInput, call: number) => AdapterResult | void) {
+  function setup(engines: Record<string, unknown>, script?: (i: AdapterInput, call: number, s: AdapterSink) => AdapterResult | void) {
     const calls: AdapterInput[] = [];
     const adapter: EngineAdapter = {
       name: 'claude-code',
       supportsResume: true,
       detect: async () => ({ engine: 'claude-code', installed: true, available: true }),
-      run: async (input: AdapterInput) => {
+      run: async (input: AdapterInput, s: AdapterSink) => {
         calls.push(input);
-        const r = script ? script(input, calls.length) : input.defaultModel ? {} : (() => { throw gone(); })();
+        const r = script ? script(input, calls.length, s) : input.defaultModel ? {} : (() => { throw gone(); })();
         return r ?? {};
       },
     };
@@ -133,7 +134,92 @@ describe('model fallback', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]!.model).toBeUndefined();
     expect(calls[1]!.defaultModel).toBe(true);
+    expect(notices).toEqual([{ engine: 'codex', model: 'gone', slot: 'chat' }]);
+  });
+
+  it('oneShot light on a gone Codex chat model reports the chat slot', async () => {
+    const adapter: EngineAdapter = {
+      name: 'codex',
+      supportsResume: true,
+      detect: async () => ({ engine: 'codex', installed: true, available: true }),
+      run: async (input: AdapterInput) => {
+        if (!input.defaultModel) throw gone();
+        return {};
+      },
+    };
+    const m = new EngineManager(() => testConfig({ engines: { codexModel: 'gone' } }), nullLogger, [adapter]);
+    const notices: unknown[] = [];
+    m.onModelUnavailable = (n) => void notices.push(n);
+    await m.oneShot('codex', 'x', { cwd: '/tmp', kind: 'title' as UsageKind });
+    expect(notices).toEqual([{ engine: 'codex', model: 'gone', slot: 'chat' }]);
+  });
+
+  it('a gone Codex wiki model of its own reports the wiki slot', async () => {
+    const adapter: EngineAdapter = {
+      name: 'codex',
+      supportsResume: true,
+      detect: async () => ({ engine: 'codex', installed: true, available: true }),
+      run: async (input: AdapterInput) => {
+        if (!input.defaultModel) throw gone();
+        return {};
+      },
+    };
+    const m = new EngineManager(() => testConfig({ engines: { codexModel: 'chat-ok', codexWikiModel: 'gone' } }), nullLogger, [adapter]);
+    const notices: unknown[] = [];
+    m.onModelUnavailable = (n) => void notices.push(n);
+    await m.oneShot('codex', 'x', { cwd: '/tmp', kind: 'wiki' });
     expect(notices).toEqual([{ engine: 'codex', model: 'gone', slot: 'wiki' }]);
+  });
+
+  it('a gone Claude wiki model falls back to the built-in sonnet first', async () => {
+    const { m, calls, notices } = setup({ claudeWikiModel: 'gone' }, (i) => {
+      if (!i.defaultModel && i.model === 'gone') throw gone();
+    });
+    const r = await m.oneShot('claude-code', 'x', { cwd: '/tmp', kind: 'wiki' });
+    expect(r).toBe('');
+    expect(calls.map((c) => c.model)).toEqual(['gone', 'sonnet']);
+    expect(calls[1]!.defaultModel).toBeUndefined();
+    expect(notices).toEqual([{ engine: 'claude-code', model: 'gone', slot: 'wiki' }]);
+  });
+
+  it('a gone Claude light model falls back to haiku, then to the default, then throws', async () => {
+    const a = setup({ claudeLightModel: 'gone' }, (i) => {
+      if (!i.defaultModel && (i.model === 'gone' || i.model === 'haiku')) throw gone();
+    });
+    await a.m.oneShot('claude-code', 'x', { cwd: '/tmp', kind: 'title' as UsageKind });
+    expect(a.calls.map((c) => [c.model, c.defaultModel])).toEqual([['gone', undefined], ['haiku', undefined], ['gone', true]]);
+    expect(a.notices).toEqual([{ engine: 'claude-code', model: 'gone', slot: 'light' }]);
+    const b = setup({ claudeLightModel: 'gone' }, () => { throw gone(); });
+    await expect(b.m.oneShot('claude-code', 'x', { cwd: '/tmp', kind: 'title' as UsageKind })).rejects.toMatchObject({ code: 'model_unavailable' });
+    expect(b.calls).toHaveLength(3);
+  });
+
+  it('run() with a gone Claude wiki model takes the same built-in step', async () => {
+    const { m, calls } = setup({ claudeWikiModel: 'gone' }, (i) => {
+      if (!i.defaultModel && i.model === 'gone') throw gone();
+    });
+    const r = await m.run('claude-code', input(), sink, 'wiki');
+    expect(calls.map((c) => c.model)).toEqual(['gone', 'sonnet']);
+    expect(r.modelFallback).toEqual({ model: 'gone', slot: 'wiki', first: true });
+  });
+
+  it('does not re-run a turn that already used a tool', async () => {
+    const { m, calls, notices } = setup({ claudeModel: 'gone' }, (_i, _n, s) => {
+      s.toolStart('t1', 'create_todo');
+      throw gone();
+    });
+    await expect(m.run('claude-code', input(), sink)).rejects.toMatchObject({ code: 'model_unavailable' });
+    expect(calls).toHaveLength(1);
+    expect(notices).toHaveLength(0);
+  });
+
+  it('does not re-run a turn whose tool call arrived whole', async () => {
+    const { m, calls } = setup({ claudeModel: 'gone' }, (_i, _n, s) => {
+      s.toolCall('t1', 'create_todo', {});
+      throw gone();
+    });
+    await expect(m.run('claude-code', input(), sink)).rejects.toMatchObject({ code: 'model_unavailable' });
+    expect(calls).toHaveLength(1);
   });
 
   it('runs at most three times with a failed resume and a missing model', async () => {

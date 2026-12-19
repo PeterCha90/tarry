@@ -10,6 +10,8 @@ import { childEnv, resolveBinary, runProcess } from './process.js';
 import { EngineError } from './types.js';
 
 export const MODEL_REFRESH_MS = 12 * 60 * 60 * 1000;
+/** fetchedAt is stamped a little after the timer starts, so a timer tick must not count as too early. */
+export const MODEL_REFRESH_SLACK_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 20_000;
 
 export type ModelFetcher = () => Promise<ModelEntry[]>;
@@ -54,7 +56,7 @@ export class ModelCatalog {
       try {
         if (!this.o.isAvailable(engine)) continue;
         const at = Date.parse(this.catalog[engine]?.fetchedAt ?? '');
-        if (!opts.force && Number.isFinite(at) && this.now() - at < MODEL_REFRESH_MS) continue;
+        if (!opts.force && Number.isFinite(at) && this.now() - at < MODEL_REFRESH_MS - MODEL_REFRESH_SLACK_MS) continue;
         const models = await fetcher();
         // an empty answer is more likely a hiccup than "no models"; keep what we know
         if (!models.length) {
