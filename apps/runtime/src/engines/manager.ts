@@ -92,10 +92,11 @@ export class EngineManager {
   async run(engine: Engine, input: AdapterInput, sink: AdapterSink, kind: UsageKind = 'chat'): Promise<AdapterResult> {
     const a = this.adapter(engine);
     // chat: the adapter applies the configured model itself; other kinds get theirs here
-    const model = input.model ?? this.modelFor(engine, kind);
+    const own = input.model ?? this.modelFor(engine, kind);
+    const model = own ?? this.chatFallbackModel(engine);
     let sessionId = input.sessionId;
     const attempt = async (extra: Partial<AdapterInput>): Promise<AdapterResult> => {
-      const go = () => a.run(this.prepare(a, { ...input, ...(kind !== 'chat' && model ? { model } : {}), sessionId, ...extra }), sink);
+      const go = () => a.run(this.prepare(a, { ...input, ...(kind !== 'chat' && own ? { model: own } : {}), sessionId, ...extra }), sink);
       try {
         return await go();
       } catch (e) {
@@ -160,6 +161,11 @@ export class EngineManager {
     return undefined;
   }
 
+  /** Codex background jobs without their own model run on the chat model: that is a chosen model too. */
+  private chatFallbackModel(engine: Engine): string | undefined {
+    return engine === 'codex' ? this.getConfig().engines.codexModel : undefined;
+  }
+
   private used(engine: Engine, kind: UsageKind, r: AdapterResult): AdapterResult {
     try {
       this.onUsage?.({ engine, kind, usage: r.usage, ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}), ...(r.sessionId ? { sessionId: r.sessionId } : {}) });
@@ -191,7 +197,8 @@ export class EngineManager {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? 60_000);
     const onAbort = () => ac.abort();
-    const model = this.modelFor(engine, opts.kind ?? 'other');
+    const own = this.modelFor(engine, opts.kind ?? 'other');
+    const model = own ?? this.chatFallbackModel(engine);
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
       const r = this.used(engine, opts.kind ?? 'other', await this.withModelFallback(engine, opts.kind ?? 'other', model, (extra) => {
@@ -206,7 +213,7 @@ export class EngineManager {
             tools: null,
             signal: ac.signal,
             bare: true,
-            ...(model ? { model } : {}),
+            ...(own ? { model: own } : {}),
             ...extra,
           },
           sink,

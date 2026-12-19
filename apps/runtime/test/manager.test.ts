@@ -114,6 +114,28 @@ describe('model fallback', () => {
     expect(notices).toEqual([{ engine: 'claude-code', model: 'sonnet', slot: 'wiki' }]);
   });
 
+  it('oneShot falls back for a Codex job that ran on the chosen chat model', async () => {
+    const calls: AdapterInput[] = [];
+    const adapter: EngineAdapter = {
+      name: 'codex',
+      supportsResume: true,
+      detect: async () => ({ engine: 'codex', installed: true, available: true }),
+      run: async (input: AdapterInput) => {
+        calls.push(input);
+        if (!input.defaultModel) throw gone();
+        return {};
+      },
+    };
+    const m = new EngineManager(() => testConfig({ engines: { codexModel: 'gone' } }), nullLogger, [adapter]);
+    const notices: unknown[] = [];
+    m.onModelUnavailable = (n) => void notices.push(n);
+    await m.oneShot('codex', 'x', { cwd: '/tmp', kind: 'wiki' });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.model).toBeUndefined();
+    expect(calls[1]!.defaultModel).toBe(true);
+    expect(notices).toEqual([{ engine: 'codex', model: 'gone', slot: 'wiki' }]);
+  });
+
   it('runs at most three times with a failed resume and a missing model', async () => {
     const { m, calls } = setup({ claudeModel: 'gone' }, (_i, n) => {
       if (n === 1) throw new EngineError('No conversation found', 'resume_failed');
