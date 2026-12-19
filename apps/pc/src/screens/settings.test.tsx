@@ -2,6 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
+import type { ModelsPort, ModelsState } from '../data/ports';
+import { isListed, modelChoices } from './settings/ModelSelect';
 
 describe('settings', () => {
   it('lists devices and revokes a non-Core device', async () => {
@@ -276,17 +278,80 @@ describe('settings', () => {
     it('model and thinking level of the engine in use', async () => {
       const { user, client } = renderApp({ route: '/settings' });
       const section = await screen.findByLabelText('AI 엔진', { selector: 'section, div' });
-      await user.selectOptions(within(section).getByRole('combobox', { name: '모델' }), 'sonnet');
+      await user.selectOptions(within(section).getByRole('combobox', { name: '대화' }), 'sonnet');
       await user.selectOptions(within(section).getByRole('combobox', { name: '생각 깊이 (Thinking)' }), 'high');
       await waitFor(() => expect(client.settings.getSnapshot().engineOptions['claude-code']).toEqual({ model: 'sonnet', thinking: 'high' }));
       // a model that is not in the list is typed in
-      await user.selectOptions(within(section).getByRole('combobox', { name: '모델' }), 'custom');
-      const input = within(section).getByRole('textbox', { name: '모델 이름' });
+      await user.selectOptions(within(section).getByRole('combobox', { name: '대화' }), 'custom');
+      const input = within(section).getByRole('textbox', { name: '대화 모델 이름' });
       await user.clear(input);
       await user.type(input, 'my-model{Enter}');
       await waitFor(() => expect(client.settings.getSnapshot().engineOptions['claude-code']?.model).toBe('my-model'));
-      await user.selectOptions(within(section).getByRole('combobox', { name: '모델' }), '');
+      await user.selectOptions(within(section).getByRole('combobox', { name: '대화' }), '');
       await waitFor(() => expect(client.settings.getSnapshot().engineOptions['claude-code']).toEqual({ thinking: 'high' }));
+    });
+
+    describe('models per task', () => {
+      // the mock's store can be written to; the port type hides that
+      type MockModels = ModelsPort & { set(v: ModelsState): void; update(f: (m: ModelsState) => ModelsState): void };
+      const models = (c: { models: ModelsPort }) => c.models as MockModels;
+      const open = async () => {
+        const r = renderApp({ route: '/settings' });
+        const section = await screen.findByLabelText('AI 엔진', { selector: 'section, div' });
+        return { ...r, section };
+      };
+
+      it('has a row each for chat, wiki sorting and light tasks', async () => {
+        const { section } = await open();
+        for (const name of ['대화', '위키 정리', '가벼운 작업']) expect(within(section).getByRole('combobox', { name })).toBeInTheDocument();
+      });
+
+      it('saves the wiki model, and null for the default', async () => {
+        const { user, client, section } = await open();
+        const opts = () => client.settings.getSnapshot().engineOptions['claude-code'];
+        await user.selectOptions(within(section).getByRole('combobox', { name: '위키 정리' }), 'haiku');
+        await waitFor(() => expect(opts()).toEqual({ wikiModel: 'haiku' }));
+        await user.selectOptions(within(section).getByRole('combobox', { name: '위키 정리' }), '');
+        await waitFor(() => expect(opts() ?? {}).toEqual({}));
+      });
+
+      it('a saved model outside the list shows as custom with a note', async () => {
+        const { user, client, section } = await open();
+        await client.settings.setEngineOption('claude-code', { lightModel: 'claude-old-1' });
+        expect(await within(section).findByRole('textbox', { name: '가벼운 작업 모델 이름' })).toHaveValue('claude-old-1');
+        expect(within(section).getByRole('combobox', { name: '가벼운 작업' })).toHaveValue('custom');
+        expect(within(section).getByText('목록에 없는 모델이에요.')).toBeInTheDocument();
+        void user;
+      });
+
+      it('warns about a gone model only while it is the saved one', async () => {
+        const { client, section } = await open();
+        await client.settings.setEngineOption('claude-code', { lightModel: 'gone' });
+        models(client).update((m) => ({ ...m, unavailable: [{ engine: 'claude-code', model: 'gone', slot: 'light' }] }));
+        expect(await within(section).findByText(/모델 gone를 더 이상 쓸 수 없어서/)).toBeInTheDocument();
+        await client.settings.setEngineOption('claude-code', { lightModel: 'haiku' });
+        await waitFor(() => expect(within(section).queryByText(/더 이상 쓸 수 없어서/)).not.toBeInTheDocument());
+      });
+
+      it('Codex without a list has only input boxes, no warning', async () => {
+        const { client, section } = await open();
+        await client.core.selectEngine('codex');
+        models(client).set({ catalog: {}, unavailable: [] });
+        await client.settings.setEngineOption('codex', { model: 'whatever' });
+        expect(await within(section).findByRole('textbox', { name: '대화 모델 이름' })).toHaveValue('whatever');
+        expect(within(section).queryByRole('combobox', { name: '대화' })).not.toBeInTheDocument();
+        expect(within(section).queryByText('목록에 없는 모델이에요.')).not.toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      it('refresh button calls refresh', async () => {
+        const { user, client, section } = await open();
+        const refresh = vi.fn(async () => undefined);
+        models(client).refresh = refresh;
+        models(client).update((m) => ({ ...m }));
+        await user.click(await within(section).findByRole('button', { name: '목록 새로 고침' }));
+        expect(refresh).toHaveBeenCalled();
+      });
     });
 
     it('a failed write switch shows a toast and keeps the old value', async () => {
@@ -311,5 +376,20 @@ describe('settings', () => {
     await user.click(screen.getByRole('switch', { name: mine().summary }));
     await waitFor(() => expect(mine().selected).toBe(true));
     expect(screen.queryByText(/내 캘린더를 끄면/)).not.toBeInTheDocument();
+  });
+});
+
+describe('model list helpers', () => {
+  it('isListed accepts ids, resolved ids and the fixed Claude aliases', () => {
+    const cat = { 'claude-code': { fetchedAt: 't', models: [{ id: 'claude-sonnet-5', name: 'Sonnet 5' }, { id: 'opus', name: 'Opus', resolved: 'claude-opus-5-5' }] } };
+    expect(isListed('claude-code', 'claude-sonnet-5', cat)).toBe(true);
+    expect(isListed('claude-code', 'claude-opus-5-5', cat)).toBe(true);
+    expect(isListed('claude-code', 'sonnet', cat)).toBe(true);
+    expect(isListed('claude-code', 'claude-old-1', cat)).toBe(false);
+    expect(isListed('codex', 'anything', {})).toBe(true);
+  });
+  it('modelChoices falls back to the fixed list', () => {
+    expect(modelChoices('claude-code', {}).map((m) => m.id)).toEqual(['opus', 'sonnet', 'haiku']);
+    expect(modelChoices('codex', {})).toEqual([]);
   });
 });
