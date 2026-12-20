@@ -21,6 +21,12 @@
   One user. One core PC. The saved result is on screen.
 </p>
 
+<p align="center">
+  <b><a href="https://tarry.here">PC (macOS, Windows)</a></b> ·
+  <b><a href="https://apps.apple.com/app/id6846407416">App Store</a></b> ·
+  <b><a href="https://play.google.com/store/apps/details?id=app.tarry.mobile">Google Play</a></b>
+</p>
+
 ---
 
 <p align="center">
