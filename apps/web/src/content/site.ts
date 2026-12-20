@@ -24,6 +24,15 @@ export const site = {
   },
   /** The Intel Mac build, offered in one line under the download cards. `null` leaves the line out. */
   macIntel: 'https://relay.tarry.here/releases/pc/Tarry_0.1.18_x86_64.dmg' as string | null,
+  /**
+   * The Product Hunt launch: the page the badge links to and the badge picture Product Hunt serves (it carries the
+   * live vote count). `null` leaves the badge out. The picture's host must stay in `img-src` in `public/_headers`.
+   */
+  productHunt: {
+    href: 'https://www.producthunt.com/products/tarry?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-tarry-2',
+    badge: 'https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1372290&theme=light',
+    alt: 'Tarry - A personal assistant that runs the AI on your own PC | Product Hunt',
+  } as { href: string; badge: string; alt: string } | null,
   /** Footer links to the legal pages appear only once the pages exist. */
   legal: { privacy: true, terms: false },
   /**
