@@ -14,6 +14,12 @@
 
 - 폰이나 다른 PC에서 채팅으로 부탁하면, 내 메인 PC에 설치된 AI(Claude Code, Codex, Ollama)가 일하고 그 결과를 할 일, 북마크, 일정, 메모로 저장해서 보여 주는 1인 전용 비서예요.
 
+<p align="center">
+  <b><a href="https://tarry.here">PC (macOS, Windows)</a></b> ·
+  <b><a href="https://apps.apple.com/app/id6846407416">App Store</a></b> ·
+  <b><a href="https://play.google.com/store/apps/details?id=app.tarry.mobile">Google Play</a></b>
+</p>
+
 ---
 
 <p align="center">
