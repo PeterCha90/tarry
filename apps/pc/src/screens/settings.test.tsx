@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
 import type { ModelsPort, ModelsState } from '../data/ports';
-import { isListed, modelChoices } from './settings/ModelSelect';
+import { defaultChoice, isListed, modelChoices } from './settings/ModelSelect';
 
 describe('settings', () => {
   it('lists devices and revokes a non-Core device', async () => {
@@ -315,6 +315,15 @@ describe('settings', () => {
         await waitFor(() => expect(opts() ?? {}).toEqual({}));
       });
 
+      it('marks the model an empty setting runs on, with no separate default row', async () => {
+        const { section } = await open();
+        const names = (name: string) => within(within(section).getByRole('combobox', { name })).getAllByRole('option').map((o) => o.textContent);
+        expect(names('대화')).toEqual(['Opus (기본값)', 'Sonnet', 'Haiku', '직접 입력']);
+        expect(names('위키 정리')).toEqual(['Opus', 'Sonnet (기본값)', 'Haiku', '직접 입력']);
+        expect(names('가벼운 작업')).toEqual(['Opus', 'Sonnet', 'Haiku (기본값)', '직접 입력']);
+        expect(within(section).getByRole('combobox', { name: '가벼운 작업' })).toHaveDisplayValue('Haiku (기본값)');
+      });
+
       it('a saved model outside the list shows as custom with a note', async () => {
         const { user, client, section } = await open();
         await client.settings.setEngineOption('claude-code', { lightModel: 'claude-old-1' });
@@ -387,6 +396,15 @@ describe('model list helpers', () => {
     expect(isListed('claude-code', 'sonnet', cat)).toBe(true);
     expect(isListed('claude-code', 'claude-old-1', cat)).toBe(false);
     expect(isListed('codex', 'anything', {})).toBe(true);
+  });
+  it('defaultChoice names the model an empty setting runs on, or null when unknown', () => {
+    const cat = { 'claude-code': { fetchedAt: '', models: [{ id: 'default', name: 'Default (recommended)', resolved: 'claude-opus-5-5' }, { id: 'opus', name: 'Opus', resolved: 'claude-opus-5-5' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }] } };
+    expect(modelChoices('claude-code', cat).map((m) => m.id)).toEqual(['opus', 'sonnet', 'haiku']);
+    expect(defaultChoice('claude-code', 'chat', cat)).toBe('opus');
+    expect(defaultChoice('claude-code', 'wiki', cat)).toBe('sonnet');
+    expect(defaultChoice('claude-code', 'light', cat)).toBe('haiku');
+    expect(defaultChoice('claude-code', 'chat', {})).toBeNull(); // no list: the plain default row stays
+    expect(defaultChoice('codex', 'chat', { codex: { fetchedAt: '', models: [{ id: 'gpt-x', name: 'GPT-X' }] } })).toBeNull();
   });
   it('modelChoices falls back to the fixed list', () => {
     expect(modelChoices('claude-code', {}).map((m) => m.id)).toEqual(['opus', 'sonnet', 'haiku']);
