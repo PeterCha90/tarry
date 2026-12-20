@@ -30,6 +30,10 @@
   <b><a href="https://tarry.here">PC app for macOS and Windows: tarry.here</a></b>
 </p>
 
+<p align="center">
+  <a href="https://www.producthunt.com/products/tarry?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-tarry-2"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1372290&theme=light" alt="Tarry - A personal assistant that runs the AI on your own PC | Product Hunt" width="250" height="54" /></a>
+</p>
+
 ---
 
 <p align="center">

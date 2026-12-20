@@ -295,6 +295,12 @@ export function Landing({ copy }: { copy: Copy }) {
                   </a>
                 </p>
               )}
+              {site.productHunt && (
+                <a href={site.productHunt.href} target="_blank" rel="noopener noreferrer" className="mt-6 inline-block transition hover:opacity-85">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={site.productHunt.badge} alt={site.productHunt.alt} width={250} height={54} loading="lazy" />
+                </a>
+              )}
             </div>
           </div>
         </section>
