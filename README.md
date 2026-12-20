@@ -22,9 +22,12 @@
 </p>
 
 <p align="center">
-  <b><a href="https://tarry.here">PC (macOS, Windows)</a></b> ·
-  <b><a href="https://apps.apple.com/app/id6846407416">App Store</a></b> ·
-  <b><a href="https://play.google.com/store/apps/details?id=app.tarry.mobile">Google Play</a></b>
+  <a href="https://apps.apple.com/app/id6846407416"><img src="https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download on the App Store" height="48" /></a>
+  <a href="https://play.google.com/store/apps/details?id=app.tarry.mobile"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="71" /></a>
+</p>
+
+<p align="center">
+  <b><a href="https://tarry.here">PC app for macOS and Windows: tarry.here</a></b>
 </p>
 
 ---
