@@ -129,3 +129,12 @@ Make your first request. You'll see exactly where the result lands.
 - 로그인은 이메일로 받는 6자리 코드 방식이다. 심사자가 쓸 계정과 코드 받는 방법을 적는다.
 - AI 기능은 PC 앱과 짝을 이뤄야 돈다. PC 없이 볼 수 있는 것(할 일, 북마크, 일정 직접 추가)과 PC와 함께 도는 모습(영상)을 같이 준다.
 - 후원 상품 3개는 소모성이고 열리는 기능이 없다.
+
+## 출시 방식: 심사를 통과하면 바로 공개 (2026-12-20 결정)
+
+업데이트는 심사를 통과하면 사람이 누르지 않아도 공개돼야 한다. 버전을 만들거나 심사에 넣을 때마다 아래를 지킨다.
+
+- **App Store**: 출시 방식은 앱 전체 설정이 없고 버전마다 따로 정한다. 버전을 만들 때 `releaseType`을 `AFTER_APPROVAL`("이 버전을 자동으로 출시")로 넣고 `earliestReleaseDate`는 비워 둔다. `MANUAL`("수동으로 출시")과 `SCHEDULED`는 쓰지 않는다. 기본값을 믿지 않는다: 0.1.0, 0.1.1, 0.1.2는 모두 `MANUAL`로 만들어져서 승인 뒤에 따로 출시해야 했다.
+- **심사에 넣기 직전 확인**: App Store Connect API의 `GET /v1/appStoreVersions/{id}?fields[appStoreVersions]=versionString,releaseType,earliestReleaseDate`의 답이 `AFTER_APPROVAL`과 `null`이어야 한다. 다르면 같은 주소에 `PATCH`로 `{"releaseType": "AFTER_APPROVAL", "earliestReleaseDate": null}`을 넣어 고친 뒤 제출한다.
+- **Google Play**: 게시 개요의 관리형 게시를 꺼 둔다 ("승인이 완료되면 업데이트가 자동으로 게시됩니다"). 켜져 있으면 승인된 변경이 "게시"를 누를 때까지 멈춘다. 승인된 변경이 이미 기다리는 중에 끄면 그 변경이 바로 공개되니, 끄기 전에 무엇이 기다리는지 본다.
+- **Play 프로덕션 버전**: 초안으로 저장만 하지 말고 검토까지 보낸다. 초안은 심사에 들어가지 않는다.
