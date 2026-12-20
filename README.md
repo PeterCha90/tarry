@@ -63,7 +63,7 @@ Gmail is limited to test accounts until Google finishes verifying the app.
 
 ## Installation
 
-Download the PC app for macOS (Apple silicon or Intel) or Windows from **[tarry.here](https://tarry.here)**. The iPhone and Android apps are in store review and are not downloadable yet.
+Download the PC app for macOS (Apple silicon or Intel) or Windows from **[tarry.here](https://tarry.here)**. The phone apps are on the **[App Store](https://apps.apple.com/app/id6846407416)** (iPhone) and **[Google Play](https://play.google.com/store/apps/details?id=app.tarry.mobile)** (Android).
 
 The core PC needs at least one engine installed:
 
