@@ -56,7 +56,7 @@ Gmail은 Google이 앱 검증을 마칠 때까지 테스트 계정만 연결할 
 
 ## 설치
 
-PC 앱은 **[tarry.here](https://tarry.here)** 에서 받아요. macOS(Apple 실리콘, Intel)와 Windows용이 있어요. iPhone과 Android 앱은 스토어 심사 중이라 아직 받을 수 없어요.
+PC 앱은 **[tarry.here](https://tarry.here)** 에서 받아요. macOS(Apple 실리콘, Intel)와 Windows용이 있어요. 폰 앱은 **[App Store](https://apps.apple.com/app/id6846407416)** (iPhone)와 **[Google Play](https://play.google.com/store/apps/details?id=app.tarry.mobile)** (Android)에서 받아요.
 
 Core PC에는 엔진이 하나 이상 설치돼 있어야 해요.
 
