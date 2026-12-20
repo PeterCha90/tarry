@@ -1073,7 +1073,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     models: {
       ...createStore<ModelsState>({
         catalog: {
-          'claude-code': { fetchedAt: ts(), models: [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }] },
+          'claude-code': { fetchedAt: ts(), models: [{ id: 'default', name: 'Default (recommended)', resolved: 'claude-opus-5-5' }, { id: 'opus', name: 'Opus', resolved: 'claude-opus-5-5' }, { id: 'sonnet', name: 'Sonnet', resolved: 'claude-sonnet-5-5' }, { id: 'haiku', name: 'Haiku', resolved: 'claude-haiku-5-5' }] },
           codex: { fetchedAt: ts(), models: [{ id: 'gpt-5.5', name: 'GPT-5.5' }, { id: 'gpt-5.5-mini', name: 'GPT-5.5 Mini' }] },
         },
         unavailable: [],
