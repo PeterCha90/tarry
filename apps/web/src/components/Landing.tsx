@@ -121,6 +121,18 @@ export function Landing({ copy }: { copy: Copy }) {
                 {copy.hero.secondary}
               </a>
             </div>
+            {site.productHuntReview && (
+              <a
+                href={site.productHuntReview.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="enter mt-6 inline-block transition hover:opacity-85"
+                style={{ '--i': 3 } as CSSProperties}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={site.productHuntReview.badge} alt={site.productHuntReview.alt} width={250} height={54} />
+              </a>
+            )}
           </div>
           <div id="demo" className="enter scroll-mt-24" style={{ '--i': 3 } as CSSProperties}>
             <DemoFilm locale={copy.locale} copy={copy.demo} />
