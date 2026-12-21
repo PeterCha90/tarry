@@ -6,6 +6,8 @@ export const site = {
   url: 'https://tarry.here',
   /** The logo text, the same in every language (the Korean page still calls the assistant 태리 in its copy). */
   wordmark: 'Tarry',
+  /** The public source repository, linked from the header. `null` leaves the link out. */
+  github: 'https://github.com/PeterCha90/tarry' as string | null,
   operator: {
     name: "Peter's Place",
     email: 'me@peters.place',
