@@ -33,6 +33,15 @@ export const site = {
     badge: 'https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1372290&theme=light',
     alt: 'Tarry - A personal assistant that runs the AI on your own PC | Product Hunt',
   } as { href: string; badge: string; alt: string } | null,
+  /**
+   * The Product Hunt review badge at the top of the page: it opens the form for writing a review. Same rules as
+   * `productHunt` above.
+   */
+  productHuntReview: {
+    href: 'https://www.producthunt.com/products/tarry/reviews/new?utm_source=badge-product_review&utm_medium=badge&utm_source=badge-tarry',
+    badge: 'https://api.producthunt.com/widgets/embed-image/v1/product_review.svg?product_id=1431493&theme=light',
+    alt: 'Tarry - A personal assistant that runs the AI on your own PC | Product Hunt',
+  } as { href: string; badge: string; alt: string } | null,
   /** Footer links to the legal pages appear only once the pages exist. */
   legal: { privacy: true, terms: false },
   /**
