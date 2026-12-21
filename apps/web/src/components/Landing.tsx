@@ -123,7 +123,19 @@ export function Landing({ copy }: { copy: Copy }) {
             <p className="enter mt-6 max-w-[34rem] text-lg leading-relaxed text-muted" style={{ '--i': 1 } as CSSProperties}>
               {copy.hero.sub}
             </p>
-            <div className="enter mt-8 flex flex-wrap items-center gap-3" style={{ '--i': 2 } as CSSProperties}>
+            {site.productHunt && (
+              <a
+                href={site.productHunt.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="enter mt-8 inline-block transition hover:opacity-85"
+                style={{ '--i': 2 } as CSSProperties}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={site.productHunt.badge} alt={site.productHunt.alt} width={250} height={54} />
+              </a>
+            )}
+            <div className="enter mt-6 flex flex-wrap items-center gap-3" style={{ '--i': 3 } as CSSProperties}>
               <a
                 href="#start"
                 className="flex min-h-13 items-center rounded-full bg-primary px-7 text-lg font-semibold text-on-primary transition hover:bg-primary-hover active:scale-[0.97]"
@@ -134,18 +146,6 @@ export function Landing({ copy }: { copy: Copy }) {
                 {copy.hero.secondary}
               </a>
             </div>
-            {site.productHunt && (
-              <a
-                href={site.productHunt.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="enter mt-6 inline-block transition hover:opacity-85"
-                style={{ '--i': 3 } as CSSProperties}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={site.productHunt.badge} alt={site.productHunt.alt} width={250} height={54} />
-              </a>
-            )}
           </div>
           <div id="demo" className="enter scroll-mt-24" style={{ '--i': 3 } as CSSProperties}>
             <DemoFilm locale={copy.locale} copy={copy.demo} />
