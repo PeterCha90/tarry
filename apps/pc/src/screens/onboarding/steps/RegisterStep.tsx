@@ -26,6 +26,12 @@ export function RegisterStep({ next }: StepProps) {
   }, [native]);
 
   async function register() {
+    // already registered (the wizard was reopened): the server refuses a second Core, so just move on
+    if (core.isThisDeviceCore) {
+      setOnboardingInProgress(true);
+      next();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

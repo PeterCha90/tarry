@@ -33,6 +33,14 @@ export interface StepProps {
 
 /** PRD 8.1 steps 1-6. Resumes at the first unfinished step after a reload. */
 export function Onboarding() {
+  const core = useCoreStatus();
+  // The step to resume at depends on whether this PC is registered. Deciding before the device list has
+  // loaded reopens the wizard at its first step, and registering a second time is refused by the server.
+  if (core.loading) return <div className="route-loading" role="status" aria-busy="true" />;
+  return <OnboardingWizard />;
+}
+
+function OnboardingWizard() {
   const { t } = useTranslation();
   const core = useCoreStatus();
   const native = useNative();

@@ -1,6 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { setOnboardingInProgress } from '../app/onboardingFlag';
 import { createMockClient } from '../data/mock/client';
+import { createStore } from '../data/store';
 import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
 
@@ -118,6 +120,30 @@ describe('Core onboarding wizard (PRD 8.1)', () => {
   it('forces Core registration before the app is usable', async () => {
     renderApp({ route: '/todo', mock: { core: 'none' } });
     expect(await screen.findByRole('heading', { name: '환영해요! 먼저 이 PC를 설정할게요' })).toBeInTheDocument();
+  });
+
+  it('moves on instead of registering again when this PC already is the Core', async () => {
+    // the wizard reopened at its first step although this PC is registered: the server would refuse a second time
+    const { user, client } = renderApp({ route: '/onboarding', mock: { core: 'online' }, native: createBrowserNative() });
+    const again = vi.spyOn(client.core, 'registerThisDevice').mockRejectedValue(new Error('core_device_exists'));
+    await user.click(await screen.findByRole('button', { name: '시작하기' }));
+    await user.click(await screen.findByRole('button', { name: '이 PC를 Core로 등록' }));
+    expect(await screen.findByRole('heading', { name: '쓸 AI 도구를 골라요' })).toBeInTheDocument();
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it('waits for the Core status before it picks the step to resume at', async () => {
+    // a reload in the middle of the wizard: the device list is still loading when the screen opens
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', googleConnected: true });
+    const real = client.core.getSnapshot();
+    const status = createStore({ ...real, registered: false, isThisDeviceCore: false, loading: true });
+    Object.assign(client.core, { getSnapshot: status.getSnapshot, subscribe: status.subscribe });
+    renderApp({ route: '/onboarding', client, native: createBrowserNative() });
+    setOnboardingInProgress(true);
+    expect(screen.queryByRole('button', { name: '시작하기' })).not.toBeInTheDocument();
+    act(() => status.set(real));
+    expect(await screen.findByRole('heading', { name: '쓸 AI 도구를 골라요' })).toBeInTheDocument();
+    setOnboardingInProgress(false);
   });
 
   it('walks through all six steps, including recovery-key confirmation with two re-typed words', async () => {
