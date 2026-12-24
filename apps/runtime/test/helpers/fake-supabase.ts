@@ -185,6 +185,8 @@ export class FakeSupabase {
   rpcHandlers: Record<string, (args: any) => { data?: any; error?: PgError }> = {};
   injectError?: (table: string, mode: string) => PgError;
   signedOut = false;
+  /** Who the server says the session belongs to; null = the client has no valid session. */
+  authUser: { id: string } | null = { id: '11111111-1111-4111-8111-111111111111' };
   channelHandlers: Array<{ filter: any; cb: (p: any) => void }> = [];
 
   from(table: string) {
@@ -218,6 +220,10 @@ export class FakeSupabase {
       this.signedOut = true;
       return { error: null };
     },
+    getUser: async () =>
+      this.authUser
+        ? { data: { user: this.authUser }, error: null }
+        : { data: { user: null }, error: { message: 'Auth session missing!' } },
   };
 
   seed(table: string, rows: Row[]) {

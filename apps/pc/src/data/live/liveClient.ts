@@ -65,7 +65,7 @@ import {
   type KeyValueStorage,
   type SettingsStore,
 } from './platform';
-import { createAllowWritesSetter, createEngineOptionSetter, createCatalogPort, createGmailPort, createUsagePort } from './localControls';
+import { createAllowWritesSetter, createEngineOptionSetter, createForceRelease, createCatalogPort, createGmailPort, createUsagePort } from './localControls';
 import { createPresenceBeat } from './presence';
 import { sealJson } from '@tarry/relay/client';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
@@ -1177,8 +1177,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await sdk.devices.revoke(id);
       await invalidate(qk.devices);
     },
-    async forceReleaseCore() {
-      await sdk.devices.forceReleaseCore(sdk.auth);
+    async forceReleaseCore(proof) {
+      await createForceRelease(sdk)(proof);
       await invalidate(qk.devices);
     },
     async releaseThisCore() {

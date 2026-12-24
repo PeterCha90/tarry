@@ -3,7 +3,7 @@ import type { TarryClient as Sdk } from '@tarry/client';
 import { createBrowserNative, type RuntimeEvent } from '../../native/bridge';
 import { createStore } from '../store';
 import { createRuntimeController, engineOptionConfig } from './runtime';
-import { createAllowWritesSetter, createCatalogPort, createEngineOptionSetter, createGmailPort } from './localControls';
+import { createAllowWritesSetter, createCatalogPort, createEngineOptionSetter, createForceRelease, createGmailPort } from './localControls';
 import { DEFAULT_LOCAL_SETTINGS, type LocalSettings } from './platform';
 
 async function readyController(settings: LocalSettings, nativeOver: Record<string, unknown> = {}, fail = false, extra: Record<string, unknown> = {}) {
@@ -49,6 +49,12 @@ describe('runtime config', () => {
       // unset model and thinking settings go as null: the running runtime returns to its defaults
       config: { workspaces: ['/w'], engines: { allowWrites: false, claudeModel: null, claudeWikiModel: null, claudeLightModel: null, claudeEffort: null, codexModel: null, codexWikiModel: null, codexLightModel: null, codexEffort: null, ollamaModel: null, ollamaThink: null } },
     });
+  });
+
+  it('hands the runtime a fresh login when it reports session_lost', async () => {
+    const { calls, emit } = await readyController(DEFAULT_LOCAL_SETTINGS);
+    emit({ kind: 'status', status: { type: 'error', code: 'session_lost', message: 'lost', fatal: false } });
+    await vi.waitFor(() => expect(calls.at(-1)).toEqual({ action: 'reload_config', config: { session: { accessToken: 'a', refreshToken: 'r' } } }));
   });
 
   it('forwards model_unavailable lines to onModelStatus and calls onReady after ready', async () => {
@@ -224,5 +230,24 @@ describe('allow writes setter', () => {
     setFail(true);
     await expect(createAllowWritesSetter(settings, rt)(false)).rejects.toThrow('boom');
     expect(settings.getSnapshot().allowWrites).toBe(true);
+  });
+});
+
+describe('force release of a lost Core PC', () => {
+  it('checks the emailed code before it asks for the release', async () => {
+    const order: string[] = [];
+    const sdk = {
+      auth: { completeReauth: async ({ code }: { code: string }) => { order.push(`code:${code}`); } },
+      devices: { forceReleaseCore: async () => { order.push('release'); return { deviceId: 'd' }; } },
+    };
+    await createForceRelease(sdk as never)({ password: 'pw', code: '206386' });
+    expect(order).toEqual(['code:206386', 'release']);
+  });
+
+  it('does not ask for the release when the code is wrong', async () => {
+    const release = vi.fn();
+    const sdk = { auth: { completeReauth: async () => { throw new Error('invalid_otp'); } }, devices: { forceReleaseCore: release } };
+    await expect(createForceRelease(sdk as never)({ password: 'pw', code: '000000' })).rejects.toThrow('invalid_otp');
+    expect(release).not.toHaveBeenCalled();
   });
 });

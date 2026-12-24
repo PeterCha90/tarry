@@ -16,6 +16,7 @@ function setup(row: Record<string, unknown> | null = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tarry-guard-'));
   const status = new MemoryStatusEmitter();
   const revoked: RevokedReason[] = [];
+  const sessionLost = { n: 0 };
   const guard = new DeviceGuard({
     sb: db.asSb(),
     userId: USER,
@@ -24,8 +25,9 @@ function setup(row: Record<string, unknown> | null = {}) {
     status,
     log: nullLogger,
     onRevoked: (r) => void revoked.push(r),
+    onSessionLost: () => void (sessionLost.n += 1),
   });
-  return { db, dir, status, revoked, guard };
+  return { db, dir, status, revoked, guard, sessionLost };
 }
 
 describe('DeviceGuard (PRD 4.2 force release)', () => {
@@ -73,6 +75,21 @@ describe('DeviceGuard (PRD 4.2 force release)', () => {
     db.rpcHandlers.heartbeat = () => ({ error: { message: 'network down' } });
     await guard.tick();
     expect(revoked).toEqual([]);
+  });
+
+  it('a lost login is not a revocation: no rows come back without a session, and the PC stays the Core', async () => {
+    const { guard, db, revoked, dir, status, sessionLost } = setup();
+    // signed out after a failed token refresh (a laptop waking up): row level security hides every row
+    db.authUser = null;
+    db.tables.devices = [];
+    expect(await guard.check()).toMatchObject({ ok: 'unknown' });
+    await guard.tick();
+    expect(revoked).toEqual([]);
+    expect(guard.isRevoked).toBe(false);
+    expect(db.signedOut).toBe(false);
+    expect(await new RevokedMarker(dir).has(DEVICE)).toBe(false);
+    expect(status.lines.some((l) => l.type === 'revoked')).toBe(false);
+    expect(sessionLost.n).toBeGreaterThan(0);
   });
 
   it('keeps checking on the heartbeat interval', async () => {
