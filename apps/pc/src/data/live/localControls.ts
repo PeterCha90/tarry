@@ -1,5 +1,6 @@
 import type { CatalogView, Engine } from '@tarry/shared';
-import type { CatalogPort, EngineOptionPatch, GmailPort, GmailStatus, UsagePort, UsageSummary, UsageTotals } from '../ports';
+import type { TarryClient as Sdk } from '@tarry/client';
+import type { CatalogPort, EngineOptionPatch, ReauthProof, GmailPort, GmailStatus, UsagePort, UsageSummary, UsageTotals } from '../ports';
 import type { LocalSettings, SettingsStore } from './platform';
 import type { RuntimeController } from './runtime';
 
@@ -30,6 +31,17 @@ export function createCatalogPort(runtime: Control): CatalogPort {
     async importFound(kind, name) {
       await runtime.control({ action: 'catalog_import', kind, name });
     },
+  };
+}
+
+/**
+ * Force release, last step. The password was checked when the code was requested; the server releases only
+ * after the emailed code is checked too, so that check has to come first.
+ */
+export function createForceRelease(sdk: Pick<Sdk, 'auth' | 'devices'>) {
+  return async (proof: ReauthProof): Promise<void> => {
+    await sdk.auth.completeReauth({ code: proof.code });
+    await sdk.devices.forceReleaseCore(sdk.auth);
   };
 }
 

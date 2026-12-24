@@ -19,13 +19,13 @@ export const site = {
   },
   /** Store or download links. `null` shows the platform as "coming soon". */
   downloads: {
-    mac: 'https://relay.tarry.here/releases/pc/Tarry_0.1.19_aarch64.dmg' as string | null,
-    windows: 'https://relay.tarry.here/releases/pc/Tarry_0.1.19_x64-setup.exe' as string | null,
+    mac: 'https://relay.tarry.here/releases/pc/Tarry_0.1.20_aarch64.dmg' as string | null,
+    windows: 'https://relay.tarry.here/releases/pc/Tarry_0.1.20_x64-setup.exe' as string | null,
     ios: null as string | null,
     android: null as string | null,
   },
   /** The Intel Mac build, offered in one line under the download cards. `null` leaves the line out. */
-  macIntel: 'https://relay.tarry.here/releases/pc/Tarry_0.1.19_x86_64.dmg' as string | null,
+  macIntel: 'https://relay.tarry.here/releases/pc/Tarry_0.1.20_x86_64.dmg' as string | null,
   /**
    * The Product Hunt launch: the page the badge links to and the badge picture Product Hunt serves (it carries the
    * live vote count). `null` leaves the badge out. The picture's host must stay in `img-src` in `public/_headers`.

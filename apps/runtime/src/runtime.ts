@@ -166,6 +166,8 @@ export class Runtime {
         this.o.onExit(EXIT.REVOKED);
       },
       onRow: (row) => void this.onDeviceRow(row),
+      // the host answers with a fresh session (reload_config); until then the device stays the Core
+      onSessionLost: () => status.emit({ type: 'error', code: 'session_lost', message: 'the runtime lost its login', fatal: false }),
       intervalMs: c.heartbeatMs,
     });
     const first = await this.guard.check();
@@ -406,7 +408,9 @@ export class Runtime {
         const prev = this.config;
         this.config = next;
         if (cmd.config) (this.o as { config: unknown }).config = mergeConfig(this.o.config, patch);
-        if (next.session.refreshToken !== prev.session.refreshToken) {
+        // also when the tokens look unchanged but the client dropped its login (a refresh that failed)
+        const lost = !(await this.sb.auth.getSession().catch(() => null))?.data.session;
+        if (next.session.refreshToken !== prev.session.refreshToken || lost) {
           await replaceSession(this.sb, next.session.accessToken, next.session.refreshToken);
           await (this.sb as unknown as { rpc(fn: string, a: unknown): Promise<unknown> }).rpc('bind_device_session', { p_device_id: this.deviceId });
         }

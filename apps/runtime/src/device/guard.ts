@@ -59,6 +59,8 @@ export interface DeviceGuardDeps {
   /** Called once when revocation is detected, after state is persisted and the session is signed out. */
   onRevoked: (reason: RevokedReason) => Promise<void> | void;
   onRow?: (row: DeviceRow) => void;
+  /** The client has no valid login any more (a refresh that failed), so the device row cannot be read. */
+  onSessionLost?: () => void;
   intervalMs?: number;
 }
 
@@ -86,11 +88,29 @@ export class DeviceGuard {
       .eq('id', this.d.deviceId)
       .maybeSingle();
     if (error) return { ok: 'unknown', error: error.message };
-    if (!data || data.user_id !== this.d.userId) return { ok: false, reason: 'device_missing' };
+    if (!data || data.user_id !== this.d.userId) {
+      // Without a login, row level security hides every row and the read comes back empty with no error.
+      // That is a lost session (a token refresh that failed after sleep), not a released device.
+      if (!(await this.signedIn())) {
+        this.d.onSessionLost?.();
+        return { ok: 'unknown', error: 'not signed in; the device row cannot be read' };
+      }
+      return { ok: false, reason: 'device_missing' };
+    }
     if (data.revoked_at) return { ok: false, reason: 'revoked_at' };
     if (!data.is_core) return { ok: false, reason: 'not_core' };
     this.d.onRow?.(data as DeviceRow);
     return { ok: true, row: data as DeviceRow };
+  }
+
+  /** true only when the server confirms this client still acts as the device's owner */
+  private async signedIn(): Promise<boolean> {
+    try {
+      const { data, error } = await this.d.sb.auth.getUser();
+      return !error && data.user?.id === this.d.userId;
+    } catch {
+      return false;
+    }
   }
 
   /** Persist + sign out + notify. Idempotent. */

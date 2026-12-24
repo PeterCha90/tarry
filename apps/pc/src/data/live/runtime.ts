@@ -213,6 +213,21 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     };
   }
 
+  async function pushSession(): Promise<void> {
+    try {
+      const { data } = await sdk.supabase.auth.getSession();
+      const session = data.session;
+      if (!session) return; // signed out here too: the sign-in screen takes over
+      lastSyncedRefresh = session.refresh_token;
+      await sendControl({
+        action: 'reload_config',
+        config: { session: { accessToken: session.access_token, refreshToken: session.refresh_token } },
+      });
+    } catch (e) {
+      log(`session recovery failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   async function onStatus(status: Record<string, unknown>) {
     switch (status.type) {
       case 'booting':
@@ -243,6 +258,8 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
         else {
           log(`error ${String(status.code ?? '')}: ${String(status.message ?? '')}`);
           if (status.code === 'model_unavailable') deps.onModelStatus?.(status);
+          // the runtime's login died (a refresh that failed after sleep): give it this window's current one
+          if (status.code === 'session_lost') void pushSession();
         }
         break;
       case 'revoked': {
