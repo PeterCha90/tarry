@@ -136,7 +136,7 @@ describe('Core onboarding wizard (PRD 8.1)', () => {
     // a reload in the middle of the wizard: the device list is still loading when the screen opens
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', googleConnected: true });
     const real = client.core.getSnapshot();
-    const status = createStore({ ...real, registered: false, isThisDeviceCore: false, loading: true });
+    const status = createStore<typeof real>({ ...real, registered: false, isThisDeviceCore: false, loading: true });
     Object.assign(client.core, { getSnapshot: status.getSnapshot, subscribe: status.subscribe });
     renderApp({ route: '/onboarding', client, native: createBrowserNative() });
     setOnboardingInProgress(true);
