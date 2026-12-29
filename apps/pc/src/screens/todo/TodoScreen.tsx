@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { useTranslation } from 'react-i18next';
 import { MAX_REMINDERS_PER_ITEM, type Todo } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
+import { MemoField } from '../../components/MemoField';
 import { RemindersEditor } from '../../components/RemindersEditor';
-import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, Textarea, errMessage, useToast } from '../../components/ui';
+import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, errMessage, useToast } from '../../components/ui';
 import { useReminders, useTodos } from '../../data/hooks';
+import { useNative } from '../../data/provider';
 import { remainingText } from '../../i18n/sharedText';
 import { defaultDueDate, defaultDueTime, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { usePersistentString } from '../../lib/usePersistentString';
+import { useTheme } from '../../theme/ThemeProvider';
 import { ALL_TAB, PAGE_SIZE, TODO_MEMO_MAX, countByCategory, firstLine, dueTone, paginate, selectTodos, type TodoSort } from './todoLogic';
 
 // the list options the user last picked, remembered on this machine
@@ -307,7 +310,9 @@ export function TodoScreen() {
 }
 
 function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo | null; defaultCategory: string | null; onClose: () => void; onNotice: (text: string) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { theme } = useTheme();
+  const native = useNative();
   const todos = useTodos();
   const rem = useReminders('todo', todo?.id);
   const [title, setTitle] = useState(todo?.title ?? '');
@@ -390,7 +395,7 @@ function TodoEditor({ todo, defaultCategory, onClose, onNotice }: { todo: Todo |
         </Field>
       </div>
       <Field label={t('todo.memo')} htmlFor="todo-memo">
-        <Textarea id="todo-memo" value={memo} maxLength={TODO_MEMO_MAX} onChange={(e) => setMemo(e.target.value)} placeholder={t('common.optional')} />
+        <MemoField id="todo-memo" label={t('todo.memo')} value={memo} maxLength={TODO_MEMO_MAX} onChange={setMemo} placeholder={t('common.optional')} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} onOpenUrl={(url) => void native.openExternal(url)} />
       </Field>
       {dueIso ? (
         <RemindersEditor offsets={offsets} onChange={setOffsets} targetAt={dueIso} max={MAX_REMINDERS_PER_ITEM} />

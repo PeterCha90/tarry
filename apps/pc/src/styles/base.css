@@ -134,6 +134,16 @@ a { color: var(--c-primary); }
 .input:hover { border-color: color-mix(in srgb, var(--c-border-strong) 60%, var(--c-primary)); }
 .input:focus { outline: none; border-color: var(--c-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 22%, transparent); }
 .textarea { height: auto; min-height: 84px; padding: 10px 12px; resize: vertical; line-height: 22px; }
+/* a memo: a roomy box that draws its Markdown at rest and becomes a text box on click, same size either way */
+.memo-input, .memo-view { height: 220px; min-height: 120px; }
+.memo-view { padding: 10px 12px; overflow: auto; resize: vertical; line-height: 22px; cursor: text; overflow-wrap: anywhere; }
+.memo-view-disabled { cursor: default; opacity: 0.7; }
+.memo-view .a2-markdown { white-space: normal; }
+.memo-view .a2-markdown > :first-child { margin-top: 0; }
+.memo-view .a2-markdown > :last-child { margin-bottom: 0; }
+.memo-view .a2-markdown :is(ul, ol) { padding-left: 20px; }
+/* a line break typed in the memo stays a line break */
+.memo-view .a2-markdown :is(p, h1, h2, h3, h4, h5, h6, td, th) { white-space: pre-line; }
 .select { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>"); background-repeat: no-repeat; background-position: right 10px center; }
 .search { position: relative; display: flex; align-items: center; color: var(--c-text-muted); }
 .search svg { position: absolute; left: 12px; pointer-events: none; }
