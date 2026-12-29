@@ -3,11 +3,14 @@ import { useTranslation } from 'react-i18next';
 import type { CSSProperties } from 'react';
 import { allDayDates, allDayRange, ymdLocal, type CalendarEvent, type GoogleCalendar } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
+import { MemoField } from '../../components/MemoField';
 import { RemindersEditor } from '../../components/RemindersEditor';
-import { Banner, Button, Card, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Textarea, errMessage, useToast } from '../../components/ui';
+import { Banner, Button, Card, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
 import { connectGoogleWithMail, useCalendar, useGmail, useReminders } from '../../data/hooks';
+import { useNative } from '../../data/provider';
 import { addDays, addMonths, formatDate, formatHour, formatTime, formatTime24, fromLocalInput, isSameDay, startOfDay, toLocalInput, weekdayName } from '../../lib/format';
 import { eventColor, eventsOnDay, isEventWritable, isToday, layoutDay, monthMatrix, rangeLabel, visibleEvents, weekDays, writableCalendars, type CalendarView } from './calendarLogic';
+import { useTheme } from '../../theme/ThemeProvider';
 import { CalendarFilter } from './CalendarFilter';
 
 const HOUR_PX = 52;
@@ -264,7 +267,9 @@ function TimeGrid({ days, events, calendars, onSlot, onEvent }: { days: Date[]; 
 }
 
 function EventEditor({ event, start, onClose }: { event: CalendarEvent | null; start: Date; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { theme } = useTheme();
+  const native = useNative();
   const cal = useCalendar();
   const rem = useReminders('event', event?.id);
   const toast = useToast();
@@ -363,7 +368,7 @@ function EventEditor({ event, start, onClose }: { event: CalendarEvent | null; s
           </div>
         )}
         <Field label={t('calendar.location')} htmlFor="ev-loc"><Input disabled={dis} id="ev-loc" value={location} onChange={(ev) => setLocation(ev.target.value)} placeholder={t('common.optional')} /></Field>
-        <Field label={t('calendar.notes')} htmlFor="ev-desc"><Textarea disabled={dis} id="ev-desc" value={description} onChange={(ev) => setDescription(ev.target.value)} placeholder={t('common.optional')} /></Field>
+        <Field label={t('calendar.notes')} htmlFor="ev-desc"><MemoField disabled={dis} id="ev-desc" label={t('calendar.notes')} value={description} onChange={setDescription} placeholder={t('common.optional')} theme={theme} language={i18n.language === 'en' ? 'en' : 'ko'} onOpenUrl={(url) => void native.openExternal(url)} /></Field>
         {!event && writableCals.length > 1 && (
           <Field label={t('calendar.calendar')} htmlFor="ev-cal">
             <Select id="ev-cal" value={calendarId} onChange={(ev) => setCalendarId(ev.target.value)}>

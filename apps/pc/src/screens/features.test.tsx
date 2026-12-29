@@ -231,7 +231,9 @@ describe('todo', () => {
     await waitFor(() => expect(memoOf()).toBe('첫 줄\n둘째 줄'));
 
     await user.click(await screen.findByText(title));
-    const box = within(await screen.findByRole('dialog')).getByLabelText('메모');
+    // a saved memo opens drawn as Markdown; a click turns it into the text box
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '메모' }));
+    const box = within(screen.getByRole('dialog')).getByRole('textbox', { name: '메모' });
     expect(box).toHaveValue('첫 줄\n둘째 줄');
     await user.clear(box);
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
