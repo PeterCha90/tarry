@@ -59,11 +59,61 @@ const toFinish = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLEl
   return within(dialog).findByRole('button', { name: '켜기' });
 };
 
+const HERE_ONLY = ['s-gmail', 's-keys', 's-folders'];
+const HERE_ONLY_NAV = ['Gmail', 'API 키', '작업 폴더'];
+
+describe('API keys, work folders and Gmail', () => {
+  const nav = (name: string) => within(screen.getByRole('navigation')).queryByRole('button', { name });
+
+  it('are there on the PC that runs AI', () => {
+    open(setup('online'));
+    for (const id of HERE_ONLY) expect(section(id), id).toBeInTheDocument();
+    for (const name of HERE_ONLY_NAV) expect(nav(name), name).toBeInTheDocument();
+  });
+
+  it('are hidden when another PC runs it, while history stays', () => {
+    open(setup('elsewhere'));
+    for (const id of HERE_ONLY) expect(section(id), id).toBeNull();
+    for (const name of HERE_ONLY_NAV) expect(nav(name), name).toBeNull();
+    expect(section('s-history')).toBeInTheDocument();
+  });
+
+  it('connects Google for the calendar only when another PC runs AI', async () => {
+    const s = setup('elsewhere', { googleConnected: false, gmail: 'disconnected' });
+    const google = vi.spyOn(s.client.calendar, 'connectGoogle');
+    const gmail = vi.spyOn(s.client.gmail, 'connect');
+    const user = open(s);
+    const gcal = within(section('s-gcal'));
+    expect(gcal.getByText(/한 번 연결하면 캘린더를 쓸 수 있어요/)).toBeInTheDocument();
+    await user.click(gcal.getByRole('button', { name: /Google/ }));
+    await waitFor(() => expect(google).toHaveBeenCalled());
+    await screen.findByText(/회사/);
+    expect(gmail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['none', false],
+    ['elsewhere', false],
+    ['online', true],
+  ] as const)('the calendar page asks for Gmail only on the PC that runs AI (%s)', async (core, mail) => {
+    const { user, client } = renderApp({ route: '/calendar', mock: { core, googleConnected: false, gmail: 'disconnected' } });
+    const google = vi.spyOn(client.calendar, 'connectGoogle');
+    const gmail = vi.spyOn(client.gmail, 'connect');
+    expect(await screen.findByText(mail ? /캘린더와 Gmail에만 써요/ : /캘린더에만 써요/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Google 계정 연결|Google/ }));
+    await waitFor(() => expect(google).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText(/캘린더(와 Gmail)?에만 써요/)).toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(gmail).toHaveBeenCalledTimes(mail ? 1 : 0);
+  });
+});
+
 describe('settings without AI', () => {
   it('shows only what works without it', () => {
     open(setup());
     for (const id of ['s-ai', 's-profile', 's-devices', 's-gcal', 's-general', 's-notify', 's-appearance', 's-language', 's-version', 's-support', 's-account']) expect(section(id), id).toBeInTheDocument();
     for (const id of ['s-engine', 's-core', 's-skills', 's-gmail', 's-keys', 's-folders', 's-history']) expect(section(id), id).toBeNull();
+    for (const name of HERE_ONLY_NAV) expect(within(screen.getByRole('navigation')).queryByRole('button', { name }), name).toBeNull();
     const nav = within(screen.getByRole('navigation'));
     expect(nav.getByRole('button', { name: 'AI' })).toBeInTheDocument();
     expect(nav.queryByRole('button', { name: 'AI를 켠 PC' })).toBeNull();

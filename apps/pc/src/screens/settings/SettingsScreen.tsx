@@ -62,7 +62,8 @@ const NAV = [
 /** Shown only with AI on; the `here` ones only on the PC that runs it. */
 const AI_SECTIONS: Record<string, 'account' | 'here'> = {
   's-engine': 'here', 's-core': 'here', 's-skills': 'here',
-  's-gmail': 'account', 's-keys': 'account', 's-folders': 'account', 's-history': 'account',
+  // the API keys, the work folders and the Gmail key live on the PC that runs AI
+  's-gmail': 'here', 's-keys': 'here', 's-folders': 'here', 's-history': 'account',
 };
 
 export function SettingsScreen() {
@@ -95,11 +96,11 @@ export function SettingsScreen() {
           {aiHere && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}
           {aiHere && <Section id="s-skills" icon="sparkle" title={t('settings.skills.title')} desc={t('settings.skills.desc')}><SkillsSection /></Section>}
           <Section id="s-gcal" icon="calendar" title={t('settings.gcal.title')} desc={t('settings.gcal.desc')}><GoogleCalendars gmail={gmail} /></Section>
-          {aiOn && <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection gmail={gmail} /></Section>}
+          {aiHere && <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection gmail={gmail} /></Section>}
           <Section id="s-general" icon="power" title={t('settings.general.title')}><GeneralSection /></Section>
           <Section id="s-notify" icon="bell" title={t('settings.notify.title')} desc={t('settings.notify.desc')}><ReminderDefaults /></Section>
-          {aiOn && <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>}
-          {aiOn && <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>}
+          {aiHere && <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>}
+          {aiHere && <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>}
           {aiOn && <Section id="s-history" icon="clock" title={t('settings.history.title')} desc={t('settings.history.desc')}><HistorySection /></Section>}
           <Section id="s-appearance" icon="sun" title={t('settings.appearance.title')}><Appearance /></Section>
           <Section id="s-language" icon="globe" title="언어 / Language"><LanguageSection /></Section>
@@ -127,7 +128,8 @@ export function SettingsScreen() {
 function GoogleCalendars({ gmail }: { gmail: ReturnType<typeof useGmail> }) {
   const { t } = useTranslation();
   const cal = useCalendar();
-  const aiOn = useCoreStatus().aiEnabled === true;
+  const core = useCoreStatus();
+  const aiHere = core.aiEnabled === true && core.isThisDeviceCore;
   const toast = useToast();
   const [syncing, setSyncing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -136,15 +138,15 @@ function GoogleCalendars({ gmail }: { gmail: ReturnType<typeof useGmail> }) {
     const connect = async () => {
       setConnecting(true);
       try {
-        // Gmail is an AI feature: without it only the calendar is asked for
-        const mail = aiOn ? await connectGoogleWithMail(cal, gmail) : (await cal.connectGoogle(), 'skipped');
+        // Gmail is an AI feature of the PC that runs it: anywhere else only the calendar is asked for
+        const mail = aiHere ? await connectGoogleWithMail(cal, gmail) : (await cal.connectGoogle(), 'skipped');
         toast.show(t(mail === 'started' ? 'calendar.connectedMailNext' : mail === 'failed' ? 'calendar.connectedMailFailed' : 'calendar.connected'));
       } catch (e) { toast.show(errMessage(e), 'danger'); }
       finally { setConnecting(false); }
     };
     return (
       <div className="stack">
-        <p className="muted small">{t(aiOn ? 'settings.gcal.notConnected' : 'settings.gcal.notConnectedNoAi')}</p>
+        <p className="muted small">{t(aiHere ? 'settings.gcal.notConnected' : 'settings.gcal.notConnectedNoAi')}</p>
         <div className="row"><Button variant="primary" icon="calendar" loading={connecting} onClick={() => void connect()}>{t('settings.gcal.connect')}</Button></div>
       </div>
     );
