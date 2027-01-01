@@ -10,6 +10,8 @@ export interface AppState {
   lastChatId: string | null;
   /** A message the chat screen should bring to the middle of its list (picked in the search); cleared once handled. */
   focusMessage: FocusMessage | null;
+  /** The puppy walks above the tab bar (development builds only for now). */
+  petWalks: boolean;
 }
 
 export interface FocusMessage {
@@ -19,7 +21,11 @@ export interface FocusMessage {
   createdAt: string;
 }
 
-export const appStateStore = createStore<AppState>({ activeConversationId: null, lastChatId: null, focusMessage: null });
+function initial(): AppState {
+  return { activeConversationId: null, lastChatId: null, focusMessage: null, petWalks: true };
+}
+
+export const appStateStore = createStore<AppState>(initial());
 
 export function useAppState(): AppState {
   return useStore(appStateStore);
@@ -33,8 +39,12 @@ export function setFocusMessage(target: FocusMessage | null): void {
   appStateStore.update((s) => ({ ...s, focusMessage: target }));
 }
 
+export function setPetWalks(petWalks: boolean): void {
+  appStateStore.update((s) => ({ ...s, petWalks }));
+}
+
 export function resetAppState(): void {
-  appStateStore.set({ activeConversationId: null, lastChatId: null, focusMessage: null });
+  appStateStore.set(initial());
   clearAllDrafts();
 }
 

@@ -1,8 +1,9 @@
 /** Development only for now (see app/pet.tsx): the puppy's home, a preview whose state lasts as long as the screen. */
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTr } from '@/i18n';
+import { setPetWalks, useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
 import { AppText, Button, Card, Icon, IconButton, Screen, ScreenHeader } from '@/ui/primitives';
 import type { Command, Step } from './dogShow';
@@ -22,6 +23,7 @@ export function PetHomeScreen() {
   const t = useTheme();
   const tr = useTr();
   const { height } = useWindowDimensions();
+  const { petWalks } = useAppState();
   const [home, setHome] = useState(START);
   const [command, setCommand] = useState<Command>('auto');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -143,6 +145,17 @@ export function PetHomeScreen() {
           </View>
         </View>
 
+        <Card style={styles.setting}>
+          <AppText style={{ flex: 1 }}>{tr('pet.walkTabs')}</AppText>
+          <Switch
+            testID="pet-walk-switch"
+            accessibilityLabel={tr('pet.walkTabs')}
+            value={petWalks}
+            onValueChange={setPetWalks}
+            trackColor={{ true: t.colors.primary }}
+          />
+        </Card>
+
         <AppText weight="semibold" style={styles.center}>
           {tr('pet.careDays', { count: home.careDays })}
         </AppText>
@@ -164,4 +177,5 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: 'row' },
   button: { flex: 1 },
   center: { textAlign: 'center' },
+  setting: { flexDirection: 'row', alignItems: 'center' },
 });

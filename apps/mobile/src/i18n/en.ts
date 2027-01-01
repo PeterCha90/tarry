@@ -754,6 +754,8 @@ const en: typeof ko = {
   pet: {
     title: 'My puppy',
     petDog: 'Pet the puppy',
+    puppy: 'Puppy',
+    walkTabs: 'Walk above the tabs',
     fullness: 'Fullness',
     mood: 'Mood',
     feed: 'Feed',

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { appStateStore } from '@/state/app';
 import { getMockRouter, renderScreen } from '@/test/utils';
 import { PetHomeScreen } from './PetHomeScreen';
 
@@ -98,4 +99,13 @@ test('a new action replaces the one under way', async () => {
   dog('spin');
   await wait(2.2);
   dog('auto');
+});
+
+test('the walk above the tabs is on at first and can be turned off', async () => {
+  await show();
+  const walk = screen.getByRole('switch', { name: '탭 위에서 산책하기' });
+  expect(walk.props.value).toBe(true);
+  await fireEvent(walk, 'valueChange', false);
+  expect(appStateStore.getSnapshot().petWalks).toBe(false);
+  expect(screen.getByTestId('pet-walk-switch').props.value).toBe(false);
 });

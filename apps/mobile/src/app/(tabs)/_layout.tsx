@@ -1,4 +1,5 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useIsFocused } from 'expo-router';
+import { BottomTabBar, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { useTr } from '@/i18n';
 import { useCoreStatus } from '@/data/hooks';
 import { useTheme } from '@/theme';
@@ -30,13 +31,30 @@ function chatTabOptions(ai: boolean | null) {
   return {};
 }
 
+// Development only for now, as app/pet.tsx: the puppy walks on the tab bar's top edge, and a release bundle has
+// neither it nor its files. `focused` is false while another screen is over the tabs.
+function tabBarWithPet(props: BottomTabBarProps, focused: boolean) {
+  if (__DEV__) {
+    const { PetWalkStrip } = require('@/features/pet/PetWalkStrip') as typeof import('@/features/pet/PetWalkStrip');
+    return (
+      <>
+        <PetWalkStrip tab={props.state.routes[props.state.index]!.name} focused={focused} />
+        <BottomTabBar {...props} />
+      </>
+    );
+  }
+  return <BottomTabBar {...props} />;
+}
+
 export default function TabsLayout() {
+  const focused = useIsFocused();
   const t = useTheme();
   const tr = useTr();
   const ai = useCoreStatus().aiEnabled;
 
   return (
     <Tabs
+      tabBar={(props) => tabBarWithPet(props, focused)}
       screenListeners={{ tabPress: () => haptic.tap() }}
       screenOptions={{
         headerShown: false,

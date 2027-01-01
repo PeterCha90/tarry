@@ -25,19 +25,27 @@ interface Props {
   style?: ViewStyle;
   /** 4x multisampling smooths the outline; the simulator pays dearly for it. */
   msaaSamples?: number;
+  /** Frames the dog; by default as in a room of its own. */
+  stage?: typeof createStage;
+  /** Where the middle of the dog is across the picture, 0 at the left and 1 at the right; ten times a second. */
+  onMove?: (at: number) => void;
   onStats?: (stats: Dog3DStats) => void;
 }
 
 /** Draws the rigged 3D puppy over whatever is behind the view. The drawing stops when the view goes away. */
-export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples = 0, onStats }: Props) {
+export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples = 0, stage = createStage, onMove, onStats }: Props) {
   const [error, setError] = useState<string | null>(null);
   const report = useRef(onStats);
+  const moved = useRef(onMove);
   const wanted = useRef(command);
   const stop = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     report.current = onStats;
   }, [onStats]);
+  useEffect(() => {
+    moved.current = onMove;
+  }, [onMove]);
   useEffect(() => {
     wanted.current = command;
   }, [command]);
@@ -87,7 +95,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
       // the curls were added beside the model's mesh, so they are freed with it
       model3d = dog.root;
       renderer = createRenderer(gl);
-      const { scene, camera, reach } = createStage(dog.root, dog.size, gl.drawingBufferWidth / gl.drawingBufferHeight);
+      const { scene, camera, reach } = stage(dog.root, dog.size, gl.drawingBufferWidth / gl.drawingBufferHeight);
       const show = createDogShow(dog, camera.position, reach, (name) => console.log(`dog3d does ${name}`));
 
       let first = NaN;
@@ -97,6 +105,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
       let own = 0;
       let last = NaN;
       let loadMs = NaN;
+      let told = -Infinity;
       const draw = (now: number) => {
         frame = requestAnimationFrame(draw);
         try {
@@ -107,6 +116,10 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
           show.update(Number.isNaN(last) ? 0 : (now - last) / 1000);
           last = now;
           renderer!.render(scene, camera);
+          if (moved.current && now - told >= 100) {
+            told = now;
+            moved.current((dog.root.position.clone().project(camera).x + 1) / 2);
+          }
           // what the JavaScript thread does itself, before it waits for the GL thread
           const drawn = performance.now();
           gl.endFrameEXP();

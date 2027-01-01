@@ -752,6 +752,8 @@ const ko = {
   pet: {
     title: '내 강아지',
     petDog: '강아지 쓰다듬기',
+    puppy: '강아지',
+    walkTabs: '탭 위에서 산책하기',
     fullness: '배부름',
     mood: '기분',
     feed: '밥 주기',
