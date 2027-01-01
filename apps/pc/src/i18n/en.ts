@@ -1,6 +1,22 @@
 import type { Messages } from './ko';
 
 export const en: Messages = {
+  ai: {
+    installHint: 'Install Claude Code or Codex, then check again',
+    keyOptional: 'If you are already signed in, you can continue without a key',
+    off: 'AI is off',
+    recheck: 'Check again',
+    runsOn: 'AI is running on {{name}}',
+    stepEngine: 'Choose an engine',
+    stepFinish: 'Turn on',
+    stepRecovery: 'Recovery key',
+    turnOff: 'Turn off AI',
+    turnOffBody: 'Chat and memory will be hidden. Your chats, memory and keys are not deleted.',
+    turnOffFailed: 'Could not turn off AI. Please try again',
+    turnOffTitle: 'Turn off AI?',
+    turnOn: 'Turn on AI',
+    turnOnFailed: 'Could not turn on AI',
+  },
   auth: {
     code: 'Verification code',
     codePlaceholder: '6 digits',
@@ -285,6 +301,8 @@ export const en: Messages = {
     forceWarn: '{{name}} will not receive requests even if it comes back on, and its token is revoked.',
     getCode: 'Get code',
     lastSeen: 'Last seen {{when}}',
+    limitBody: 'An account can use up to 10 devices. Sign out one you no longer use, then try again.',
+    limitTitle: 'No more devices can be added',
     none: 'No linked devices',
     online: 'Online',
     reauth: 'For safety, we ask for your password and an email verification code again.',
@@ -294,6 +312,11 @@ export const en: Messages = {
     releaseTitle: 'Release this PC\'s Core role?',
     released: 'Core released. Please register a new PC.',
     resend: 'Resend',
+    retry: 'Try again',
+    signOut: 'Sign out device',
+    signOutBody: '{{name}} will be signed out. To use it again, sign in on that device.',
+    signOutTitle: 'Sign out this device?',
+    signedOut: 'Device signed out',
     sixDigits: '6 digits',
     stuckBody: 'If the Core PC is broken, you can release it from this device with your password and an email code.',
     stuckTitle: 'Cannot use the Core PC?',
@@ -430,7 +453,9 @@ export const en: Messages = {
     calendar: 'Calendar',
     chat: 'Chat',
     memory: 'Memory',
+    notepad: 'Notepad',
     settings: 'Settings',
+    storage: 'Archive',
     todo: 'Todo',
   },
   notify: {
@@ -607,6 +632,10 @@ export const en: Messages = {
       signedInAs: 'Signed-in account',
       title: 'Account',
     },
+    ai: {
+      desc: 'Run AI on this PC to use chat and memory',
+      title: 'AI',
+    },
     appearance: {
       dark: 'Dark',
       light: 'Light',
@@ -655,6 +684,9 @@ export const en: Messages = {
       none: 'No engines installed',
       title: 'AI engine',
       use: 'Engine to use',
+    },
+    general: {
+      title: 'General',
     },
     usage: {
       byKind: 'Last 30 days, by purpose',
@@ -735,11 +767,13 @@ export const en: Messages = {
     },
     nav: {
       account: 'Account',
+      ai: 'AI',
       core: 'Core PC',
       devices: 'Devices',
       engine: 'AI engine',
       folders: 'Work folders',
       gcal: 'Google Calendar',
+      general: 'General',
       gmail: 'Gmail',
       history: 'Chat history',
       keys: 'API keys',
@@ -896,6 +930,8 @@ export const en: Messages = {
     uploadingImage: 'Uploading picture',
   },
   storage: {
+    notFound: 'File not found',
+    quotaExceeded: 'Your storage is full. Delete some files, then upload again',
     receiving: 'Receiving · {{name}}',
     receivingUnnamed: 'Receiving a file',
     receivingMany: 'Receiving {{count}} files',
@@ -972,6 +1008,7 @@ export const en: Messages = {
     upload: 'Upload files',
     uploadFailed: 'Could not upload {{name}}: {{error}}',
     uploads: 'Files uploading',
+    usage: '{{used}} of {{quota}} used',
   },
   surface: {
     placeholder: 'A2UI surface placeholder',

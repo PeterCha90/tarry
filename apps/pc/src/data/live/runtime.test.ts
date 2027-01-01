@@ -251,3 +251,25 @@ describe('force release of a lost Core PC', () => {
     expect(release).not.toHaveBeenCalled();
   });
 });
+
+describe('revoked status line', () => {
+  it('reads not_core as AI being off here: stopped, and nobody is signed out', async () => {
+    const onRevoked = vi.fn();
+    const onNotCore = vi.fn();
+    const { rt, emit } = await readyController(DEFAULT_LOCAL_SETTINGS, {}, false, { onRevoked, onNotCore });
+    emit({ kind: 'status', status: { type: 'revoked', reason: 'not_core', deviceId: 'dev' } });
+    emit({ kind: 'exit', code: 0, expected: false });
+    await vi.waitFor(() => expect(rt.getSnapshot().phase).toBe('stopped'));
+    expect(rt.getSnapshot().revokedReason).toBeNull();
+    expect(onRevoked).not.toHaveBeenCalled();
+    expect(onNotCore).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the other reasons as revoked', async () => {
+    const onRevoked = vi.fn();
+    const { rt, emit } = await readyController(DEFAULT_LOCAL_SETTINGS, {}, false, { onRevoked });
+    emit({ kind: 'status', status: { type: 'revoked', reason: 'revoked_at', deviceId: 'dev' } });
+    await vi.waitFor(() => expect(rt.getSnapshot().phase).toBe('revoked'));
+    expect(onRevoked).toHaveBeenCalledWith({ reason: 'revoked_at', deviceId: 'dev' });
+  });
+});

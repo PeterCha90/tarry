@@ -48,6 +48,8 @@ export interface RuntimeControllerDeps {
   getDeviceId(): string | null;
   /** Called when the runtime reports `revoked`: forget the device id and refresh the device list. */
   onRevoked(info: { reason: string | null; deviceId: string | null }): void;
+  /** The runtime left because this PC is no longer the Core (AI was turned off). */
+  onNotCore?(): void;
   /** The file relay: the runtime uploads there when the agent puts files into 저장소 (save_to_storage). */
   relayUrl?: string;
   /** Optional Ollama model override (dev / e2e). */
@@ -266,6 +268,14 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
         closeSse();
         control = null;
         const reason = String(status.reason ?? '');
+        if (reason === 'not_core') {
+          // a demotion, not a release: nothing is forgotten and AI can be turned on again
+          // told first: subscribers of the phase change must already know not to start it again
+          deps.onNotCore?.();
+          set({ phase: 'stopped', port: null, revokedReason: null, error: null });
+          void native.runtimeStop().catch(() => undefined);
+          break;
+        }
         set({ phase: 'revoked', port: null, revokedReason: reason || null, error: null });
         deps.onRevoked({ reason: reason || null, deviceId: typeof status.deviceId === 'string' ? status.deviceId : null });
         // the process is already exiting; make sure the Rust side is clean

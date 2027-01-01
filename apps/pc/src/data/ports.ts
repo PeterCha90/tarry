@@ -11,7 +11,7 @@
  * `useSyncExternalStore`, plus async mutations. Row types are the `@tarry/shared` entities.
  */
 import type { SurfaceStore } from '@tarry/a2ui';
-import type { NotepadNote, NotepadNoteHead } from '@tarry/client';
+import type { NotepadNote, NotepadNoteHead, StorageUsage } from '@tarry/client';
 import type {
   AgentCatalog,
   AgentProfile,
@@ -85,6 +85,8 @@ export interface AuthPort extends Store<AuthState> {
 export interface CoreStatus {
   /** The device list has not loaded yet (`registered` is not known). */
   loading?: boolean;
+  /** The account has AI on (an active Core). null: not known yet. */
+  aiEnabled: boolean | null;
   /** An active (non-revoked) Core Device exists for this account. */
   registered: boolean;
   /** This PC is the Core Device. */
@@ -125,9 +127,17 @@ export interface CorePort extends Store<CoreStatus> {
   selectEngine(engine: Engine): Promise<void>;
   setMemoryEnabled(enabled: boolean): Promise<void>;
   createPairingCode(): Promise<PairingCode>;
+  /** Makes this PC the Core and starts the sidecar. Rejects when the server refuses. */
+  turnOnAi(): Promise<void>;
+  /** Stops the sidecar and gives up the Core. Keys, chats and memory stay. */
+  turnOffAi(): Promise<void>;
 }
 
+/** Whether this PC has its device row: `limit` = the account is full, `failed` = could not ask. */
+export type DeviceRegistration = 'pending' | 'ready' | 'limit' | 'failed';
+
 export interface DevicesState {
+  registration: DeviceRegistration;
   devices: Device[];
   thisDeviceId: string | null;
   loading: boolean;
@@ -145,6 +155,9 @@ export interface DevicesPort extends Store<DevicesState> {
   forceReleaseCore(proof: ReauthProof): Promise<void>;
   /** Normal Core transfer: release this device (it was Core). */
   releaseThisCore(opts?: { deleteMemory: boolean }): Promise<void>;
+  /** Removes a device and ends its login; for this PC it signs out here too. */
+  signOutDevice(id: string): Promise<void>;
+  retryRegistration(): Promise<void>;
 }
 
 // ---- profile ----------------------------------------------------------------------------
@@ -349,6 +362,8 @@ export interface StorageState {
   folders: StorageFolder[];
   /** Every file of every folder, newest first. */
   files: StorageFile[];
+  /** transfer ids that neither the server nor this PC has */
+  notFound: readonly string[];
   loading: boolean;
 }
 
@@ -359,7 +374,7 @@ export interface StoragePort extends Store<StorageState> {
   /** Subfolders go with it; files inside move to the top level. */
   deleteFolder(id: string): Promise<void>;
   /**
-   * Uploads one file to the relay (kept 48 h), keeps a copy on this device and files it under `folderId`
+   * Uploads one file to the relay (kept until deleted), keeps a copy on this device and files it under `folderId`
    * (null = top level). Rejects, leaving no entry behind, when the upload or the filing fails.
    */
   upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void, signal?: AbortSignal): Promise<StorageFile>;
@@ -370,8 +385,10 @@ export interface StoragePort extends Store<StorageState> {
   addExisting(file: { transferId: string; name: string; mime: string | null; size: number }, folderId: string | null): Promise<StorageFile>;
   moveFile(id: string, folderId: string | null): Promise<void>;
   renameFile(id: string, name: string): Promise<void>;
-  /** Removes the entry only: copies already on devices stay. */
+  /** Removes the entry and the server's copy; copies already on devices stay. */
   deleteFile(id: string): Promise<void>;
+  /** Bytes the account keeps on the server and its limit. */
+  usage(): Promise<StorageUsage>;
   /**
    * Asks for a file the relay no longer has. A PC that kept its copy uploads it again and the entry then points
    * at that upload (the file list changes by itself); nothing happens until such a PC is online.

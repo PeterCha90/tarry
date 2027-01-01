@@ -126,6 +126,8 @@ export interface NativeApi {
   resetAppIcon(): Promise<void>;
   /** Tray menu language ('ko' | 'en'); remembered by Rust so the tray is right at the next start. */
   setTrayLanguage(lang: 'ko' | 'en'): Promise<void>;
+  /** Shows or hides the tray's Core status line (only while AI is on). */
+  setTrayCoreVisible(visible: boolean): Promise<void>;
 
   // app updates
   /** This app's version (tauri.conf.json). */
@@ -247,6 +249,7 @@ export async function createTauriNative(): Promise<NativeApi> {
         : invoke('set_app_icon_image', spec.imageBytes),
     resetAppIcon: () => invoke('reset_app_icon'),
     setTrayLanguage: (lang) => invoke('set_tray_language', { lang }),
+    setTrayCoreVisible: (visible) => invoke('set_tray_core_visible', { visible }),
     appVersion: async () => (await import('@tauri-apps/api/app')).getVersion(),
     checkUpdate: async () => {
       const { check } = await import('@tauri-apps/plugin-updater');
@@ -482,6 +485,7 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       opts.onAppIcon?.(null);
     },
     setTrayLanguage: async () => {},
+    setTrayCoreVisible: async () => {},
     appVersion: async () => opts.version ?? '0.1.0',
     checkUpdate: async () => opts.update ?? null,
     installUpdate: async (onProgress) => {

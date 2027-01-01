@@ -36,6 +36,8 @@ export function useCoreStatus() {
     selectEngine: c.core.selectEngine,
     setMemoryEnabled: c.core.setMemoryEnabled,
     createPairingCode: c.core.createPairingCode,
+    turnOnAi: c.core.turnOnAi,
+    turnOffAi: c.core.turnOffAi,
   };
 }
 
@@ -47,6 +49,8 @@ export function useDevices() {
     revoke: c.devices.revoke,
     forceReleaseCore: c.devices.forceReleaseCore,
     releaseThisCore: c.devices.releaseThisCore,
+    signOutDevice: c.devices.signOutDevice,
+    retryRegistration: c.devices.retryRegistration,
     requestReauthCode: c.auth.requestReauthCode,
   };
 }
@@ -175,6 +179,7 @@ export function useStorage() {
     renameFile: c.storage.renameFile,
     deleteFile: c.storage.deleteFile,
     requestRestore: c.storage.requestRestore,
+    usage: c.storage.usage,
   };
 }
 

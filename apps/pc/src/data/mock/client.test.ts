@@ -296,3 +296,31 @@ describe('message search', () => {
     await expect(c.chat.revealMessage('any', new Date().toISOString())).resolves.toBeUndefined();
   });
 });
+
+describe('mock AI switch', () => {
+  it('starts off without a Core and keeps the devices when switched', async () => {
+    const c = mk({ core: 'none' });
+    const count = c.devices.getSnapshot().devices.length;
+    expect(count).toBeGreaterThan(0);
+    expect(c.core.getSnapshot()).toMatchObject({ aiEnabled: false, registered: false, thisDeviceLinked: true });
+    await c.core.turnOnAi();
+    expect(c.core.getSnapshot()).toMatchObject({ aiEnabled: true, isThisDeviceCore: true, coreOnline: true });
+    await c.core.turnOffAi();
+    expect(c.core.getSnapshot()).toMatchObject({ aiEnabled: false, registered: false });
+    expect(c.devices.getSnapshot().devices).toHaveLength(count);
+  });
+
+  it('is on for an account with a Core', () => {
+    expect(mk({ core: 'online' }).core.getSnapshot().aiEnabled).toBe(true);
+    expect(mk({ core: 'elsewhere' }).core.getSnapshot().aiEnabled).toBe(true);
+  });
+
+  it('signs out another device, or this PC itself', async () => {
+    const c = mk();
+    const other = c.devices.getSnapshot().devices.find((d) => d.id !== c.devices.getSnapshot().thisDeviceId)!;
+    await c.devices.signOutDevice(other.id);
+    expect(c.devices.getSnapshot().devices.map((d) => d.id)).not.toContain(other.id);
+    await c.devices.signOutDevice(c.devices.getSnapshot().thisDeviceId!);
+    expect(c.auth.getSnapshot().status).toBe('signedOut');
+  });
+});

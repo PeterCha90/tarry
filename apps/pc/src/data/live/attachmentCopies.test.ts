@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatItem } from '@tarry/client';
 import { createBrowserNative } from '../../native/bridge';
-import { createServices } from './services';
+import { createServices, incomingFileAction } from './services';
 import { toChatMessages, uploadAttachments } from './liveClient';
 
 const T1 = '11111111-1111-4111-8111-111111111111';
@@ -60,6 +60,49 @@ describe('incoming sweep', () => {
     });
     expect(await services.sweepIncomingFiles()).toBe(0);
     expect(relay.ack).not.toHaveBeenCalled();
+  });
+});
+
+describe('incomingFileAction', () => {
+  const kept = { expires_at: '9999-12-31T00:00:00.000Z' };
+  const relayed = { expires_at: new Date(Date.now() + 3600_000).toISOString() };
+
+  it('leaves kept files on the server unless this PC is the Core', () => {
+    expect(incomingFileAction(kept, false)).toBe('skip');
+    expect(incomingFileAction(kept, true)).toBe('keep_copy');
+    expect(incomingFileAction(relayed, false)).toBe('download');
+    expect(incomingFileAction(relayed, true)).toBe('download');
+  });
+
+  const sweep = async (isCoreHere: boolean) => {
+    const native = { ...createBrowserNative(), saveDownload: vi.fn(async () => '/d'), saveAttachment: vi.fn(async () => '/a'), notify: vi.fn(async () => undefined) };
+    const relay = { fetchFile: vi.fn(async () => ({ bytes: new Uint8Array([9]), fileName: 'p.pdf' })), ack: vi.fn(async () => undefined) };
+    const services = createServices({
+      sdk: { files: { listTransfers: async () => [{ id: T1, file_name: 'p.pdf', size: 1, target_device_ids: ['dev'], acked_device_ids: [], ...kept }] } },
+      native,
+      settings: { patch: vi.fn(), getSnapshot: () => ({ receivedTransferIds: [] }) },
+      getDeviceId: () => 'dev',
+      isCoreHere: () => isCoreHere,
+      relay,
+    } as never);
+    await services.sweepIncomingFiles();
+    return { native, relay };
+  };
+
+  it('keeps a quiet copy on the Core: no download, no notification', async () => {
+    const { native, relay } = await sweep(true);
+    expect(relay.fetchFile).toHaveBeenCalledWith(T1, expect.objectContaining({ quiet: true }));
+    expect(native.saveAttachment).toHaveBeenCalledWith(T1, 'p.pdf', new Uint8Array([9]));
+    expect(relay.ack).toHaveBeenCalledWith(T1, 'dev');
+    expect(native.saveDownload).not.toHaveBeenCalled();
+    expect(native.notify).not.toHaveBeenCalled();
+  });
+
+  it('fetches nothing for a kept file elsewhere', async () => {
+    const { relay, native } = await sweep(false);
+    expect(relay.fetchFile).not.toHaveBeenCalled();
+    expect(relay.ack).not.toHaveBeenCalled();
+    expect(native.saveAttachment).not.toHaveBeenCalled();
   });
 });
 

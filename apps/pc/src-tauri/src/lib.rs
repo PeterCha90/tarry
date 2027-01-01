@@ -71,7 +71,7 @@ pub fn run() {
             }
             Ok(())
         })
-        // The Core Device keeps running in the tray when the window is closed.
+        // The app keeps running in the tray when the window is closed (reminders, and the Core when AI is on).
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide();
@@ -114,6 +114,7 @@ pub fn run() {
             commands::set_app_icon_image,
             commands::reset_app_icon,
             tray::set_tray_language,
+            tray::set_tray_core_visible,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tarry")

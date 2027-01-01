@@ -1,5 +1,21 @@
 /* Korean is the source language: `en.ts` must have every key (typed). */
 export const ko = {
+  ai: {
+    installHint: 'Claude Code나 Codex를 설치한 뒤 다시 확인해 주세요',
+    keyOptional: '이미 로그인되어 있으면 키 없이 넘어가도 돼요',
+    off: 'AI가 꺼져 있어요',
+    recheck: '다시 확인',
+    runsOn: 'AI는 {{name}}에서 돌고 있어요',
+    stepEngine: '엔진 고르기',
+    stepFinish: '켜기',
+    stepRecovery: '복구 키',
+    turnOff: 'AI 끄기',
+    turnOffBody: '채팅과 기억이 숨겨져요. 대화와 기억, 키는 지우지 않아요.',
+    turnOffFailed: 'AI를 끄지 못했어요. 다시 시도해 주세요',
+    turnOffTitle: 'AI를 끌까요?',
+    turnOn: 'AI 켜기',
+    turnOnFailed: 'AI를 켜지 못했어요',
+  },
   auth: {
     code: '인증 코드',
     codePlaceholder: '6자리 숫자',
@@ -284,6 +300,8 @@ export const ko = {
     forceWarn: '{{name}}은(는) 다시 켜져도 요청을 받지 못하고, 토큰이 폐기돼요.',
     getCode: '코드 받기',
     lastSeen: '마지막 접속 {{when}}',
+    limitBody: '계정당 10대까지 쓸 수 있어요. 안 쓰는 기기를 로그아웃시킨 뒤 다시 시도해 주세요.',
+    limitTitle: '기기를 더 등록할 수 없어요',
     none: '연동된 기기가 없어요',
     online: '온라인',
     reauth: '안전을 위해 비밀번호와 이메일 인증 코드를 다시 확인해요.',
@@ -293,6 +311,11 @@ export const ko = {
     releaseTitle: '이 PC의 Core 역할을 해제할까요?',
     released: 'Core를 해제했어요. 새 PC에서 등록해 주세요',
     resend: '다시 보내기',
+    retry: '다시 시도',
+    signOut: '로그아웃시키기',
+    signOutBody: '{{name}}에서 로그아웃돼요. 다시 쓰려면 그 기기에서 다시 로그인해 주세요.',
+    signOutTitle: '이 기기를 로그아웃시킬까요?',
+    signedOut: '로그아웃시켰어요',
     sixDigits: '6자리',
     stuckBody: 'Core PC가 고장 났다면 비밀번호와 이메일 인증으로 이 기기에서 해제할 수 있어요.',
     stuckTitle: 'Core PC를 쓸 수 없나요?',
@@ -429,7 +452,9 @@ export const ko = {
     calendar: 'Calendar',
     chat: '채팅',
     memory: '기억',
+    notepad: '메모장',
     settings: '설정',
+    storage: '보관소',
     todo: 'Todo',
   },
   notify: {
@@ -606,6 +631,10 @@ export const ko = {
       signedInAs: '로그인한 계정',
       title: '계정',
     },
+    ai: {
+      desc: '이 PC에서 AI를 돌리면 채팅과 기억을 쓸 수 있어요',
+      title: 'AI',
+    },
     appearance: {
       dark: '다크',
       light: '라이트',
@@ -654,6 +683,9 @@ export const ko = {
       none: '설치된 엔진 없음',
       title: 'AI 엔진',
       use: '사용할 엔진',
+    },
+    general: {
+      title: '일반',
     },
     usage: {
       byKind: '최근 30일, 어디에 썼나',
@@ -734,11 +766,13 @@ export const ko = {
     },
     nav: {
       account: '계정',
+      ai: 'AI',
       core: 'Core PC',
       devices: '기기',
       engine: 'AI 엔진',
       folders: '작업 폴더',
       gcal: 'Google 캘린더',
+      general: '일반',
       gmail: 'Gmail',
       history: '대화 기록',
       keys: 'API 키',
@@ -895,6 +929,8 @@ export const ko = {
     uploadingImage: '사진 올리는 중',
   },
   storage: {
+    notFound: '파일을 찾을 수 없어요',
+    quotaExceeded: '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요',
     receiving: '파일 받는 중 · {{name}}',
     receivingUnnamed: '파일 받는 중',
     receivingMany: '파일 {{count}}개 받는 중',
@@ -971,6 +1007,7 @@ export const ko = {
     upload: '파일 올리기',
     uploadFailed: '{{name}}을(를) 올리지 못했어요: {{error}}',
     uploads: '올리는 중인 파일',
+    usage: '사용 중 {{used}} / {{quota}}',
   },
   surface: {
     placeholder: 'A2UI 화면 자리',

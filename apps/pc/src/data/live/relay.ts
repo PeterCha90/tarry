@@ -1,6 +1,6 @@
 /**
- * File relay glue: `@tarry/relay/client` (HTTP) + AES-GCM (FILE-6) adapted to the small `RelayClient`
- * interface `@tarry/client` expects (`upload` / `download` / `ack`).
+ * File relay glue: `@tarry/relay/client` (HTTP) + AES-GCM (FILE-6) adapted to the `RelayClient`
+ * interface `@tarry/client` expects.
  *
  * Encryption key: one 256-bit file key per account, kept in `auth.users.raw_user_meta_data.file_key`
  * (base64url). Every signed-in device of the account can read it from its own session, the relay and
@@ -9,7 +9,7 @@
  */
 import { t as tr } from '../../i18n';
 import { receiving } from '../../lib/receiving';
-import type { RelayClient as SdkRelayClient } from '@tarry/client';
+import type { RelayClient as SdkRelayClient, RelayUploadInput } from '@tarry/client';
 import { RelayClient as RelayHttp, decryptBytes, encryptBytes, generateKey, keyFromBase64Url, keyToBase64Url } from '@tarry/relay/client';
 
 export const FILE_KEY_FIELD = 'file_key';
@@ -18,6 +18,8 @@ export const FILE_KEY_FIELD = 'file_key';
 export interface FetchHint {
   name?: string;
   size?: number;
+  /** A background copy: no "receiving" pill. */
+  quiet?: boolean;
 }
 
 /** What the key store needs from Supabase auth. */
@@ -78,7 +80,7 @@ export interface EncryptedRelayOptions {
   fetch?: typeof fetch;
 }
 
-export interface EncryptedRelay extends SdkRelayClient {
+export interface EncryptedRelay extends Required<SdkRelayClient> {
   /** Download + decrypt, with the original file name when the relay has it. */
   fetchFile(transferId: string, hint?: FetchHint): Promise<{ bytes: Uint8Array; fileName: string | null; mimeType: string | null }>;
   /** Deletes the blob now. Rejects with `status` 404 when the relay no longer knows the transfer. */
@@ -94,8 +96,9 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
 
   async function fetchFile(transferId: string, hint: FetchHint = {}) {
     // listed for as long as the fetch runs: a slow one shows up as the "receiving" pill with its progress
-    receiving.start(transferId, hint.name ?? '', hint.size ?? 0);
+    if (!hint.quiet) receiving.start(transferId, hint.name ?? '', hint.size ?? 0);
     try {
+      // progress of a transfer the pill does not list is ignored
       const f = await http.downloadFile(transferId, { onProgress: ({ loaded, total }) => receiving.progress(transferId, loaded, total) });
       const bytes = looksEncrypted(f.data) ? await decryptBytes(await opts.getFileKey(), f.data) : f.data;
       return { bytes, fileName: f.fileName, mimeType: f.mimeType };
@@ -104,22 +107,37 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
     }
   }
 
+  async function seal(data: RelayUploadInput['data']): Promise<Uint8Array> {
+    const plain =
+      data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());
+    return encryptBytes(await opts.getFileKey(), plain);
+  }
+
+  const uploadOptions = ({ fileName, mimeType, retain, onProgress, signal }: RelayUploadInput) => ({
+    fileName,
+    ...(mimeType ? { mimeType } : {}),
+    ...(retain ? { retain: true } : {}),
+    // sent/total of the encrypted blob (a few bytes larger than the file)
+    ...(onProgress ? { onProgress: ({ loaded, total }: { loaded: number; total: number }) => onProgress(loaded, total) } : {}),
+    ...(signal ? { signal } : {}),
+  });
+
   return {
     fetchFile,
     deleteFile: (transferId) => http.deleteFile(transferId),
-    async upload({ data, fileName, mimeType, retain, onProgress, signal }) {
-      const plain =
-        data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());
-      const blob = await encryptBytes(await opts.getFileKey(), plain);
-      const info = await http.uploadFile(blob, {
-        fileName,
-        ...(mimeType ? { mimeType } : {}),
-        ...(retain ? { retain: true } : {}),
-        // sent/total of the encrypted blob (a few bytes larger than the file)
-        ...(onProgress ? { onProgress: ({ loaded, total }) => onProgress(loaded, total) } : {}),
-        ...(signal ? { signal } : {}),
-      });
+    upload: async (input) => {
+      const info = await http.uploadFile(await seal(input.data), uploadOptions(input));
       return { id: info.id };
+    },
+    async restore(transferId, input) {
+      const info = await http.restoreFile(transferId, await seal(input.data), uploadOptions(input));
+      return { id: info.id };
+    },
+    remove: (transferId) => http.deleteFile(transferId),
+    missing: (transferIds) => http.missingFiles(transferIds),
+    async usage() {
+      const u = await http.usage();
+      return { usedBytes: u.used_bytes, quotaBytes: u.quota_bytes };
     },
     async download(transferId) {
       return (await fetchFile(transferId)).bytes;

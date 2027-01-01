@@ -116,3 +116,12 @@ describe('solidPng', () => {
     expect(types).toEqual(['IHDR', 'IDAT', 'IEND']);
   });
 });
+
+describe('mock storage usage', () => {
+  it('counts the stored files against 1GB, with nothing lost', async () => {
+    const c = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
+    const used = c.storage.getSnapshot().files.reduce((n, f) => n + f.size, 0);
+    expect(await c.storage.usage()).toEqual({ usedBytes: used, quotaBytes: 1_073_741_824 });
+    expect(c.storage.getSnapshot().notFound).toEqual([]);
+  });
+});
