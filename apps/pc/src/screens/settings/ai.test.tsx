@@ -298,6 +298,29 @@ describe('turning AI off', () => {
   });
 });
 
+describe('the sign-out hint', () => {
+  const hint = '로그아웃하면 이 PC의 AI도 꺼져요.';
+
+  it('shows under the account row on the PC that runs AI', () => {
+    open(setup('online'));
+    expect(within(section('s-account')).getByText(hint)).toBeInTheDocument();
+  });
+
+  it.each(['none', 'elsewhere'] as const)('is absent when this PC does not run it (%s)', (core) => {
+    open(setup(core));
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it.each([
+    ['online', hint],
+    ['elsewhere', '로그아웃'],
+  ] as const)('is the tooltip of the sidebar button only on that PC (%s)', async (core, title) => {
+    renderApp({ route: '/settings', mock: { core } });
+    const rail = within(await screen.findByRole('complementary'));
+    expect(rail.getByRole('button', { name: '로그아웃' })).toHaveAttribute('title', title);
+  });
+});
+
 describe('devices', () => {
   it('has no Core badge, no pairing and no force release', () => {
     open(setup('elsewhere'));

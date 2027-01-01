@@ -548,6 +548,7 @@ export const en: Messages = {
       phrase: 'delete',
       phraseMismatch: 'The confirmation phrase does not match',
       signedInAs: 'Signed-in account',
+      signOutTurnsOffAi: 'Signing out also turns off AI on this PC.',
       title: 'Account',
     },
     ai: {

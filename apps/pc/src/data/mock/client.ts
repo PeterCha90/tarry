@@ -175,6 +175,12 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       lastSeenAt: core?.last_seen_at ?? null,
     }));
   }
+  function switchAiOff() {
+    const id = deviceStore.getSnapshot().thisDeviceId;
+    deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, is_core: false } : d)) }));
+    syncCoreFromDevices();
+    coreStore.update((c) => ({ ...c, coreOnline: false, engine: null, availableEngines: [], queueLength: 0, memoryStatus: 'off', memoryEnabled: false, agentCatalog: null }));
+  }
   function setCoreOnline(online: boolean) {
     coreStore.update((c) => ({ ...c, coreOnline: online && c.registered, lastSeenAt: online ? ts() : c.lastSeenAt }));
     if (online) void drainQueue();
@@ -791,6 +797,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         return { cancelled: false };
       },
       async signOut() {
+        if (coreStore.getSnapshot().isThisDeviceCore) switchAiOff();
         authStore.set({ status: 'signedOut' });
       },
       async reauthenticate(password, code) {
@@ -813,10 +820,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async turnOffAi() {
         await wait();
-        const id = deviceStore.getSnapshot().thisDeviceId;
-        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, is_core: false } : d)) }));
-        syncCoreFromDevices();
-        coreStore.update((c) => ({ ...c, coreOnline: false, engine: null, availableEngines: [], queueLength: 0, memoryStatus: 'off', memoryEnabled: false, agentCatalog: null }));
+        switchAiOff();
       },
       async setEngines({ available, defaultEngine }) {
         coreStore.update((c) => ({ ...c, availableEngines: available, engine: defaultEngine }));

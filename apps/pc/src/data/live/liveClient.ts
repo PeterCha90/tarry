@@ -243,6 +243,9 @@ export async function uploadAttachments(
   return ids;
 }
 
+/** How long sign-out waits for AI to turn off. */
+const SIGN_OUT_TURN_OFF_MS = 3_000;
+
 export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const { env } = opts;
   const storage = opts.storage ?? safeStorage();
@@ -1153,6 +1156,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     signInWithProvider: signInWithProviderImpl,
     async signOut() {
+      if (coreStore.getSnapshot().isThisDeviceCore) await turnOffAiBeforeSignOut();
       await runtime.stop().catch(() => undefined);
       services.stop().catch(() => undefined);
       backfill.reset();
@@ -1173,6 +1177,21 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await leaveThisPc();
     },
   };
+
+  /**
+   * Signing out the PC that runs AI turns AI off, as the Settings switch does. Best effort: a server that refuses or
+   * does not answer in time never holds up the sign-out.
+   */
+  async function turnOffAiBeforeSignOut(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      aiSwitch.turnOff({ signingOut: true }).catch(() => undefined),
+      new Promise<void>((resolve) => (timer = setTimeout(resolve, SIGN_OUT_TURN_OFF_MS))),
+    ]);
+    clearTimeout(timer);
+    // also when the server did not say yes: nothing of this account keeps running here
+    await runtime.stopMemory();
+  }
 
   /** Stops what runs for this account on this PC and ends the local login. */
   async function leaveThisPc(): Promise<void> {
@@ -1284,6 +1303,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       presence.set(a.status === 'signedIn' && !!mine && !mine.is_core);
       if (a.status === 'signedIn' && deviceId.getSnapshot()) void services.start(a.user.id);
       if (a.status === 'signedOut') {
+        // the stop made on the way out is not a wish about the next sign-in
+        userStoppedRuntime = false;
         void services.stop();
         backfill.reset();
       }

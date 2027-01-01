@@ -34,7 +34,8 @@ export function createAiSwitch(deps: {
       await deps.setCore(requireId(), true);
       await start();
     },
-    async turnOff(): Promise<void> {
+    /** `signingOut`: the user is leaving, so a refused turn-off does not bring the runtime back. */
+    async turnOff({ signingOut = false }: { signingOut?: boolean } = {}): Promise<void> {
       const id = requireId();
       const wasRunning = deps.runtimeRunning();
       // stopped first: a running sidecar would see the demotion and report it on its own
@@ -42,7 +43,7 @@ export function createAiSwitch(deps: {
       try {
         await deps.setCore(id, false);
       } catch (e) {
-        if (wasRunning) await start();
+        if (wasRunning && !signingOut) await start();
         throw e;
       }
     },

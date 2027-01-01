@@ -474,6 +474,8 @@ function AccountSection() {
   const { state, signOut, deleteAccount } = useAuth();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const core = useCoreStatus();
+  const aiHere = core.aiEnabled === true && core.isThisDeviceCore;
   const email = state.status === 'signedIn' ? state.user.email : '';
   return (
     <div className="stack">
@@ -481,6 +483,7 @@ function AccountSection() {
         <div className="grow"><strong>{email}</strong><p className="muted small">{t('settings.account.signedInAs')}</p></div>
         <Button icon="logout" onClick={() => void signOut()}>{t('shell.signOut')}</Button>
       </div>
+      {aiHere && <p className="muted small">{t('settings.account.signOutTurnsOffAi')}</p>}
       <div className="setting-row danger-zone">
         <div className="grow"><strong>{t('settings.account.delete')}</strong><p className="muted small">{t('settings.account.deleteHint')}</p></div>
         <Button variant="danger" onClick={() => setOpen(true)}>{t('settings.account.delete')}</Button>

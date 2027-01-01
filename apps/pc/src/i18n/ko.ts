@@ -547,6 +547,7 @@ export const ko = {
       phrase: '삭제',
       phraseMismatch: '확인 문구가 맞지 않아요',
       signedInAs: '로그인한 계정',
+      signOutTurnsOffAi: '로그아웃하면 이 PC의 AI도 꺼져요.',
       title: '계정',
     },
     ai: {

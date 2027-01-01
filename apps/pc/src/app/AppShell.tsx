@@ -33,7 +33,8 @@ const SIDEBAR_LIMITS = { min: 200, max: 320 };
 export function AppShell() {
   const { t } = useTranslation();
   const { profile } = useProfile();
-  const ai = useCoreStatus().aiEnabled === true;
+  const core = useCoreStatus();
+  const ai = core.aiEnabled === true;
   const { state, signOut } = useAuth();
   const { theme, setPref } = useTheme();
   const [collapsed, setCollapsed] = usePersistentFlag(SIDEBAR_COLLAPSED_KEY, false);
@@ -72,7 +73,7 @@ export function AppShell() {
             <button type="button" className="icon-btn" aria-label={theme === 'dark' ? t('shell.toLight') : t('shell.toDark')} title={t('shell.themeToggle')} onClick={() => setPref(theme === 'dark' ? 'light' : 'dark')}>
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
             </button>
-            <button type="button" className="icon-btn" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}>
+            <button type="button" className="icon-btn" aria-label={t('shell.signOut')} title={ai && core.isThisDeviceCore ? t('settings.account.signOutTurnsOffAi') : t('shell.signOut')} onClick={() => void signOut()}>
               <Icon name="logout" size={16} />
             </button>
           </div>

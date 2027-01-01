@@ -26,10 +26,12 @@ function setup(opts: { relayUrl?: string; fetch?: typeof fetch } = {}) {
     listeners.forEach((l) => l('SIGNED_OUT', null));
     return { error: null };
   });
+  const authSignOut = vi.fn(async () => void (await signOut()));
   const sdk = {
     supabase: { auth: { getSession: async () => ({ data: { session } }), signOut }, from: () => query, functions: { invoke: async () => ({ data: { token: 't' }, error: null }) } },
     auth: {
       getSession: async () => session,
+      signOut: authSignOut,
       onAuthStateChange: (cb: (typeof listeners)[number]) => (listeners.push(cb), () => undefined),
     },
     devices: {
@@ -207,6 +209,73 @@ describe('live client without a Core', () => {
     await s.client.core.turnOnAi();
     await vi.waitFor(() => expect(s.runtime.getSnapshot()).toMatchObject({ phase: 'error', error: 'no binary' }));
     expect(s.client.core.getSnapshot()).toMatchObject({ aiEnabled: true, isThisDeviceCore: true });
+  });
+
+  describe('signing out', () => {
+    it('turns AI off first on the PC that runs it', async () => {
+      const s = await withMemory();
+      s.sdk.devices.setCore.mockClear();
+      await s.client.auth.signOut();
+      expect(s.sdk.devices.setCore).toHaveBeenCalledWith('pc1', false);
+      expect(s.sdk.devices.setCore.mock.invocationCallOrder[0]!).toBeLessThan(s.sdk.auth.signOut.mock.invocationCallOrder[0]!);
+      expect(s.native.memoryStop).toHaveBeenCalled();
+      expect(s.client.auth.getSnapshot().status).toBe('signedOut');
+      expect(s.native.runtimeStart).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves AI alone on a PC that does not run it', async () => {
+      const s = setup();
+      await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+      await s.client.auth.signOut();
+      expect(s.sdk.devices.setCore).not.toHaveBeenCalled();
+      expect(s.sdk.auth.signOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('still signs out, without restarting the sidecar, when turning off fails', async () => {
+      const s = await withMemory();
+      s.emit({ kind: 'status', status: { type: 'ready', port: 1, controlToken: 'x' } });
+      s.sdk.devices.setCore.mockRejectedValueOnce(new Error('offline'));
+      await s.client.auth.signOut();
+      expect(s.client.auth.getSnapshot().status).toBe('signedOut');
+      expect(s.native.runtimeStart).toHaveBeenCalledTimes(1);
+      expect(s.native.memoryStop).toHaveBeenCalled();
+    });
+
+    it('waits no longer than 3 seconds for the server, and a late refusal does not restart anything', async () => {
+      const s = await withMemory();
+      s.emit({ kind: 'status', status: { type: 'ready', port: 1, controlToken: 'x' } });
+      let refuse: (e: Error) => void = () => undefined;
+      s.sdk.devices.setCore.mockImplementationOnce(() => new Promise<Device>((_ok, no) => (refuse = no)));
+      vi.useFakeTimers();
+      try {
+        const done = s.client.auth.signOut();
+        await vi.advanceTimersByTimeAsync(2999);
+        expect(s.sdk.auth.signOut).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1000);
+        await done;
+        expect(s.sdk.auth.signOut).toHaveBeenCalledTimes(1);
+        refuse(new Error('offline'));
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(s.native.runtimeStart).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves no timer behind when the server answers in time', async () => {
+      const s = await withMemory();
+      const clear = vi.spyOn(globalThis, 'clearTimeout');
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      try {
+        await s.client.auth.signOut();
+        const i = set.mock.calls.findIndex((c) => c[1] === 3000);
+        expect(i).toBeGreaterThanOrEqual(0);
+        expect(clear).toHaveBeenCalledWith(set.mock.results[i]!.value);
+      } finally {
+        clear.mockRestore();
+        set.mockRestore();
+      }
+    });
   });
 
   /** A live client with a relay that records its DELETEs; the chat page in the cache holds the note `m1`. */

@@ -305,4 +305,13 @@ describe('mock AI switch', () => {
     await c.devices.signOutDevice(c.devices.getSnapshot().thisDeviceId!);
     expect(c.auth.getSnapshot().status).toBe('signedOut');
   });
+
+  it('turns AI off on sign-out from the PC that runs it, and only there', async () => {
+    const here = mk();
+    await here.auth.signOut();
+    expect(here.core.getSnapshot()).toMatchObject({ aiEnabled: false, registered: false });
+    const other = mk({ core: 'elsewhere' });
+    await other.auth.signOut();
+    expect(other.core.getSnapshot().aiEnabled).toBe(true);
+  });
 });
