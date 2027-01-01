@@ -47,6 +47,8 @@ import { presetOnlyAgent } from './agentProfile';
 import { createSupportPort } from './supportPort';
 import { createAiMemory } from './aiState';
 import { createDeviceRegistration } from './deviceRegistration';
+import { owePushClear, settlePushClears } from './pushClearOwed';
+import { retryOwedUnregister, unregisterPush } from '@/native/push';
 import { createBackfill, readLocalCopy } from '@/native/backfill';
 import * as iap from '@/native/iap';
 import {
@@ -180,6 +182,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     const prev = authStore.getSnapshot();
     if ((prev.session?.userId ?? null) !== (s?.user.id ?? null)) accountResets.forEach((reset) => reset());
     if (!s) {
+      // however the session ended, this phone stops receiving the account's pushes, whatever the server still holds.
+      // Not waited for: signing out never depends on it.
+      if (prev.status === 'signedIn') void unregisterPush();
+      else if (prev.status === 'loading') void retryOwedUnregister();
       if (prev.status !== 'signedOut') authStore.set({ status: 'signedOut', session: null });
       return;
     }
@@ -355,6 +361,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     devices: client.devices,
     onRegistered: async (id) => {
       deviceIdStore.set(id);
+      const userId = signedInUser();
+      if (userId) void settlePushClears(userId, id, (old) => client.devices.update(old, { push_token: null }));
       await invalidateDevices().catch(() => undefined);
       void backfill.run();
     },
@@ -775,14 +783,21 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       async signOut() {
         // while there is still a session: a signed-out phone must not get this account's reminders
         const id = deviceIdStore.getSnapshot();
+        const userId = signedInUser();
         if (id) {
+          let cleared = false;
           // a stalled connection must not hold up signing out
           let timer: ReturnType<typeof setTimeout> | undefined;
           await Promise.race([
-            client.devices.update(id, { push_token: null }).catch(() => undefined),
+            client.devices.update(id, { push_token: null }).then(
+              () => (cleared = true),
+              () => undefined,
+            ),
             new Promise<void>((resolve) => (timer = setTimeout(resolve, PUSH_TOKEN_CLEAR_TIMEOUT_MS))),
           ]);
           clearTimeout(timer);
+          // finished at this account's next sign-in here
+          if (!cleared && userId) await owePushClear(userId, id);
         }
         try {
           await client.auth.signOut();

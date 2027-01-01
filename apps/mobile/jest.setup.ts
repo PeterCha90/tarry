@@ -117,6 +117,7 @@ jest.mock('expo-notifications', () => ({
   getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   getDevicePushTokenAsync: jest.fn(async () => ({ type: 'ios', data: 'abc123' })),
+  unregisterForNotificationsAsync: jest.fn(async () => undefined),
   getLastNotificationResponse: jest.fn(() => null),
   clearLastNotificationResponse: jest.fn(),
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),

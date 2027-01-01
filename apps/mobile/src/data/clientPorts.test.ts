@@ -3,6 +3,9 @@ import { QueryClient } from '@tanstack/react-query';
 import { TarryError, createChatApi, createStorageApi, type TarryClient } from '@tarry/client';
 import { qk } from '@tarry/client/react';
 import { createClientPorts } from './clientPorts';
+import { registerForPush } from '@/native/push';
+
+const push = jest.requireMock('expo-notifications') as { getDevicePushTokenAsync: jest.Mock; unregisterForNotificationsAsync: jest.Mock };
 
 jest.mock('@/native/fileTransfer', () => ({
   ...jest.requireActual('@/native/fileTransfer'),
@@ -21,6 +24,8 @@ const clients: QueryClient[] = [];
 const offs: (() => void)[] = [];
 afterEach(() => {
   offs.splice(0).forEach((off) => off());
+  push.getDevicePushTokenAsync.mockClear();
+  push.unregisterForNotificationsAsync.mockClear();
   clients.splice(0).forEach((c) => c.clear());
   store.clear();
 });
@@ -191,6 +196,74 @@ describe('signing out in settings', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('pushes to a signed-out phone', () => {
+  const OWED = 'tarry.pushClearOwed';
+  const registered = async () => {
+    const s = setup();
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    return s;
+  };
+
+  it('stop on the phone itself when the server cannot be told, and start again at the next sign-in', async () => {
+    const s = await registered();
+    s.spies.update.mockRejectedValue(new Error('offline'));
+    await s.ports.auth.signOut();
+    await flush();
+    expect(s.ports.auth.state.getSnapshot().status).toBe('signedOut');
+    expect(push.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(store.get(OWED)!)).toEqual([{ userId: 'u1', deviceId: 'd1' }]);
+
+    s.authChange({ user: { id: 'u1', email: 'a@b.co' } });
+    expect(await registerForPush()).toEqual({ status: 'granted', token: 'apns:abc123' });
+    expect(push.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
+    expect(push.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('are turned off even when another way ends the session', async () => {
+    const s = await registered();
+    s.authChange(null);
+    await flush();
+    expect(push.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('do not hold up the sign-out while the phone is still unregistering', async () => {
+    const s = await registered();
+    let finish = () => undefined as void;
+    push.unregisterForNotificationsAsync.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    await s.ports.auth.signOut();
+    expect(s.ports.auth.state.getSnapshot().status).toBe('signedOut');
+    finish();
+    await flush();
+  });
+
+  it('owes the server nothing once the token was cleared', async () => {
+    const s = await registered();
+    await s.ports.auth.signOut();
+    expect(store.get(OWED)).toBeUndefined();
+  });
+
+  it('has the old token cleared when that account signs in again, and no other account touched', async () => {
+    store.set(OWED, JSON.stringify([{ userId: 'u1', deviceId: 'old' }, { userId: 'u1', deviceId: 'd1' }, { userId: 'u2', deviceId: 'theirs' }]));
+    const s = await registered();
+    // d1 is this sign-in's own row: its token is about to be written afresh, so a late clear must not wipe it
+    expect(s.spies.update.mock.calls).toEqual([['old', { push_token: null }]]);
+    expect(JSON.parse(store.get(OWED)!)).toEqual([{ userId: 'u2', deviceId: 'theirs' }]);
+  });
+
+  it('keeps owing the clear while it goes on failing', async () => {
+    store.set(OWED, JSON.stringify([{ userId: 'u1', deviceId: 'old' }]));
+    const s = setup();
+    s.spies.update.mockRejectedValue(new Error('offline'));
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.ports.devices.state.getSnapshot().registration).toBe('ready');
+    expect(JSON.parse(store.get(OWED)!)).toEqual([{ userId: 'u1', deviceId: 'old' }]);
   });
 });
 

@@ -5,7 +5,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { routeForNotificationData, useNotificationRouting } from './notificationRouting';
 import { MAX_FILE_BYTES, checkFileSize, formatBytes } from './filePicker';
-import { registerForPush } from './push';
+import { registerForPush, retryOwedUnregister, unregisterPush } from './push';
 import { createReactNativeCryptoProvider } from './rnCrypto';
 import { decryptBytes, encryptBytes } from '@tarry/relay/crypto';
 
@@ -149,6 +149,44 @@ describe('push registration', () => {
       expect(await registerForPush()).toEqual({ status: 'granted', token: 'fcm:abc123' });
     } finally {
       rn.Platform.OS = before;
+    }
+  });
+
+  it('finishes an unregistration that failed before it takes a token again', async () => {
+    const n = jest.requireMock('expo-notifications') as { getDevicePushTokenAsync: jest.Mock; unregisterForNotificationsAsync: jest.Mock };
+    n.getDevicePushTokenAsync.mockClear();
+    n.unregisterForNotificationsAsync.mockClear();
+    // Android cannot delete its token without a network
+    n.unregisterForNotificationsAsync.mockRejectedValueOnce(new Error('offline'));
+    await expect(unregisterPush()).resolves.toBeUndefined();
+
+    expect(await registerForPush()).toEqual({ status: 'granted', token: 'apns:abc123' });
+    expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+    expect(n.unregisterForNotificationsAsync.mock.invocationCallOrder[1]!).toBeLessThan(n.getDevicePushTokenAsync.mock.invocationCallOrder[0]!);
+
+    // done: nothing left to retry
+    await retryOwedUnregister();
+    expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries an owed unregistration, and waits only so long for one that hangs', async () => {
+    const n = jest.requireMock('expo-notifications') as { unregisterForNotificationsAsync: jest.Mock };
+    n.unregisterForNotificationsAsync.mockClear();
+    n.unregisterForNotificationsAsync.mockRejectedValueOnce(new Error('offline'));
+    await unregisterPush();
+    let finish = () => undefined as void;
+    n.unregisterForNotificationsAsync.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    jest.useFakeTimers();
+    try {
+      void retryOwedUnregister();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+      const registration = registerForPush();
+      await jest.advanceTimersByTimeAsync(3000);
+      expect(await registration).toEqual({ status: 'granted', token: 'apns:abc123' });
+    } finally {
+      jest.useRealTimers();
+      finish();
     }
   });
 
