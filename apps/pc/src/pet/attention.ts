@@ -16,7 +16,7 @@ export interface Attention {
 /** A pointer that has not moved for this long, in seconds, is not interesting any more. */
 export const STILL_AFTER_SECONDS = 6;
 /** How far it can be from the dog, in px. It has to go farther to be let go than it has to come to be seen. */
-export const FAR = { enter: 1100, leave: 1250 };
+export const FAR = { enter: 1700, leave: 1900 };
 const WALK = { owner: { min: 0.9, max: 1.6 }, free: { min: 3.5, max: 8 } };
 const STAND = { owner: { min: 4, max: 9 }, free: { min: 1.5, max: 3.5 } };
 

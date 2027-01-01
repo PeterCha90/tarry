@@ -8,7 +8,7 @@ export const TIMING: WalkerTiming = { turn: 1.5, slow: 0.65, start: 0.95 };
 /** Heading of a dog that walks along the edge: a little toward the viewer, so that it shows its face. */
 export const SIDE_HEADING = (76 * Math.PI) / 180;
 /** How far it stands turned from the owner, so that its body shows too. */
-const ANGLE: Partial<Record<Mind['mood'], number>> = { begging: 0.4, sulking: 0.7, held: 0.5, alert: 0.25, happy: 0.35 };
+const ANGLE: Partial<Record<Mind['mood'], number>> = { begging: 0.1, begging: 0.4, sulking: 0.7, held: 0.5, alert: 0.25, happy: 0.35 };
 
 export const isWalking = (phase: WalkerPhase) => phase === 'walking' || phase === 'slowing' || phase === 'starting';
 /** Whether it stands in front of the owner. */
