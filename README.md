@@ -14,7 +14,7 @@
 
 <p align="center">
   Sign in and keep your <b>todos, calendar, notes, files and bookmarks</b> on your phone and PC.<br/>
-  AI is optional: turn it on in the PC app and chat with <b>Claude Code, Codex, or Ollama</b> installed on your own PC.
+  AI is optional: turn it on in the PC app and chat with <b>Claude Code or Codex</b> installed on your own PC.
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ Rows marked **(AI)** appear only when AI is on.
 | Feature            | Description                                                                    |
 | ------------------ | ------------------------------------------------------------------------------ |
 | `💬 Chat`          | **(AI)** One chat history across the core PC, other PCs and the phone           |
-| `🤖 AI engines`    | **(AI)** Runs Claude Code, Codex or Ollama installed on the core PC, with model and thinking level per engine |
+| `🤖 AI engines`    | **(AI)** Runs Claude Code or Codex installed on the core PC, with model and thinking level per engine |
 | `✍️ Todo`          | Categories as tabs, due dates, reminders, drag to reorder                       |
 | `🔖 Bookmark`      | Saved links get a title and picture. With AI on, a link dropped into chat is also sorted into a category |
 | `🗓️ Calendar`      | Two-way Google Calendar sync, including shared and work calendars               |
@@ -72,7 +72,7 @@ Rows marked **(AI)** appear only when AI is on.
 
 Without AI, signing in is all it takes. The **core PC** is the one machine where you turn AI on: it runs the AI engines and keeps the memory. Other devices sign in to the same account and send requests to it. While the core PC is off, AI requests wait in a queue; todos, bookmarks, the calendar, notes and files keep working.
 
-Files are encrypted, but the key is kept on the server with your account, so this is not end-to-end encryption against the operator.
+Files are encrypted in storage. The key is kept with your account on the server, so this is not end-to-end encryption.
 
 Gmail is limited to test accounts until Google finishes verifying the app.
 
@@ -88,9 +88,6 @@ Only AI needs more: the core PC must have at least one engine installed.
 | ------------- | --------------------------------------------------- | ------------------------------------ |
 | `Claude Code` | [code.claude.com](https://code.claude.com)          | `ANTHROPIC_API_KEY` (`sk-ant-...`)   |
 | `Codex`       | [developers.openai.com/codex](https://developers.openai.com/codex) | `OPENAI_API_KEY` (`sk-...`) |
-| `Ollama`      | [ollama.com](https://ollama.com)                    | None, it runs on the PC              |
-
-Ollama is in the app but is the least tested of the three.
 
 ---
 
@@ -120,7 +117,6 @@ Tarry is free and has no subscription. AI is optional. If you turn it on, the en
 | ------------- | ---------------------------------------------------------------------------------------- |
 | `Claude Code` | Claude **Max: $100** and **Ultra: $200** of API credits every month. Team plans get a shared pool of up to $500 |
 | `Codex`       | None. ChatGPT Pro API credits **do not cover Codex run with an API key**; it is billed at standard API rates |
-| `Ollama`      | Free, runs on your PC                                                                     |
 
 If you already pay for Claude Max or Ultra, the monthly API credits cover Tarry's Claude usage. To use them:
 

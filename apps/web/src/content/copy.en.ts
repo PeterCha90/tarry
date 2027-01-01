@@ -136,7 +136,7 @@ export const en: Copy = {
       },
       {
         q: 'Where do my memory and data live?',
-        a: 'To-dos, bookmarks, events, notes and chats are kept on a server in Seoul so your devices stay in sync. Archive files stay on the server until you delete them, and are deleted with your account. Files are encrypted, but the key is kept on the server with your account, so the operator is not shut out. With AI on, what Tarry remembers about you is stored only on your PC.',
+        a: 'To-dos, bookmarks, events, notes and chats are kept on a server in Seoul so your devices stay in sync. Archive files stay on the server until you delete them, and are deleted with your account. Files are encrypted in storage. The key is kept with your account on our server, so this is not end-to-end encryption. With AI on, what Tarry remembers about you is stored only on your PC.',
       },
       {
         q: 'What if my PC is off?',

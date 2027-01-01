@@ -38,7 +38,7 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 | Your content | Chats and Tarry's replies, to-dos, events, reminders, notes, bookmarks, archive files (encrypted) with their names, sizes and types | When you enter them or ask Tarry |
 | Optional | Google email address, calendar list, events, Google access token (stored encrypted) | If you connect Google Calendar |
 | Optional | Mail content in Tarry's replies (summaries or quotes), and the recipients, subject and start of the body shown on a send approval card | If you connect Gmail in the PC app and ask Tarry about mail. Stored as chat history |
-| Optional | Name, date of birth, mobile phone number, carrier, and the security-code text if one appears | If you ask Tarry for a public-agency document in the PC app and fill in the input card. Passes through our servers only as ciphertext (see 3-2) |
+| Optional | Name, date of birth, mobile phone number, carrier, and the security-code text if one appears | If you ask Tarry for a public-agency document in the PC app and fill in the input card. Encrypted while it passes through our servers, though the key is also kept there (see 3-2) |
 | Automatic | IP address, time of access, request logs | Created in our infrastructure providers' logs when you use our servers |
 | Automatic | The times you asked for bookmark previews (to limit how often) | When you save a bookmark and a preview is fetched |
 
@@ -63,8 +63,8 @@ If you ask Tarry to get a public-agency document such as a resident registration
 
 - **Items**: name, date of birth, mobile phone number and carrier. If a security code (captcha) appears, the code text you type is handled the same way. We do not ask for or receive your resident registration number, certificate passwords, or card or account details.
 - **Purpose**: only to fill in the simple-authentication form of 정부24 on your PC so the document you asked for can be issued. We do not use it for anything else.
-- **Not kept**: these values are held only in your PC app's memory for at most 10 minutes and are wiped when the task ends. They are not saved to a file or a database.
-- **Encrypted in transit**: what you type into the input card is encrypted on your device with your account's file key and passes through our servers (Supabase job records) to your PC. On our servers it exists only as ciphertext, and it is erased from the job record as soon as your PC picks it up. If your PC is off, it stays as ciphertext until the PC handles it; deleting that chat or your account before then deletes it with the job record.
+- **Not kept**: on your PC these values are held only in the app's memory for at most 10 minutes and are wiped when the task ends. Your PC does not save them to a file or a database. The next item describes how they pass through our server.
+- **Encrypted in transit**: what you type into the input card is encrypted on your device with your account's file key and passes through our servers (Supabase job records) to your PC. It is stored encrypted in the job record and erased from it as soon as your PC picks it up. The encryption key (your account's file key), however, is kept on our server with your account. So this is not end-to-end encryption, and it does not make the values unreadable to us as the operator. If your PC is off, they stay encrypted there until the PC handles them; deleting that chat or your account before then deletes it with the job record.
 - **Typed values and the AI engine**: the values you type into the input card are not themselves passed to the AI engine. However, after you log in, the 정부24 screens and the issued document may show information such as your name and address, and when Tarry reads the screen to move to the next step, that information may be passed to the engine provider as described under AI engines in section 3.
 - **Entry into 정부24**: your PC's browser types the values into the 정부24 form. What 정부24 and the authentication provider do with them afterwards is governed by their own policies.
 - **The issued document**: the issued document (PDF) contains personal information. It is saved to the "Documents" folder of your archive like any other file (on our servers it is uploaded encrypted and kept until you delete it, see section 3-3), and a copy stays on your PC.
@@ -72,7 +72,7 @@ If you ask Tarry to get a public-agency document such as a resident registration
 ## 3-3. Files kept on our servers and bookmark previews
 
 - **Archive files**: files in your archive (including notepad pictures and documents Tarry put there) are kept on our servers until you delete them. Deleting one from the archive also deletes it from our servers. A file that a chat or memo still uses stays until you delete that chat or memo. They are deleted when you delete your account. Each account can keep up to 1 GB.
-- **Files you added earlier**: for archive files that were removed from our servers after 48 hours in the past, the updated app uploads the copy still on your device again.
+- **Files you added earlier**: for archive files that were removed from our servers after 48 hours in the past, the updated app uploads the copy still on your device again. Attachments of old memos that had already expired are not uploaded again.
 - **Files attached in a chat**: deleted automatically once 48 hours have passed since upload.
 - **Encryption**: files are encrypted on your device before upload and stay encrypted in storage. The key, however, is kept on the server with your account. So this is not end-to-end encryption, and it does not make the files unreadable to us as the operator.
 - **Bookmark previews**: when you save a bookmark, its address passes through our server (a Supabase server function). The server reads that web page and returns its title, description and picture address to the app. The website may log a visit from our server.
@@ -81,10 +81,11 @@ If you ask Tarry to get a public-agency document such as a resident registration
 
 | Data | Kept until |
 | --- | --- |
-| Account, profile and your content | You delete your account. Items you delete in the app are deleted right away |
+| Account, profile and your content | You delete your account. Items you delete in the app are deleted right away. File data follows the "Archive files" row below |
 | Values typed in for a public-agency document (name, date of birth, mobile phone number, carrier, security code) | At most 10 minutes in your PC app's memory, wiped when the task ends. The ciphertext passing through our servers is erased as soon as your PC handles it |
-| Archive files | Until you delete them or delete your account |
+| Archive files | Until you delete them or delete your account. Deleting a file in the archive also deletes its data right away (unless a chat or memo still uses it). File data that nothing refers to any more (for example a file attached to a memo you deleted) is removed by a periodic cleanup. The cleanup only takes files uploaded more than 24 hours earlier, so removal may not be immediate. Deleting a notepad note leaves its pictures in your archive |
 | Files attached in a chat | 48 hours after upload, removed by an hourly cleanup |
+| Times you asked for bookmark previews | At most the last 30 per account. Times older than 60 seconds are removed at your next preview request, and what remains is removed when you delete your account |
 | Encrypted memory backups | You delete the backup or your account |
 | Google connection | You disconnect Google or delete your account |
 | Gmail connection (stored on your Core PC) | You disconnect Gmail. Disconnecting revokes the token at Google and deletes the file on your PC |

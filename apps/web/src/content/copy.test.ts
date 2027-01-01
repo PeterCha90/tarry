@@ -20,9 +20,9 @@ function strings(value: unknown, key = ''): { key: string; text: string }[] {
 }
 
 describe.each([
-  ['ko', ko],
-  ['en', en],
-])('%s copy', (_name, copy) => {
+  ['ko', ko, /AI를 켜/],
+  ['en', en, /AI is optional|turn AI on/i],
+])('%s copy', (_name, copy, turnOnAi) => {
   it('has no long dashes', () => {
     const bad = strings(copy).filter((s) => /[—–]/.test(s.text));
     expect(bad).toEqual([]);
@@ -49,7 +49,7 @@ describe.each([
   });
 
   it('introduces AI as something you can turn on', () => {
-    expect(strings(copy).some((s) => /원하면|optional/i.test(s.text))).toBe(true);
+    expect(strings(copy).some((s) => turnOnAi.test(s.text))).toBe(true);
   });
 });
 

@@ -13,7 +13,7 @@
 <h3 align="center">태리, 할 일, 일정, 메모, 파일을 한곳에</h3>
 
 - 로그인만 하면 할 일, 일정, 메모, 파일, 북마크를 폰과 PC에서 같이 써요.
-- AI는 원하면 켜는 기능이에요. PC 앱에서 켜면 내 PC에 설치된 AI(Claude Code, Codex, Ollama)와 채팅할 수 있어요.
+- AI는 원하면 켜는 기능이에요. PC 앱에서 켜면 내 PC에 설치된 AI(Claude Code, Codex)와 채팅할 수 있어요.
 
 <p align="center">
   <a href="https://apps.apple.com/app/id6846407416"><img src="https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/ko-kr?size=250x83" alt="App Store에서 다운로드" height="40" align="middle" /></a>
@@ -51,7 +51,7 @@
 | 기능               | 설명                                                                  |
 | ------------------ | --------------------------------------------------------------------- |
 | `💬 채팅`          | **(AI)** Core PC, 다른 PC, 폰이 대화 기록 하나를 같이 써요                       |
-| `🤖 AI 엔진`       | **(AI)** Core PC에 설치된 Claude Code, Codex, Ollama로 일해요. 엔진마다 모델과 생각 깊이를 골라요 |
+| `🤖 AI 엔진`       | **(AI)** Core PC에 설치된 Claude Code, Codex로 일해요. 엔진마다 모델과 생각 깊이를 골라요 |
 | `✍️ Todo`          | 카테고리 탭, 마감, 알림, 끌어서 순서 바꾸기                             |
 | `🔖 Bookmark`      | 저장한 링크에 제목과 그림이 붙어요. AI를 켜면 채팅에 넣은 링크를 카테고리에도 정리해요 |
 | `🗓️ Calendar`      | Google 캘린더와 양방향 동기화. 공유 캘린더와 업무 캘린더도 돼요          |
@@ -66,7 +66,7 @@
 
 AI 없이는 로그인만 하면 돼요. **Core PC**는 AI를 켠 PC 한 대예요. 그 PC가 AI 엔진을 돌리고 기억을 보관해요. 다른 기기는 같은 계정으로 로그인해서 그 PC에 요청을 보내요. Core PC가 꺼져 있으면 AI 요청은 쌓였다가 켜지면 처리되고, 할 일, 북마크, 캘린더, 메모, 파일은 그대로 쓸 수 있어요.
 
-파일은 암호화하지만 키가 계정 정보와 함께 서버에 있어서, 운영자도 못 보는 종단 간 암호화는 아니에요.
+파일은 암호화해 보관해요. 키가 계정 정보와 함께 서버에 있어서 종단 간 암호화는 아니에요.
 
 Gmail은 Google이 앱 검증을 마칠 때까지 테스트 계정만 연결할 수 있어요.
 
@@ -82,9 +82,6 @@ AI를 쓸 때만 더 필요한 게 있어요. Core PC에 엔진이 하나 이상
 | ------------- | --------------------------------------------------- | ------------------------------------ |
 | `Claude Code` | [code.claude.com](https://code.claude.com)          | `ANTHROPIC_API_KEY` (`sk-ant-...`)   |
 | `Codex`       | [developers.openai.com/codex](https://developers.openai.com/codex) | `OPENAI_API_KEY` (`sk-...`) |
-| `Ollama`      | [ollama.com](https://ollama.com)                    | 필요 없어요. PC에서 돌아요           |
-
-Ollama는 앱에 들어 있지만 셋 중 가장 덜 검증됐어요.
 
 ---
 
@@ -114,7 +111,6 @@ Google은 설정에서 **Google 연결하기**를 누르면 돼요. Google 허�
 | ------------- | ------------------------------------------------------------------------------------- |
 | `Claude Code` | Claude **Max는 매달 $100**, **Ultra는 매달 $200**어치 API 크레딧. Team은 최대 $500을 같이 써요 |
 | `Codex`       | 없어요. ChatGPT Pro의 API 크레딧은 **API 키로 돌리는 Codex에는 적용되지 않아서** 일반 API 요금이 나와요 |
-| `Ollama`      | 무료. 내 PC에서 돌아요                                                                 |
 
 이미 Claude Max나 Ultra를 쓰고 있다면, 매달 나오는 API 크레딧으로 태리의 Claude 사용량을 낼 수 있어요.
 
