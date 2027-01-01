@@ -56,7 +56,7 @@ function drawQuad(canvas, quad, scale) {
     v: region.y + quad.uvs[i][1] * region.height,
   }));
   const triangles = quad.kind === 'mesh' ? quad.triangles : [0, 1, 2, 0, 2, 3];
-  // Pixels on an edge that two triangles share are drawn once.
+  // Pixels on an edge that two triangles share are drawn once. Where a bent mesh overlaps itself, both are drawn.
   const drawn = new Set();
   for (let t = 0; t < triangles.length; t += 3) {
     const [a, b, c] = [corners[triangles[t]], corners[triangles[t + 1]], corners[triangles[t + 2]]];
@@ -73,8 +73,12 @@ function drawQuad(canvas, quad, scale) {
         const wc = ((b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y)) / area;
         const wa = 1 - wb - wc;
         const index = y * canvas.width + x;
-        if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9 || drawn.has(index)) continue;
-        drawn.add(index);
+        const inside = Math.min(wa, wb, wc);
+        if (inside < -1e-9) continue;
+        if (inside < 1e-9) {
+          if (drawn.has(index)) continue;
+          drawn.add(index);
+        }
         const colour = sampleTexture(wa * a.u + wb * b.u + wc * c.u, wa * a.v + wb * b.v + wc * c.v);
         const behind = 1 - colour[3] / 255;
         for (let k = 0; k < 3; k++) canvas.data[index * 3 + k] = colour[k] + canvas.data[index * 3 + k] * behind;

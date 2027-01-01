@@ -1,5 +1,5 @@
 {
-  "about": "Keys of the puppy's animations, relative to the rest pose: [seconds, value, curve to the next key]. Rotations are degrees counterclockwise, translations skeleton units with y up, scales factors; on a limb, x runs along the bone. `age` is one second long and its time is the growth: 0 a newborn, 1 an adult.",
+  "about": "Keys of the puppy's animations, relative to the rest pose: [seconds, value, curve to the next key]. Rotations are degrees counterclockwise, translations skeleton units with y up, scales factors; on a limb, x runs along the bone. `age` is one second long and its time is the growth: 0 a newborn, 1 an adult. `gait` is solved into keys by packages/pet/scripts/gait.mjs: `speed` is how fast the ground goes by; `sway` moves the body twice a cycle, highest at `peak`; a leg lands at `phase` of the cycle, `landing` units ahead of its top joint, stays down for `stance` of the cycle, then lifts by `lift`. `hock` (from straight down) and `paw` (from flat) are [part of the leg's own step, degrees], negative with the foot trailing.",
   "idle": {
     "duration": 2,
     "tracks": [
@@ -13,18 +13,26 @@
   },
   "walk": {
     "duration": 0.8,
+    "gait": {
+      "speed": 360,
+      "sway": [
+        {"bone": "hip", "channel": "translate", "middle": -3, "size": 4, "peak": 0.31},
+        {"bone": "hip", "channel": "rotate", "middle": 0, "size": 1.5, "peak": 0.18},
+        {"bone": "chest", "channel": "translate", "middle": -2, "size": 2, "peak": 0.05},
+        {"bone": "neck", "channel": "rotate", "middle": 0, "size": 1.5, "peak": 0.05}
+      ],
+      "legs": {
+        "bl": {"bones": ["thigh_bl", "shin_bl", "hock_bl", "paw_bl"], "phase": 0, "stance": 0.62, "landing": 92, "lift": 27,
+          "hock": [[0, 24], [0.3, -2], [0.5, -22], [0.62, -38], [0.68, -40], [0.78, -16], [0.91, 21]],
+          "paw": [[0, 0], [0.44, 0], [0.62, -32], [0.7, -54], [0.82, -26], [0.94, 5]]},
+        "fl": {"bones": ["thigh_fl", "shin_fl"], "phase": 0.25, "stance": 0.6, "landing": 82, "lift": 26},
+        "br": {"bones": ["thigh_br", "shin_br", "hock_br", "paw_br"], "phase": 0.5, "stance": 0.62, "landing": 92, "lift": 27,
+          "hock": [[0, 24], [0.3, -2], [0.5, -22], [0.62, -38], [0.68, -40], [0.78, -16], [0.91, 21]],
+          "paw": [[0, 0], [0.44, 0], [0.62, -32], [0.7, -54], [0.82, -26], [0.94, 5]]},
+        "fr": {"bones": ["thigh_fr", "shin_fr"], "phase": 0.75, "stance": 0.6, "landing": 82, "lift": 26}
+      }
+    },
     "tracks": [
-      {"bone": "thigh_fl", "channel": "rotate", "keys": [[0, 17], [0.1, 8.5], [0.2, 0], [0.3, -8.5], [0.4, -17], [0.5, -10.2], [0.6, 5.1], [0.7, 17], [0.8, 17]]},
-      {"bone": "shin_fl", "channel": "rotate", "keys": [[0, 0], [0.1, 0], [0.2, 0], [0.3, 0], [0.4, -3.5], [0.5, -28], [0.6, -35], [0.7, -15.8], [0.8, 0]]},
-      {"bone": "thigh_fr", "channel": "rotate", "keys": [[0, -19], [0.1, -13], [0.2, 0.5], [0.3, 11], [0.4, 11], [0.5, 3.5], [0.6, -4], [0.7, -11.5], [0.8, -19]]},
-      {"bone": "shin_fr", "channel": "rotate", "keys": [[0, -3.5], [0.1, -28], [0.2, -35], [0.3, -15.8], [0.4, 0], [0.5, 0], [0.6, 0], [0.7, 0], [0.8, -3.5]]},
-      {"bone": "thigh_bl", "channel": "rotate", "keys": [[0, -9], [0.1, -2.2], [0.2, 13.1], [0.3, 25], [0.4, 25], [0.5, 16.5], [0.6, 8], [0.7, -0.5], [0.8, -9]]},
-      {"bone": "shin_bl", "channel": "rotate", "keys": [[0, 2], [0.1, 22.4], [0.2, 28], [0.3, 12.6], [0.4, 2], [0.5, 10], [0.6, 12], [0.7, 9], [0.8, 2]]},
-      {"bone": "thigh_br", "channel": "rotate", "keys": [[0, 16], [0.1, 8.5], [0.2, 1], [0.3, -6.5], [0.4, -14], [0.5, -8], [0.6, 5.5], [0.7, 16], [0.8, 16]]},
-      {"bone": "shin_br", "channel": "rotate", "keys": [[0, 0], [0.1, 0], [0.2, 0], [0.3, 0], [0.4, 2.8], [0.5, 22.4], [0.6, 28], [0.7, 12.6], [0.8, 0]]},
-      {"bone": "hip", "channel": "translate", "keys": [[0, [0, -5], "easeInOut"], [0.2, [0, -1], "easeInOut"], [0.4, [0, -5], "easeInOut"], [0.6, [0, -1], "easeInOut"], [0.8, [0, -5]]]},
-      {"bone": "chest", "channel": "translate", "keys": [[0, [0, -5], "easeInOut"], [0.2, [0, -1], "easeInOut"], [0.4, [0, -5], "easeInOut"], [0.6, [0, -1], "easeInOut"], [0.8, [0, -5]]]},
-      {"bone": "neck", "channel": "rotate", "keys": [[0, -1.5, "easeInOut"], [0.2, 1.5, "easeInOut"], [0.4, -1.5, "easeInOut"], [0.6, 1.5, "easeInOut"], [0.8, -1.5]]},
       {"bone": "tail_1", "channel": "rotate", "keys": [[0, -5, "easeInOut"], [0.4, 5, "easeInOut"], [0.8, -5]]},
       {"bone": "tail_2", "channel": "rotate", "keys": [[0, 0, "easeInOut"], [0.1, -5, "easeInOut"], [0.5, 5, "easeInOut"], [0.8, 0]]},
       {"bone": "ear_l", "channel": "rotate", "keys": [[0, -2, "easeInOut"], [0.2, 2, "easeInOut"], [0.4, -2, "easeInOut"], [0.6, 2, "easeInOut"], [0.8, -2]]}
@@ -34,17 +42,27 @@
     "duration": 1,
     "tracks": [
       {"bone": "grow_hip", "channel": "translate", "keys": [[0, [33, -104]], [1, [0, 0]]]},
+      {"bone": "grow_hip", "channel": "scale", "keys": [[0, [0.611, 0.611]], [1, [1, 1]]]},
       {"bone": "grow_chest", "channel": "translate", "keys": [[0, [-33, -104]], [1, [0, 0]]]},
+      {"bone": "grow_chest", "channel": "scale", "keys": [[0, [0.611, 0.611]], [1, [1, 1]]]},
       {"bone": "head", "channel": "scale", "keys": [[0, [1.15, 1.15]], [1, [1, 1]]]},
       {"bone": "muzzle", "channel": "scale", "keys": [[0, [0.75, 1]], [1, [1, 1]]]},
-      {"bone": "thigh_fl", "channel": "scale", "keys": [[0, [0.6, 0.85]], [1, [1, 1]]]},
-      {"bone": "shin_fl", "channel": "scale", "keys": [[0, [0.6, 0.85]], [1, [1, 1]]]},
-      {"bone": "thigh_fr", "channel": "scale", "keys": [[0, [0.584, 0.85]], [1, [1, 1]]]},
-      {"bone": "shin_fr", "channel": "scale", "keys": [[0, [0.584, 0.85]], [1, [1, 1]]]},
-      {"bone": "thigh_bl", "channel": "scale", "keys": [[0, [0.615, 0.85]], [1, [1, 1]]]},
-      {"bone": "shin_bl", "channel": "scale", "keys": [[0, [0.615, 0.85]], [1, [1, 1]]]},
-      {"bone": "thigh_br", "channel": "scale", "keys": [[0, [0.584, 0.85]], [1, [1, 1]]]},
-      {"bone": "shin_br", "channel": "scale", "keys": [[0, [0.584, 0.85]], [1, [1, 1]]]},
+      {"bone": "thigh_fl", "channel": "scale", "keys": [[0, [0.611, 0.611]], [1, [1, 1]]]},
+      {"bone": "fur_thigh_fl", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_shin_fl", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "thigh_fr", "channel": "scale", "keys": [[0, [0.611, 0.611]], [1, [1, 1]]]},
+      {"bone": "fur_thigh_fr", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_shin_fr", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "thigh_bl", "channel": "scale", "keys": [[0, [0.611, 0.611]], [1, [1, 1]]]},
+      {"bone": "fur_thigh_bl", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_shin_bl", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_hock_bl", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_paw_bl", "channel": "scale", "keys": [[0, [1.39, 1]], [1, [1, 1]]]},
+      {"bone": "thigh_br", "channel": "scale", "keys": [[0, [0.611, 0.611]], [1, [1, 1]]]},
+      {"bone": "fur_thigh_br", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_shin_br", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_hock_br", "channel": "scale", "keys": [[0, [1, 1.39]], [1, [1, 1]]]},
+      {"bone": "fur_paw_br", "channel": "scale", "keys": [[0, [1.39, 1]], [1, [1, 1]]]},
       {"bone": "tail_1", "channel": "scale", "keys": [[0, [0.7, 0.7]], [1, [1, 1]]]}
     ]
   }

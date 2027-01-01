@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { gaitTracks } from './gait.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const art = join(root, 'art/pet');
@@ -42,7 +43,12 @@ async function trimLayer(file) {
   }
   if (right < 0) throw new Error(`${file} is empty`);
   const box = { left, top, width: right - left + 1, height: bottom - top + 1 };
-  return { ...box, png: await sharp(file).extract(box).png().toBuffer() };
+  const alpha = new Uint8Array(box.width * box.height);
+  for (let i = 0; i < alpha.length; i++) {
+    const [x, y] = [left + (i % box.width), top + Math.floor(i / box.width)];
+    alpha[i] = data[(y * info.width + x) * 4 + 3];
+  }
+  return { ...box, alpha, png: await sharp(file).extract(box).png().toBuffer() };
 }
 
 /** Rest transforms of the bones in skeleton space: y up, `origin` at (0, 0). */
@@ -73,6 +79,43 @@ function toLocal(bone, { x, y, rotation = 0 }) {
 
 const attachmentsOf = (rig, slot) => rig.slots[slot].attachments ?? [slot];
 
+/**
+ * An even grid of squares over the visible part of a layer. Rigby2D's own grid joins far-apart points into
+ * thin triangles when the squares are this small, and those smear the picture once a leg bends.
+ */
+function gridMesh({ width, height, alpha }, spacing, centre, bone) {
+  const [columns, rows] = [Math.ceil(width / spacing), Math.ceil(height / spacing)];
+  const xs = Array.from({ length: columns + 1 }, (_, i) => Math.round((i * width) / columns));
+  const ys = Array.from({ length: rows + 1 }, (_, i) => Math.round((i * height) / rows));
+  const visible = (column, row) => {
+    for (let y = ys[row]; y < ys[row + 1]; y++) {
+      if (alpha.subarray(y * width + xs[column], y * width + xs[column + 1]).some((value) => value > 0)) return true;
+    }
+    return false;
+  };
+  const [uvs, vertices, triangles, numbers] = [[], [], [], new Map()];
+  const corner = (column, row) => {
+    const id = row * (columns + 1) + column;
+    if (!numbers.has(id)) {
+      numbers.set(id, numbers.size);
+      uvs.push(round(xs[column] / width), round(ys[row] / height));
+      const place = { x: centre.x - width / 2 + xs[column], y: centre.y + height / 2 - ys[row] };
+      const { x, y } = toLocal(bone, place);
+      vertices.push(x, y);
+    }
+    return numbers.get(id);
+  };
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      if (!visible(column, row)) continue;
+      const [a, b] = [corner(column, row), corner(column + 1, row)];
+      const [c, d] = [corner(column + 1, row + 1), corner(column, row + 1)];
+      triangles.push(a, b, c, a, c, d);
+    }
+  }
+  return { uvs, vertices, triangles };
+}
+
 /** Skeleton JSON with the bones, and every layer as a flat picture on its slot, where it was drawn. */
 function seedSkeleton(rig, parts, layers) {
   const rest = restBones(rig);
@@ -92,7 +135,10 @@ function seedSkeleton(rig, parts, layers) {
     for (const name of attachmentsOf(rig, slot)) {
       const { left, top, width, height } = layers.get(name);
       const centre = { x: left + width / 2 - rig.origin[0], y: rig.origin[1] - top - height / 2 };
-      attachments[slot][name] = { path: `${rig.art}/${name}`, ...toLocal(rest.get(bone), centre), width, height };
+      const path = `${rig.art}/${name}`;
+      attachments[slot][name] = rig.meshes[slot]?.chain
+        ? { type: 'mesh', path, ...gridMesh(layers.get(name), rig.meshes[slot].spacing, centre, rest.get(bone)), width, height }
+        : { path, ...toLocal(rest.get(bone), centre), width, height };
     }
   }
   return {
@@ -117,11 +163,37 @@ function blendWeights(rig, slot, { from, to, x: [start, end] }, mesh) {
   });
 }
 
-function animationEdits(animations) {
+/** Weights along a leg, so that the picture bends at its joints instead of showing a cut (see rig.json). */
+function chainWeights(rig, slot, chain, mesh) {
+  const rest = restBones(rig);
+  const own = rest.get(rig.slots[slot].bone);
+  if (own.rotation) throw new Error(`${slot}: its bone must point right`);
+  return Array.from({ length: mesh.uvs.length / 2 }, (_, i) => {
+    const [x, y] = [mesh.vertices[i * 2] + own.x, mesh.vertices[i * 2 + 1] + own.y];
+    let left = 1;
+    const weights = chain.map(({ bone }, j) => {
+      const next = chain[j + 1];
+      if (!next) return { bone, weight: round(left) };
+      const joint = next.at ? { x: next.at[0] - rig.origin[0], y: rig.origin[1] - next.at[1] } : rest.get(next.bone);
+      const [right, down] = next.across;
+      const along = ((x - joint.x) * right - (y - joint.y) * down) / Math.hypot(right, down);
+      const t = Math.min(1, Math.max(0, along / next.blend + 0.5));
+      const past = left * t * t * (3 - 2 * t);
+      const weight = round(left - past);
+      left = past;
+      return { bone, weight };
+    });
+    return weights.filter((w) => w.weight > 0);
+  });
+}
+
+function animationEdits(rig, animations) {
+  const rest = restBones(rig);
+  const parents = new Map(rig.bones.map(({ name, parent }) => [name, parent]));
   const edits = [];
-  for (const [animation, { duration, tracks }] of Object.entries(animations)) {
+  for (const [animation, { duration, tracks, gait }] of Object.entries(animations)) {
     edits.push({ op: 'add_animation', name: animation, duration });
-    for (const { bone, channel, slot, keys } of tracks) {
+    for (const { bone, channel, slot, keys } of [...tracks, ...(gait ? gaitTracks(gait, duration, rest, parents) : [])]) {
       for (const [time, value, curve = 'linear'] of keys) {
         if (time > duration) throw new Error(`${animation}: a key at ${time}s is past its end`);
         if (slot) {
@@ -168,19 +240,20 @@ async function main() {
 
     const target = (slot) => ({ slot, attachment: slot, skin: rig.art });
     const meshes = Object.entries(rig.meshes);
-    await edit(meshes.map(([slot, { spacing }]) => ({ op: 'make_mesh', ...target(slot), mode: 'grid', spacing })));
+    await edit(meshes.filter(([, { chain }]) => !chain).map(([slot, { spacing }]) => ({ op: 'make_mesh', ...target(slot), mode: 'grid', spacing })));
 
     const meshed = join(temp, 'meshed.json');
     rigby('convert', work, meshed);
     const { attachments } = (await readJson(meshed)).skins.find((skin) => skin.name === rig.art);
     await edit([
-      ...meshes.map(([slot, { bones, blend }]) => {
+      ...meshes.map(([slot, { bones, blend, chain }]) => {
         if (bones) return { op: 'auto_weight', ...target(slot), bones };
-        const weights = blendWeights(rig, slot, blend, attachments[slot][slot]);
+        const mesh = attachments[slot][slot];
+        const weights = chain ? chainWeights(rig, slot, chain, mesh) : blendWeights(rig, slot, blend, mesh);
         return { op: 'set_weights', ...target(slot), vertices: weights.map((_, i) => i), weights };
       }),
       ...Object.entries(rig.physics).map(([name, settings]) => ({ op: 'add_constraint', type: 'physics', name, ...settings })),
-      ...animationEdits(animations),
+      ...animationEdits(rig, animations),
     ]);
 
     const { unzip, zip } = await import(join(rigby2d, 'src/editor/zip.js'));

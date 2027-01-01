@@ -6,7 +6,7 @@ import { cutParts } from './cut-parts.mjs';
 const art = new URL('../../../art/pet/dog-03/', import.meta.url);
 const NAMES = [
   'head', 'muzzle', 'eye_open', 'eye_closed', 'ear_l', 'ear_r', 'body', 'tail',
-  'thigh_fl', 'shin_fl', 'thigh_fr', 'shin_fr', 'thigh_bl', 'shin_bl', 'thigh_br', 'shin_br',
+  'thigh_fl', 'shin_fl', 'thigh_fr', 'shin_fr', 'leg_bl', 'leg_br',
 ];
 
 const square = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -42,6 +42,17 @@ describe('cutParts', () => {
     expect(body.at(30, 20)[3]).toBeLessThan(215);
     expect(body.at(25, 20)[3]).toBe(255);
     expect(body.at(35, 20)[3]).toBe(0);
+  });
+
+  it('darkens only the shaded area of a part', async () => {
+    const source = await solid(60, 40, '#c86432');
+    const layers = await cutParts(source, {
+      canvas: [60, 40],
+      parts: { leg: { polygon: square(5, 5, 55, 35), z: 0, shade: { polygon: square(5, 5, 30, 35), by: [0.5, 0.8, 1] } } },
+    });
+    const leg = await pixels(layers.get('leg'));
+    expect(leg.at(15, 20)).toEqual([100, 80, 50, 255]);
+    expect(leg.at(45, 20)).toEqual([200, 100, 50, 255]);
   });
 
   it('leaves a hidden part empty', async () => {
@@ -86,7 +97,7 @@ describe('dog-03', () => {
     parts: JSON.parse(await readFile(new URL('parts.json', art), 'utf8')),
   });
 
-  it('has all 16 layers, and stacked in z order they leave no hole in the dog', async () => {
+  it('has all 14 layers, and stacked in z order they leave no hole in the dog', async () => {
     const { source, parts } = await load();
     const layers = await cutParts(source, parts);
     expect([...layers.keys()].sort()).toEqual([...NAMES].sort());

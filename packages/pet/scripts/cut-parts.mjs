@@ -22,7 +22,8 @@ export async function cutParts(sourceBuffer, { canvas: [width, height], parts })
     if (!part.hidden) {
       const mask = await polygonMask(width, height, part.polygon);
       // The closed eye has no source art: fur from beside the eye covers it, then a line is drawn.
-      pixels = applyMask(source, mask, width, part.patchFrom);
+      const picture = part.shade ? await shadeInside(source, width, height, part.shade) : source;
+      pixels = applyMask(picture, mask, width, part.patchFrom);
       if (name === 'eye_closed') pixels = await drawClosedEye(pixels, source, width, height, part.polygon);
     }
     layers.set(name, await toPng(pixels, width, height));
@@ -40,6 +41,16 @@ const svg = (width, height, body) =>
 function polygonMask(width, height, polygon) {
   const shape = `<rect width="100%" height="100%" fill="#000"/><polygon points="${polygon.join(' ')}" fill="#fff"/>`;
   return sharp(svg(width, height, shape)).blur(FEATHER_SIGMA).extractChannel(0).raw().toBuffer();
+}
+
+/** Darkens the picture inside a polygon: fur of the near leg stands in for the far leg hidden behind it. */
+async function shadeInside(source, width, height, { polygon, by }) {
+  const mask = await polygonMask(width, height, polygon);
+  const out = Buffer.from(source);
+  for (let i = 0; i < mask.length; i++) {
+    for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.round(source[i * 4 + c] * (1 - ((1 - by[c]) * mask[i]) / 255));
+  }
+  return out;
 }
 
 function applyMask(source, mask, width, [dx, dy] = [0, 0]) {
@@ -85,7 +96,7 @@ const EXPLODE_MARGIN = 150;
 const EXPLODE = {
   tail: [-70, -30],
   head: [60, -50], muzzle: [140, -40], eye_open: [110, -130], eye_closed: [150, -130], ear_l: [-40, -110], ear_r: [-150, -120],
-  thigh_bl: [-110, 60], shin_bl: [-130, 130], thigh_br: [-10, 70], shin_br: [0, 145],
+  leg_bl: [-110, 100], leg_br: [0, 120],
   thigh_fl: [-40, 70], shin_fl: [-50, 145], thigh_fr: [80, 60], shin_fr: [95, 130],
 };
 
