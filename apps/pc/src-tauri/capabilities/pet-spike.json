@@ -3,5 +3,5 @@
   "identifier": "pet-spike",
   "description": "Permissions for the development-only puppy window, which release builds cannot open",
   "windows": ["pet-spike"],
-  "permissions": ["core:window:allow-set-position"]
+  "permissions": ["core:window:allow-set-position", "core:window:allow-cursor-position"]
 }
