@@ -362,7 +362,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     onRegistered: async (id) => {
       deviceIdStore.set(id);
       const userId = signedInUser();
-      if (userId) void settlePushClears(userId, id, (old) => client.devices.update(old, { push_token: null }));
+      if (userId) {
+        void settlePushClears(userId, id, (old) => client.devices.update(old, { push_token: null }), () => client.ctx.userId());
+      }
       await invalidateDevices().catch(() => undefined);
       void backfill.run();
     },

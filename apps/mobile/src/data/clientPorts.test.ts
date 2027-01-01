@@ -53,9 +53,10 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
     removeAttachment: jest.fn(async () => undefined),
     update: jest.fn(async (_id: string, _patch: object) => device('d1')),
     signOut: jest.fn(async () => undefined),
+    sessionUser: jest.fn(async () => 'u1'),
   };
   const client = {
-    ctx: { newId: () => 'id1', userId: async () => 'u1', relay: { missing: spies.missing, restore: spies.restore } },
+    ctx: { newId: () => 'id1', userId: spies.sessionUser, relay: { missing: spies.missing, restore: spies.restore } },
     auth: {
       signOut: spies.signOut,
       getSession: () => Promise.resolve({ user: { id: 'u1', email: 'a@b.co' } }),
@@ -253,6 +254,33 @@ describe('pushes to a signed-out phone', () => {
     // d1 is this sign-in's own row: its token is about to be written afresh, so a late clear must not wipe it
     expect(s.spies.update.mock.calls).toEqual([['old', { push_token: null }]]);
     expect(JSON.parse(store.get(OWED)!)).toEqual([{ userId: 'u2', deviceId: 'theirs' }]);
+  });
+
+  // what PostgREST answers when the update matched no row this login may write: deleted, or signed out
+  const rowGone = () => new TarryError('unknown', 'JSON object requested, multiple (or no) rows returned', { code: 'PGRST116' });
+
+  it('drops an owed clear whose row no longer exists', async () => {
+    store.set(OWED, JSON.stringify([{ userId: 'u1', deviceId: 'gone' }]));
+    const s = setup();
+    s.spies.update.mockRejectedValue(rowGone());
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.spies.update).toHaveBeenCalledWith('gone', { push_token: null });
+    expect(store.get(OWED)).toBeUndefined();
+  });
+
+  it('keeps it when the account changed on the way: the row was only out of reach', async () => {
+    store.set(OWED, JSON.stringify([{ userId: 'u1', deviceId: 'old' }]));
+    const s = setup();
+    s.spies.update.mockImplementation(async () => {
+      s.spies.sessionUser.mockResolvedValue('u2');
+      throw rowGone();
+    });
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(JSON.parse(store.get(OWED)!)).toEqual([{ userId: 'u1', deviceId: 'old' }]);
   });
 
   it('keeps owing the clear while it goes on failing', async () => {
