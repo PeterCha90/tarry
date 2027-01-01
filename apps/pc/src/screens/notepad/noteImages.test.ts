@@ -80,12 +80,10 @@ describe('note pictures on the PC', () => {
     const c = mk();
     const { src } = await images(c).upload(png());
     const fetchAttachment = vi.spyOn(c.chat, 'fetchAttachment').mockRejectedValue(new Error('not found'));
-    const requestRestore = vi.spyOn(c.storage, 'requestRestore');
     // no timer is advanced: a wait for anything would leave this pending
     vi.useFakeTimers();
     await expect(images(c).resolve(src)).resolves.toBeNull();
     expect(fetchAttachment).toHaveBeenCalledTimes(1);
-    expect(requestRestore).not.toHaveBeenCalled();
   });
 
   it('waits for a picture that arrives after the note that shows it', async () => {

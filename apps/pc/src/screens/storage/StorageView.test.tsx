@@ -104,13 +104,11 @@ describe('저장소 content', () => {
     const old = client.storage.getSnapshot().files.find((f) => f.file_name === '항공권.pdf')!;
     expect(Date.now() - Date.parse(old.created_at)).toBeGreaterThan(3 * 86_400_000);
     const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
-    const requestRestore = vi.spyOn(client.storage, 'requestRestore');
     const { user } = await openStorage({ client });
     await enter(user, '여행', '도쿄 2026');
     expect(tile('항공권.pdf')).not.toHaveTextContent('만료됨');
     await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
     await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: old.transfer_id })));
-    expect(requestRestore).not.toHaveBeenCalled();
   });
 
   it('a file that neither the server nor this PC has says it is not found, and can be deleted', async () => {
@@ -124,7 +122,6 @@ describe('저장소 content', () => {
       return seen.get(s)!;
     };
     const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
-    const requestRestore = vi.spyOn(client.storage, 'requestRestore');
     const { user } = await openStorage({ client });
     expect(tile('가계부.xlsx')).toHaveTextContent('파일을 찾을 수 없어요');
     expect(tile('계약서 초안.pdf')).not.toHaveTextContent('파일을 찾을 수 없어요');
@@ -133,7 +130,6 @@ describe('저장소 content', () => {
     expect(await screen.findByText('파일을 찾을 수 없어요')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(fetchAttachment).not.toHaveBeenCalledWith(expect.objectContaining({ id: gone.transfer_id }));
-    expect(requestRestore).not.toHaveBeenCalled();
     await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '삭제' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));

@@ -189,24 +189,6 @@ describe('보관소 (notes conversation)', () => {
   });
 });
 
-describe('devices', () => {
-  it('force release needs a valid re-auth and unregisters the Core', async () => {
-    const c = mk({ password: 'password1' });
-    await expect(c.devices.forceReleaseCore({ password: 'wrongpass1', code: '123456' })).rejects.toThrow();
-    expect(c.core.getSnapshot().registered).toBe(true);
-    await c.devices.forceReleaseCore({ password: 'password1', code: '123456' });
-    expect(c.core.getSnapshot().registered).toBe(false);
-    expect(c.devices.getSnapshot().devices.some((d) => d.is_core)).toBe(false);
-  });
-
-  it('revoking a device removes it from the list', async () => {
-    const c = mk();
-    const other = c.devices.getSnapshot().devices.find((d) => d.type === 'mobile')!;
-    await c.devices.revoke(other.id);
-    expect(c.devices.getSnapshot().devices.find((d) => d.id === other.id)).toBeUndefined();
-  });
-});
-
 describe('wiki', () => {
   it('is unreadable while the Core is offline', async () => {
     const c = mk({ core: 'offline' });

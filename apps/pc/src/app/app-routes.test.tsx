@@ -137,7 +137,6 @@ describe('first run', () => {
   function newPc(core: 'none' | 'elsewhere') {
     const client = mock({ core });
     const devices = controlled(client.devices, { registration: 'pending', thisDeviceId: null });
-    const register = vi.spyOn(client.core, 'registerThisDevice');
     const native = createBrowserNative();
     const start = vi.spyOn(native, 'runtimeStart');
     const app = renderApp({ route: '/', client, native });
@@ -147,7 +146,7 @@ describe('first run', () => {
         setOnboardingInProgress(true);
         devices.set({ registration: 'ready', thisDeviceId: THIS_DEVICE_ID });
       });
-    return { ...app, register, start, registered };
+    return { ...app, start, registered };
   }
 
   it('does not show the app before it knows whether this PC is new', async () => {
@@ -157,7 +156,7 @@ describe('first run', () => {
   });
 
   it('has a welcome and a profile step, then opens To-do', async () => {
-    const { user, client, register, start, registered } = newPc('none');
+    const { user, client, start, registered } = newPc('none');
     registered();
     const steps = await screen.findByRole('list', { name: '진행 단계' });
     expect(within(steps).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1시작', '2프로필']);
@@ -169,7 +168,6 @@ describe('first run', () => {
     await user.click(screen.getByRole('button', { name: '다음' }));
     expect(await heading('Todo')).toBeInTheDocument();
     expect(client.profile.getSnapshot()?.agent).toMatchObject({ name: '몽이', preset_id: 'dog-07' });
-    expect(register).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
   });
 
