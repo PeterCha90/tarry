@@ -1,5 +1,5 @@
 /** Tap and hold on the dog, as `Pressable` props: a tap pets, a second's hold without moving opens the menu. */
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { GestureResponderEvent } from 'react-native';
 import { useTr } from '@/i18n';
 
@@ -13,10 +13,22 @@ export function useDogTouch({ onTap, onHold, onDrag }: { onTap: () => void; onHo
   /** This press became a drag: lifted inside the target, it still is no tap. */
   const dragged = useRef(false);
   const [touched, setTouched] = useState(false);
+  // after the release, which the same event also carries, has had its `onPress`
+  const touchEnded = () => void setTimeout(() => (dragged.current = false), 0);
+  // a target removed under the finger (drawing failed) never hears the press end
+  const target = useCallback((node: unknown) => {
+    if (node) return;
+    start.current = null;
+    dragged.current = false;
+    setTouched(false);
+  }, []);
   return {
     /** A finger is on the dog: it stands still for it. */
     touched,
     props: {
+      ref: target,
+      onTouchEnd: touchEnded,
+      onTouchCancel: touchEnded,
       delayLongPress: HOLD_MS,
       onPress: () => {
         if (dragged.current) dragged.current = false;
@@ -24,8 +36,8 @@ export function useDogTouch({ onTap, onHold, onDrag }: { onTap: () => void; onHo
       },
       onLongPress: onHold,
       onPressIn: ({ nativeEvent }: GestureResponderEvent) => {
-        dragged.current = false;
-        start.current = { x: nativeEvent?.pageX ?? 0, y: nativeEvent?.pageY ?? 0 };
+        // also called when a finger comes back onto the dog: a drag stays a drag
+        start.current = dragged.current ? null : { x: nativeEvent?.pageX ?? 0, y: nativeEvent?.pageY ?? 0 };
         setTouched(true);
       },
       onPressMove: ({ nativeEvent }: GestureResponderEvent) => {

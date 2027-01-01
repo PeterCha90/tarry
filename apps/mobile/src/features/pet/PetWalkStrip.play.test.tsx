@@ -293,6 +293,38 @@ test('a press that became a drag does not pet, and the next tap does', async () 
   expect(screen.getByText('the 3D puppy happy')).toBeOnTheScreen();
 });
 
+test('a drag that leaves the dog and comes back neither pets nor opens the menu', async () => {
+  await show();
+  await finger.down(DOG);
+  await finger.move(DOG, 500);
+  await wait(200);
+  await finger.move(DOG, 0);
+  await wait(1000);
+  await finger.up(DOG);
+  await wait(200);
+  expect(screen.getByText('the 3D puppy auto')).toBeOnTheScreen();
+  expect(menu()).toBeNull();
+});
+
+test('after a drag lifted outside the dog, a screen reader can still pet it', async () => {
+  await show();
+  await finger.down(DOG);
+  await finger.move(DOG, 500);
+  await finger.up(DOG);
+  await wait(200);
+  // activation by a screen reader: a press with no touch around it
+  await fireEvent.press(screen.getByTestId(DOG));
+  expect(screen.getByText('the 3D puppy happy')).toBeOnTheScreen();
+});
+
+test('a dog target removed under the finger leaves nothing held', async () => {
+  await show();
+  await finger.down(DOG);
+  expect(screen.getByText('the 3D puppy idle')).toBeOnTheScreen();
+  await fakes.view!.fail();
+  expect(screen.getByText('the 3D puppy auto')).toBeOnTheScreen();
+});
+
 test('the menu after midnight gives the new day\'s meal, not a treat', async () => {
   jest.useFakeTimers({ now: new Date(2027, 0, 1, 23, 59) });
   await show();

@@ -174,5 +174,9 @@ const touch = (pageX: number, pageY: number) => ({
 export const finger = {
   down: (testID: string) => fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'responderGrant', touch(100, 100)),
   move: (testID: string, by: number) => fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'responderMove', touch(100 + by, 100)),
-  up: (testID: string) => fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'responderRelease', touch(100, 100)),
+  /** The release and the touch's end come from one native event, in one go. */
+  up: async (testID: string) => {
+    await fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'responderRelease', touch(100, 100));
+    await fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'touchEnd', touch(100, 100));
+  },
 };
