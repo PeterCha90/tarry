@@ -70,38 +70,40 @@ const breathe = (pose: Pose, t: number, size = 1) => {
   pose.headPitch += 0.012 * size * wave(t, 3.1, -0.12);
 };
 
+/** The rump is on the ground and the hind feet are tucked in beside it. */
 const SIT: Partial<Pose> = {
-  y: -0.34,
+  y: -0.415,
   z: -0.02,
-  pitch: -0.5,
+  pitch: -0.61,
   chestPitch: -0.16,
   neckPitch: -0.05,
-  tailLift: 0.1,
-  tailCurl: -0.25,
+  tailLift: 0.3,
+  tailCurl: -0.3,
   tailWag: 0.22,
   tailRate: 0.8,
-  hindWidth: 0.26,
-  hindZ: 0.02,
-  kneesOut: 0.55,
+  hindWidth: 0.27,
+  hindZ: 0.06,
+  kneesOut: 0.5,
   frontZ: 0.68,
   frontWidth: 0.15,
 };
+/** On its belly, the front legs stretched out ahead. */
 const LIE: Partial<Pose> = {
-  y: -0.5,
-  pitch: 0,
+  y: -0.53,
+  pitch: -0.05,
   chestPitch: -0.12,
   neckPitch: 0,
-  tailLift: -0.35,
-  tailCurl: -0.3,
+  tailLift: -0.2,
+  tailCurl: -0.35,
   tailWag: 0.12,
   tailRate: 0.4,
-  hindWidth: 0.3,
-  hindZ: -0.08,
-  kneesOut: 0.6,
+  hindWidth: 0.29,
+  hindZ: -0.2,
+  kneesOut: 0.35,
   frontZ: 1.12,
   frontWidth: 0.17,
   frontFoot: -0.3,
-  elbowsOut: 0.15,
+  elbowsOut: 0.3,
 };
 
 /** Seconds one round of a repeating action takes. */
@@ -126,7 +128,7 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number): Pose 
   walk: {
     blend: 0.3,
     pose() {
-      return { ...standing(), y: -0.055, frontWidth: 0.145, hindWidth: 0.155, frontZ: 0.69, hindZ: -0.35, headPitch: 0.05, tailWag: 0.1, tailRate: 1.19, tailLift: -0.05 };
+      return { ...standing(), y: -0.055, frontWidth: 0.145, hindWidth: 0.155, frontZ: 0.69, hindZ: -0.35, headPitch: 0.05, tailWag: 0.17, tailRate: 1.19, tailLift: -0.05 };
     },
   },
   sit: {
@@ -197,8 +199,8 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number): Pose 
       pose.roll = 0.05;
       pose.paw = 1;
       pose.pawX = 0.17;
-      pose.pawY = 0.42 + 0.2 * stroke;
-      pose.pawZ = 0.98 + 0.08 * stroke;
+      pose.pawY = 0.4 + 0.32 * stroke;
+      pose.pawZ = 1.02 + 0.1 * stroke;
       pose.pawPitch = 0.75 - 0.7 * stroke;
       pose.headPitch = -0.14;
       pose.headRoll = 0.14 + 0.05 * wave(t, 2.4);
@@ -215,8 +217,8 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number): Pose 
       const beat = t % 6;
       const sigh = beat < 2 ? smooth(beat / 2) : 1 - smooth(clamp((beat - 2) / 0.9, 0, 1));
       pose.y += 0.018 * sigh;
-      pose.chestPitch = 0.1 - 0.03 * sigh;
-      pose.neckPitch = 0.75 - 0.05 * sigh;
+      pose.chestPitch = -0.04 - 0.03 * sigh;
+      pose.neckPitch = 0.8 - 0.05 * sigh;
       pose.headPitch = 0.1 - 0.05 * sigh;
       pose.headRoll = 0.06;
       pose.tailLift = -0.6;

@@ -47,6 +47,11 @@ const HEEL = { front: 0.2, hind: 0.2 };
 /** Share of a leg's length it is stretched to before the heel comes up. */
 const STRETCH = 0.985;
 const MAX_HEEL = 1;
+/** Height of the hips and shoulders at which the legs can still step. */
+const CROUCH = 0.52;
+/** How far they are from the middle of the trunk. */
+const SHOULDERS = 0.7;
+const HIPS = 0.44;
 const LIFT = { front: 0.15, hind: 0.12 };
 const TURN_SPEED = 3.2;
 const LOOK = { yaw: 1.45, up: -0.55, down: 0.6, chest: 0.16 };
@@ -55,6 +60,8 @@ const TAIL_STRAIGHT = [0.02, 0.05, 0.04, 0.22, 0.1, 0];
 /** The head was modelled looking a little to its right. */
 const HEAD_STRAIGHT = 0.13;
 const TAIL_SHARE = [0.34, 0.24, 0.16, 0.12, 0.08, 0.06];
+
+const UPRIGHT = new Set<ActionName>(['idle', 'happy', 'bark']);
 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
@@ -122,6 +129,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
 
   let layers: { name: ActionName; t: number; share: number }[] = [{ name: 'idle', t: 0, share: 1 }];
   const walking = { share: 0 };
+  const held = { shoulders: new Spring(0, 2.4, 1), hips: new Spring(0, 2.4, 1) };
   let pose: Pose = ACTIONS.idle.pose(0);
   const home = (leg: LegName) => {
     const front = isFront(leg);
@@ -156,7 +164,12 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     top.share = Math.min(1, top.share + dt / ACTIONS[top.name].blend);
     if (top.share === 1) layers = [top];
     pose = standing();
-    layers.forEach(({ name, t, share }, i) => blendInto(pose, ACTIONS[name].pose(t), i ? smooth(share) : 1));
+    layers.forEach(({ name, t, share }, i) => {
+      const next = ACTIONS[name].pose(t);
+      // A dog that is moved or turned walks, whatever it was told.
+      if (UPRIGHT.has(name)) blendInto(next, ACTIONS.walk.pose(0), 0.8 * smooth(clamp(feet.effort, 0, 1)));
+      blendInto(pose, next, i ? smooth(share) : 1);
+    });
   }
 
   function moveBody(dt: number) {
@@ -216,7 +229,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const sway = bodySway(feet.phase);
     const { trunk, spine, chest, neck, head } = rig;
     // The hips are behind the middle of the trunk and the shoulders ahead of it, so unequal heights tilt it.
-    const tilt = (g * (sway.hips - sway.shoulders)) / 1.13;
+    const tilt = (g * (sway.hips - sway.shoulders)) / (HIPS + SHOULDERS);
     trunk.position.copy(trunk.restPosition);
     trunk.position.x += pose.x + g * sway.side;
     trunk.position.y += pose.y + (g * (sway.hips + sway.shoulders)) / 2;
@@ -248,16 +261,20 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const { front, side } = leg;
     const g = walking.share;
 
+    carry(top);
+    // A crouching dog shuffles its feet rather than lifting them.
+    const low = clamp((top.position.y - 0.15) / 0.55, 0.2, 1);
+
     // The foot, from the world into the model's axes.
     const [sin, cos] = [Math.sin(body.heading), Math.cos(body.heading)];
     const [dx, dz] = [foot.x - body.x, foot.z - body.z];
-    const contact = leg.contact.set(MIDDLE_X + dx * cos - dz * sin, foot.lift * (front ? LIFT.front : LIFT.hind), dx * sin + dz * cos);
+    const contact = leg.contact.set(MIDDLE_X + dx * cos - dz * sin, foot.lift * (front ? LIFT.front : LIFT.hind) * low, dx * sin + dz * cos);
     let yaw = foot.yaw - body.heading;
     let pitch = front ? pose.frontFoot : pose.hindFoot;
     if (foot.swing !== null) {
       // It trails behind the lower leg, then the toes come up to land.
       const s = foot.swing;
-      pitch += (front ? 0.95 : 0.7) * Math.sin(Math.PI * clamp(s / 0.72, 0, 1)) ** 1.3 * clamp(foot.seconds * 4, 0.4, 1) * (0.35 + 0.65 * g);
+      pitch += (front ? 0.95 : 0.7) * Math.sin(Math.PI * clamp(s / 0.72, 0, 1)) ** 1.3 * clamp(foot.seconds * 4, 0.4, 1) * (0.35 + 0.65 * g) * low;
       pitch -= 0.16 * Math.sin(Math.PI * clamp((s - 0.66) / 0.34, 0, 1)) * g;
     }
     if (front && side > 0 && pose.paw > 0) {
@@ -267,7 +284,6 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       pitch += (pose.pawPitch - pitch) * pose.paw;
     }
 
-    carry(top);
     // The shoulder blade glides with the leg, which is where much of a dog's reach comes from.
     if (front) {
       const reach = clamp(contact.z - TOES.front - top.position.z, -0.5, 0.5);
@@ -297,7 +313,10 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const across = v.set(1, 0, 0).applyQuaternion(top.parent!.turn).clone();
     const along = new Vector3().subVectors(ankle.position, top.position).normalize();
     const pole = new Vector3().crossVectors(across, along).multiplyScalar(front ? 1 : -1);
-    pole.addScaledVector(across, side * (front ? pose.elbowsOut : pose.kneesOut));
+    let out = front ? pose.elbowsOut : pose.kneesOut;
+    // With the foot behind a low rump the knee would go into the ground. It swings out to the side instead.
+    out += (front ? 0.4 : 2.5) * Math.max(0, -pole.y) * smooth(clamp((0.75 - top.position.y) / 0.35, 0, 1));
+    pole.addScaledVector(across, side * out);
     middleJoint(top.position, ankle.position, leg.upper, leg.lower, pole, middle.position);
     const hinge = new Vector3().crossVectors(along, pole).multiplyScalar(front ? 1 : -1).normalize();
     frameAlong(v.subVectors(middle.position, top.position), hinge, top.turn).multiply(leg.upperRest);
@@ -335,10 +354,17 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const dt = clamp(dtSeconds, 0, 0.1);
     blendLayers(dt);
     moveBody(dt);
-    const moving = feet.effort;
-    // A dog that is moved walks, whatever it was told.
-    if (moving > 0.02 && ['idle', 'happy', 'bark'].includes(currentAction())) blendInto(pose, ACTIONS.walk.pose(0), 0.8 * smooth(moving));
     feet.update(dt, body, home);
+    // Going down it waits for the feet to get there: a body that lands on legs still under it would fold them double.
+    const waiting = (front: boolean, height: number) => {
+      const away = Math.max(...LEGS.filter((leg) => isFront(leg) === front).map((leg) => feet.distanceHome(leg, body, home(leg))));
+      return Math.max(0, CROUCH - height) * smooth(clamp((away - 0.06) / 0.2, 0, 1));
+    };
+    const sin = Math.sin(pose.pitch);
+    const shoulders = held.shoulders.update(dt, waiting(true, 0.76 + pose.y - SHOULDERS * sin));
+    const hips = held.hips.update(dt, waiting(false, 0.92 + pose.y + HIPS * sin));
+    pose.y += (shoulders * HIPS + hips * SHOULDERS) / (HIPS + SHOULDERS);
+    pose.pitch += (hips - shoulders) / (HIPS + SHOULDERS);
     walking.share = smooth(clamp(feet.effort, 0, 1));
     moveLook(dt);
     poseTrunk();

@@ -35,7 +35,7 @@ const MOVING = 0.06;
 /** A standing dog corrects a foot that is this far off, in units and in radians. */
 const OFF = 0.045;
 const OFF_YAW = 0.16;
-const SETTLE_SECONDS = 0.28;
+const SETTLE_SECONDS = 0.25;
 /** Setting off, the steps come this much faster: the last foot would otherwise wait for most of a cycle. */
 const HURRY = 0.7;
 /** A foot this far from its home, in units, does not wait for its turn. */
@@ -124,22 +124,26 @@ export class Feet {
   /** One step at a time, the foot that is farthest off first. */
   private settle(body: Body, home: (leg: LegName) => Ground) {
     const feet = this.feet as Record<LegName, FootState>;
-    if (LEGS.some((leg) => feet[leg].swing !== null && feet[leg].swing! < 0.65)) return;
+    if (LEGS.some((leg) => feet[leg].swing !== null && feet[leg].swing! < 0.55)) return;
     let worst: FootState | null = null;
     let most = 1;
     for (const leg of LEGS) {
       const foot = feet[leg];
       if (foot.swing !== null) continue;
       const want = place(body, home(leg));
-      const off = Math.max(Math.hypot(want.x - foot.x, want.z - foot.z) / OFF, Math.abs(want.yaw - foot.yaw) / OFF_YAW);
+      const off = Math.max(gap(foot, want) / OFF, Math.abs(want.yaw - foot.yaw) / OFF_YAW);
       if (off > most) [worst, most] = [foot, off];
     }
     if (worst) this.leave(worst, SETTLE_SECONDS);
   }
 
   private leftBehind(foot: Foot, body: Body, home: Ground): boolean {
-    const want = place(body, home);
-    return Math.hypot(want.x - foot.x, want.z - foot.z) > FAR;
+    return gap(foot, place(body, home)) > FAR;
+  }
+
+  /** How far a foot is from where the pose wants it. */
+  distanceHome(leg: LegName, body: Body, home: Ground): number {
+    return gap(this.feet[leg], place(body, home));
   }
 
   /** The phase at which the foot that should go first is about to leave the ground: the one farthest behind. */
@@ -159,6 +163,8 @@ export class Feet {
     return fraction(LEG_PHASE[first] + DUTY - 1e-6);
   }
 }
+
+const gap = (a: Ground, b: Ground) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** A point of the body's own axes, in the world. */
 function place(body: Ground & { heading: number }, home: Ground): Ground & { yaw: number } {

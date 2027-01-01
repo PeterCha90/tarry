@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { SkinnedMesh, Vector3, type Group } from 'three';
+import { Quaternion, SkinnedMesh, Vector3, type Group } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
-import { LEGS, type LegName } from './bones.js';
+import { BONES, LEGS, type LegName } from './bones.js';
 import { createDog3D, type Dog3D } from './dog3d.js';
 import { smooth } from './gait.js';
 import type { ActionName } from './pose.js';
@@ -129,5 +129,86 @@ describe('planted paws', () => {
       action === 'beg' ? 'frontLeft' : undefined,
     );
     expect(most).toBeLessThan(0.01);
+  });
+});
+
+describe('the dog', () => {
+  it('never jumps, whatever action follows which', async () => {
+    const scene = await loadTestModel();
+    const dog = createDog3D(scene, () => 0.5);
+    const bones = [...LEGS.flatMap((leg) => [...BONES[leg]]), BONES.trunk, BONES.chest, BONES.head].map((name) => scene.getObjectByName(name)!);
+    const places = () => bones.map((bone) => bone.getWorldPosition(new Vector3()));
+    dog.update(FRAME);
+    dog.root.updateMatrixWorld(true);
+    let before = places();
+    let most = 0;
+    let where = '';
+    const actions: ActionName[] = ['sit', 'lie', 'happy', 'sulk', 'bark', 'beg', 'walk', 'sit', 'spin', 'beg', 'idle', 'lie', 'walk', 'idle'];
+    // Long enough to arrive, and then again so fast that one blend cuts into the last.
+    for (const frames of [100, 9]) {
+      for (const action of actions) {
+        dog.setAction(action);
+        for (let i = 0; i < frames; i++) {
+          dog.update(FRAME);
+          dog.root.updateMatrixWorld(true);
+          const now = places();
+          now.forEach((at, b) => {
+            const moved = at.distanceTo(before[b]!);
+            if (moved > most) [most, where] = [moved, `${bones[b]!.name} in ${action}, frame ${i} of ${frames}`];
+          });
+          before = now;
+        }
+      }
+    }
+    if (process.env.SLIDE) console.log('fastest', most.toFixed(3), where);
+    // The tail is left out: its tip covers 0.2 in a frame when it wags fast. A walking paw covers about 0.07.
+    expect(most, where).toBeLessThan(0.15);
+  });
+
+  it('turns through every heading on the way and never mirrors', async () => {
+    const dog = createDog3D(await loadTestModel());
+    dog.setHeading(Math.PI / 2, true);
+    dog.update(FRAME);
+    dog.setHeading(-Math.PI / 2);
+    let before = dog.heading;
+    for (let i = 0; i < 180; i++) {
+      dog.update(FRAME);
+      expect(dog.heading).toBeLessThanOrEqual(before + 1e-9);
+      expect(before - dog.heading).toBeLessThan(0.06);
+      before = dog.heading;
+    }
+    expect(dog.heading).toBeCloseTo(-Math.PI / 2, 2);
+  });
+
+  it('spins once around and then stands', async () => {
+    const dog = createDog3D(await loadTestModel());
+    dog.setAction('spin');
+    for (let i = 0; i < 300; i++) dog.update(FRAME);
+    expect(dog.action).toBe('idle');
+    expect(dog.heading).toBeCloseTo(2 * Math.PI, 1);
+  });
+
+  it('turns its head to what it looks at, but not farther than a neck goes', async () => {
+    const scene = await loadTestModel();
+    const dog = createDog3D(scene);
+    const head = scene.getObjectByName(BONES.head)!;
+    const rest = head.getWorldQuaternion(new Quaternion());
+    const yawTo = (x: number, z: number) => {
+      dog.lookAt({ x, y: 1.3, z });
+      for (let i = 0; i < 120; i++) dog.update(FRAME);
+      dog.root.updateMatrixWorld(true);
+      const nose = new Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new Quaternion()).multiply(rest.clone().invert()));
+      return Math.atan2(nose.x, nose.z);
+    };
+    const ahead = yawTo(0, 10);
+    expect(yawTo(10, 10) - ahead).toBeCloseTo(Math.PI / 4, 1);
+    expect(yawTo(-10, 10) - ahead).toBeCloseTo(-Math.PI / 4, 1);
+    expect(yawTo(10, -6) - ahead).toBeLessThan(1.5);
+  });
+
+  it('says which bone is missing', async () => {
+    const scene = await loadTestModel();
+    scene.getObjectByName(BONES.head)!.name = 'Skull';
+    expect(() => createDog3D(scene)).toThrow(/"Head"/);
   });
 });

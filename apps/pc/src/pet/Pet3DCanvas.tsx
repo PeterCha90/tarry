@@ -24,7 +24,7 @@ const LENS = 16;
 /** How far the camera looks down. */
 const DOWN = (11 * Math.PI) / 180;
 /** Height of the middle of the picture. It puts the paws of a dog that faces the camera just above the lower edge. */
-const MIDDLE = 1.2;
+const MIDDLE = 1.13;
 const DISTANCE = VIEW_WIDTH / 2 / Math.tan((LENS * Math.PI) / 360);
 
 /** Screen px per unit of the model, for a grown dog in a canvas `size` px wide. */
@@ -47,8 +47,8 @@ function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
   const material = new MeshBasicMaterial({ map: new CanvasTexture(canvas), color: 0x1c140c, transparent: true, opacity: 0.34, depthWrite: false });
-  const shadow = new Mesh(new PlaneGeometry(0.95, 2.1).rotateX(-Math.PI / 2), material);
-  shadow.position.set(0, 0.002, 0.08);
+  const shadow = new Mesh(new PlaneGeometry(0.9, 2).rotateX(-Math.PI / 2), material);
+  shadow.position.set(0, 0.002, 0.04);
   return shadow;
 }
 

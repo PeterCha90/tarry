@@ -54,8 +54,8 @@ export function bodySway(phase: number): Sway {
   const hindMiddle = DUTY / 2;
   const frontMiddle = LEG_PHASE.frontLeft + DUTY / 2;
   return {
-    hips: 0.02 * wave(2 * phase, 2 * hindMiddle),
-    shoulders: 0.017 * wave(2 * phase, 2 * frontMiddle),
+    hips: 0.026 * wave(2 * phase, 2 * hindMiddle),
+    shoulders: 0.023 * wave(2 * phase, 2 * frontMiddle),
     side: 0.028 * wave(phase, (hindMiddle + frontMiddle) / 2),
     // The left hind foot is farthest forward as it lands, at 0; yaw to the right (negative) brings the left hip forward.
     hipYaw: -0.075 * wave(phase, 0),
