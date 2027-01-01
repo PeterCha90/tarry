@@ -103,7 +103,8 @@ export class FakeSupabase {
     }
     if (req.method === 'GET' && table === 'file_transfers') {
       const row = this.fileTransfers.get(eq('id'));
-      return Response.json(row && row.user_id === eq('user_id') ? [{ size: row.size, created_at: row.created_at }] : []);
+      const visible = row && (!url.searchParams.has('user_id') || row.user_id === eq('user_id'));
+      return Response.json(visible ? [{ user_id: row.user_id, size: row.size, created_at: row.created_at }] : []);
     }
     if (req.method === 'GET' && table === 'devices') {
       const userId = /user_id=eq\.([^&]+)/.exec(url.search)?.[1] ?? '';
@@ -111,9 +112,20 @@ export class FakeSupabase {
     }
     if (req.method === 'POST' && table === 'file_transfers') {
       const row = (await req.json()) as FileTransferRow;
+      if (req.headers.get('prefer')?.includes('ignore-duplicates') && this.fileTransfers.has(row.id)) {
+        return Response.json([], { status: 201 });
+      }
       this.fileTransfers.set(row.id, row);
       this.fileTransferWrites.push(row);
-      return new Response(null, { status: 201 });
+      return Response.json([{ id: row.id }], { status: 201 });
+    }
+    if (req.method === 'PATCH' && table === 'file_transfers') {
+      const row = (await req.json()) as FileTransferRow;
+      const old = this.fileTransfers.get(eq('id'));
+      if (!old || old.user_id !== eq('user_id')) return Response.json([]);
+      this.fileTransfers.set(old.id, { ...old, ...row });
+      this.fileTransferWrites.push(row);
+      return Response.json([{ id: old.id }]);
     }
     if (req.method === 'POST' && table === 'memory_backups') {
       const row = (await req.json()) as MemoryBackupRow;

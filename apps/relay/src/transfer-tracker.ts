@@ -149,6 +149,17 @@ export class TransferTracker extends DurableObject<Env> {
     return this.start(init, Date.now());
   }
 
+  /** Whether an object stored at `storedAtMs` was never recorded here: not one a deletion has yet to remove. */
+  async isStranded(storedAtMs: number): Promise<boolean> {
+    const s = this.load();
+    return !s || (s.status !== 'active' && (s.finishedAt ?? 0) < storedAtMs);
+  }
+
+  /** Adopts a stranded object. Checked again here, so a transfer recorded meanwhile is left alone. */
+  async repair(init: RegisterInit, storedAtMs: number): Promise<void> {
+    if (await this.isStranded(storedAtMs)) await this.start(init, Date.now());
+  }
+
   private async start(init: RegisterInit, revivedAt?: number): Promise<RegisterResult> {
     const targets = [...new Set([...init.targetDeviceIds, init.uploaderDeviceId])];
     const state: State = {

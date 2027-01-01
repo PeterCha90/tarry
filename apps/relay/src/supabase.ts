@@ -43,7 +43,8 @@ export interface MemoryBackupRow {
 /** What a re-upload is checked against: the user's 보관소 row and the relay's own record of the transfer. */
 export interface StoredTransfer {
   stored: boolean;
-  transfer: { size: number; created_at: string } | null;
+  /** Looked up by id alone: `user_id` may be another account, which the caller must refuse. */
+  transfer: { user_id: string; size: number; created_at: string } | null;
 }
 
 export interface Supabase {
@@ -96,7 +97,22 @@ export function createSupabase(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE
       const rows = (await res.json()) as Array<{ id?: unknown }>;
       return rows.map((r) => r.id).filter((id): id is string => typeof id === 'string');
     },
-    upsertFileTransfer: (row) => upsert('file_transfers', row),
+    // Not a merge on `id`: this runs as service role, and a row must never move to another account.
+    async upsertFileTransfer(row) {
+      const headers = { 'content-type': 'application/json' };
+      const inserted = await call('file_transfers?on_conflict=id&select=id', {
+        method: 'POST',
+        headers: { ...headers, prefer: 'resolution=ignore-duplicates,return=representation' },
+        body: JSON.stringify(row),
+      });
+      if (((await inserted.json()) as unknown[]).length > 0) return;
+      const updated = await call(`file_transfers?id=eq.${encodeURIComponent(row.id)}&user_id=eq.${encodeURIComponent(row.user_id)}`, {
+        method: 'PATCH',
+        headers: { ...headers, prefer: 'return=minimal' },
+        body: JSON.stringify(row),
+      });
+      await updated.body?.cancel();
+    },
     async unreferencedTransfers(ids) {
       const res = await call('rpc/unreferenced_transfers', {
         method: 'POST',
@@ -116,7 +132,7 @@ export function createSupabase(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE
       const get = async (path: string): Promise<unknown[]> => (await (await call(path, { method: 'GET' })).json()) as unknown[];
       const [files, transfers] = await Promise.all([
         get(`storage_files?user_id=eq.${user}&transfer_id=eq.${transferId}&select=id&limit=1`),
-        get(`file_transfers?user_id=eq.${user}&id=eq.${transferId}&select=size,created_at`),
+        get(`file_transfers?id=eq.${transferId}&select=user_id,size,created_at`),
       ]);
       return { stored: files.length > 0, transfer: (transfers[0] as StoredTransfer['transfer']) ?? null };
     },

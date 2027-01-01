@@ -31,6 +31,7 @@
     "MAX_BACKUP_BYTES": "104857600",
     "QUOTA_BYTES": "1073741824",
     // Whoever deploys this sets it to the deploy time: files sent before then can be sent again over quota.
+    // A value still in the future grants no exemption at all.
     "BACKFILL_BEFORE": "2027-01-31T00:00:00Z"
   },
 

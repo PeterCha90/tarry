@@ -5,7 +5,7 @@ import { runCleanup } from '../src/cleanup.js';
 import type { Env } from '../src/env.js';
 import { trackerFor } from '../src/files.js';
 import { RETAINED_EXPIRES_AT, type TransferInfo } from '../src/protocol.js';
-import { bytes, call, FakeSupabase, principal, tokenFor, uuid, waitFor, type Principal } from './helpers.js';
+import { bytes, call, FakeSupabase, principal, sleep, tokenFor, uuid, waitFor, type Principal } from './helpers.js';
 
 let supabase: FakeSupabase;
 beforeEach(() => {
@@ -162,6 +162,74 @@ describe('retained files', () => {
     expect(await env.RELAY_BUCKET.head(`${p.userId}/${kept.id}`)).not.toBeNull();
   });
 
+  /** A bucket listing two objects a page, optionally failing from the nth call on. */
+  function paged(failFrom = Infinity): Env {
+    let calls = 0;
+    return {
+      ...env,
+      RELAY_BUCKET: new Proxy(env.RELAY_BUCKET, {
+        get(bucket, prop) {
+          if (prop === 'list') {
+            return async (o: R2ListOptions) => {
+              if (++calls >= failFrom) throw new Error('listing failed');
+              return bucket.list({ ...o, limit: 2 });
+            };
+          }
+          const value = Reflect.get(bucket, prop) as unknown;
+          return typeof value === 'function' ? value.bind(bucket) : value;
+        },
+      }),
+    };
+  }
+
+  async function seed(count: number) {
+    const all = await env.RELAY_BUCKET.list();
+    if (all.objects.length > 0) await env.RELAY_BUCKET.delete(all.objects.map((o) => o.key));
+    const userId = uuid();
+    const keys = Array.from({ length: count }, () => `${userId}/${uuid()}`).sort();
+    for (const k of keys) await env.RELAY_BUCKET.put(k, 'x', { customMetadata: { retain: '1' } });
+    return { userId, keys };
+  }
+
+  it('gets through every page of a long listing', async () => {
+    const { userId, keys } = await seed(5);
+    const used = [keys[0]!, keys[3]!];
+    for (const k of used) supabase.storageFiles.push({ userId, transferId: k.split('/')[1]! });
+    const res = await runCleanup(paged(), Date.now() + 25 * HOUR);
+    expect(supabase.ownerChecks.flat().sort()).toEqual(keys.map((k) => k.split('/')[1]));
+    expect((await env.RELAY_BUCKET.list({ prefix: userId })).objects.map((o) => o.key)).toEqual(used);
+    expect(res).toEqual({ scanned: 5, expired: 3 });
+  });
+
+  it('deletes nothing still referred to, or not yet checked, when a later page cannot be listed', async () => {
+    const { userId, keys } = await seed(6);
+    for (const k of keys) supabase.storageFiles.push({ userId, transferId: k.split('/')[1]! });
+    await expect(runCleanup(paged(2), Date.now() + 1000 * HOUR)).rejects.toThrow('listing failed');
+    expect((await env.RELAY_BUCKET.list({ prefix: userId })).objects).toHaveLength(6);
+  });
+
+  it('does not delete a file sent again while the sweep is running', async () => {
+    const p = principal();
+    const temp = await upload(p, false);
+    const key = `${p.userId}/${temp.id}`;
+    const racing: Env = {
+      ...env,
+      TRANSFER_TRACKER: {
+        idFromName: (name: string) => env.TRANSFER_TRACKER.idFromName(name),
+        get: (id: DurableObjectId) => ({
+          expire: async (now: number) => {
+            const outcome = await env.TRANSFER_TRACKER.get(id).expire(now);
+            await sleep(5);
+            await env.RELAY_BUCKET.put(key, 'sent again', { customMetadata: { retain: '1' } });
+            return outcome;
+          },
+        }),
+      } as unknown as Env['TRANSFER_TRACKER'],
+    };
+    await runCleanup(racing, Date.now() + 49 * HOUR);
+    expect(await env.RELAY_BUCKET.head(key)).not.toBeNull();
+  });
+
   it('asks about owners 500 files at a time', async () => {
     const all = await env.RELAY_BUCKET.list();
     if (all.objects.length > 0) await env.RELAY_BUCKET.delete(all.objects.map((o) => o.key));
@@ -170,7 +238,25 @@ describe('retained files', () => {
     for (let i = 0; i < keys.length; i += 50) {
       await Promise.all(keys.slice(i, i + 50).map((k) => env.RELAY_BUCKET.put(k, 'x', { customMetadata: { retain: '1' } })));
     }
-    const res = await runCleanup(env, Date.now() + 25 * HOUR);
+    // how many owner checks had been made at each listing: candidates must not pile up for the whole bucket
+    const checksAtList: number[] = [];
+    const watched: Env = {
+      ...env,
+      RELAY_BUCKET: new Proxy(env.RELAY_BUCKET, {
+        get(bucket, prop) {
+          if (prop === 'list') {
+            return async (o: R2ListOptions) => {
+              if (o.include) checksAtList.push(supabase.ownerChecks.length);
+              return bucket.list(o);
+            };
+          }
+          const value = Reflect.get(bucket, prop) as unknown;
+          return typeof value === 'function' ? value.bind(bucket) : value;
+        },
+      }),
+    };
+    const res = await runCleanup(watched, Date.now() + 25 * HOUR);
+    expect(checksAtList.at(-1)).toBe(1);
     expect(supabase.ownerChecks.map((ids) => ids.length)).toEqual([500, 1]);
     expect(res.expired).toBe(501);
   }, 60_000);

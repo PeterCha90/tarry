@@ -116,6 +116,30 @@ export async function uploadFile(request: Request, env: Env, claims: RelayClaims
   return json(201, info);
 }
 
+/**
+ * A kept file can be left in R2 unknown to its tracker when an upload dies half way. It would then be unreadable
+ * for good (the sweep keeps it, and it cannot be sent again), so it is recorded from the object itself.
+ */
+function repairInit(
+  claims: RelayClaims,
+  id: string,
+  object: R2Object,
+  request: Request,
+  createdAt = Number(object.customMetadata?.created_at ?? NaN),
+): RegisterInit {
+  return {
+    transferId: id,
+    userId: claims.user_id,
+    r2Key: object.key,
+    ...uploadMeta(request),
+    size: object.size,
+    uploaderDeviceId: claims.device_id,
+    targetDeviceIds: [],
+    uploadedAtMs: Number.isNaN(createdAt) ? object.uploaded.getTime() : createdAt,
+    retain: true,
+  };
+}
+
 /** POST /files/exists: which of these the relay no longer has. Only the caller's own objects count. */
 export async function filesExist(request: Request, env: Env, claims: RelayClaims): Promise<Response> {
   const body = (await request.json().catch(() => null)) as { ids?: unknown } | null;
@@ -145,21 +169,44 @@ export async function restoreFile(request: Request, env: Env, claims: RelayClaim
     if (err instanceof SupabaseError) throw new HttpError(503, 'upstream_unavailable', 'file lookup failed, retry later');
     throw err;
   }
-  if (!found.stored) throw new HttpError(404, 'not_found', 'file not found');
-  const key = relayKey(claims.user_id, id);
-  if (await env.RELAY_BUCKET.head(key)) throw new HttpError(409, 'already_exists', 'the file is already stored');
   const previous = found.transfer;
+  if (!found.stored || (previous && previous.user_id !== claims.user_id)) throw new HttpError(404, 'not_found', 'file not found');
+
+  // Files from before the cutoff were accepted when there was no quota, so taking them back ignores it.
+  // A cutoff that is not in the past would exempt uploads made from now on, so it exempts nothing.
+  const createdAt = previous ? Date.parse(previous.created_at) : NaN;
+  const cutoff = Date.parse(env.BACKFILL_BEFORE ?? '');
+  const exempt = cutoff <= Date.now() && createdAt < cutoff;
+
+  const key = relayKey(claims.user_id, id);
+  const existing = await env.RELAY_BUCKET.head(key);
+  if (existing) {
+    const tracker = trackerFor(env, claims.user_id, id);
+    const storedAt = existing.uploaded.getTime();
+    if (existing.customMetadata?.retain === '1' && (await tracker.isStranded(storedAt))) {
+      // the upload that left it never reached its quota recount
+      if (!exempt) {
+        try {
+          await assertWithinQuota(env, claims.user_id);
+        } catch (err) {
+          if (err instanceof HttpError) await env.RELAY_BUCKET.delete(key);
+          throw err;
+        }
+      }
+      await tracker.repair(repairInit(claims, id, existing, request, Number.isNaN(createdAt) ? undefined : createdAt), storedAt);
+    }
+    throw new HttpError(409, 'already_exists', 'the file is already stored');
+  }
   if (previous && length !== null && length !== previous.size) {
     throw new HttpError(409, 'size_mismatch', 'the file differs in size from the one stored before');
   }
 
-  // Files from before the cutoff were accepted when there was no quota, so taking them back ignores it.
-  const createdAt = previous ? Date.parse(previous.created_at) : NaN;
-  const exempt = createdAt < Date.parse(env.BACKFILL_BEFORE ?? '');
   if (!exempt && length !== null) await assertWithinQuota(env, claims.user_id, length);
   const targets = await resolveTargets(request, env, claims);
 
-  const object = await streamRequestToR2(request, env.RELAY_BUCKET, key, maxBytes, objectMetadata(claims.user_id, id, true), true);
+  const metadata = objectMetadata(claims.user_id, id, true);
+  if (!Number.isNaN(createdAt)) metadata.created_at = String(createdAt);
+  const object = await streamRequestToR2(request, env.RELAY_BUCKET, key, maxBytes, metadata, true);
   const info = await commitUpload(
     env,
     claims,
@@ -183,7 +230,15 @@ export async function restoreFile(request: Request, env: Env, claims: RelayClaim
 /** GET /files/:id */
 export async function downloadFile(request: Request, env: Env, claims: RelayClaims, id: string): Promise<Response> {
   if (!isUuid(id)) throw new HttpError(404, 'not_found', 'transfer not found');
-  const check = await trackerFor(env, claims.user_id, id).prepareDownload();
+  const tracker = trackerFor(env, claims.user_id, id);
+  let check = await tracker.prepareDownload();
+  if (check.kind !== 'ok') {
+    const object = await env.RELAY_BUCKET.head(relayKey(claims.user_id, id));
+    if (object?.customMetadata?.retain === '1') {
+      await tracker.repair(repairInit(claims, id, object, request), object.uploaded.getTime());
+      check = await tracker.prepareDownload();
+    }
+  }
   switch (check.kind) {
     case 'not_found':
       throw new HttpError(404, 'not_found', 'transfer not found');
