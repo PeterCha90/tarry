@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { StorageFolder } from '@tarry/shared';
+import type { RelayClient } from '../../src/types.js';
 import { STORAGE_MAX_DEPTH, createStorageApi, storageFolderDepth } from '../../src/storage.js';
-import { fakeSupabase, makeCtx, op } from '../helpers/fake-supabase.js';
+import { fakeSupabase, makeCtx, op, type Handler } from '../helpers/fake-supabase.js';
 
 const T = '11111111-1111-4111-8111-111111111111';
 
@@ -85,7 +86,7 @@ describe('storage api (저장소)', () => {
     expect(op(fake.calls[2]!, 'update')).toEqual([{ file_name: 'n.txt' }]);
     await expect(api.renameFile('x', ' ')).rejects.toMatchObject({ code: 'validation' });
     await api.deleteFile('x');
-    expect(fake.calls.at(-1)!.ops.map((o) => o.m)).toEqual(['delete', 'eq']);
+    expect(fake.calls.at(-1)!.ops.map((o) => o.m)).toEqual(['delete', 'eq', 'select', 'maybeSingle']);
   });
 
   it('requestRestore marks the row; completeRestore points it at the new transfer and clears the request', async () => {
@@ -133,5 +134,74 @@ describe('storage api (저장소)', () => {
     expect(storageFolderDepth(all, 'zzz')).toBe(0);
     expect(storageFolderDepth(all, 'a')).toBe(1);
     expect(storageFolderDepth(all, 'c')).toBe(3);
+  });
+});
+
+describe('storage delete and usage', () => {
+  const relay = (remove: RelayClient['remove']): RelayClient => ({
+    upload: async () => ({ id: 'x' }),
+    download: async () => new Uint8Array(),
+    ack: async () => undefined,
+    ...(remove ? { remove } : {}),
+  });
+  /** `refs` = tables that still point at the transfer */
+  const handler =
+    (refs: string[] = []): Handler =>
+    (c) => {
+      if (op(c, 'delete')) return { data: { transfer_id: T } };
+      return { data: refs.includes(c.name) ? [{ id: 'r' }] : [] };
+    };
+
+  it('removes the blob after the row', async () => {
+    const order: string[] = [];
+    const fake = fakeSupabase((c) => {
+      order.push(op(c, 'delete') ? 'row' : c.name);
+      return handler()(c);
+    });
+    const remove = vi.fn(async (id: string) => void order.push(`remove:${id}`));
+    await createStorageApi(makeCtx(fake, { relay: relay(remove) })).deleteFile('f1');
+    expect(order[0]).toBe('row');
+    expect(order.at(-1)).toBe(`remove:${T}`);
+  });
+
+  it('keeps the blob while a message or another entry still uses it', async () => {
+    for (const table of ['messages', 'storage_files']) {
+      const remove = vi.fn(async () => undefined);
+      const fake = fakeSupabase(handler([table]));
+      await createStorageApi(makeCtx(fake, { relay: relay(remove) })).deleteFile('f1');
+      expect(remove).not.toHaveBeenCalled();
+    }
+    const fake = fakeSupabase(handler());
+    await createStorageApi(makeCtx(fake, { relay: relay(async () => undefined) })).deleteFile('f1');
+    const msg = fake.calls.find((c) => c.name === 'messages')!;
+    expect(op(msg, 'contains')).toEqual(['attachment_transfer_ids', [T]]);
+  });
+
+  it('keeps the blob when the reference check fails', async () => {
+    const remove = vi.fn(async () => undefined);
+    const fake = fakeSupabase((c) => (op(c, 'delete') ? { data: { transfer_id: T } } : { error: { message: 'offline' } }));
+    await expect(createStorageApi(makeCtx(fake, { relay: relay(remove) })).deleteFile('f1')).resolves.toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('succeeds when the relay cannot remove; does not remove when the row delete fails', async () => {
+    for (const err of [{ status: 404 }, { status: 410 }, new TypeError('network')]) {
+      const remove = vi.fn(async () => Promise.reject(err));
+      const api = createStorageApi(makeCtx(fakeSupabase(handler()), { relay: relay(remove) }));
+      await expect(api.deleteFile('f1')).resolves.toBeUndefined();
+      expect(remove).toHaveBeenCalledTimes(1);
+    }
+    const remove = vi.fn(async () => undefined);
+    const api = createStorageApi(makeCtx(fakeSupabase(() => ({ error: { message: 'nope' } })), { relay: relay(remove) }));
+    await expect(api.deleteFile('f1')).rejects.toBeDefined();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('usage comes from the relay', async () => {
+    const withUsage = { ...relay(undefined), usage: async () => ({ usedBytes: 5, quotaBytes: 10 }) };
+    await expect(createStorageApi(makeCtx(fakeSupabase(), { relay: withUsage })).usage()).resolves.toEqual({ usedBytes: 5, quotaBytes: 10 });
+    for (const r of [relay(undefined), null]) {
+      await expect(createStorageApi(makeCtx(fakeSupabase(), { relay: r })).usage()).rejects.toMatchObject({ code: 'relay_unavailable' });
+    }
   });
 });

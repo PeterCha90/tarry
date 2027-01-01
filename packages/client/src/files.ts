@@ -9,7 +9,7 @@ export interface SendFileInput {
   data: BinaryLike;
   fileName: string;
   mimeType?: string;
-  /** Keep the file downloadable until the relay's 48 h TTL (보관소), instead of deleting it once all devices got it. */
+  /** Keep the file on the relay until it is deleted (보관소), instead of deleting it once all devices got it. */
   retain?: boolean;
   /** Optional upload progress `(sentBytes, totalBytes)`. */
   onProgress?: UploadProgressCallback;

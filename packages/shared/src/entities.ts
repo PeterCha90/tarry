@@ -252,7 +252,17 @@ export const StorageFileSchema = z.object({
 });
 export type StorageFile = z.infer<typeof StorageFileSchema>;
 
-/** How long the relay keeps an uploaded file. */
+/** Active devices one account may have; the server enforces it. */
+export const DEVICE_LIMIT = 10;
+
+/** Any expiry past this moment means "kept until deleted". */
+export const RETAINED_AFTER_MS = Date.parse('9000-01-01T00:00:00.000Z');
+
+export function isRetainedTransfer(t: Pick<FileTransfer, 'expires_at'>): boolean {
+  return Date.parse(t.expires_at) > RETAINED_AFTER_MS;
+}
+
+/** How long the relay keeps an upload that is not retained. */
 export const RELAY_FILE_TTL_MS = 48 * 60 * 60 * 1000;
 
 /** Until when a 저장소 file can be fetched from the relay (ms): 48 hours from its upload, or from its last restore. */

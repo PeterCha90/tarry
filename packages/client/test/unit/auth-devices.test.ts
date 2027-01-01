@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { verifyMessage, signMessage, type Device } from '@tarry/shared';
 import { callbackParams, createAuthApi, REAUTH_VALID_MS } from '../../src/auth.js';
-import { createDevicesApi, deriveCoreStatus, parsePairingInput, pairingUri } from '../../src/devices.js';
+import { createDevicesApi, deriveAiEnabled, deriveCoreStatus, parsePairingInput, pairingUri } from '../../src/devices.js';
 import { fakeSupabase, makeCtx, memoryKeyStore, op, registeredKeyStore, type Call } from '../helpers/fake-supabase.js';
 
 const device = (over: Partial<Device> = {}): Device => ({
@@ -334,5 +334,156 @@ describe('auth api', () => {
     await auth.signOut().catch(() => undefined);
     expect(auth.getReauthProof()).toBeNull();
     void vi;
+  });
+});
+
+describe('deriveAiEnabled', () => {
+  const ts = '2026-12-05T00:00:00Z';
+  const core = device();
+  it.each([
+    [undefined, null, null],
+    [undefined, true, true],
+    [undefined, false, false],
+    [[], true, false],
+    [[core], false, true],
+    [[{ ...core, revoked_at: ts }], true, false],
+    [[{ ...core, is_core: false }], true, false],
+  ] as const)('deriveAiEnabled(%j, %j) is %j', (devices, remembered, want) => {
+    expect(deriveAiEnabled(devices, remembered)).toBe(want);
+  });
+});
+
+describe('self registration', () => {
+  const phone = { type: 'mobile', name: 'iPhone', platform: 'ios' } as const;
+
+  /** A devices table behind the fake: selects honour the id / user_id / revoked_at filters. */
+  function server(initial: Device[] = [], over: { userId?: () => string; rpcError?: string; queryError?: string } = {}) {
+    const rows = [...initial];
+    const fake = fakeSupabase((c) => {
+      if (c.kind === 'from' && c.name === 'devices') {
+        if (over.queryError) return { error: { message: over.queryError } };
+        const eqs = c.ops.filter((o) => o.m === 'eq').map((o) => o.a as [keyof Device, unknown]);
+        return { data: rows.find((r) => r.revoked_at === null && eqs.every(([k, v]) => r[k] === v)) ?? null };
+      }
+      if (c.name === 'register_this_device') {
+        if (over.rpcError) return { error: { message: over.rpcError } };
+        const args = op(c, 'args')?.[0] as { p_public_key: string; p_device_type: 'pc' | 'mobile' };
+        const row = device({
+          id: `new-${rows.length + 1}`,
+          user_id: over.userId?.() ?? 'user-1',
+          type: args.p_device_type,
+          is_core: false,
+          public_key: args.p_public_key,
+        });
+        rows.push(row);
+        return { data: row };
+      }
+      return undefined;
+    });
+    return { fake, rows, rpcs: () => fake.calls.filter((c) => c.kind === 'rpc' && c.name === 'register_this_device') };
+  }
+
+  it('registers once, then reuses the stored device', async () => {
+    const keyStore = memoryKeyStore(null);
+    const { fake, rpcs } = server();
+    const api = createDevicesApi(makeCtx(fake, { keyStore }));
+    const first = await api.ensureRegistered(phone);
+    expect(first.created).toBe(true);
+    expect(op(rpcs()[0]!, 'args')?.[0]).toEqual({
+      p_device_type: 'mobile',
+      p_device_name: 'iPhone',
+      p_platform: 'ios',
+      p_public_key: keyStore.record?.publicKey,
+    });
+    const second = await api.ensureRegistered(phone);
+    expect(second).toEqual({ device: first.device, created: false });
+    expect(rpcs()).toHaveLength(1);
+    expect(fake.calls.at(-1)).toMatchObject({ kind: 'rpc', name: 'bind_device_session' });
+  });
+
+  it('two calls at once share one RPC', async () => {
+    const { fake, rpcs } = server();
+    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null) }));
+    const [a, b] = await Promise.all([api.ensureRegistered(phone), api.ensureRegistered(phone)]);
+    expect(a).toEqual(b);
+    expect(rpcs()).toHaveLength(1);
+  });
+
+  it('after an account switch the stored device of the previous account is not reused', async () => {
+    const keyStore = registeredKeyStore('theirs');
+    const oldKey = keyStore.record!.publicKey;
+    const { fake, rpcs } = server([device({ id: 'theirs', user_id: 'user-1' })], { userId: () => 'user-2' });
+    const api = createDevicesApi(makeCtx(fake, { keyStore, userId: async () => 'user-2' }));
+    const res = await api.ensureRegistered(phone);
+    expect(res).toMatchObject({ created: true, device: { user_id: 'user-2' } });
+    expect(res.device.id).not.toBe('theirs');
+    expect(keyStore.record?.deviceId).toBe(res.device.id);
+    expect(keyStore.record?.publicKey).not.toBe(oldKey);
+    expect(rpcs()).toHaveLength(1);
+  });
+
+  it('a call for another account does not join a registration in flight', async () => {
+    let user = 'user-1';
+    const { fake, rpcs } = server([], { userId: () => user });
+    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null), userId: async () => user }));
+    const a = api.ensureRegistered(phone);
+    await Promise.resolve();
+    await Promise.resolve();
+    user = 'user-2';
+    const b = api.ensureRegistered(phone);
+    expect(await b).not.toBe(await a);
+    expect(rpcs()).toHaveLength(2);
+  });
+
+  it('does not register a second device when the stored one cannot be checked (offline)', async () => {
+    const keyStore = registeredKeyStore('d1');
+    const before = keyStore.record;
+    const { fake, rpcs } = server([device()], { queryError: 'Failed to fetch' });
+    const api = createDevicesApi(makeCtx(fake, { keyStore }));
+    await expect(api.ensureRegistered(phone)).rejects.toBeDefined();
+    expect(rpcs()).toHaveLength(0);
+    expect(keyStore.record).toBe(before);
+    // a failure is not cached
+    await expect(api.ensureRegistered(phone)).rejects.toBeDefined();
+    expect(fake.calls.filter((c) => c.name === 'devices')).toHaveLength(2);
+  });
+
+  it('with a public key (PC) sends it and leaves the key store alone; a given device id is bound, not re-registered', async () => {
+    const keyStore = memoryKeyStore(null);
+    const set = vi.spyOn(keyStore, 'setDeviceKey');
+    const { fake, rpcs } = server();
+    const api = createDevicesApi(makeCtx(fake, { keyStore }));
+    const pc = { type: 'pc', name: 'Mac', platform: 'macos', publicKey: 'pk', deviceId: null } as const;
+    const first = await api.ensureRegistered(pc);
+    expect((op(rpcs()[0]!, 'args')?.[0] as { p_public_key: string }).p_public_key).toBe('pk');
+    const again = await api.ensureRegistered({ ...pc, deviceId: first.device.id });
+    expect(again.created).toBe(false);
+    expect(rpcs()).toHaveLength(1);
+    expect(op(fake.calls.at(-1)!, 'args')).toEqual([{ p_device_id: first.device.id }]);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('restores the previous key when the RPC fails and keeps the server code', async () => {
+    for (const code of ['device_limit_reached', 'device_revoked']) {
+      const keyStore = registeredKeyStore('gone');
+      const before = keyStore.record;
+      const { fake } = server([], { rpcError: code });
+      const api = createDevicesApi(makeCtx(fake, { keyStore }));
+      await expect(api.ensureRegistered(phone)).rejects.toMatchObject({ name: 'TarryError', code });
+      expect(keyStore.record).toBe(before);
+    }
+  });
+
+  it('setCore and signOutDevice call their RPCs and throw TarryError', async () => {
+    const fake = fakeSupabase(() => ({ data: device() }));
+    const api = createDevicesApi(makeCtx(fake));
+    await api.setCore('d1', true);
+    await api.signOutDevice('d1');
+    expect(fake.calls.map((c) => [c.name, op(c, 'args')?.[0]])).toEqual([
+      ['set_core', { p_device_id: 'd1', p_on: true }],
+      ['sign_out_device', { p_device_id: 'd1' }],
+    ]);
+    const bad = createDevicesApi(makeCtx(fakeSupabase(() => ({ error: { message: 'core_device_exists' } }))));
+    await expect(bad.setCore('d1', true)).rejects.toMatchObject({ name: 'TarryError', code: 'core_device_exists' });
   });
 });

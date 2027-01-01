@@ -52,7 +52,38 @@ export interface ClaimPairingInput {
   publicKey?: string;
 }
 
+export interface RegisterThisDeviceInput {
+  type: DeviceType;
+  name: string;
+  platform: DevicePlatform;
+  /** As in `ClaimPairingInput.publicKey`: no key is generated and the key store is not written. */
+  publicKey?: string;
+  /** The id this install recorded itself (PC); the key store's id is used otherwise. */
+  deviceId?: string | null;
+}
+
+export interface RegisteredDevice {
+  device: Device;
+  /** false: the recorded device was still active, so nothing was registered. */
+  created: boolean;
+}
+
+/** AI is on while the account has an active Core. `devices` undefined = not loaded; null = not known yet. */
+export function deriveAiEnabled(devices: readonly Device[] | undefined, remembered: boolean | null): boolean | null {
+  if (devices === undefined) return remembered;
+  return devices.some((d) => d.is_core && d.revoked_at === null);
+}
+
 export interface DevicesApi {
+  /**
+   * Makes sure the signed-in account has a device row for this install (RPC `register_this_device`). Call after
+   * sign-in. Throws without registering when the recorded device cannot be checked.
+   */
+  ensureRegistered(input: RegisterThisDeviceInput): Promise<RegisteredDevice>;
+  /** Turns this account's AI on or off by promoting / demoting a PC (RPC `set_core`). */
+  setCore(deviceId: string, on: boolean): Promise<Device>;
+  /** Removes a device and ends its login session (RPC `sign_out_device`). */
+  signOutDevice(deviceId: string): Promise<Device>;
   /** Registers this PC as the Core Device (RPC `register_device`); generates + stores the Ed25519 key. */
   registerCore(input: RegisterCoreInput): Promise<Device>;
   /** Core PC: creates a 5-minute, single-use 6-digit pairing code (RPC `create_pairing_code`). */
@@ -107,10 +138,13 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
 
   const bindSession = async (): Promise<void> => {
     const key = await keyStore.getDeviceKey();
-    if (!key?.deviceId) return;
+    if (key?.deviceId) await bindDevice(key.deviceId);
+  };
+
+  const bindDevice = async (deviceId: string): Promise<void> => {
     // rpc is not in the generated types of older schemas; failures must never block sign-in
     const rpc = supabase.rpc as unknown as (fn: string, args: object) => PromiseLike<{ error: unknown }>;
-    await Promise.resolve(rpc.call(supabase, 'bind_device_session', { p_device_id: key.deviceId })).catch(() => undefined);
+    await Promise.resolve(rpc.call(supabase, 'bind_device_session', { p_device_id: deviceId })).catch(() => undefined);
   };
 
   const list: DevicesApi['list'] = async (opts) => {
@@ -121,7 +155,51 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
 
   const getCore = async (): Promise<CoreStatus> => deriveCoreStatus(await list(), ctx.now());
 
+  async function register(userId: string, input: RegisterThisDeviceInput): Promise<RegisteredDevice> {
+    const knownId = input.deviceId ?? (input.publicKey ? null : (await keyStore.getDeviceKey())?.deviceId);
+    if (knownId) {
+      // the user filter keeps a previous account's device id from being taken over
+      const { data, error } = await supabase.from('devices').select('*').eq('id', knownId).eq('user_id', userId).is('revoked_at', null).maybeSingle();
+      if (error) throw toTarryError(error);
+      if (data) {
+        await bindDevice(knownId);
+        return { device: data as unknown as Device, created: false };
+      }
+    }
+    const rpc = async (publicKey: string): Promise<Device> =>
+      unwrap(
+        await supabase.rpc('register_this_device', {
+          p_device_type: input.type,
+          p_device_name: input.name,
+          p_platform: input.platform,
+          p_public_key: publicKey,
+        }),
+      ) as unknown as Device;
+    return { device: await (input.publicKey ? rpc(input.publicKey) : withNewKey(rpc)), created: true };
+  }
+
+  /** Registrations in flight, per account so that one account never receives another's device. */
+  const registering = new Map<string, Promise<RegisteredDevice>>();
+
   return {
+    async ensureRegistered(input) {
+      const userId = await ctx.userId();
+      let pending = registering.get(userId);
+      if (!pending) {
+        pending = register(userId, input).finally(() => registering.delete(userId));
+        registering.set(userId, pending);
+      }
+      return pending;
+    },
+
+    async setCore(deviceId, on) {
+      return unwrap(await supabase.rpc('set_core', { p_device_id: deviceId, p_on: on })) as unknown as Device;
+    },
+
+    async signOutDevice(deviceId) {
+      return unwrap(await supabase.rpc('sign_out_device', { p_device_id: deviceId })) as unknown as Device;
+    },
+
     registerCore: (input) =>
       withNewKey(async (publicKey) =>
         unwrap(

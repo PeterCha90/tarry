@@ -1,0 +1,67 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { StorageFile } from '@tarry/shared';
+import { backfillMissingFiles, type BackfillDeps } from '../../src/backfill.js';
+
+const file = (id: string, size = 3): StorageFile => ({
+  id: `row-${id}`,
+  user_id: 'user-1',
+  folder_id: null,
+  transfer_id: id,
+  file_name: `${id}.txt`,
+  mime_type: 'text/plain',
+  size,
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+});
+const bytes = new Uint8Array([1, 2, 3]);
+
+function deps(over: Partial<BackfillDeps> = {}) {
+  let uploading = 0;
+  let peak = 0;
+  const relay = {
+    missing: vi.fn(async (ids: readonly string[]) => ids.filter((i) => i !== 'a')),
+    restore: vi.fn(async (id: string) => {
+      peak = Math.max(peak, ++uploading);
+      await new Promise((r) => setTimeout(r, 1));
+      uploading -= 1;
+      if (id === 'd') throw new Error('upload failed');
+      return { id };
+    }),
+  };
+  const readLocal = vi.fn(async (f: StorageFile) => (f.transfer_id === 'c' ? null : bytes));
+  const files = [file('a'), file('b'), file('c'), file('d'), file('e', 4)];
+  return { all: { files, relay, readLocal, ...over } satisfies BackfillDeps, relay, readLocal, peak: () => peak };
+}
+
+describe('backfillMissingFiles', () => {
+  it('re-uploads what only this device has and reports the rest', async () => {
+    const d = deps();
+    await expect(backfillMissingFiles(d.all)).resolves.toEqual({ restored: ['b'], notFound: ['c', 'e'], failed: ['d'] });
+    expect(d.readLocal.mock.calls.map((c) => c[0].transfer_id)).toEqual(['b', 'c', 'd', 'e']);
+    expect(d.relay.restore).toHaveBeenCalledWith('b', { data: bytes, fileName: 'b.txt', mimeType: 'text/plain', retain: true });
+    expect(d.peak()).toBe(1);
+  });
+
+  it('counts already_exists as restored', async () => {
+    const d = deps();
+    d.relay.restore.mockRejectedValue({ code: 'already_exists', status: 409 });
+    await expect(backfillMissingFiles(d.all)).resolves.toMatchObject({ restored: ['b', 'd'], failed: [] });
+  });
+
+  it('stops at the next file when cancelled', async () => {
+    const ac = new AbortController();
+    const d = deps({ signal: ac.signal });
+    d.relay.restore.mockImplementation(async (id: string) => {
+      ac.abort();
+      return { id };
+    });
+    await expect(backfillMissingFiles(d.all)).resolves.toEqual({ restored: ['b'], notFound: [], failed: [] });
+    expect(d.readLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask the relay when there are no files', async () => {
+    const d = deps({ files: [] });
+    await expect(backfillMissingFiles(d.all)).resolves.toEqual({ restored: [], notFound: [], failed: [] });
+    expect(d.relay.missing).not.toHaveBeenCalled();
+  });
+});

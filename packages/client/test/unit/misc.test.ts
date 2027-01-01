@@ -437,3 +437,24 @@ describe('realtime hub', () => {
     }
   });
 });
+
+describe('storage quota and device errors', () => {
+  it('a full relay surfaces as quota_exceeded with its own text', async () => {
+    const full: RelayClient = {
+      upload: async () => Promise.reject({ code: 'quota_exceeded', status: 507, message: 'full' }),
+      download: async () => new Uint8Array(),
+      ack: async () => undefined,
+    };
+    const e = await createFilesApi(makeCtx(fakeSupabase(), { relay: full }))
+      .send({ data: new Uint8Array(1), fileName: 'a' })
+      .catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(TarryError);
+    expect(e).toMatchObject({ code: 'quota_exceeded' });
+    expect(describeError(e, 'ko')).toBe('보관 용량 1GB를 다 썼어요. 파일을 지우면 다시 올릴 수 있어요');
+  });
+  it('has text for the device limit and a signed-out device', () => {
+    for (const code of ['device_limit_reached', 'device_revoked'] as const) {
+      expect(describeError(new TarryError(code), 'ko')).not.toBe(describeError(new TarryError('unknown'), 'ko'));
+    }
+  });
+});

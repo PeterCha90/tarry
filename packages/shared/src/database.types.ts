@@ -24,6 +24,7 @@ export type Database = {
         }
         Returns: Json
       }
+      unreferenced_transfers: { Args: { p_ids: string[] }; Returns: string[] }
     }
     Enums: {
       [_ in never]: never
@@ -181,6 +182,21 @@ export type Database = {
           id?: string
           name?: string
           updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      bookmark_preview_calls: {
+        Row: {
+          calls: string[]
+          user_id: string
+        }
+        Insert: {
+          calls?: string[]
+          user_id: string
+        }
+        Update: {
+          calls?: string[]
           user_id?: string
         }
         Relationships: []
@@ -1217,6 +1233,7 @@ export type Database = {
         }
       }
       cleanup_agui_event_blobs: { Args: never; Returns: number }
+      consume_bookmark_preview: { Args: { p_user_id: string }; Returns: number }
       create_pairing_code: {
         Args: { p_device_id?: string }
         Returns: {
@@ -1258,6 +1275,37 @@ export type Database = {
       refresh_target_notifications: {
         Args: { p_id: string; p_type: string }
         Returns: undefined
+      }
+      register_this_device: {
+        Args: {
+          p_device_name: string
+          p_device_type: string
+          p_platform: string
+          p_public_key: string
+        }
+        Returns: {
+          created_at: string
+          id: string
+          is_core: boolean
+          last_seen_at: string | null
+          memory_enabled: boolean
+          memory_status: string
+          name: string
+          platform: string | null
+          public_key: string | null
+          push_token: string | null
+          revoked_at: string | null
+          session_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "devices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       register_device: {
         Args: {
@@ -1324,6 +1372,58 @@ export type Database = {
       revoke_device_session: {
         Args: { p_session_id: string; p_user_id: string }
         Returns: boolean
+      }
+      set_core: {
+        Args: { p_device_id: string; p_on: boolean }
+        Returns: {
+          created_at: string
+          id: string
+          is_core: boolean
+          last_seen_at: string | null
+          memory_enabled: boolean
+          memory_status: string
+          name: string
+          platform: string | null
+          public_key: string | null
+          push_token: string | null
+          revoked_at: string | null
+          session_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "devices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      sign_out_device: {
+        Args: { p_device_id: string }
+        Returns: {
+          created_at: string
+          id: string
+          is_core: boolean
+          last_seen_at: string | null
+          memory_enabled: boolean
+          memory_status: string
+          name: string
+          platform: string | null
+          public_key: string | null
+          push_token: string | null
+          revoked_at: string | null
+          session_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "devices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       subscription_state: {
         Args: { p_user_id: string }
