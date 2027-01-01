@@ -10,6 +10,16 @@ import { testConfig } from './helpers/config.js';
 import { FakeSupabase } from './helpers/fake-supabase.js';
 import { DEVICE, USER } from './helpers/tool-context.js';
 
+// Boot tests need a signed-in client without a server; other tests here never reach the connection.
+const boot = vi.hoisted(() => ({ sb: null as unknown }));
+vi.mock('../src/supabase.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/supabase.js')>()),
+  connectSupabase: async () => ({
+    sb: boot.sb,
+    session: { userId: '11111111-1111-4111-8111-111111111111', accessToken: 'a', refreshToken: 'r', expiresAt: null },
+  }),
+}));
+
 function setup(row: Record<string, unknown> | null = {}) {
   const db = new FakeSupabase();
   if (row) db.seed('devices', [{ id: DEVICE, user_id: USER, is_core: true, revoked_at: null, public_key: 'pk', memory_enabled: true, type: 'pc', ...row }]);
@@ -41,7 +51,6 @@ describe('DeviceGuard (PRD 4.2 force release)', () => {
 
   it.each<[string, Record<string, unknown> | null, RevokedReason]>([
     ['revoked_at set', { revoked_at: '2026-12-05T00:00:00Z', is_core: false }, 'revoked_at'],
-    ['no longer the core device', { is_core: false }, 'not_core'],
     ['device row deleted', null, 'device_missing'],
     ['row belongs to another user', { user_id: '99999999-9999-4999-8999-999999999999' }, 'device_missing'],
   ])('revokes when %s: stops, signs out locally, tells the host, persists the marker', async (_n, row, reason) => {
@@ -54,6 +63,19 @@ describe('DeviceGuard (PRD 4.2 force release)', () => {
     expect(await new RevokedMarker(dir).has(DEVICE)).toBe(true);
     expect(guard.isRevoked).toBe(true);
     // idempotent
+    await guard.tick();
+    expect(revoked).toHaveLength(1);
+  });
+
+  it('a demoted device stops but can serve again later', async () => {
+    const { guard, db, status, revoked, dir } = setup({ is_core: false });
+    await guard.tick();
+    expect(revoked).toEqual(['not_core']);
+    expect(status.lines).toContainEqual({ type: 'revoked', reason: 'not_core', deviceId: DEVICE });
+    expect(await new RevokedMarker(dir).has(DEVICE)).toBe(false);
+    expect(db.signedOut).toBe(false);
+    expect(db.rpcCalls).toEqual([]); // never heartbeats while demoted
+    expect(guard.isRevoked).toBe(true);
     await guard.tick();
     expect(revoked).toHaveLength(1);
   });
@@ -113,6 +135,35 @@ describe('DeviceGuard (PRD 4.2 force release)', () => {
     await vi.waitFor(() => expect(revoked).toEqual(['revoked_at']), { timeout: 5000, interval: 5 });
     g.stop();
     expect(revoked).toEqual(['revoked_at']);
+  });
+});
+
+describe('Runtime boot with AI turned off', () => {
+  it('exits with EXIT.OK, and boots past the revocation check once AI is back on', async () => {
+    const db = new FakeSupabase();
+    db.seed('devices', [{ id: DEVICE, user_id: USER, is_core: false, revoked_at: null, public_key: 'pk', memory_enabled: true, type: 'pc' }]);
+    boot.sb = db.asSb();
+    const dir = mkdtempSync(join(tmpdir(), 'tarry-rt-'));
+    const start = async () => {
+      const status = new MemoryStatusEmitter();
+      const exits: number[] = [];
+      // the key does not match the row, so a boot that gets past the device check stops right there
+      const config = testConfig({ stateDir: dir, device: { id: DEVICE, privateKey: Buffer.alloc(32, 1).toString('base64') } });
+      const rt = new Runtime({ config, status, log: nullLogger, onExit: (c) => void exits.push(c) });
+      expect(await rt.start()).toBe(false);
+      await vi.waitFor(() => expect(exits).toHaveLength(1), { timeout: 5000, interval: 5 });
+      return { status, exits };
+    };
+
+    const off = await start();
+    expect(off.status.lines).toContainEqual({ type: 'revoked', reason: 'not_core', deviceId: DEVICE });
+    expect(off.exits).toEqual([EXIT.OK]);
+    expect(db.signedOut).toBe(false);
+
+    db.tables.devices![0]!.is_core = true;
+    const on = await start();
+    expect(on.status.lines.some((l) => l.type === 'revoked')).toBe(false);
+    expect(on.status.lines.find((l) => l.type === 'error')).toMatchObject({ code: 'device_key_mismatch' });
   });
 });
 

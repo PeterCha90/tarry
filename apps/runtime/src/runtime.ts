@@ -161,9 +161,10 @@ export class Runtime {
       marker,
       status,
       log,
-      onRevoked: async () => {
+      onRevoked: async (reason) => {
         await this.stop();
-        this.o.onExit(EXIT.REVOKED);
+        // AI turned off is an ordinary stop, not a revocation
+        this.o.onExit(reason === 'not_core' ? EXIT.OK : EXIT.REVOKED);
       },
       onRow: (row) => void this.onDeviceRow(row),
       // the host answers with a fresh session (reload_config); until then the device stays the Core
