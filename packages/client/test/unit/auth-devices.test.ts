@@ -40,28 +40,6 @@ describe('deriveCoreStatus (90 s rule)', () => {
 });
 
 describe('devices api', () => {
-  it('registerCore generates a key, stores it, registers the public key and binds the device id', async () => {
-    const keyStore = memoryKeyStore(null);
-    const fake = fakeSupabase((c) => ({ data: device({ id: 'new-dev', public_key: (op(c, 'args')?.[0] as { p_public_key: string }).p_public_key }) }));
-    const api = createDevicesApi(makeCtx(fake, { keyStore }));
-    const d = await api.registerCore({ name: 'Mac mini', platform: 'macos' });
-    const args = op(fake.calls[0] as Call, 'args')?.[0] as Record<string, string>;
-    expect(args).toMatchObject({ p_device_name: 'Mac mini', p_platform: 'macos', p_device_type: 'pc' });
-    expect(keyStore.record).toMatchObject({ deviceId: 'new-dev', publicKey: args.p_public_key });
-    expect(d.id).toBe('new-dev');
-    // stored secret key matches the registered public key
-    expect(verifyMessage('x', signMessage('x', keyStore.record!.secretKey), args.p_public_key!)).toBe(true);
-  });
-
-  it('registerCore restores the previous key when registration fails', async () => {
-    const keyStore = registeredKeyStore('old');
-    const before = keyStore.record;
-    const fake = fakeSupabase(() => ({ error: { message: 'core_device_exists' } }));
-    const api = createDevicesApi(makeCtx(fake, { keyStore }));
-    await expect(api.registerCore({ name: 'x', platform: 'macos' })).rejects.toMatchObject({ code: 'core_device_exists' });
-    expect(keyStore.record).toBe(before);
-  });
-
   it('list hides revoked devices by default; heartbeat uses its RPC', async () => {
     const fake = fakeSupabase(() => ({ data: [] }));
     const api = createDevicesApi(makeCtx(fake, { keyStore: registeredKeyStore('dev-7') }));
@@ -288,6 +266,8 @@ describe('self registration', () => {
       p_platform: 'ios',
       p_public_key: keyStore.record?.publicKey,
     });
+    // stored secret key matches the registered public key
+    expect(verifyMessage('x', signMessage('x', keyStore.record!.secretKey), keyStore.record!.publicKey)).toBe(true);
     const second = await api.ensureRegistered(phone);
     expect(second).toEqual({ device: first.device, created: false });
     expect(rpcs()).toHaveLength(1);

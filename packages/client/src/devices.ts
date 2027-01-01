@@ -19,11 +19,6 @@ export function deriveCoreStatus(devices: readonly Device[], now: number = Date.
   return { core, state: online ? 'online' : 'offline', online, lastSeenAt: core.last_seen_at };
 }
 
-export interface RegisterCoreInput {
-  name: string;
-  platform: DevicePlatform;
-}
-
 export interface RegisterThisDeviceInput {
   type: DeviceType;
   name: string;
@@ -60,8 +55,6 @@ export interface DevicesApi {
   setCore(deviceId: string, on: boolean): Promise<Device>;
   /** Removes a device and ends its login session (RPC `sign_out_device`). */
   signOutDevice(deviceId: string): Promise<Device>;
-  /** Registers this PC as the Core Device (RPC `register_device`); generates + stores the Ed25519 key. */
-  registerCore(input: RegisterCoreInput): Promise<Device>;
   list(opts?: { includeRevoked?: boolean }): Promise<Device[]>;
   getCore(): Promise<CoreStatus>;
   /** The device record of THIS install (via keyStore.deviceId), or null when not registered. */
@@ -166,18 +159,6 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
     async signOutDevice(deviceId) {
       return unwrap(await supabase.rpc('sign_out_device', { p_device_id: deviceId })) as unknown as Device;
     },
-
-    registerCore: (input) =>
-      withNewKey(async (publicKey) =>
-        unwrap(
-          await supabase.rpc('register_device', {
-            p_device_name: input.name,
-            p_platform: input.platform,
-            p_public_key: publicKey,
-            p_device_type: 'pc',
-          }),
-        ) as unknown as Device,
-      ),
 
     list,
 
