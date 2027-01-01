@@ -587,6 +587,38 @@ pub fn open_pet_spike(app: &AppHandle) -> Result<WorkArea> {
     Ok(area)
 }
 
+/// Moves and resizes the puppy window in one step, so that what it shows is never half way there. The frame is in
+/// logical px from the top left of the primary monitor, as the other two window calls are.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn pet_spike_frame(window: tauri::WebviewWindow, x: f64, y: f64, width: f64, height: f64) -> Result<()> {
+    let other = |e: tauri::Error| TarryError::Other(e.to_string());
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSWindow;
+
+        let scale = window.scale_factor().map_err(other)?;
+        let now = window.outer_position().map_err(other)?.to_logical::<f64>(scale);
+        let pointer = window.ns_window().map_err(other)?;
+        // SAFETY: the pointer is this window's NSWindow, and a command that is not async runs on the main thread.
+        let ns_window: &NSWindow = unsafe { &*pointer.cast() };
+        let mut frame = ns_window.frame();
+        // Cocoa counts from the lower left, upward: the move is applied to where the window is.
+        let top = frame.origin.y + frame.size.height - (y - now.y);
+        frame.origin.x += x - now.x;
+        frame.origin.y = top - height;
+        frame.size.width = width;
+        frame.size.height = height;
+        ns_window.setFrame_display(frame, true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        window.set_size(tauri::LogicalSize::new(width, height)).map_err(other)?;
+        window.set_position(tauri::LogicalPosition::new(x, y)).map_err(other)?;
+    }
+    Ok(())
+}
+
 // ---- misc -------------------------------------------------------------------------------
 
 #[tauri::command]

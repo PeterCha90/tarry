@@ -126,6 +126,8 @@ pub fn run() {
             #[cfg(debug_assertions)]
             commands::pet_spike_open,
             #[cfg(debug_assertions)]
+            commands::pet_spike_frame,
+            #[cfg(debug_assertions)]
             window_rects::pet_window_rects,
         ])
         .build(tauri::generate_context!())

@@ -6,8 +6,10 @@ import {
   MeshBasicMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  Raycaster,
   Scene,
   TextureLoader,
+  Vector2,
   Vector3,
   WebGLRenderer,
   type Material,
@@ -19,6 +21,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createDog3D, type Dog3D } from '@tarry/pet/dog3d';
 import { DOG_MODELS, type DogModel } from './dogModels';
 import { dogView, LENS, type DogView } from './dogView';
+import { cameraFor, pixelRatioFor, smallView, type CanvasView } from './stage';
 
 /** Side of the square around a place that is looked at, in drawn pixels, and how solid one of them has to be. The shadow is less. */
 const TOUCH = 9;
@@ -51,22 +54,40 @@ function disposeAll(scene: Object3D) {
   });
 }
 
+/** What the host can do with the scene besides driving the dog. Places on the canvas are px from its top left. */
+export interface DogRig {
+  scene: Scene;
+  dog: Dog3D;
+  view: DogView;
+  /** Gives the canvas this size and view, and draws it at once. */
+  setView(canvas: CanvasView): void;
+  render(): void;
+  /** Whether the dog itself, not its shadow, is drawn at a place. */
+  touches(x: number, y: number): boolean;
+  /** Where a point of the dog's world is seen. */
+  project(point: { x: number; y: number; z: number }): { x: number; y: number };
+  /** The point of the world seen at a place of the canvas, as far from the viewer as `z`. */
+  atDepth(x: number, y: number, z: number): { x: number; y: number; z: number };
+}
+
 /**
  * The 3D dog on a transparent canvas. It asks `onFrame` what the dog does, moves it and draws it, once per frame
- * and only while the window can be seen. `onFrame` has to stay the same function.
+ * and only while the window can be seen. `onFrame` has to stay the same function. The canvas hangs from the lower
+ * left of the window; `className` places it.
  */
 export function Pet3DCanvas({
   size,
   model,
   onFrame,
-  touches,
+  rig,
+  className,
 }: {
   size: number;
   model: DogModel;
   /** Returns how strong the shadow under the dog is, 0 to 1. */
-  onFrame: (dog: Dog3D, dt: number, view: DogView) => number;
-  /** Gets a function that tells whether the dog itself, not its shadow, is drawn at a place, in px from the top left. */
-  touches: RefObject<(x: number, y: number) => boolean>;
+  onFrame: (dog: Dog3D, dt: number) => number;
+  rig: RefObject<DogRig | null>;
+  className: string;
 }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -102,8 +123,19 @@ export function Pet3DCanvas({
         const dog = createDog3D(gltf.scene);
         const view = dogView(size, dog.size.length);
         const camera = new PerspectiveCamera(LENS, 1, 1, 40);
-        camera.position.set(view.owner.x, view.owner.y, view.owner.z);
-        camera.lookAt(new Vector3(0, view.middle, 0));
+        let canvas = smallView(size);
+        const setCamera = (next: CanvasView) => {
+          const c = cameraFor(view, size, next);
+          camera.fov = c.fov;
+          camera.aspect = c.aspect;
+          camera.near = c.near;
+          camera.far = c.far;
+          camera.position.set(c.position.x, c.position.y, c.position.z);
+          camera.lookAt(new Vector3(c.target.x, c.target.y, c.target.z));
+          camera.setViewOffset(c.full.width, c.full.height, c.offset.x, c.offset.y, next.width, next.height);
+          camera.updateMatrixWorld();
+        };
+        setCamera(canvas);
         const ground = new Group();
         const shadow = blobShadow();
         ground.add(shadow);
@@ -113,21 +145,53 @@ export function Pet3DCanvas({
         scene.add(dog.root);
         const gl = renderer.getContext();
         const spot = new Uint8Array(4 * TOUCH ** 2);
-        touches.current = (x, y) => {
-          if (x < 0 || y < 0 || x >= size || y >= size) return false;
-          // The picture is only there to read right after it was drawn.
-          renderer.render(scene, camera);
-          const ratio = renderer.getPixelRatio();
-          gl.readPixels(Math.round(x * ratio - TOUCH / 2), Math.round((size - y) * ratio - TOUCH / 2), TOUCH, TOUCH, gl.RGBA, gl.UNSIGNED_BYTE, spot);
-          return spot.some((value, i) => i % 4 === 3 && value > SOLID);
+        const project = (point: { x: number; y: number; z: number }) => {
+          const p = new Vector3(point.x, point.y, point.z).project(camera);
+          return { x: ((p.x + 1) / 2) * canvas.width, y: ((1 - p.y) / 2) * canvas.height };
+        };
+        const render = () => renderer.render(scene, camera);
+        const raycaster = new Raycaster();
+        rig.current = {
+          scene,
+          dog,
+          view,
+          render,
+          project,
+          setView(next) {
+            const resized = next.width !== canvas.width || next.height !== canvas.height;
+            canvas = next;
+            if (resized) {
+              renderer.setPixelRatio(pixelRatioFor(next.width, next.height));
+              renderer.setSize(next.width, next.height);
+            }
+            setCamera(next);
+            render();
+          },
+          atDepth(x, y, z) {
+            raycaster.setFromCamera(new Vector2((x / canvas.width) * 2 - 1, 1 - (y / canvas.height) * 2), camera);
+            const { origin, direction } = raycaster.ray;
+            const p = origin.clone().addScaledVector(direction, (z - origin.z) / direction.z);
+            return { x: p.x, y: p.y, z: p.z };
+          },
+          touches(x, y) {
+            if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
+            // On a wide canvas, not worth drawing for a place far from the dog.
+            const middle = project({ x: dog.root.position.x, y: view.middle, z: dog.root.position.z });
+            if (Math.abs(x - middle.x) > size * 0.7 || Math.abs(y - middle.y) > size * 0.7) return false;
+            // The picture is only there to read right after it was drawn.
+            render();
+            const ratio = renderer.getPixelRatio();
+            gl.readPixels(Math.round(x * ratio - TOUCH / 2), Math.round((canvas.height - y) * ratio - TOUCH / 2), TOUCH, TOUCH, gl.RGBA, gl.UNSIGNED_BYTE, spot);
+            return spot.some((value, i) => i % 4 === 3 && value > SOLID);
+          },
         };
         draw = (now) => {
           frame = requestAnimationFrame(draw!);
           const dt = Number.isNaN(last) ? 0 : (now - last) / 1000;
           last = now;
-          shadow.material.opacity = SHADE * onFrame(dog, dt, view);
+          shadow.material.opacity = SHADE * onFrame(dog, dt);
           ground.rotation.y = dog.heading;
-          renderer.render(scene, camera);
+          render();
         };
         run();
       })
@@ -135,13 +199,13 @@ export function Pet3DCanvas({
 
     return () => {
       stopped = true;
-      touches.current = () => false;
+      rig.current = null;
       cancelAnimationFrame(frame);
       document.removeEventListener('visibilitychange', run);
       disposeAll(scene);
       renderer.dispose();
     };
-  }, [size, model, onFrame, touches]);
+  }, [size, model, onFrame, rig]);
 
-  return <canvas ref={ref} style={{ display: 'block', width: size, height: size }} />;
+  return <canvas ref={ref} className={className} />;
 }

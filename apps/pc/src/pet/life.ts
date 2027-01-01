@@ -149,6 +149,24 @@ const settle = (s: Life, perch: Perch | null): Life => ({
   walker: { ...s.walker, phase: 'looking', target: s.walker.facing, speed: 0, t: 0, duration: SETTLE_SECONDS, stop: 'glance' },
 });
 
+/** Back from playing with the owner, at `x`: it stands there facing them, and rests. */
+export const played = (s: Life, x: number, rand: Rand): Life => ({
+  ...s,
+  at: { x, y: s.at.y },
+  mind: { ...startMind(rand, 'resting'), hopIn: s.mind.hopIn },
+  walker: standAt(s.walker, 0),
+  hand: null,
+  lag: { x: 0, y: 0 },
+  walked: 0,
+  handSpeed: 0,
+});
+
+/** It was held still, as for the menu: a dog that was walking sets off again rather than being at full speed at once. */
+export const heldUp = (s: Life): Life =>
+  s.walker.phase === 'walking' || s.walker.phase === 'slowing'
+    ? { ...s, walked: 0, walker: { ...s.walker, phase: 'starting', t: 0, speed: 0 } }
+    : { ...s, walked: 0 };
+
 /** New places of the windows. What it stands on takes it along, or is gone. */
 export function seeWindows(s: Life, before: Rect[], world: World, width: number): Life {
   if (!s.perch || s.hand || s.flight) return s;

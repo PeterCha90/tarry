@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CROUCH_SECONDS, freeEnds, heightOver, moveHand, placeOf, press, release, seeWindows, show, startLife, stepLife, type Dog, type Life, type World } from './life';
+import { CROUCH_SECONDS, freeEnds, heightOver, moveHand, placeOf, press, release, seeWindows, show, startLife, heldUp, played, stepLife, type Dog, type Life, type World } from './life';
 import { HOP } from './carry';
 import { TIMES } from './mind';
 import type { Rect } from './perch';
@@ -219,5 +219,27 @@ describe('after a restart', () => {
     const s = startLife(place, floor, dog.width, half);
     expect(s).toMatchObject({ perch: null, at: { y: 860 } });
     expect(s.at.x).toBeCloseTo(600, 0);
+  });
+});
+
+describe('after playing', () => {
+  it('stands and rests where the play left it, on the same ground', () => {
+    const w = world(finder);
+    const s = played(onFinder(w), 700, half);
+    expect(s.at).toEqual({ x: 700, y: 400 });
+    expect(s.perch?.windowId).toBe(7);
+    expect(s.mind).toMatchObject({ mood: 'resting', ignored: 0 });
+    const later = run(s, 1, w);
+    expect(later.at.x).toBeCloseTo(700);
+    // As in any rest: toward the owner, a little turned so that its body shows.
+    expect(show(later).heading).toBeCloseTo(0.3);
+  });
+
+  it('a walk that was held up sets off from a stand', () => {
+    const walking = run(start(floor), 1, floor);
+    expect(walking.walker.phase).toBe('walking');
+    expect(heldUp(walking).walker).toMatchObject({ phase: 'starting', speed: 0 });
+    const resting = played(walking, walking.at.x, half);
+    expect(heldUp(resting).walker.phase).toBe('looking');
   });
 });

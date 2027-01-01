@@ -7,6 +7,8 @@
     "core:window:allow-set-position",
     "core:window:allow-cursor-position",
     "core:window:allow-set-ignore-cursor-events",
+    "core:window:allow-set-focusable",
+    "core:window:allow-set-focus",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]
