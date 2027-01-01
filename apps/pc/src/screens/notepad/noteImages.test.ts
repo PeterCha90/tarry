@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMockClient } from '../../data/mock/client';
 import { solidPng } from '../../data/mock/png';
-import { createNoteImages } from './noteImages';
+import { createNoteImages, NOTE_IMAGE_ARRIVE_MS } from './noteImages';
 
 const mk = () => createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', demo: false });
 const images = (c: ReturnType<typeof mk>, maxBytes = 1_000_000) =>
-  createNoteImages(c, { folderName: () => '메모장 사진', oldFolderNames: ['기록 사진'], tooLarge: (name) => `${name} 너무 큼`, maxBytes, restoreMs: 20, arriveMs: 200 });
+  createNoteImages(c, { folderName: () => '메모장 사진', oldFolderNames: ['기록 사진'], tooLarge: (name) => `${name} 너무 큼`, maxBytes });
 const png = (name = 'cat.png') => new File([solidPng(4, 3, [200, 120, 40]) as BlobPart], name, { type: 'image/png' });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('note pictures on the PC', () => {
   it('stores a dropped picture as a 저장소 file in one top-level folder and answers with its reference', async () => {
@@ -66,7 +69,23 @@ describe('note pictures on the PC', () => {
     expect(await other.resolve(src)).toBe('blob:tarry/1');
     expect(await other.resolve(src)).toBe('blob:tarry/1');
     expect(await other.resolve('https://example.com/a.png')).toBeNull();
-    expect(await other.resolve('tarry-file:00000000-0000-4000-8000-000000000000')).toBeNull();
+    // a row that never arrives is given up on after the arrival wait
+    vi.useFakeTimers();
+    const unknown = other.resolve('tarry-file:00000000-0000-4000-8000-000000000000');
+    await vi.advanceTimersByTimeAsync(NOTE_IMAGE_ARRIVE_MS);
+    expect(await unknown).toBeNull();
+  });
+
+  it('asks the server once for a picture this PC has no copy of, and gives up at once when it is not there', async () => {
+    const c = mk();
+    const { src } = await images(c).upload(png());
+    const fetchAttachment = vi.spyOn(c.chat, 'fetchAttachment').mockRejectedValue(new Error('not found'));
+    const requestRestore = vi.spyOn(c.storage, 'requestRestore');
+    // no timer is advanced: a wait for anything would leave this pending
+    vi.useFakeTimers();
+    await expect(images(c).resolve(src)).resolves.toBeNull();
+    expect(fetchAttachment).toHaveBeenCalledTimes(1);
+    expect(requestRestore).not.toHaveBeenCalled();
   });
 
   it('waits for a picture that arrives after the note that shows it', async () => {

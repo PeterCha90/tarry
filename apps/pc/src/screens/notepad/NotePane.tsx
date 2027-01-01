@@ -303,7 +303,10 @@ export function NotePane({
             pageBreakLabel={t('notepad.pageBreak')}
             cropLabels={cropLabels}
             onRejectedFiles={() => toast.show(t('notepad.imageOnly'), 'danger')}
-            onImageError={(e, file) => toast.show(t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger')}
+            onImageError={(e, file) => {
+              const full = (e as { code?: unknown } | null)?.code === 'quota_exceeded';
+              toast.show(full ? t('storage.quotaExceeded') : t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger');
+            }}
           />
         )}
       </div>

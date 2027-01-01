@@ -11,8 +11,6 @@ export const NOTE_IMAGE_MAX_EDGE = 2000;
 export const NOTE_IMAGE_KEEP_BYTES = 1_500_000;
 /** How long a picture may lag behind the note that shows it (both come from another device, in any order). */
 export const NOTE_IMAGE_ARRIVE_MS = 20_000;
-/** How long to wait for the Core PC to bring an expired picture back. */
-export const NOTE_IMAGE_RESTORE_MS = 20_000;
 const STORE_READY_MS = 10_000;
 
 export interface NoteImageBytes {
@@ -42,8 +40,6 @@ export interface NoteImagesOptions {
   /** Message for a file over the upload limit. */
   tooLarge: (name: string) => string;
   maxBytes: number;
-  restoreMs?: number;
-  arriveMs?: number;
 }
 
 /** Waits until `pick` gives something, or `ms` pass. */
@@ -135,12 +131,10 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Pictures of 기록 notes on this PC. A picture is a 저장소 file: 48 hours on the relay, a copy on the device that
- * added it and on the Core PC, which uploads it again when another device asks after those 48 hours.
+ * Pictures of 기록 notes on this PC. A picture is a 저장소 file: kept on the server until deleted, with a copy
+ * on the device that added it.
  */
 export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): NoteImages {
-  const restoreMs = opts.restoreMs ?? NOTE_IMAGE_RESTORE_MS;
-  const arriveMs = opts.arriveMs ?? NOTE_IMAGE_ARRIVE_MS;
   /** Object URLs by reference. Only hits are kept: a miss may be a picture that arrives later. */
   const urls = new Map<string, string>();
   const pending = new Map<string, Promise<string | null>>();
@@ -156,38 +150,15 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
 
   const fetchRow = (row: StorageFile) => client.chat.fetchAttachment({ id: row.transfer_id, name: row.file_name, size: row.size, mime: row.mime_type });
 
-  /** Whether this PC is the one that would have to answer a restore request: asking then leads nowhere. */
-  const thisIsCore = (): boolean => {
-    const { devices, thisDeviceId } = client.devices.getSnapshot();
-    const core = devices.find((d) => d.is_core);
-    return !!core && core.id === thisDeviceId;
-  };
-
   /** `waitMs`: how long to wait for a picture that is not in the list (yet). */
   async function bytesOf(src: string, waitMs = 0): Promise<NoteImageBytes | null> {
     const id = noteImageFileId(src);
     if (!id) return null;
     const row = await findRow(id, waitMs);
     if (!row) return null;
-    const done = (f: { bytes: Uint8Array; name: string }, r: StorageFile): NoteImageBytes => ({ bytes: f.bytes, name: r.file_name, mime: imageMime(r.file_name, r.mime_type) });
     try {
-      return done(await fetchRow(row), row);
-    } catch {
-      // not on this PC and not on the relay any more: a PC that kept its copy can upload it again
-      if (thisIsCore()) return null;
-    }
-    try {
-      if (!row.restore_requested_at) await client.storage.requestRestore(row.id);
-      const fresh = await waitFor(
-        client.storage,
-        () => {
-          const r = rowOf(row.id);
-          return r && r.transfer_id !== row.transfer_id ? r : undefined;
-        },
-        restoreMs,
-      );
-      if (!fresh) return null;
-      return done(await fetchRow(fresh), fresh);
+      const f = await fetchRow(row);
+      return { bytes: f.bytes, name: row.file_name, mime: imageMime(row.file_name, row.mime_type) };
     } catch {
       return null;
     }
@@ -198,7 +169,7 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     if (hit) return Promise.resolve(hit);
     const running = pending.get(src);
     if (running) return running;
-    const p = bytesOf(src, arriveMs)
+    const p = bytesOf(src, NOTE_IMAGE_ARRIVE_MS)
       .then((f) => {
         if (!f || typeof URL.createObjectURL !== 'function') return null;
         const url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: f.mime }));

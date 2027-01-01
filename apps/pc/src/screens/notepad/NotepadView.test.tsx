@@ -1,17 +1,21 @@
+import { TarryError } from '@tarry/client';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderApp, type RenderAppOptions } from '../../test/render';
+import { renderWithProviders, type RenderAppOptions } from '../../test/render';
 import { createBrowserNative } from '../../native/bridge';
 import { AUTOSAVE_MS } from './NotePane';
+import { NotepadScreen } from './NotepadScreen';
 
 // The real editor is tested in @tarry/notepad-editor and needs a layout engine; here it is a plain textarea that
 // reports its text through onChange, which is all the notepad view depends on.
-const tools = vi.hoisted(() => ({ run: vi.fn(), addImages: vi.fn(), tell: (_: unknown) => {} }));
+const tools = vi.hoisted(() => ({ run: vi.fn(), addImages: vi.fn(), tell: (_: unknown) => {}, imageError: (_e: unknown, _f: File) => {} }));
 vi.mock('@tarry/notepad-editor', async (actual) => ({
   ...(await actual<typeof import('@tarry/notepad-editor')>()),
-  NotepadEditor: ({ ref, pageGuides, onState, value, onChange, placeholder, autoFocus }: { ref?: { current: unknown }; pageGuides?: { labels: { page: string } } | null; onState?: (s: unknown) => void; value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean }) => {
+  NotepadEditor: ({ ref, onImageError, pageGuides, onState, value, onChange, placeholder, autoFocus }: { onImageError?: (e: unknown, f: File) => void; ref?: { current: unknown }; pageGuides?: { labels: { page: string } } | null; onState?: (s: unknown) => void; value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean }) => {
     if (ref) ref.current = tools;
     tools.tell = onState ?? tools.tell;
+    tools.imageError = onImageError ?? tools.imageError;
     return <textarea aria-label="메모 편집기" data-pages={pageGuides?.labels.page} placeholder={placeholder} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} />;
   },
 }));
@@ -19,11 +23,15 @@ vi.mock('@tarry/notepad-editor/styles.css', () => ({}));
 
 afterEach(() => vi.useRealTimers());
 
-async function openNotepad(opts: RenderAppOptions = {}, list = true) {
-  const r = renderApp({ route: '/chat', ...opts });
-  await r.user.click(await screen.findByRole('button', { name: /보관소/ }));
-  await screen.findByRole('region', { name: '보관소' });
-  await r.user.click(screen.getByRole('tab', { name: '메모장' }));
+async function openNotepad(opts: Omit<RenderAppOptions, 'route'> = {}, list = true) {
+  if (!opts.keepStorage) localStorage.clear();
+  const r = renderWithProviders(
+    <Routes>
+      <Route path="/" element={<NotepadScreen />} />
+      <Route path="/chat/:conversationId" element={<p>채팅 화면</p>} />
+    </Routes>,
+    opts,
+  );
   if (list) await screen.findByRole('list', { name: '메모 목록' });
   return r;
 }
@@ -31,27 +39,9 @@ async function openNotepad(opts: RenderAppOptions = {}, list = true) {
 const rows = () => within(screen.getByRole('list', { name: '메모 목록' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
 const editor = () => screen.findByRole('textbox', { name: '메모 편집기' }) as Promise<HTMLTextAreaElement>;
 const type = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
-const heads = (c: ReturnType<typeof renderApp>['client']) => c.notepad.getSnapshot().notes;
+const heads = (c: ReturnType<typeof renderWithProviders>['client']) => c.notepad.getSnapshot().notes;
 
-describe('메모장 tab', () => {
-  it('is the first tab in 보관소 only and opens by default; the chosen tab is remembered across a restart', async () => {
-    const { user, unmount } = renderApp({ route: '/chat' });
-    await screen.findByText('이번 주 계획 세우기');
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /보관소/ }));
-    const tabs = within(await screen.findByRole('tablist', { name: '보관소 보기' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['메모장', '저장소']);
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('list', { name: '메모 목록' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
-    await user.click(tabs[1]!);
-    unmount();
-    renderApp({ route: '/chat', keepStorage: true });
-    await screen.findByText('이번 주 계획 세우기');
-    await user.click(screen.getByRole('button', { name: /보관소/ }));
-    expect(await screen.findByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
-  });
-
+describe('메모장', () => {
   it('lists the seeded notes with title and preview and opens the newest one', async () => {
     await openNotepad();
     expect(rows()).toEqual(['이번 주 계획', '장 볼 것', '오늘 읽은 글에서 기억하고 싶은 문장']);
@@ -67,13 +57,11 @@ describe('메모장 tab', () => {
     await first.user.click(screen.getByRole('button', { name: '장 볼 것' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '장 볼 것' })).toHaveAttribute('aria-current', 'true'));
     first.unmount();
-    const second = renderApp({ route: '/chat', keepStorage: true });
-    await second.user.click(await screen.findByRole('button', { name: /보관소/ }));
+    const second = await openNotepad({ keepStorage: true });
     expect(await screen.findByRole('button', { name: '장 볼 것' })).toHaveAttribute('aria-current', 'true');
     second.unmount();
     localStorage.setItem('tarry.pc.notepadNote', 'no-such-note');
-    const third = renderApp({ route: '/chat', keepStorage: true });
-    await third.user.click(await screen.findByRole('button', { name: /보관소/ }));
+    await openNotepad({ keepStorage: true });
     expect(await screen.findByRole('button', { name: '이번 주 계획' })).toHaveAttribute('aria-current', 'true');
   });
 
@@ -189,18 +177,20 @@ describe('메모장 tab', () => {
     expect(rows()).not.toContain('제목 없는 메모');
   });
 
-  it('drops an empty note when you switch tabs, but keeps one with text', async () => {
-    const { user, client } = await openNotepad();
-    await user.click(screen.getByRole('button', { name: '새 메모' }));
-    await waitFor(() => expect(heads(client)).toHaveLength(4));
-    await user.click(screen.getByRole('tab', { name: '저장소' }));
-    await waitFor(() => expect(heads(client)).toHaveLength(3));
-    await user.click(screen.getByRole('tab', { name: '메모장' }));
-    await user.click(await screen.findByRole('button', { name: '새 메모' }));
+  it('drops an empty note when you leave the screen, but keeps one with text', async () => {
+    const first = await openNotepad();
+    await first.user.click(screen.getByRole('button', { name: '새 메모' }));
+    await waitFor(() => expect(heads(first.client)).toHaveLength(4));
+    await editor();
+    first.unmount();
+    await waitFor(() => expect(heads(first.client)).toHaveLength(3));
+
+    const again = await openNotepad({ client: first.client });
+    await again.user.click(screen.getByRole('button', { name: '새 메모' }));
     type(await editor(), '남길 글');
-    await user.click(screen.getByRole('tab', { name: '저장소' }));
-    await waitFor(() => expect(heads(client)[0]!.head).toBe('남길 글'));
-    expect(heads(client)).toHaveLength(4);
+    again.unmount();
+    await waitFor(() => expect(heads(first.client)[0]!.head).toBe('남길 글'));
+    expect(heads(first.client)).toHaveLength(4);
   });
 
   it('folds the list away and brings it back; the folded note still offers 새 메모, and the choice is remembered', async () => {
@@ -373,8 +363,7 @@ describe('small chat next to a note', () => {
     expect(await within(panel.isConnected ? panel : await screen.findByRole('dialog', { name: '작은 채팅' })).findByText(/고쳐 달라고 해 보세요/)).toBeInTheDocument();
     expect(client.chat.conversations.getSnapshot()).toHaveLength(count + 1);
     await user.click(screen.getByRole('button', { name: '채팅 화면에서 열기' }));
-    expect(await screen.findByText('무엇을 도와드릴까요?')).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: '메모장' })).not.toBeInTheDocument();
+    expect(await screen.findByText('채팅 화면')).toBeInTheDocument();
   });
 
   it('is there with no notes yet, and names no note', async () => {
@@ -384,6 +373,37 @@ describe('small chat next to a note', () => {
     await user.type(await input(), '안녕{Enter}');
     await waitFor(() => expect(send).toHaveBeenCalled());
     expect(send.mock.calls[0]![1]).not.toHaveProperty('openNoteId');
+  });
+});
+
+describe('small chat without AI', () => {
+  const button = () => screen.queryByRole('button', { name: /에게 물어보기/ });
+
+  it.each([
+    ['none', false],
+    ['online', true],
+  ] as const)('core %s: offered next to a note %s', async (core, offered) => {
+    await openNotepad({ mock: { core } });
+    await editor();
+    expect(button() !== null).toBe(offered);
+  });
+
+  it.each([
+    ['none', false],
+    ['online', true],
+  ] as const)('core %s: offered with no notes yet %s', async (core, offered) => {
+    await openNotepad({ mock: { core, demo: false } }, false);
+    expect(await screen.findByText('아직 메모가 없어요')).toBeInTheDocument();
+    expect(button() !== null).toBe(offered);
+  });
+});
+
+describe('메모장 사진 upload', () => {
+  it('says the storage is full when a picture is over the limit', async () => {
+    await openNotepad();
+    await editor();
+    act(() => tools.imageError(new TarryError('quota_exceeded', 'quota_exceeded'), new File(['x'], 'a.png')));
+    expect(await screen.findByText(/저장 공간이 가득 찼어요/)).toBeInTheDocument();
   });
 });
 

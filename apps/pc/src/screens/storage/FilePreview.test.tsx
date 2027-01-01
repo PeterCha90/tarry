@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockClient } from '../../data/mock/client';
 import { resetAttachmentCache } from '../../lib/attachmentLocal';
 import { createBrowserNative } from '../../native/bridge';
-import { renderApp, type RenderAppOptions } from '../../test/render';
+import { renderWithProviders, type RenderAppOptions } from '../../test/render';
+import { StorageScreen } from './StorageScreen';
 
 // pdf.js needs a real canvas and a worker: the page drawing is checked in a browser, not here
 vi.mock('./PdfPreview', () => ({ default: ({ bytes }: { bytes: Uint8Array }) => <div data-testid="pdf-pages">{bytes.length} bytes</div> }));
@@ -15,10 +16,9 @@ beforeEach(() => {
 
 const mockClient = () => createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
 
-async function openStorage(opts: RenderAppOptions = {}) {
-  const r = renderApp({ route: '/chat', ...opts });
-  await r.user.click(await screen.findByRole('button', { name: /보관소/ }));
-  await r.user.click(await screen.findByRole('tab', { name: '저장소' }));
+async function openStorage(opts: Omit<RenderAppOptions, 'route'> = {}) {
+  localStorage.clear();
+  const r = renderWithProviders(<StorageScreen />, opts);
   await screen.findByRole('navigation', { name: '폴더 경로' });
   return r;
 }
