@@ -24,7 +24,7 @@ const name = (facing: number) =>
 
 /** The views of one whole turn at 240 fps, in the order they show, blends left out. */
 function viewsOfATurn(dir: 1 | -1) {
-  let s: WalkerState = { x: 400, dir, facing: dir, speed: 0, phase: 'turning', t: 0, duration: 0, turn: true };
+  let s: WalkerState = { x: 400, dir, facing: dir, target: -dir, speed: 0, phase: 'turning', t: 0, duration: 0, stop: 'edge', untilRest: 100, untilGlance: 100 };
   const seen = [name(s.facing)];
   const seconds = new Map<string, number>();
   while (s.phase === 'turning') {

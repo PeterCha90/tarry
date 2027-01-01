@@ -1,42 +1,58 @@
 /**
- * Where the pet is along the bottom of the screen and what it is doing. A turn is a sequence, never a
- * bounce: slowing, standing, turning on the spot, starting.
+ * Where the pet is along the bottom of the screen and what it is doing. It never bounces: it slows, stands,
+ * turns on the spot and starts again. The owner is in front of the screen, so a stop is mostly a look at them:
+ * the turn goes as far as a view toward the viewer (`looking`), holds, and goes on to a side.
  */
-export type WalkerPhase = 'walking' | 'slowing' | 'standing' | 'turning' | 'starting';
+export type WalkerPhase = 'walking' | 'slowing' | 'standing' | 'turning' | 'looking' | 'starting';
+/** Why it stops: it reached an edge, it rests, or it only glances at the owner on the way. */
+export type WalkerStop = 'edge' | 'rest' | 'glance';
 
 export interface WalkerState {
   /** Left edge of the drawn pet, in px from the left of the area. */
   x: number;
   /** The way it walks. Changes when a turn is over. */
   dir: 1 | -1;
-  /** Which way it looks: 1 right, -1 left, in between only while turning, when `turnView` picks the picture. */
+  /** Which way it looks: 1 right, 0 the viewer, -1 left, and in between. `turnView` picks the picture. */
   facing: number;
+  /** The `facing` a turn is on its way to, or holds. */
+  target: number;
   /** Share of the walking speed, 0..1. */
   speed: number;
   phase: WalkerPhase;
   /** Seconds spent in this phase. */
   t: number;
-  /** How long `walking` and `standing` last. The other phases have fixed lengths. */
+  /** How long `standing` and `looking` last. The other phases end by themselves. */
   duration: number;
-  /** Whether this stop ends in a turn. */
-  turn: boolean;
+  stop: WalkerStop;
+  /** Seconds of walking until the next rest. */
+  untilRest: number;
+  /** Seconds of walking until the next glance. Every look at the owner starts it again. */
+  untilGlance: number;
 }
 
 /** Drawn width of a grown pet, in px. */
 export const ADULT_WIDTH = 170;
-/** Most time one call advances, in s. Shorter than any phase, so a late frame cannot skip one. */
+/** Most time one call advances, in s, so a late frame does not run through a stop. */
 export const MAX_STEP = 0.1;
 
 export const SLOW_SECONDS = 0.4;
 export const TURN_SECONDS = 0.45;
 export const START_SECONDS = 0.4;
-/** The stand before a turn. */
+/** The stand on the side view before turning. */
 export const BEAT_SECONDS = { min: 0.3, max: 0.6 };
-/** A rest after which the pet usually carries on. */
-export const PAUSE_SECONDS = { min: 2, max: 5 };
-export const WALK_SECONDS = { min: 4, max: 9 };
-/** How often a stop away from the edges is a turn. */
-const TURN_CHANCE = 0.3;
+/** Walking time between rests, and how long one looks at the owner. */
+export const REST_EVERY_SECONDS = { min: 15, max: 30 };
+export const REST_SECONDS = { min: 2, max: 5 };
+/** Walking time from one look at the owner to the next glance. */
+export const GLANCE_EVERY_SECONDS = { min: 6, max: 12 };
+export const GLANCE_SECONDS = 1;
+/** How often a turn at an edge stops on the front view, and for how long. */
+const EDGE_LOOK_CHANCE = 0.3;
+export const EDGE_LOOK_SECONDS = { min: 0.6, max: 1.2 };
+/** `facing` of the middle of the three-quarter view, facing right. */
+export const QUARTER_FACING = 1 - (2 * 0.095) / TURN_SECONDS;
+/** How far `facing` moves in a second. */
+const TURN_RATE = 2 / TURN_SECONDS;
 const EPSILON = 1e-9;
 
 const between = ({ min, max }: { min: number; max: number }, rand: () => number) => min + (max - min) * rand();
@@ -44,7 +60,24 @@ const smooth = (u: number) => u * u * (3 - 2 * u);
 /** Integral of `smooth` from 0 to `u`: how far a start has got, as a share of one second at full speed. */
 const smoothArea = (u: number) => u * u * u - (u * u * u * u) / 2;
 
-/** `rand` returns 0..1 and is only asked when the pet stops or sets off. */
+/** A pet setting off to the right from `x`, at full speed. */
+export function startWalking(x: number, rand: () => number): WalkerState {
+  return {
+    x,
+    dir: 1,
+    facing: 1,
+    target: 1,
+    speed: 1,
+    phase: 'walking',
+    t: 0,
+    duration: 0,
+    stop: 'edge',
+    untilRest: between(REST_EVERY_SECONDS, rand),
+    untilGlance: between(GLANCE_EVERY_SECONDS, rand),
+  };
+}
+
+/** `rand` returns 0..1 and is only asked when a stop moves on. */
 export function stepWalker(
   s: WalkerState,
   dt: number,
@@ -58,16 +91,16 @@ export function stepWalker(
   const right = area.width - petWidth;
   /** Distance it takes to stop. Starting covers as much. */
   const brake = (pace * SLOW_SECONDS) / 2;
-  if (right < 2 * brake) {
-    // No room to walk: stand, in the middle if the area is narrower than the pet.
+  if (right < 4 * brake) {
+    // No room to walk: look at the owner, in the middle if the area is narrower than the pet.
     const x = right < 0 ? right / 2 : Math.min(Math.max(s.x, 0), right);
-    return { ...s, x, facing: s.dir, speed: 0, phase: 'standing', t: 0, duration: 0, turn: false };
+    return { ...s, x, facing: 0, target: 0, speed: 0, phase: 'looking', t: s.phase === 'looking' ? s.t + Math.min(dt, MAX_STEP) : 0, duration: Infinity };
   }
 
-  let { x, dir, facing, speed, phase, t, duration, turn } = s;
+  let { x, dir, facing, target, speed, phase, t, duration, stop, untilRest, untilGlance } = s;
   x = Math.min(Math.max(x, 0), right);
   let left = Math.min(dt, MAX_STEP);
-  const room = () => (dir === 1 ? right - x : x);
+  const roomToward = (way: 1 | -1) => (way === 1 ? right - x : x);
   const enter = (next: WalkerPhase) => {
     phase = next;
     t = 0;
@@ -81,18 +114,27 @@ export function stepWalker(
     const done = t >= length - EPSILON;
     return { from, to: done ? 1 : t / length, done };
   };
+  const turnTo = (next: number) => {
+    target = next;
+    enter('turning');
+  };
 
   while (left > EPSILON) {
     if (phase === 'walking') {
       speed = 1;
-      const gap = Math.max(0, room() - brake);
-      const use = Math.max(0, Math.min(left, duration - t, gap / pace));
+      const gap = Math.max(0, roomToward(dir) - brake);
+      // A glance needs room to set off and stop again. Without it, the edge comes first.
+      const glanceIn = untilGlance > EPSILON ? untilGlance : gap >= 2 * brake ? 0 : Infinity;
+      const use = Math.max(0, Math.min(left, gap / pace, untilRest, glanceIn));
       x += dir * pace * use;
       t += use;
       left -= use;
-      const atEdge = room() - brake <= EPSILON;
-      if (atEdge || t >= duration - EPSILON) {
-        turn = atEdge;
+      untilRest -= use;
+      untilGlance -= use;
+      const after = roomToward(dir) - brake;
+      const next = untilRest <= EPSILON ? 'rest' : after <= EPSILON ? 'edge' : untilGlance <= EPSILON && after >= 2 * brake ? 'glance' : null;
+      if (next) {
+        stop = next;
         enter('slowing');
       }
     } else if (phase === 'slowing') {
@@ -100,37 +142,47 @@ export function stepWalker(
       x += dir * pace * SLOW_SECONDS * (to - from - (smoothArea(to) - smoothArea(from)));
       speed = 1 - smooth(to);
       if (done) {
-        turn ||= rand() < TURN_CHANCE;
-        duration = between(turn ? BEAT_SECONDS : PAUSE_SECONDS, rand);
+        duration = between(BEAT_SECONDS, rand);
         enter('standing');
       }
     } else if (phase === 'standing') {
       speed = 0;
-      if (advance(Math.max(duration, EPSILON)).done) {
-        // Too close to the edge to set off and stop again: it has to turn.
-        turn ||= room() < 2 * brake;
-        enter(turn ? 'turning' : 'starting');
+      if (advance(duration).done) {
+        if (stop === 'rest') turnTo(0);
+        else if (stop === 'glance') turnTo(dir * QUARTER_FACING);
+        // a glance that had no room before this edge happens here
+        else turnTo(untilGlance <= EPSILON || rand() < EDGE_LOOK_CHANCE ? 0 : -dir);
       }
     } else if (phase === 'turning') {
-      const { to, done } = advance(TURN_SECONDS);
-      // even, so that the views of the turn get their share of time
-      facing = dir * (1 - 2 * to);
-      if (done) {
-        dir = dir === 1 ? -1 : 1;
-        facing = dir;
-        turn = false;
+      const way = Math.sign(target - facing);
+      const need = Math.abs(target - facing) / TURN_RATE;
+      const use = Math.min(left, need);
+      t += use;
+      left -= use;
+      facing = use >= need - EPSILON ? target : facing + way * use * TURN_RATE;
+      if (facing !== target) continue;
+      if (target === 1 || target === -1) {
+        dir = target;
         enter('starting');
+      } else {
+        untilGlance = between(GLANCE_EVERY_SECONDS, rand);
+        if (stop === 'rest') untilRest = between(REST_EVERY_SECONDS, rand);
+        duration = stop === 'glance' ? GLANCE_SECONDS : between(stop === 'rest' ? REST_SECONDS : EDGE_LOOK_SECONDS, rand);
+        enter('looking');
+      }
+    } else if (phase === 'looking') {
+      if (advance(duration).done) {
+        let leave: 1 | -1 = stop === 'glance' ? dir : stop === 'edge' ? (dir === 1 ? -1 : 1) : rand() < 0.5 ? 1 : -1;
+        if (roomToward(leave) < 2 * brake) leave = leave === 1 ? -1 : 1;
+        turnTo(leave);
       }
     } else {
       const { from, to, done } = advance(START_SECONDS);
       x += dir * pace * START_SECONDS * (smoothArea(to) - smoothArea(from));
       speed = smooth(to);
-      if (done) {
-        duration = between(WALK_SECONDS, rand);
-        enter('walking');
-      }
+      if (done) enter('walking');
     }
     x = Math.min(Math.max(x, 0), right);
   }
-  return { x, dir, facing, speed, phase, t, duration, turn };
+  return { x, dir, facing, target, speed, phase, t, duration, stop, untilRest, untilGlance };
 }

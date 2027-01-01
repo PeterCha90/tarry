@@ -4,11 +4,11 @@ import atlas from '@tarry/pet/assets/puppy.atlas?raw';
 import skeleton from '@tarry/pet/assets/puppy.json?raw';
 import { baseZoom } from './PetCanvas';
 import { strideSpeed, walkPace, walkRate } from './stride';
-import { ADULT_WIDTH, stepWalker, type WalkerState } from './walker';
+import { ADULT_WIDTH, startWalking, stepWalker, type WalkerState } from './walker';
 
 const load = (growth: number) => PetPlayer.load({ skeleton, atlas }, { skin: 'dog-03', growth });
 
-const walking: WalkerState = { x: 100, dir: 1, facing: 1, speed: 1, phase: 'walking', t: 0, duration: 60, turn: false };
+const walking: WalkerState = { ...startWalking(100, () => 1), untilRest: 100, untilGlance: 100 };
 
 describe('walking pace', () => {
   it('is about 65 px/s for a grown pet', () => {

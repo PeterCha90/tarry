@@ -4,7 +4,7 @@
  * them, so a turn the other way runs the same views backwards.
  */
 import turn from '@tarry/pet/assets/turn/turn.json';
-import { TURN_SECONDS } from './walker';
+import { TURN_SECONDS, type WalkerState } from './walker';
 
 export interface TurnLayer {
   /** `side` is the rig, the others are sprites. */
@@ -37,6 +37,24 @@ export function turnView(facing: number): TurnLayer[] {
     { ...SEQUENCE[i]!, alpha: 1 - next },
     { ...SEQUENCE[i + 1]!, alpha: next },
   ];
+}
+
+const BREATH_SECONDS = 3;
+const BREATH = 0.01;
+const SETTLE_SECONDS = 0.25;
+const SETTLE = 0.008;
+/** Seconds the breathing takes to die down before the dog looks away. */
+const STILL_SECONDS = 0.3;
+
+/**
+ * Vertical scale of the front view, about the ground: while it is held, the dog settles a little on arriving
+ * and then breathes. 1 at both ends of the hold, and whenever the front view is not held.
+ */
+export function frontScale({ phase, facing, t, duration }: WalkerState): number {
+  if (phase !== 'looking' || facing !== 0) return 1;
+  const settle = t < SETTLE_SECONDS ? -SETTLE * Math.sin((Math.PI * t) / SETTLE_SECONDS) : 0;
+  const breath = (BREATH / 2) * (1 - Math.cos((2 * Math.PI * t) / BREATH_SECONDS));
+  return 1 + settle + breath * Math.max(0, Math.min(1, (duration - t) / STILL_SECONDS));
 }
 
 /**

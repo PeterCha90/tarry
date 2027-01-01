@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADULT_WIDTH,
+  EDGE_LOOK_SECONDS,
+  GLANCE_EVERY_SECONDS,
+  GLANCE_SECONDS,
   MAX_STEP,
-  PAUSE_SECONDS,
+  QUARTER_FACING,
+  REST_SECONDS,
   SLOW_SECONDS,
   START_SECONDS,
+  startWalking,
   stepWalker,
   TURN_SECONDS,
   type WalkerPhase,
   type WalkerState,
 } from './walker';
+import { frontScale, turnView } from './turn';
 
 const area = { width: 1000 };
 const right = area.width - ADULT_WIDTH;
@@ -21,11 +27,15 @@ const walking = (over: Partial<WalkerState> = {}): WalkerState => ({
   x: 400,
   dir: 1,
   facing: 1,
+  target: 1,
   speed: 1,
   phase: 'walking',
   t: 0,
-  duration: 5,
-  turn: false,
+  duration: 0,
+  stop: 'edge',
+  // far off, unless a test is about them
+  untilRest: 100,
+  untilGlance: 100,
   ...over,
 });
 const step = (s: WalkerState, dt: number, rand = 0.5, pet = grown, within = area) =>
@@ -45,7 +55,7 @@ function run(s: WalkerState, stop: (s: WalkerState, previous: WalkerState) => bo
 const backAtFullSpeed = (s: WalkerState, previous: WalkerState) => previous.phase === 'starting' && s.phase === 'walking';
 /** A whole turn at an edge, from a little before the slowing begins. */
 const edgeTurn = (dir: 1 | -1, rand = 0.5) =>
-  run(walking({ x: dir === 1 ? right - 20 : 20, dir, facing: dir }), backAtFullSpeed, rand);
+  run(walking({ x: dir === 1 ? right - 20 : 20, dir, facing: dir, target: dir }), backAtFullSpeed, rand);
 const pairs = (frames: WalkerState[]) => frames.slice(1).map((s, i) => [frames[i]!, s] as const);
 const phasesOf = (frames: WalkerState[]) => frames.map((s) => s.phase).filter((p, i, all) => p !== all[i - 1]);
 
@@ -102,7 +112,7 @@ describe('stepWalker', () => {
   });
 
   it.each([
-    [0, 0.3],
+    [0.3, 0.39],
     [1, 0.6],
   ])('takes the stated time to turn around (rand %d)', (rand, beat) => {
     const frames = edgeTurn(1, rand);
@@ -114,7 +124,7 @@ describe('stepWalker', () => {
   });
 
   it('goes through every phase in order on late frames', () => {
-    const frames = run(walking({ x: right - 20 }), backAtFullSpeed, 0, 0.5);
+    const frames = run(walking({ x: right - 20 }), backAtFullSpeed, 0.5, 0.5);
     expect(phasesOf(frames)).toEqual(['walking', 'slowing', 'standing', 'turning', 'starting', 'walking']);
     for (const s of frames) {
       expect(s.x).toBeGreaterThanOrEqual(0);
@@ -127,36 +137,139 @@ describe('stepWalker', () => {
     expect(step(walking(), 30)).toEqual(step(walking(), MAX_STEP));
   });
 
-  it('rests away from the edges, then carries on the same way', () => {
-    // rand 0.5: no turn
-    const frames = run(walking({ duration: 0.5 }), backAtFullSpeed);
-    expect(phasesOf(frames)).toEqual(['walking', 'slowing', 'standing', 'starting', 'walking']);
-    expect(frames.at(-1)).toMatchObject({ dir: 1, facing: 1 });
-    const rest = frames.find((s) => s.phase === 'standing')!.duration;
-    expect(rest).toBeCloseTo((PAUSE_SECONDS.min + PAUSE_SECONDS.max) / 2);
-  });
-
-  it('sometimes turns away from the edges', () => {
-    const frames = run(walking({ duration: 0.5 }), backAtFullSpeed, 0.1);
-    expect(phasesOf(frames)).toContain('turning');
-    expect(frames.at(-1)).toMatchObject({ dir: -1 });
-    expect(frames.at(-1)!.x).toBeLessThan(right - 100);
-  });
-
-  it('turns after a rest that ends too close to the edge to set off', () => {
-    const resting = walking({ x: right - 5, phase: 'standing', speed: 0, t: 1.95, duration: 2 });
-    expect(step(resting, 0.1).phase).toBe('turning');
-  });
-
-  it('stays idle in the middle when the area is narrower than the pet', () => {
+  it('looks at the owner in the middle when the area is narrower than the pet', () => {
     const narrow = { width: 100 };
     let s = step(walking(), 0.1, 0.5, grown, narrow);
     for (let i = 0; i < 100; i++) s = step(s, 0.1, 0.5, grown, narrow);
-    expect(s).toMatchObject({ x: (100 - ADULT_WIDTH) / 2, phase: 'standing', speed: 0, facing: 1 });
+    expect(s).toMatchObject({ x: (100 - ADULT_WIDTH) / 2, phase: 'looking', speed: 0, facing: 0 });
   });
 
   it('changes nothing when no time passes', () => {
-    const s = walking({ duration: 0 });
+    const s = walking({ untilRest: 0 });
     expect(step(s, 0)).toEqual(s);
+  });
+});
+
+const views = (s: WalkerState) => turnView(s.facing).map((l) => l.view + (l.mirrored ? ' mirrored' : ''));
+
+/** A repeatable source (mulberry32). */
+function seeded(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A long life at 60 fps (or `dt`), with every kind of stop in it. */
+function live(seed: number, minutes: number, dt = FRAME) {
+  const rand = seeded(seed);
+  const frames = [startWalking(400, rand)];
+  for (let i = 0; i < (minutes * 60) / dt; i++) frames.push(stepWalker(frames.at(-1)!, dt, area, grown, rand));
+  return frames;
+}
+
+describe('facing the owner', () => {
+  const life = live(1, 30);
+  /** The frames of each unbroken look, with the walking time since the look before it. */
+  const looks = () => {
+    const found: { walked: number; frames: WalkerState[]; before: WalkerState; after: WalkerState[] }[] = [];
+    let walked = 0;
+    life.forEach((s, i) => {
+      if (s.phase === 'walking') walked += FRAME;
+      if (s.phase !== 'looking') return;
+      if (life[i - 1]!.phase !== 'looking') {
+        const end = life.findIndex((f, j) => j > i && f.phase !== 'looking');
+        if (end < 0) return;
+        const off = life.findIndex((f, j) => j > end && f.phase === 'walking');
+        if (off < 0) return;
+        found.push({ walked, frames: life.slice(i, end), before: life[i - 1]!, after: life.slice(end, off + 1) });
+        walked = 0;
+      }
+    });
+    return found;
+  };
+  const of = (stop: WalkerState['stop']) => looks().filter((l) => l.frames[0]!.stop === stop);
+
+  it('turns to the front when it rests, and holds it for the rest', () => {
+    expect(of('rest').length).toBeGreaterThan(20);
+    for (const { frames } of of('rest')) {
+      const { duration } = frames[0]!;
+      expect(duration).toBeGreaterThanOrEqual(REST_SECONDS.min);
+      expect(duration).toBeLessThanOrEqual(REST_SECONDS.max);
+      expect(Math.abs(frames.length * FRAME - duration)).toBeLessThanOrEqual(2 * FRAME);
+      for (const s of frames) expect(views(s)).toEqual(['front']);
+    }
+  });
+
+  it('leaves a rest either way', () => {
+    const changed = of('rest').map(({ before, after }) => after.at(-1)!.dir !== before.dir);
+    expect(changed).toContain(true);
+    expect(changed).toContain(false);
+  });
+
+  it('glances in the three-quarter view for a second, then walks on the same way', () => {
+    expect(of('glance').length).toBeGreaterThan(50);
+    for (const { frames, before, after } of of('glance')) {
+      expect(Math.abs(frames.length * FRAME - GLANCE_SECONDS)).toBeLessThanOrEqual(2 * FRAME);
+      expect(frames[0]!.facing).toBeCloseTo(before.dir * QUARTER_FACING);
+      for (const s of frames) expect(views(s)).toEqual([before.dir === 1 ? 'quarter' : 'quarter mirrored']);
+      expect(after.at(-1)!.dir).toBe(before.dir);
+    }
+  });
+
+  it('glances 6 to 12 s of walking after the last look', () => {
+    // 0.6 s more when the time is up too close to an edge, and the look waits for the turn there
+    for (const { walked, frames } of looks().slice(1)) {
+      expect(walked).toBeLessThanOrEqual(GLANCE_EVERY_SECONDS.max + 0.65);
+      if (frames[0]!.stop === 'glance') expect(walked).toBeGreaterThanOrEqual(GLANCE_EVERY_SECONDS.min - 2 * FRAME);
+    }
+  });
+
+  it('stops on the front in some of the edge turns', () => {
+    const turns = life.filter((s, i) => s.phase === 'standing' && life[i - 1]!.phase !== 'standing' && s.stop === 'edge').length;
+    const share = of('edge').length / turns;
+    expect(share).toBeGreaterThan(0.2);
+    expect(share).toBeLessThan(0.65);
+    for (const { frames } of of('edge')) {
+      expect(frames[0]!.duration).toBeGreaterThanOrEqual(EDGE_LOOK_SECONDS.min);
+      expect(frames[0]!.duration).toBeLessThanOrEqual(EDGE_LOOK_SECONDS.max);
+      for (const s of frames) expect(views(s)).toEqual(['front']);
+    }
+  });
+
+  it.each([
+    [FRAME, 30],
+    [0.5, 120],
+  ])('only moves while showing the side it walks toward (frames of %d s)', (dt, minutes) => {
+    for (const s of dt === FRAME ? life : live(2, minutes, dt)) {
+      if (s.speed > 0 || s.phase === 'walking' || s.phase === 'starting') {
+        expect(views(s)).toEqual([s.dir === 1 ? 'side' : 'side mirrored']);
+      }
+      expect(s.x).toBeGreaterThanOrEqual(0);
+      expect(s.x).toBeLessThanOrEqual(right);
+    }
+  });
+
+  it('keeps speed, picture and breathing continuous all along', () => {
+    let speed = PACE;
+    for (const [a, b] of pairs(life)) {
+      const now = Math.abs(b.x - a.x) / FRAME;
+      expect(Math.abs(now - speed)).toBeLessThan(4.1);
+      speed = now;
+      expect(Math.abs(b.facing - a.facing)).toBeLessThan(0.08);
+      expect(turnView(b.facing).reduce((sum, l) => sum + l.alpha, 0)).toBeCloseTo(1);
+      expect(Math.abs(frontScale(b) - frontScale(a))).toBeLessThan(0.002);
+    }
+  });
+
+  it('breathes about 1 percent while it holds the front, and settles on arriving', () => {
+    const { frames } = of('rest').find((l) => l.frames[0]!.duration > 3.5)!;
+    const scales = frames.map(frontScale);
+    expect(Math.min(...scales.slice(0, 15))).toBeLessThan(0.995);
+    expect(Math.max(...scales)).toBeGreaterThan(1.008);
+    expect(Math.max(...scales)).toBeLessThan(1.011);
+    expect(frontScale(life.find((s) => s.phase === 'walking')!)).toBe(1);
   });
 });

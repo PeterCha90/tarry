@@ -12,7 +12,8 @@ import atlas from '@tarry/pet/assets/puppy.atlas?raw';
 import skeleton from '@tarry/pet/assets/puppy.json?raw';
 import { baseZoom, PetCanvas } from './PetCanvas';
 import { strideSpeed, walkPace, walkRate } from './stride';
-import { ADULT_WIDTH, MAX_STEP, stepWalker, type WalkerPhase, type WalkerState } from './walker';
+import { frontScale } from './turn';
+import { ADULT_WIDTH, MAX_STEP, startWalking, stepWalker, type WalkerPhase } from './walker';
 
 /** The part of the main monitor without the menu bar and the Dock, in logical px. */
 interface WorkArea {
@@ -28,26 +29,19 @@ const CROSSFADE = 0.2;
 const GROWTH_STAGES = [0, 0.25, 0.5, 0.75, 1];
 const GROWTH_SECONDS = 6;
 
-const animationOf = (phase: WalkerPhase) => (phase === 'standing' || phase === 'turning' ? 'idle' : 'walk');
+const animationOf = (phase: WalkerPhase) =>
+  phase === 'walking' || phase === 'slowing' || phase === 'starting' ? 'walk' : 'idle';
 
 function PetSpikeWindow({ area, cycle }: { area: WorkArea; cycle: boolean }) {
   const [player] = useState(() => PetPlayer.load({ skeleton, atlas }, { skin: 'dog-03', growth: 1 }));
   // A second puppy that is never drawn, to measure the walk on.
   const [scratch] = useState(() => PetPlayer.load({ skeleton, atlas }, { skin: 'dog-03', growth: 1 }));
   const [facing, setFacing] = useState(1);
+  const [breath, setBreath] = useState(1);
 
   useEffect(() => {
     const appWindow = getCurrentWindow();
-    let walker: WalkerState = {
-      x: (area.width - SIZE) / 2,
-      dir: 1,
-      facing: 1,
-      speed: 1,
-      phase: 'walking',
-      t: 0,
-      duration: 6,
-      turn: false,
-    };
+    let walker = startWalking((area.width - SIZE) / 2, Math.random);
     let growth = 1;
     let stride = strideSpeed(scratch, growth);
     let placedAt = NaN;
@@ -80,6 +74,7 @@ function PetSpikeWindow({ area, cycle }: { area: WorkArea; cycle: boolean }) {
       if (animation !== animationOf(walker.phase)) player.play(animation, true, CROSSFADE);
       walker = next;
       setFacing(walker.facing);
+      setBreath(frontScale(walker));
       // The legs keep pace with the window, or the feet would slide.
       player.update(animation === 'walk' ? dt * walkRate(walker.speed, pace, stride, zoom) : dt);
 
@@ -98,7 +93,7 @@ function PetSpikeWindow({ area, cycle }: { area: WorkArea; cycle: boolean }) {
     return () => cancelAnimationFrame(frame);
   }, [player, scratch, area, cycle]);
 
-  return <PetCanvas player={player} width={SIZE} height={SIZE} facing={facing} />;
+  return <PetCanvas player={player} width={SIZE} height={SIZE} facing={facing} frontScale={breath} />;
 }
 
 const area = await invoke<WorkArea>('pet_spike_open');

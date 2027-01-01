@@ -38,16 +38,21 @@ export function PetCanvas({
   width,
   height,
   facing,
+  frontScale,
 }: {
   player: PetPlayer;
   width: number;
   height: number;
-  /** 1 looks right, -1 looks left, in between the dog is turning. */
+  /** 1 looks right, 0 at the viewer, -1 left. */
   facing: number;
+  /** Vertical scale of the front view about the ground, its breathing. */
+  frontScale: number;
 }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
   const facingNow = useRef(facing);
   facingNow.current = facing;
+  const frontScaleNow = useRef(frontScale);
+  frontScaleNow.current = frontScale;
   const ratio = window.devicePixelRatio;
 
   useEffect(() => {
@@ -96,7 +101,7 @@ export function PetCanvas({
         frame = requestAnimationFrame(draw);
         const zoom = baseZoom(width) * player.scale * ratio;
         const growth = (player.scale - 0.6) / 0.4;
-        const { anchor } = rigRest(growth);
+        const { anchor, ground } = rigRest(growth);
         const [sx, sy] = [(2 * zoom) / w, (2 * zoom) / h];
         const cameraY = (h / 2 - MARGIN * ratio) / zoom;
         /** Skeleton units to the canvas, the root bone in the middle and the ground at the bottom. */
@@ -120,7 +125,10 @@ export function PetCanvas({
         clear();
         for (const { view, mirrored, alpha } of turnView(facingNow.current)) {
           if (view !== 'side') {
-            const { left, right, top, bottom } = spriteRect(view, growth, mirrored);
+            const rect = spriteRect(view, growth, mirrored);
+            const { left, right } = rect;
+            const stretch = view === 'front' ? frontScaleNow.current : 1;
+            const [top, bottom] = [rect.top, rect.bottom].map((y) => ground + (y - ground) * stretch) as [number, number];
             const corners = [left, top, right, top, right, bottom, left, bottom];
             drawPicture(world, sprites[view], corners, [0, 0, 1, 0, 1, 1, 0, 1], alpha);
           } else if (alpha === 1) {
