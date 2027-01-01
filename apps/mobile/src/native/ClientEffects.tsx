@@ -42,6 +42,8 @@ function Effects() {
   const signedOut = auth.status === 'signedOut';
   const thisDeviceId = devices.thisDeviceId;
   const pushedFor = useRef<string | null>(null);
+  // whether this sign-in has already had its registration after a late unregistration
+  const renewed = useRef(false);
   const handled = useRef(new Set<string>());
 
   // foreground / background
@@ -86,7 +88,10 @@ function Effects() {
   // push token
   useEffect(() => {
     // signing out clears the token on the server: the next sign-in saves it again
-    if (!userId) pushedFor.current = null;
+    if (!userId) {
+      pushedFor.current = null;
+      renewed.current = false;
+    }
     if (!userId || !thisDeviceId || pushedFor.current === thisDeviceId) return;
     pushedFor.current = thisDeviceId;
     const save = async (): Promise<void> => {
@@ -97,8 +102,11 @@ function Effects() {
       // an unregistration that was still running may just have deleted the token saved above
       await res.late;
       // signed out meanwhile: that sign-out only joined the one already running, so ask again
-      if (ports.auth.state.getSnapshot().session) await save();
-      else await unregisterPush();
+      if (!ports.auth.state.getSnapshot().session) return unregisterPush();
+      // once per sign-in: a phone whose unregistrations keep running long must not go on registering
+      if (renewed.current) return;
+      renewed.current = true;
+      await save();
     };
     void save();
   }, [userId, thisDeviceId, ports]);

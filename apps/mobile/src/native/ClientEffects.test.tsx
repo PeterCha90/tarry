@@ -131,6 +131,43 @@ describe('an unregistration that outlasts the wait', () => {
   });
 });
 
+describe('late unregistrations one after another', () => {
+  it('lead to one follow-up registration, not a chain of them', async () => {
+    secureStore.clear();
+    native.getDevicePushTokenAsync.mockReset().mockResolvedValue({ data: 'abc' });
+    const ends: { fail(): void; finish(): void }[] = [];
+    native.unregisterForNotificationsAsync.mockReset().mockImplementation(
+      () => new Promise<void>((resolve, reject) => ends.push({ finish: resolve, fail: () => reject(new Error('offline')) })),
+    );
+    const update = jest.fn(async () => undefined);
+    const settle = (end: () => void) =>
+      act(async () => {
+        end();
+        await jest.advanceTimersByTimeAsync(0);
+      });
+    jest.useFakeTimers();
+    try {
+      void unregisterPush();
+      await mount({}, (p) => {
+        p.devices.ensureRegistered = async () => undefined;
+        p.devices.updatePushToken = update;
+      });
+      await act(() => jest.advanceTimersByTimeAsync(3000));
+      // it failed, so the follow-up registration starts another, which outlasts the wait as well
+      await settle(ends[0]!.fail);
+      await act(() => jest.advanceTimersByTimeAsync(3000));
+      expect(update).toHaveBeenCalledTimes(2);
+      await settle(ends[1]!.finish);
+      await act(() => jest.advanceTimersByTimeAsync(3000));
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(ends).toHaveLength(2);
+    expect(native.getDevicePushTokenAsync).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('coming to the front while signed out', () => {
   it('retries an owed unregistration', async () => {
     secureStore.clear();
