@@ -7,5 +7,7 @@ const config = getDefaultConfig(__dirname);
 config.resolver.unstable_enablePackageExports = true;
 // the puppy's atlas and skeleton are read as files, not as source
 config.resolver.assetExts.push('atlas', 'skel');
+// the 3D puppy's model
+config.resolver.assetExts.push('glb');
 
 module.exports = config;
