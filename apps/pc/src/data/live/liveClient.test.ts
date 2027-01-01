@@ -282,3 +282,34 @@ describe('live client, files the server does not have', () => {
     off();
   });
 });
+
+describe('live client, an upload whose entry could not be confirmed', () => {
+  async function uploadWith(stored: () => Promise<boolean>) {
+    const deleted: string[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'DELETE') deleted.push(String(url));
+      return new Response('{}', { status: 200 });
+    });
+    const s = setup({ relayUrl: 'http://relay.test', fetch: fetchImpl as typeof fetch });
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    Object.assign(s.sdk.files, { send: async () => ({ transferId: 't9' }) });
+    // the reply to the insert never arrived
+    s.sdk.storage.addFile.mockRejectedValue(new Error('network'));
+    s.sdk.storage.isFileStored.mockImplementation(stored);
+    await expect(s.client.storage.upload(new File(['x'], 'a.txt', { type: 'text/plain' }), null)).rejects.toThrow('network');
+    expect(s.sdk.storage.isFileStored).toHaveBeenCalledWith('t9');
+    return deleted;
+  }
+
+  it('keeps the relay copy when the entry was saved', async () => {
+    expect(await uploadWith(async () => true)).toEqual([]);
+  });
+
+  it('removes the relay copy when no entry holds it', async () => {
+    expect(await uploadWith(async () => false)).toEqual(['http://relay.test/files/t9']);
+  });
+
+  it('keeps the relay copy when the server cannot be asked', async () => {
+    expect(await uploadWith(() => Promise.reject(new Error('offline')))).toEqual([]);
+  });
+});

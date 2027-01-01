@@ -900,8 +900,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         await invalidate(qk.storage);
         return row;
       } catch (e) {
-        // no entry was made: do not leave the encrypted blob on the relay either
-        await relay?.deleteFile(transferId).catch(() => undefined);
+        // Drop the blob only when no entry holds it: the row may have been saved and only the reply lost. Unsure
+        // means keep; the relay's hourly cleanup removes what nothing refers to.
+        const stored = await sdk.storage.isFileStored(transferId).catch(() => true);
+        if (!stored) await relay?.deleteFile(transferId).catch(() => undefined);
         throw e;
       }
     },
