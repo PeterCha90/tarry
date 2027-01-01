@@ -56,7 +56,7 @@ AI비서,할일,투두,북마크,일정,캘린더,강아지,비서,에이전트,
 AI는 선택 기능이에요. 켜려면 Claude Code나 Codex가 설치된 PC, 내 API 키, 태리 PC 앱이 필요해요. Ollama 지원은 준비 중이에요. PC 앱 설정에서 켜면 폰에도 채팅이 생겨요. 채팅으로 부탁한 할 일, 일정, 링크가 Todo, Calendar, Bookmark 탭에 들어가는 걸 바로 볼 수 있어요. PC가 꺼져 있으면 부탁은 쌓였다가 PC가 켜지면 처리돼요.
 
 ■ 얼굴도 이름도 직접 골라요
-시바부터 닥스훈트까지 강아지 열 마리가 기다려요. 이름은 마음대로 지어 주세요. 태리라는 이름은 비서를 뜻하는 영어 단어 secretary의 마지막 네 글자 tary에서 왔어요.
+시바부터 닥스훈트까지 강아지 열한 마리가 기다려요. 이름은 마음대로 지어 주세요. 태리라는 이름은 비서를 뜻하는 영어 단어 secretary의 마지막 네 글자 tary에서 왔어요.
 
 ■ 내 데이터가 있는 곳
 할 일, 북마크, 일정, 메모, 채팅은 기기끼리 맞추려고 서울에 있는 서버에 저장돼요. 보관소 파일은 지울 때까지 서버에 있고, 계정을 지우면 함께 지워요. 파일은 암호화해 보관해요. 키가 계정 정보와 함께 서버에 있어서 종단 간 암호화는 아니에요. AI를 켰을 때 태리가 기억하는 내용은 내 PC에만 저장돼요.
@@ -99,7 +99,7 @@ Tarry is a dog app that keeps your to-dos, calendar, notes, files and bookmarks 
 AI is optional. To turn it on you need a PC with Claude Code or Codex installed, your own API key, and the Tarry PC app. Ollama support is coming soon. Turn it on in the PC app settings and chat appears on your phone too. Watch the to-dos, events and links you ask for land in the Todo, Calendar and Bookmark tabs. If your PC is off, requests wait and are handled once it is on.
 
 ■ Pick the face and the name
-Ten dogs are waiting, from a Shiba to a Dachshund. Name yours whatever you like. The name Tarry comes from the last four letters of "secretary": tary.
+Eleven dogs are waiting, from a Shiba to a Dachshund. Name yours whatever you like. The name Tarry comes from the last four letters of "secretary": tary.
 
 ■ Where your data lives
 To-dos, bookmarks, events, notes and chats are stored on a server in Seoul so your devices stay in sync. Archive files stay on the server until you delete them, and are deleted with your account. Files are encrypted in storage. The key is kept with your account on our server, so this is not end-to-end encryption. With AI on, what Tarry remembers about you stays on your PC only.
