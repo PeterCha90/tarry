@@ -8,29 +8,31 @@ import { AppText, Badge, Banner, Button, Card, Icon, IconButton, Screen, ScreenH
 import { useToast } from '@/ui/Toast';
 import { formatAgo } from '@/lib/format';
 import { haptic } from '@/native/haptics';
+import { resetAppState } from '@/state/app';
 
 const PLATFORM_LABEL: Record<string, string> = { macos: 'macOS', windows: 'Windows', ios: 'iOS', android: 'Android' };
 
-/** PRD 4.3: connected devices; PRD 4.2/8.5: Core PC force release. */
+/** The account's devices. Any of them, this phone included, can be signed out. */
 export default function DevicesScreen() {
   const t = useTheme();
   const tr = useTr();
   const toast = useToast();
-  const { devices, thisDeviceId, revokeDevice, paired } = useDevices();
-  const core = devices.find((d) => d.is_core && !d.revoked_at);
+  const { devices, thisDeviceId, registration, signOutDevice, ensureRegistered } = useDevices();
 
-  const confirmRevoke = (d: Device) =>
-    Alert.alert(tr('devices.revokeTitle', { name: d.name }), tr('devices.revokeBody'), [
+  const confirmSignOut = (d: Device) =>
+    Alert.alert(tr('devices.signOutTitle', { name: d.name }), tr('devices.signOutBody'), [
       { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: tr('devices.revoke'),
+        text: tr('devices.signOut'),
         style: 'destructive',
         onPress: async () => {
-          const res = await revokeDevice(d.id);
-          if (res.ok) {
-            haptic.warning();
-            toast.show({ message: tr('devices.revoked') });
-          } else toast.show({ message: res.error, tone: 'danger' });
+          const mine = d.id === thisDeviceId;
+          const res = await signOutDevice(d.id);
+          if (!res.ok) return toast.show({ message: res.error, tone: 'danger' });
+          // signing out this phone ends the session here too: nothing of it may carry over to the next account
+          if (mine) resetAppState();
+          haptic.warning();
+          toast.show({ message: tr('devices.signedOut') });
         },
       },
     ]);
@@ -39,7 +41,17 @@ export default function DevicesScreen() {
     <Screen edges={['top', 'bottom']} testID="devices-screen">
       <ScreenHeader title={tr('devices.title')} left={<IconButton name="chevron-back" label={tr('common.back')} onPress={() => router.back()} />} />
       <ScrollView contentContainerStyle={{ padding: t.spacing.lg, paddingBottom: t.spacing.xxxl }}>
-        {!paired ? <Banner tone="warning" icon="link-outline" text={tr('devices.notPaired')} action={<Button label={tr('devices.connect')} size="sm" fullWidth={false} onPress={() => router.push('/pair')} testID="pair-now" />} /> : null}
+        {registration === 'limit' ? (
+          <View testID="device-limit" style={{ gap: t.spacing.sm }}>
+            <AppText variant="h4">{tr('devices.limitTitle')}</AppText>
+            <Banner
+              tone="warning"
+              icon="warning-outline"
+              text={tr('devices.limitBody')}
+              action={<Button label={tr('devices.retry')} size="sm" fullWidth={false} onPress={() => void ensureRegistered()} testID="register-retry" />}
+            />
+          </View>
+        ) : null}
 
         <SectionTitle>{tr('devices.connected')}</SectionTitle>
         <Card padded={false}>
@@ -53,7 +65,6 @@ export default function DevicesScreen() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <AppText weight="semibold">{d.name}</AppText>
-                    {d.is_core ? <Badge text="Core" tone="info" /> : null}
                     {d.id === thisDeviceId ? <Badge text={tr('devices.thisDevice')} tone="success" /> : null}
                   </View>
                   <AppText variant="caption" tone="muted">
@@ -61,25 +72,11 @@ export default function DevicesScreen() {
                     {d.last_seen_at && d.type === 'pc' ? tr('devices.lastSeen', { when: formatAgo(d.last_seen_at) }) : ''}
                   </AppText>
                 </View>
-                {!d.is_core && d.id !== thisDeviceId ? <IconButton name="close-circle-outline" label={tr('devices.revokeLabel', { name: d.name })} color={t.tones.danger.solid} onPress={() => confirmRevoke(d)} testID={`revoke-${d.id}`} /> : null}
+                <IconButton name="log-out-outline" label={`${d.name} ${tr('devices.signOut')}`} color={t.tones.danger.solid} onPress={() => confirmSignOut(d)} testID={`sign-out-${d.id}`} />
               </View>
             </View>
           ))}
         </Card>
-
-        <SectionTitle>Core PC</SectionTitle>
-        {core ? (
-          <Card style={{ gap: t.spacing.md }}>
-            <AppText variant="label" tone="muted">
-              {tr('devices.forceBody', { name: core.name })}
-            </AppText>
-            <Button label={tr('devices.forceButton')} variant="danger" icon="power-outline" onPress={() => router.push('/force-release')} testID="open-force-release" />
-          </Card>
-        ) : (
-          <Card>
-            <AppText tone="muted">{tr('devices.noCore')}</AppText>
-          </Card>
-        )}
       </ScrollView>
     </Screen>
   );

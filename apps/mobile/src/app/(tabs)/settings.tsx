@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { agentName, useTr } from '@/i18n';
-import { useAuth, useCoreStatus, useProfile, useReminders } from '@/data/hooks';
+import { useAuth, useCoreStatus, useDevices, useProfile, useReminders } from '@/data/hooks';
+import { usePorts } from '@/data/provider';
+import type { StorageUsage } from '@/data/ports';
+import { formatStorageSize } from '@/lib/format';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Card, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
 import { Segmented } from '@/ui/Segmented';
@@ -36,6 +39,25 @@ const LANGUAGE_OPTIONS = [
   { lang: 'en', labelKey: 'settings.languageEn' },
 ] as const satisfies readonly { lang: Language; labelKey: string }[];
 
+/** What the account keeps on the server, asked again each time the tab comes to the front. null = not known. */
+function useStorageUsage(): StorageUsage | null {
+  const { storage } = usePorts();
+  const focused = useIsFocused();
+  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  useEffect(() => {
+    if (!focused) return;
+    let current = true;
+    storage.usage().then(
+      (res) => current && setUsage(res.ok ? res.value : null),
+      () => current && setUsage(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [focused, storage]);
+  return usage;
+}
+
 export default function SettingsTab() {
   const t = useTheme();
   const tr = useTr();
@@ -45,6 +67,11 @@ export default function SettingsTab() {
   const { session, signOut } = useAuth();
   const { agent, deleteAccount } = useProfile();
   const core = useCoreStatus();
+  const ai = core.aiEnabled;
+  const { devices } = useDevices();
+  // 0 = the list has not been read (an account always has this phone): say nothing then
+  const deviceCount = devices.filter((d) => !d.revoked_at).length;
+  const usage = useStorageUsage();
   const reminders = useReminders();
   const update = useUpdateState();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -111,15 +138,30 @@ export default function SettingsTab() {
           <ListRow
             icon="laptop-outline"
             title={tr('settings.devices')}
-            subtitle={core.hasCore ? tr('settings.corePc', { name: core.coreName, status: core.online ? tr('settings.online') : tr('settings.offline') }) : tr('settings.noCore')}
+            subtitle={deviceCount > 0 ? tr('settings.devicesCount', { count: deviceCount }) : undefined}
             onPress={() => router.push('/devices')}
             testID="open-devices"
           />
-          <Separator />
-          <ListRow icon="hardware-chip-outline" title={tr('settings.engine')} subtitle={engineLabel(core.engine)} onPress={() => setEngineOpen(true)} testID="open-engine" />
-          <Separator />
-          <ListRow icon="sparkles-outline" title={tr('settings.memory')} subtitle={tr('settings.memorySubtitle')} onPress={() => router.push('/memory')} testID="open-memory" />
+          {usage ? (
+            <>
+              <Separator />
+              <ListRow icon="cloud-outline" title={tr('storage.usage', { used: formatStorageSize(usage.usedBytes), quota: formatStorageSize(usage.quotaBytes) })} />
+            </>
+          ) : null}
+          {ai ? (
+            <>
+              <Separator />
+              <ListRow icon="hardware-chip-outline" title={tr('settings.engine')} subtitle={engineLabel(core.engine)} onPress={() => setEngineOpen(true)} testID="open-engine" />
+              <Separator />
+              <ListRow icon="sparkles-outline" title={tr('settings.memory')} subtitle={tr('settings.memorySubtitle')} onPress={() => router.push('/memory')} testID="open-memory" />
+            </>
+          ) : null}
         </Card>
+        {ai === false ? (
+          <AppText variant="caption" tone="muted" style={{ marginTop: t.spacing.sm, marginLeft: t.spacing.xs }}>
+            {tr('settings.aiHint')}
+          </AppText>
+        ) : null}
 
         <SectionTitle>{tr('settings.languageSection')}</SectionTitle>
         <Segmented<Language>
@@ -139,7 +181,7 @@ export default function SettingsTab() {
 
         <GoogleCalendarsSection />
 
-        <SkillsList catalog={core.agentCatalog} />
+        {ai ? <SkillsList catalog={core.agentCatalog} /> : null}
 
         <SectionTitle>{tr('settings.notifications')}</SectionTitle>
         <Card padded={false}>
@@ -189,7 +231,7 @@ export default function SettingsTab() {
         </View>
       </ScrollView>
 
-      <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} />
+      {ai ? <EngineSheet visible={engineOpen} onClose={() => setEngineOpen(false)} /> : null}
 
       <Sheet
         visible={deleteOpen}

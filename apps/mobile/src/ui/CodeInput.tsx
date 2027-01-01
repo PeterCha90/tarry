@@ -4,7 +4,7 @@ import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText } from './primitives';
 
-/** Six big digit boxes backed by one hidden numeric input (OTP, pairing code, force-release code). */
+/** Six big digit boxes backed by one hidden numeric input (email OTP). */
 export function CodeInput({ value, onChange, length = 6, autoFocus, testID, error }: { value: string; onChange: (v: string) => void; length?: number; autoFocus?: boolean; testID?: string; error?: boolean }) {
   const t = useTheme();
   const tr = useTr();

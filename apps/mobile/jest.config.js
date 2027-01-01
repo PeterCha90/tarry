@@ -15,6 +15,8 @@ const transformAllowlist = [
   // font files required from src/theme/fonts.ts go through jest-expo's asset transformer
   'pretendard',
   'test-renderer',
+  // expo-router's own dependency, ESM only (src/tabs.test.tsx runs the real router)
+  'standard-navigation',
 ];
 
 module.exports = {

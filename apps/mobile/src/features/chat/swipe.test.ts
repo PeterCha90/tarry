@@ -2,20 +2,14 @@ import { latestChatId } from '@/state/app';
 import { swipeTarget } from './swipe';
 
 describe('swipeTarget', () => {
-  it('a swipe to the left opens the conversation drawer, in a chat and in 보관소', () => {
-    expect(swipeTarget({ translationX: -90, velocityX: 0 }, false)).toBe('conversations');
-    expect(swipeTarget({ translationX: -10, velocityX: -900 }, true)).toBe('conversations');
+  it('a swipe to the left opens the conversation drawer, by distance or by a flick', () => {
+    expect(swipeTarget({ translationX: -90, velocityX: 0 })).toBe('conversations');
+    expect(swipeTarget({ translationX: -10, velocityX: -900 })).toBe('conversations');
   });
 
-  it('a swipe to the right leaves 보관소 for the latest chat, by distance or by a flick', () => {
-    expect(swipeTarget({ translationX: 90, velocityX: 0 }, true)).toBe('latest-chat');
-    expect(swipeTarget({ translationX: 20, velocityX: 800 }, true)).toBe('latest-chat');
-  });
-
-  it('a swipe to the right does nothing in a normal chat, and a small move does nothing anywhere', () => {
-    expect(swipeTarget({ translationX: 200, velocityX: 900 }, false)).toBeNull();
-    expect(swipeTarget({ translationX: 30, velocityX: 100 }, true)).toBeNull();
-    expect(swipeTarget({ translationX: -30, velocityX: -100 }, false)).toBeNull();
+  it('a swipe to the right and a small move do nothing', () => {
+    expect(swipeTarget({ translationX: 200, velocityX: 900 })).toBeNull();
+    expect(swipeTarget({ translationX: -30, velocityX: -100 })).toBeNull();
   });
 });
 

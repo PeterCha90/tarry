@@ -1,6 +1,9 @@
 import { createSecureAuthStorage, createSecureKeyStore, DEVICE_KEY_STORAGE_KEY, clearDeviceKey } from './keyStore';
 import { normalizeCodeInput, parsePairingPayload } from './pairing';
-import { routeForNotificationData } from './notificationRouting';
+import * as Notifications from 'expo-notifications';
+import { act, renderHook } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { routeForNotificationData, useNotificationRouting } from './notificationRouting';
 import { MAX_FILE_BYTES, checkFileSize, formatBytes } from './filePicker';
 import { registerForPush } from './push';
 import { createReactNativeCryptoProvider } from './rnCrypto';
@@ -81,11 +84,51 @@ describe('pairing payload parsing', () => {
 });
 
 describe('notification routing', () => {
-  it('routes todo, event and default taps', () => {
-    expect(routeForNotificationData({ target_type: 'todo', target_id: 'abc' })).toEqual({ pathname: '/todo', params: { highlight: 'abc' } });
-    expect(routeForNotificationData({ target_type: 'event', target_id: 'e1', start_at: '2026-12-08T05:00:00Z' })).toEqual({ pathname: '/calendar', params: { highlight: 'e1', date: '2026-12-08' } });
-    expect(routeForNotificationData({ type: 'chat' })).toBe('/');
-    expect(routeForNotificationData(undefined)).toBe('/');
+  it('maps a payload to a screen; without AI anything else lands on Todo', () => {
+    expect(routeForNotificationData({ target_type: 'todo', target_id: 'abc' }, true)).toEqual({ pathname: '/todo', params: { highlight: 'abc' } });
+    expect(routeForNotificationData({ target_type: 'todo', target_id: 't1' }, false)).toEqual({ pathname: '/todo', params: { highlight: 't1' } });
+    expect(routeForNotificationData({ target_type: 'event', target_id: 'e1', start_at: '2026-12-08T05:00:00Z' }, false)).toEqual({ pathname: '/calendar', params: { highlight: 'e1', date: '2026-12-08' } });
+    expect(routeForNotificationData({ type: 'chat' }, true)).toBe('/');
+    expect(routeForNotificationData({ type: 'chat' }, false)).toBe('/todo');
+    expect(routeForNotificationData({}, true)).toBe('/');
+    expect(routeForNotificationData({}, false)).toBe('/todo');
+    expect(routeForNotificationData(undefined, true)).toBe('/');
+  });
+
+  const response = { notification: { request: { content: { data: {} } } } };
+  const navigate = router.navigate as jest.Mock;
+  const last = Notifications.getLastNotificationResponse as jest.Mock;
+
+  beforeEach(() => {
+    navigate.mockClear();
+    last.mockReturnValue(null);
+  });
+
+  it('holds a tap until it is known whether AI is on, then routes it once', async () => {
+    last.mockReturnValue(response);
+    const hook = await renderHook(({ ai }: { ai: boolean | null }) => useNotificationRouting(true, ai), { initialProps: { ai: null as boolean | null } });
+    expect(navigate).not.toHaveBeenCalled();
+    await hook.rerender({ ai: false });
+    expect(navigate.mock.calls).toEqual([['/todo']]);
+    // AI switched on later does not replay the old tap
+    await hook.rerender({ ai: true });
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes a tap at once when AI is already known', async () => {
+    const add = Notifications.addNotificationResponseReceivedListener as jest.Mock;
+    add.mockClear();
+    await renderHook(() => useNotificationRouting(true, true));
+    await act(async () => add.mock.calls[0]![0](response));
+    expect(navigate.mock.calls).toEqual([['/']]);
+  });
+
+  it('drops a held tap when the account signs out', async () => {
+    last.mockReturnValueOnce(response);
+    const hook = await renderHook((p: { on: boolean; ai: boolean | null }) => useNotificationRouting(p.on, p.ai), { initialProps: { on: true, ai: null as boolean | null } });
+    await hook.rerender({ on: false, ai: null });
+    await hook.rerender({ on: true, ai: true });
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
 

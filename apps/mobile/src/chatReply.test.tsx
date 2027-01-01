@@ -74,9 +74,9 @@ describe('comments (댓글) on an agent bubble', () => {
   it('keeps the target when leaving the conversation and coming back', async () => {
     const { ports } = await renderScreen(<ChatTab />);
     const chatId = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!.id;
-    const notesId = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
     await fireEvent.press((await screen.findAllByTestId('reply-button'))[0]!);
-    await act(async () => setActiveConversation(notesId));
+    const other = await act(() => ports.chat.createConversation());
+    await act(async () => setActiveConversation(other.id));
     expect(screen.queryByTestId('reply-banner')).toBeNull();
     await act(async () => setActiveConversation(chatId));
     expect(await screen.findByTestId('reply-banner')).toBeTruthy();

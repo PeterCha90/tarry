@@ -81,7 +81,8 @@ jest.mock('expo-router', () => {
     useIsFocused: () => (globalThis as Record<string, unknown>).__mockFocused !== false,
     Stack,
     Tabs,
-    Redirect: () => null,
+    // a host element, so a test can see where a screen sends the person
+    Redirect: ({ href }: { href: string }) => React.createElement('Redirect', { testID: 'redirect', href }),
     Link: passthrough,
   };
 });
@@ -119,11 +120,6 @@ jest.mock('expo-notifications', () => ({
   getLastNotificationResponse: jest.fn(() => null),
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   AndroidImportance: { HIGH: 4 },
-}));
-
-jest.mock('expo-camera', () => ({
-  CameraView: 'CameraView',
-  useCameraPermissions: jest.fn(() => [{ granted: true, canAskAgain: true }, jest.fn()]),
 }));
 
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn(async () => ({ canceled: true })) }));

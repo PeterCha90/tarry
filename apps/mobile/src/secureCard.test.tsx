@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient } from '@tanstack/react-query';
 import { SurfaceStore, TARRY_CATALOG_ID } from '@tarry/a2ui';
 import { generateKey, openSealedJson } from '@tarry/relay/client';
@@ -85,9 +85,10 @@ describe('identity card on the phone while the Core is offline', () => {
     expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(true);
     await fireEvent.press(screen.getByLabelText('카카오톡'));
     await fireEvent.press(screen.getByLabelText('보내기'));
-    await act(async () => {});
+    // sealing takes real time, longer on a busy machine: wait for the job itself
+    await waitFor(() => expect(queued).toHaveLength(1));
+    await screen.findByText('보냈어요');
 
-    expect(queued).toHaveLength(1);
     const job = queued[0] as { action: { action: string; context: { sealed: string } } };
     expect(job.action.action).toBe('secure.submit');
     expect(Object.keys(job.action.context)).toEqual(['sealed']);
