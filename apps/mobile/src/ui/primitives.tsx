@@ -56,7 +56,8 @@ export function AppText({ variant = 'body', tone = 'default', weight, style, ...
     : t.colors.text;
   const defaultWeight = variant.startsWith('h') ? 'bold' : variant === 'label' ? 'medium' : 'regular';
   // the weight is a font file (Pretendard-Regular .. Pretendard-Bold), not `fontWeight`: see theme/fonts.ts
-  return <Text {...rest} style={[t.type[variant], { color, fontFamily: sans[weight ?? defaultWeight] }, style]} />;
+  // iOS otherwise wraps Korean in the middle of a word. Android's Text has no prop for this.
+  return <Text lineBreakStrategyIOS="hangul-word" {...rest} style={[t.type[variant], { color, fontFamily: sans[weight ?? defaultWeight] }, style]} />;
 }
 
 // ---- pressable with spring scale -------------------------------------------------

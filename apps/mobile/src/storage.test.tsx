@@ -158,6 +158,13 @@ describe('storage view: help', () => {
     expect(screen.getByText('계정당 1GB까지 보관할 수 있어요.')).toBeTruthy();
     expect(screen.queryByText(/Core PC|48시간/)).toBeNull();
   });
+
+  it('breaks Korean lines between words, not inside one', async () => {
+    await openStorage();
+    await fireEvent.press(screen.getByTestId('storage-help'));
+    const line = await screen.findByText('계정당 1GB까지 보관할 수 있어요.');
+    expect(line.props.lineBreakStrategyIOS).toBe('hangul-word');
+  });
 });
 
 describe('storage view: adding', () => {
