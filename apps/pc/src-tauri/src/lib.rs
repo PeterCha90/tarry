@@ -9,6 +9,8 @@ mod note_pdf;
 mod recovery;
 mod sidecar;
 mod tray;
+#[cfg(debug_assertions)]
+mod window_rects;
 
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
@@ -123,6 +125,8 @@ pub fn run() {
             tray::set_tray_core_visible,
             #[cfg(debug_assertions)]
             commands::pet_spike_open,
+            #[cfg(debug_assertions)]
+            window_rects::pet_window_rects,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tarry")

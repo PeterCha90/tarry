@@ -36,6 +36,9 @@ tauri-plugin-single-instance = { version = "=2.5.5", features = ["deep-link"] }
 tauri-plugin-updater = "=2.14.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The puppy reads where windows are (src/window_rects.rs). Both are already in tauri's tree.
+core-foundation = "=0.10.1"
+core-graphics = "=0.25.0"
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSView", "NSWindow", "NSPrintInfo", "NSPrintOperation", "objc2-core-foundation"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL"] }
