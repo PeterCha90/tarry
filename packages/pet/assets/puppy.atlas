@@ -1,0 +1,33 @@
+puppy.png
+size: 1024, 1024
+filter: Linear, Linear
+dog-03/body
+bounds: 461, 2, 549, 267
+dog-03/ear_l
+bounds: 2, 569, 138, 180
+dog-03/eye_closed
+bounds: 534, 569, 32, 32
+dog-03/eye_open
+bounds: 568, 569, 30, 30
+dog-03/head
+bounds: 132, 308, 278, 240
+dog-03/muzzle
+bounds: 392, 569, 140, 113
+dog-03/shin_bl
+bounds: 665, 308, 130, 198
+dog-03/shin_br
+bounds: 142, 569, 121, 174
+dog-03/shin_fl
+bounds: 797, 308, 115, 191
+dog-03/shin_fr
+bounds: 265, 569, 125, 173
+dog-03/tail
+bounds: 2, 2, 255, 304
+dog-03/thigh_bl
+bounds: 259, 2, 200, 276
+dog-03/thigh_br
+bounds: 529, 308, 134, 216
+dog-03/thigh_fl
+bounds: 2, 308, 128, 259
+dog-03/thigh_fr
+bounds: 412, 308, 115, 234
