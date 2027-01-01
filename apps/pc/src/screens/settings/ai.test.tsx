@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -65,7 +66,7 @@ describe('settings without AI', () => {
     for (const id of ['s-engine', 's-core', 's-skills', 's-gmail', 's-keys', 's-folders', 's-history']) expect(section(id), id).toBeNull();
     const nav = within(screen.getByRole('navigation'));
     expect(nav.getByRole('button', { name: 'AI' })).toBeInTheDocument();
-    expect(nav.queryByRole('button', { name: 'Core PC' })).toBeNull();
+    expect(nav.queryByRole('button', { name: 'AI를 켠 PC' })).toBeNull();
     expect(nav.queryByRole('button', { name: 'AI 엔진' })).toBeNull();
   });
 
@@ -106,6 +107,31 @@ describe('settings without AI', () => {
 });
 
 describe('turning AI on', () => {
+  it('numbers each step once, in a row without list markers', async () => {
+    const s = setup();
+    const dialog = await turnOnDialog(open(s));
+    const list = within(dialog).getByRole('list', { name: '진행 단계' });
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1. 엔진 고르기', '2. 복구 키', '3. 켜기']);
+    // the browser would draw its own numbers and indent otherwise (jsdom does not apply the stylesheet)
+    expect(list).toHaveClass('ai-steps');
+    expect(readFileSync('src/styles/app.css', 'utf8')).toMatch(/\.ai-steps \{[^}]*padding: 0;[^}]*list-style: none;/);
+  });
+
+  it('starts each step at the top of the dialog', async () => {
+    const s = setup();
+    const user = open(s);
+    const dialog = await turnOnDialog(user);
+    const body = dialog.querySelector('.modal-body')!;
+    // jsdom has no layout: stand in for a body the user scrolled down to reach the button
+    let top = 164;
+    Object.defineProperty(body, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => void (top = v) });
+    const next = within(dialog).getByRole('button', { name: '다음' });
+    await waitFor(() => expect(next).toBeEnabled());
+    await user.click(next);
+    await within(dialog).findByRole('checkbox');
+    expect(top).toBe(0);
+  });
+
   it('goes engine, key, recovery key, then turns it on once and opens the chat', async () => {
     const s = setup();
     const turnOn = vi.spyOn(s.client.core, 'turnOnAi');

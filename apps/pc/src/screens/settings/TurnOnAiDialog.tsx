@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { TarryError } from '@tarry/client';
@@ -31,6 +31,13 @@ function TurnOnAiFlow({ onClose }: { onClose(): void }) {
   const latest = useRef({ onClose, busy, runsHere: core.isThisDeviceCore });
   latest.current = { onClose, busy, runsHere: core.isThisDeviceCore };
   const finished = useRef(false);
+  const stepList = useRef<HTMLOListElement>(null);
+
+  // the dialog body keeps its scroll from the previous step, which can hide the new step's title
+  useLayoutEffect(() => {
+    const body = stepList.current?.closest('.modal-body');
+    if (body) body.scrollTop = 0;
+  }, [step]);
 
   // left unfinished: drop the pending key, and stop the memory the engine step may have started
   useEffect(
@@ -67,7 +74,7 @@ function TurnOnAiFlow({ onClose }: { onClose(): void }) {
 
   return (
     <Modal open title={t('ai.turnOn')} onClose={close} width={640}>
-      <ol className="row small muted" aria-label={t('onboarding.progress')}>
+      <ol ref={stepList} className="ai-steps small muted" aria-label={t('onboarding.progress')}>
         {STEPS.map((s, i) => (
           <li key={s.id} aria-current={s.id === step ? 'step' : undefined}>
             {s.id === step ? <strong>{`${i + 1}. ${t(s.label)}`}</strong> : `${i + 1}. ${t(s.label)}`}

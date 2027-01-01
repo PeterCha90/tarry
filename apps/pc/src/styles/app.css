@@ -952,8 +952,9 @@ body.is-col-resizing, body.is-col-resizing * { cursor: col-resize !important; us
 .cal-filter-row:has(input:disabled):hover { background: none; }
 
 /* ---- 저장소 (storage) ---- */
+.ai-steps { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0; list-style: none; }
 .storage { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.storage-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 28px 10px; }
+.storage-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 32px 10px; }
 .storage-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
 .storage-crumbs li { display: flex; align-items: center; min-width: 0; }
 .crumb-sep { color: var(--c-text-muted); }
@@ -984,7 +985,7 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-tile.is-picking .storage-main:disabled:hover { border-color: transparent; background: none; }
 .storage-uploads { padding: 0 28px 8px; }
 .storage-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.storage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 28px 24px; scrollbar-width: none; }
+.storage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 32px 24px; scrollbar-width: none; }
 .storage-scroll::-webkit-scrollbar { display: none; }
 .storage-note { margin: 0 0 10px 2px; }
 .storage-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
@@ -1037,7 +1038,7 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .move-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- 메모장 (notepad tab of the 보관소) ---- */
-.np { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(200px, 33%, 240px) minmax(0, 1fr); gap: 14px; padding: 8px 28px 20px; }
+.np { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(200px, 33%, 240px) minmax(0, 1fr); gap: 14px; padding: 8px 32px 20px; }
 .np-center { display: flex; align-items: center; justify-content: center; }
 .np-side, .np-main { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; overflow: hidden; }
 .np-pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
