@@ -34,6 +34,8 @@ export function createPetWindow({ setFrame, shift, painted, failed }: PetWindowD
   let canvasX = 0;
   let waiting = 0;
   let chain: Promise<void> = Promise.resolve();
+  /** A shrink that did not work: tried again before the next grow. */
+  let unshrunk: { small: Frame; draw: () => void } | null = null;
   const queue = (change: () => Promise<void>) => {
     waiting++;
     chain = chain
@@ -41,6 +43,20 @@ export function createPetWindow({ setFrame, shift, painted, failed }: PetWindowD
       .catch(failed)
       .finally(() => void waiting--);
     return chain;
+  };
+
+  const makeSmall = async (small: Frame, draw: () => void) => {
+    if (!grown) return;
+    unshrunk = { small, draw };
+    shift(canvasX - small.x, canvasX - grown.x);
+    // Once more if it fails. If it fails again the window is still large, and is known to be.
+    await setFrame(small).catch(() => setFrame(small));
+    await painted();
+    unshrunk = null;
+    grown = null;
+    canvasX = small.x;
+    shift(0, 0);
+    draw();
   };
 
   return {
@@ -55,6 +71,7 @@ export function createPetWindow({ setFrame, shift, painted, failed }: PetWindowD
     },
     grow: (small, frame, x, draw, done) =>
       queue(async () => {
+        if (unshrunk) await makeSmall(unshrunk.small, unshrunk.draw);
         const { smallLeft, wideLeft } = canvasShift(x, small, frame);
         shift(smallLeft, wideLeft);
         draw();
@@ -65,16 +82,6 @@ export function createPetWindow({ setFrame, shift, painted, failed }: PetWindowD
         await setFrame(frame);
         done?.();
       }),
-    shrink: (small, draw) =>
-      queue(async () => {
-        if (!grown) return;
-        shift(canvasX - small.x, canvasX - grown.x);
-        await setFrame(small);
-        await painted();
-        grown = null;
-        canvasX = small.x;
-        shift(0, 0);
-        draw();
-      }),
+    shrink: (small, draw) => queue(() => makeSmall(small, draw)),
   };
 }

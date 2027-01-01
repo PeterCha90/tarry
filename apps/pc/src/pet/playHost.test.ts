@@ -24,21 +24,35 @@ function fixture() {
     };
     return current;
   };
-  const host = createPlayHost<string, string>({
+  const fail = { treat: false, fetch: false, cancel: false };
+  const host = createPlayHost<string, string, { object: string; dispose(): void; middle: number }>({
     add: (o) => scene.add(o),
     remove: (o) => scene.delete(o),
-    treat: () => sequence('treat'),
+    treat: () => {
+      if (fail.treat) throw new Error('no treat');
+      const s = sequence('treat');
+      const cancel = s.cancel;
+      s.cancel = () => {
+        cancel();
+        if (fail.cancel) throw new Error('no cancel');
+      };
+      return s;
+    },
     boomerang: () => {
       const name = `boomerang${++made}`;
-      return { object: name, dispose: () => log.push(`dispose ${name}`) };
+      return { object: name, middle: 7, dispose: () => log.push(`dispose ${name}`) };
     },
-    fetch: (t) => sequence(`fetch-${t}-`),
+    fetch: (t) => {
+      if (fail.fetch) throw new Error('no fetch');
+      return sequence(`fetch-${t}-`);
+    },
     room: (room, atOnce) => log.push(atOnce ? `room ${room} at once` : `room ${room}`),
   });
   return {
     host,
     log,
     scene,
+    fail,
     finish() {
       current!.finish();
     },
@@ -111,7 +125,7 @@ describe('the boomerang', () => {
 
   it('waits, is thrown, comes back and waits again', () => {
     const f = playing();
-    expect(f.host.grabbable).toBe('boomerang1');
+    expect(f.host.grabbable?.object).toBe('boomerang1');
     f.host.grab();
     f.host.throwIt('a');
     expect(f.log).toContain('dispose boomerang1');
@@ -120,11 +134,15 @@ describe('the boomerang', () => {
     f.step();
     expect(f.host.playing).toBe('aim');
     // The one the dog brought back is the one to take now.
-    expect(f.host.grabbable).toBe('fetch-a-2');
+    expect(f.host.grabbable?.object).toBe('fetch-a-2');
+    // Its measures came along.
+    expect(f.host.grabbable?.middle).toBe(7);
     f.host.grab();
     f.host.throwIt('b');
     expect(f.log).toContain('dispose fetch-a-2');
     expect([...f.scene]).toEqual(['fetch-b-3']);
+    f.step();
+    expect(f.host.grabbable).toMatchObject({ object: 'fetch-b-3', middle: 7 });
   });
 
   it('a weak flick leaves it waiting', () => {
@@ -132,7 +150,7 @@ describe('the boomerang', () => {
     f.host.grab();
     f.host.putBack();
     expect(f.host.playing).toBe('aim');
-    expect(f.host.grabbable).toBe('boomerang1');
+    expect(f.host.grabbable?.object).toBe('boomerang1');
   });
 
   it('every way out disposes what is there and gives the window back', () => {
@@ -147,5 +165,35 @@ describe('the boomerang', () => {
       if (at === 'fetch') expect(f.log.slice(-3, -1)).toEqual(['cancel fetch-a-2', 'dispose fetch-a-2']);
       else expect(f.log).toContain('dispose boomerang1');
     }
+  });
+});
+
+describe('something that throws', () => {
+  it('on the way in leaves nothing going on, and the window small', () => {
+    for (const what of ['treat', 'fetch'] as const) {
+      const f = fixture();
+      f.fail[what] = true;
+      f.host.openMenu();
+      expect(() => {
+        if (what === 'treat') return f.host.feed();
+        f.host.play();
+        f.host.grab();
+        f.host.throwIt('a');
+      }).toThrow(`no ${what}`);
+      expect(f.host.playing).toBe('none');
+      expect(f.scene.size).toBe(0);
+      expect(f.log.at(-1)).toBe('room small at once');
+    }
+  });
+
+  it('on the way out still clears up', () => {
+    const f = fixture();
+    f.host.openMenu();
+    f.host.feed();
+    f.fail.cancel = true;
+    expect(() => f.host.cancel()).toThrow('no cancel');
+    expect(f.host.playing).toBe('none');
+    expect(f.scene.size).toBe(0);
+    expect(f.log.at(-1)).toBe('room small at once');
   });
 });

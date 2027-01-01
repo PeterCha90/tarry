@@ -4,12 +4,15 @@ import { createPetWindow } from './petWindow';
 const small = { x: 500, y: 730, width: 170, height: 170 };
 const stage = { x: 100, y: 480, width: 1000, height: 420 };
 
-function fixture(fail = false) {
+function fixture(failures = 0) {
   const log: string[] = [];
   const window = createPetWindow({
     setFrame: async (f) => {
       log.push(`frame ${f.x} ${f.width}`);
-      if (fail) throw new Error('no');
+      if (failures > 0) {
+        failures--;
+        throw new Error('no');
+      }
     },
     shift: (a, b) => log.push(`shift ${a} ${b}`),
     painted: async () => void log.push('painted'),
@@ -49,10 +52,50 @@ describe('the window around the dog', () => {
   });
 
   it('goes on after a failure', async () => {
-    const { window, log } = fixture(true);
+    const { window, log } = fixture(1);
     await window.grow(small, stage, stage.x, () => {});
     await window.shrink(small, () => {});
-    expect(log.filter((l) => l === 'failed')).toHaveLength(2);
+    expect(log.filter((l) => l === 'failed')).toHaveLength(1);
+    expect(window.grown).toBeNull();
     expect(window.busy).toBe(false);
+  });
+
+  it('one failure to shrink is made up for at once', async () => {
+    let calls = 0;
+    const window = createPetWindow({
+      setFrame: async () => {
+        if (++calls === 2) throw new Error('once');
+      },
+      shift: () => {},
+      painted: async () => {},
+      failed: () => expect.unreachable(),
+    });
+    await window.grow(small, stage, stage.x, () => {});
+    await window.shrink(small, () => {});
+    expect(calls).toBe(3);
+    expect(window.grown).toBeNull();
+  });
+
+  it('that still will not is tried again before the next change', async () => {
+    const frames: number[] = [];
+    let broken = false;
+    let drawn = 0;
+    const window = createPetWindow({
+      setFrame: async (f) => {
+        if (broken) throw new Error('no');
+        frames.push(f.width);
+      },
+      shift: () => {},
+      painted: async () => {},
+      failed: () => {},
+    });
+    await window.grow(small, stage, stage.x, () => {});
+    broken = true;
+    await window.shrink(small, () => drawn++);
+    expect(window.grown).toEqual(stage);
+    broken = false;
+    await window.grow(small, { ...small, width: 308 }, small.x, () => {});
+    expect(frames).toEqual([1000, 170, 308]);
+    expect(drawn).toBe(1);
   });
 });

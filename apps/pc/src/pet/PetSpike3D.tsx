@@ -18,8 +18,9 @@ import {
 import type { Object3D } from 'three';
 import { startAttention, startTurned, stepAttention, stepTurned } from './attention';
 import { isThere, isWalking } from './behavior3d';
-import { readPlace, writePlace, type Point } from './carry';
+import { isDrag, readPlace, writePlace, type Point } from './carry';
 import { createClickThrough } from './clickThrough';
+import { createContainment } from './contain';
 import type { DogModel } from './dogModels';
 import { dogView } from './dogView';
 import { growthScale, growthStage } from './growth';
@@ -91,6 +92,14 @@ const painted = () =>
     );
   });
 
+type Boomerang = BoomerangMesh & { dispose(): void };
+
+/** Where the middle of the boomerang is seen on the canvas. */
+function seenAt(rig: DogRig, boomerang: BoomerangMesh) {
+  boomerang.object.updateMatrixWorld();
+  return rig.project(boomerang.middle.clone().applyMatrix4(boomerang.object.matrixWorld));
+}
+
 /** Puts the middle of the boomerang at a point. */
 function holdAt(boomerang: BoomerangMesh, at: { x: number; y: number; z: number }) {
   const middle = boomerang.middle.clone().multiply(boomerang.object.scale).applyQuaternion(boomerang.object.quaternion);
@@ -102,6 +111,8 @@ const screenSize = () => `${window.screen.width}x${window.screen.height}+${windo
 export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: boolean; model: DogModel }) {
   const [placer] = useState(createWindowPlacer);
   const [clickThrough] = useState(createClickThrough);
+  /** What to do when the window cannot be changed, once there is something to do it with. */
+  const windowFailed = useRef<() => void>(() => {});
   const [petWindow] = useState(() =>
     createPetWindow({
       setFrame: (frame) => invoke('pet_spike_frame', { ...frame }),
@@ -110,7 +121,10 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
         document.documentElement.style.setProperty('--wide-left', `${wideLeft}px`);
       },
       painted,
-      failed: (e) => console.error('cannot change the size of the pet window', e),
+      failed(e) {
+        console.error('cannot change the size of the pet window', e);
+        windowFailed.current();
+      },
     }),
   );
   const [cursor, setCursor] = useState('default');
@@ -146,7 +160,8 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     leaving: false,
     /** What the pointer did with the boomerang in hand. */
     samples: [] as Sample[],
-    boomerang: null as BoomerangMesh | null,
+    /** A notification that came while it played. */
+    called: false,
     screen: screenSize(),
     waited: false,
   }));
@@ -211,7 +226,7 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     /** Where the boomerang waits and comes back to, in units. */
     const dropZ = () => rig.current!.dog.groundReach * rig.current!.dog.root.scale.x;
 
-    const play = createPlayHost<Object3D, { x: number; y: number; z: number; velocity: { x: number; y: number; z: number } }>({
+    const play = createPlayHost<Object3D, { x: number; y: number; z: number; velocity: { x: number; y: number; z: number } }, Boomerang>({
       add: (object) => rig.current!.scene.add(object),
       remove: (object) => rig.current?.scene.remove(object),
       treat() {
@@ -232,8 +247,7 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
         const boomerang = prop();
         const size = rig.current!.dog.root.scale.x;
         holdAt(boomerang, { x: 0, y: WAITS_AT * size, z: dropZ() });
-        state.current.boomerang = boomerang;
-        return { object: boomerang.object, dispose: () => disposeProp(boomerang.object) };
+        return { ...boomerang, dispose: () => disposeProp(boomerang.object) };
       },
       fetch({ velocity, ...origin }) {
         const s = state.current;
@@ -242,16 +256,13 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
         const size = dog.root.scale.x;
         const z = dropZ();
         const ground = dog.root.position.y;
-        const fetch = createFetch(dog, {
+        return createFetch(dog, {
           origin,
           velocity,
           bounds: throwBounds(floor(), s.stage!, small.x + SIZE / 2, pointsPerUnit(), z),
           drop: { x: 0, z },
           owner: { x: 0, y: ground + 1.6 * dog.size.height * size, z: z + 3 },
         });
-        // It stays after the dog has put it down, and is taken up again from there.
-        s.boomerang = { ...s.boomerang!, object: fetch.object as BoomerangMesh['object'] };
-        return fetch;
       },
       room(room, atOnce) {
         const s = state.current;
@@ -268,7 +279,6 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
         setMenu(null);
         s.menu = null;
         if (room === 'small') {
-          s.boomerang = null;
           focus(false);
           s.backTo = 1;
           // Not in a hurry, the camera comes forward first, so that the dog does not change its look in one step.
@@ -319,6 +329,29 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
   }, [host, shrink]);
 
   useEffect(() => {
+    // The sequence is no good in a window of the wrong size. Nothing happens if none is on.
+    windowFailed.current = () => host.cancel();
+  }, [host]);
+
+  /** After an error in a frame: no sequence, the small window, and clicks go past until a frame says otherwise. */
+  const [contained] = useState(() => {
+    const recover = { run: () => {} };
+    return { recover, frame: createContainment(() => recover.run(), (e) => console.error('the pet gave up what it was doing', e)) };
+  });
+  useEffect(() => {
+    contained.recover.run = () => {
+      clickThrough.set(true);
+      state.current.press = null;
+      try {
+        abandon();
+      } finally {
+        // Whatever became of that, the window is not left large.
+        if (petWindow.grown || petWindow.busy) shrink();
+      }
+    };
+  }, [contained, clickThrough, petWindow, abandon, shrink]);
+
+  useEffect(() => {
     const watch = watchPointer(() => placer.at);
     pointer.current = watch;
     return () => watch.stop();
@@ -342,8 +375,10 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
   );
   const bark = useCallback(() => {
     const s = state.current;
-    if (s.life && host.playing === 'none') s.life = notify(s.life, Math.random);
-  }, [host]);
+    // While it plays, one is kept for afterwards.
+    if (host.playing !== 'none' || s.stage || petWindow.busy) s.called = true;
+    else if (s.life) s.life = notify(s.life, Math.random);
+  }, [host, petWindow]);
   useEffect(() => onPetNotify(bark), [bark]);
 
   useEffect(() => {
@@ -385,7 +420,7 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     [host, abandon],
   );
 
-  const onFrame = useCallback(
+  const frame = useCallback(
     (dog: Dog3D, seconds: number) => {
       const s = state.current;
       const r = rig.current!;
@@ -444,6 +479,10 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
           s.waited = false;
           s.life = heldUp(s.life);
         }
+        if (s.called) {
+          s.called = false;
+          s.life = notify(s.life, Math.random);
+        }
         const life = (s.life = stepLife(
           s.life,
           dt,
@@ -492,13 +531,8 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
       if (!petWindow.busy) {
         const origin = canvasOrigin();
         const local = at && { x: at.x - origin.x, y: at.y - origin.y };
-        const grabbable = host.grabbable && s.boomerang;
-        let prop: Circle | null = null;
-        if (grabbable) {
-          const b = s.boomerang!;
-          b.object.updateMatrixWorld();
-          prop = { ...r.project(b.middle.clone().applyMatrix4(b.object.matrixWorld)), radius: GRAB };
-        }
+        const boomerang = host.grabbable;
+        const prop: Circle | null = boomerang && { ...seenAt(r, boomerang), radius: GRAB };
         const dogHit = local !== null && r.touches(local.x, local.y);
         const on =
           carried ||
@@ -512,6 +546,7 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     },
     [cycle, placer, clickThrough, petWindow, host, take, abandon, shrink, smallFrame, canvasOrigin],
   );
+  const onFrame = useCallback((dog: Dog3D, seconds: number) => contained.frame(() => frame(dog, seconds), 1), [contained, frame]);
 
   /** From the top left of the canvas. */
   const local = (e: PointerEvent) => {
@@ -522,14 +557,14 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
 
   /** The boomerang in the hand goes where the pointer is, at its own depth. */
   const follow = (p: Point) => {
-    const s = state.current;
     const r = rig.current;
-    if (!r || !s.boomerang) return null;
+    const boomerang = host.grabbable;
+    if (!r || !boomerang) return null;
     const size = r.dog.root.scale.x;
     const z = r.dog.groundReach * size;
     const seen = r.atDepth(p.x, p.y, z);
     const middle = { x: seen.x, y: Math.min(Math.max(seen.y, 0.15 * size), 2.2 * size), z };
-    holdAt(s.boomerang, middle);
+    holdAt(boomerang, middle);
     return middle;
   };
 
@@ -542,13 +577,13 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     host.closeMenu();
     // A press on a dog that is on its way out of a sequence finds its window small.
     if (s.leaving) abandon();
-    if (host.grabbable && s.boomerang && !petWindow.busy) {
-      s.boomerang.object.updateMatrixWorld();
-      const at = r.project(s.boomerang.middle.clone().applyMatrix4(s.boomerang.object.matrixWorld));
+    const boomerang = host.grabbable;
+    if (boomerang && !petWindow.busy) {
+      const at = seenAt(r, boomerang);
       if (Math.hypot(p.x - at.x, p.y - at.y) <= GRAB) {
         e.currentTarget.setPointerCapture(e.pointerId);
         // It waits as a prop of its own or lies where the sequence left it: either way it is tipped up now.
-        s.boomerang.object.rotation.set(TIPPED, 0, 0);
+        boomerang.object.rotation.set(TIPPED, 0, 0);
         host.grab();
         s.samples = [{ ...screen(e), t: e.timeStamp }];
         follow(p);
@@ -574,18 +609,18 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     const s = state.current;
     const r = rig.current;
     if (host.playing === 'held') {
-      if (!r || !s.life || !s.boomerang) return;
+      const boomerang = host.grabbable;
+      if (!r || !s.life || !boomerang) return;
       const small = smallFrame();
       const dogX = small.x + SIZE / 2;
       const range = floor();
       const thrown = clicked ? throwOf(flickOf(s.samples, e.timeStamp), pointsPerUnit(), { left: dogX - range.min, right: range.max - dogX }) : null;
       const origin = follow(local(e));
       if (thrown && origin) {
-        s.boomerang = null;
         host.throwIt({ ...origin, velocity: thrown });
       } else {
         const size = r.dog.root.scale.x;
-        holdAt(s.boomerang, { x: 0, y: WAITS_AT * size, z: r.dog.groundReach * size });
+        holdAt(boomerang, { x: 0, y: WAITS_AT * size, z: r.dog.groundReach * size });
         host.putBack();
       }
       return;
@@ -608,7 +643,13 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
         e.preventDefault();
         const s = state.current;
         const p = local(e as unknown as PointerEvent);
-        if (host.playing === 'none' && s.life && !s.life.flight && !s.life.beat && rig.current?.touches(p.x, p.y)) take({ type: 'context' });
+        if (!s.life || s.life.flight || s.life.beat || !rig.current?.touches(p.x, p.y)) return;
+        // Not with the dog in the hand: it would be left hanging. A ctrl+click has a hand too, which has gone nowhere.
+        const { hand, mind } = s.life;
+        if (hand && (mind.mood === 'held' || hand.t > 0 || isDrag(hand.from, hand.at))) return;
+        // As for the left button: a dog on its way out of a sequence finds its window small.
+        if (s.leaving) abandon();
+        if (host.playing === 'none') take({ type: 'context' });
       }}
     >
       <style>{CSS}</style>
