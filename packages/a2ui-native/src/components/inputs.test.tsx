@@ -4,6 +4,14 @@ import { clampNumber, normalizeTime, snapToStep } from './inputs.js';
 
 const model = (h: { store: { dataModel(id: string): unknown } }) => h.store.dataModel(SURFACE) as Record<string, any>;
 
+/** Fixes "today" (only `Date` is faked; timers stay real, so userEvent and waitFor behave as usual). */
+const pinToday = (now: Date) =>
+  jest.useFakeTimers({
+    now,
+    doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+  });
+afterEach(() => jest.useRealTimers());
+
 describe('input helpers', () => {
   it('clampNumber / snapToStep', () => {
     expect(clampNumber(15, 0, 10)).toBe(10);
@@ -203,6 +211,8 @@ describe('bound inputs write into the surface data model', () => {
   });
 
   it('DateInput picks a date from the calendar sheet', async () => {
+    // the label leaves the year out only for the current year, so this needs a fixed "today"
+    pinToday(new Date(2026, 11, 1, 12));
     const h = await renderSurface(root('DateInput', { label: '날짜', bind: '/d' }), { data: { d: '2026-12-05' } });
     await userEvent.press(screen.getByRole('button', { name: /날짜/ }));
     await userEvent.press(screen.getByRole('button', { name: '12월 20일' }));
@@ -220,6 +230,22 @@ describe('bound inputs write into the surface data model', () => {
     await userEvent.press(screen.getByRole('button', { name: /날짜/ }));
     await userEvent.press(screen.getByRole('button', { name: '날짜 지우기' }));
     expect(model(h).d).toBeUndefined();
+  });
+
+  it('DateInput shows the year of a date outside the current year', async () => {
+    pinToday(new Date(2027, 0, 1, 12));
+    await renderSurface(root('DateInput', { label: '날짜', bind: '/d' }), { data: { d: '2026-12-20' } });
+    expect(screen.getByText('2026년 12월 20일 (일)')).toBeOnTheScreen();
+  });
+
+  it('the calendar opens on the month of the value, not the month the card first rendered in', async () => {
+    pinToday(new Date(2027, 2, 10, 12));
+    await renderSurface(root('DateRangeInput', { label: '기간', bind: '/r' }), { data: { r: { start: '2026-12-05', end: '2027-01-10' } } });
+    await userEvent.press(screen.getByRole('button', { name: /기간 시작/ }));
+    expect(screen.getByText('2026년 12월')).toBeOnTheScreen();
+    await userEvent.press(screen.getByRole('button', { name: '닫기' }));
+    await userEvent.press(screen.getByRole('button', { name: /기간 끝/ }));
+    expect(screen.getByText('2027년 1월')).toBeOnTheScreen();
   });
 
   it('TimeInput normalizes typed digits and rejects invalid ones', async () => {

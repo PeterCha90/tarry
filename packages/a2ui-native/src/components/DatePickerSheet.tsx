@@ -18,15 +18,7 @@ const useStyles = themedStyles((t) => ({
   footerText: textStyle(t, 'label', { color: t.colors.primary, fontFamily: sans.semibold, padding: spacing.sm }),
 }));
 
-/** Month-grid date picker in a bottom sheet (pure JS, no native picker dependency). */
-export function DatePickerSheet({
-  visible,
-  value,
-  title,
-  onClose,
-  onPick,
-  onClear,
-}: {
+interface DatePickerSheetProps {
   visible: boolean;
   /** `YYYY-MM-DD` or undefined. */
   value: string | undefined;
@@ -34,7 +26,19 @@ export function DatePickerSheet({
   onClose: () => void;
   onPick: (isoDate: string) => void;
   onClear?: () => void;
-}) {
+}
+
+/** Month-grid date picker in a bottom sheet (pure JS, no native picker dependency). */
+export function DatePickerSheet({ visible, title, onClose, ...calendar }: DatePickerSheetProps) {
+  return (
+    <Sheet visible={visible} onClose={onClose} title={title}>
+      <Calendar {...calendar} />
+    </Sheet>
+  );
+}
+
+/** The sheet renders nothing while hidden, so this mounts on every open and starts on the value's month. */
+function Calendar({ value, onPick, onClear }: Pick<DatePickerSheetProps, 'value' | 'onPick' | 'onClear'>) {
   const { t, s } = useStyles();
   const { tx, lang } = useI18n();
   const selected = parseIsoDate(value);
@@ -49,7 +53,7 @@ export function DatePickerSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={title}>
+    <>
       <View style={s.head}>
         <Touch onPress={() => shift(-1)} label={tx.prevMonth} style={{ padding: spacing.sm }}>
           <IconGlyph name="chevron-left" size={22} color={t.colors.text} />
@@ -108,6 +112,6 @@ export function DatePickerSheet({
           <Text style={s.footerText}>{tx.today}</Text>
         </Touch>
       </View>
-    </Sheet>
+    </>
   );
 }
