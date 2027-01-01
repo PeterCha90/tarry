@@ -14,6 +14,8 @@ const file = (id: string, size = 3): StorageFile => ({
   updated_at: '2026-12-01T00:00:00Z',
 });
 const bytes = new Uint8Array([1, 2, 3]);
+// stands for the real one, which lives next to the sealing code
+const sealedSize = (plain: number) => plain + 100;
 
 function deps(over: Partial<BackfillDeps> = {}) {
   let uploading = 0;
@@ -30,7 +32,7 @@ function deps(over: Partial<BackfillDeps> = {}) {
   };
   const readLocal = vi.fn(async (f: StorageFile) => (f.transfer_id === 'c' ? null : bytes));
   const files = [file('a'), file('b'), file('c'), file('d'), file('e', 4)];
-  return { all: { files, relay, readLocal, ...over } satisfies BackfillDeps, relay, readLocal, peak: () => peak };
+  return { all: { files, relay, readLocal, sealedSize, ...over } satisfies BackfillDeps, relay, readLocal, peak: () => peak };
 }
 
 describe('backfillMissingFiles', () => {
@@ -93,5 +95,11 @@ describe('backfillMissingFiles', () => {
     const d = deps({ files: [] });
     await expect(backfillMissingFiles(d.all)).resolves.toEqual({ restored: [], notFound: [], failed: [] });
     expect(d.relay.missing).not.toHaveBeenCalled();
+  });
+
+  it('takes a local copy that matches the recorded size as plain or as sealed (a file moved from a memo)', async () => {
+    const d = deps({ files: [file('memo', sealedSize(3)), file('plain', 3), file('wrong', 4)], readLocal: async () => bytes });
+    d.relay.missing.mockImplementation(async (ids) => [...ids]);
+    await expect(backfillMissingFiles(d.all)).resolves.toEqual({ restored: ['memo', 'plain'], notFound: ['wrong'], failed: [] });
   });
 });

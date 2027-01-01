@@ -31,6 +31,7 @@ export {
   keyToBase64Url,
   openSealedJson,
   sealJson,
+  sealedSize,
   type CryptoProvider,
 } from './crypto.js';
 

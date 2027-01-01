@@ -1,5 +1,6 @@
 /** Puts this PC's copies back on the relay for the 저장소 files it no longer has: once per account and app run. */
 import { backfillMissingFiles } from '@tarry/client';
+import { sealedSize } from '@tarry/relay/client';
 import type { StorageFile } from '@tarry/shared';
 import type { NativeApi } from '../../native/bridge';
 import type { Store } from '../ports';
@@ -32,6 +33,7 @@ export function createBackfill(deps: {
         const res = await backfillMissingFiles({
           files: await deps.listFiles(),
           relay,
+          sealedSize,
           readLocal: async (f) => (await deps.readAttachment(f.transfer_id).catch(() => null))?.bytes ?? null,
           signal: abort.signal,
         });

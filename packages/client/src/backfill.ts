@@ -6,6 +6,8 @@ export interface BackfillDeps {
   relay: Required<Pick<RelayClient, 'missing' | 'restore'>>;
   /** this device's copy, or null */
   readLocal(file: StorageFile): Promise<Uint8Array | null>;
+  /** length a plain file has once sealed (`sealedSize` of `@tarry/relay`) */
+  sealedSize(plainBytes: number): number;
   signal?: AbortSignal;
 }
 
@@ -25,7 +27,7 @@ const alreadyThere = (e: unknown): boolean => {
  * Uploads again, from this device's copies, the 저장소 files the relay no longer has. One at a time so that it
  * does not crowd out what the user is doing. Rejects only when the relay cannot say which files are missing.
  */
-export async function backfillMissingFiles({ files, relay, readLocal, signal }: BackfillDeps): Promise<BackfillResult> {
+export async function backfillMissingFiles({ files, relay, readLocal, sealedSize, signal }: BackfillDeps): Promise<BackfillResult> {
   const result: BackfillResult = { restored: [], notFound: [], failed: [] };
   if (files.length === 0 || signal?.aborted) return result;
   const missing = new Set(await relay.missing([...new Set(files.map((f) => f.transfer_id))]));
@@ -36,8 +38,8 @@ export async function backfillMissingFiles({ files, relay, readLocal, signal }: 
     if (!missing.delete(id)) continue;
     try {
       const data = await readLocal(file);
-      // a partial or replaced copy must not become the server's version
-      if (!data || data.byteLength !== file.size) {
+      // a partial or replaced copy must not become the server's version; a memo file recorded its sealed size
+      if (!data || (data.byteLength !== file.size && sealedSize(data.byteLength) !== file.size)) {
         result.notFound.push(id);
         continue;
       }

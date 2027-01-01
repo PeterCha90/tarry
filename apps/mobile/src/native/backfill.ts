@@ -1,12 +1,14 @@
 /** Uploads again, once per account per app launch, the kept files the relay no longer has. */
 import { backfillMissingFiles, type BackfillDeps } from '@tarry/client';
+import { sealedSize } from '@tarry/relay/client';
 import type { StorageFile } from '@tarry/shared';
 import { listReceivedFiles, readLocalFile } from './fileTransfer';
 
-/** Copies are stored as `<first 8 chars of the transfer id>-<name>`; the size tells two with one prefix apart. */
+/** Copies are stored as `<first 8 chars of the transfer id>-<name>`; the size tells two with one prefix apart.
+ * A memo file's recorded size is the sealed one. */
 export function findLocalCopy(file: Pick<StorageFile, 'transfer_id' | 'size'>, received: readonly { uri: string; size: number }[]): string | null {
   const prefix = `${file.transfer_id.slice(0, 8)}-`;
-  return received.find((f) => f.size === file.size && (f.uri.split('/').pop() ?? '').startsWith(prefix))?.uri ?? null;
+  return received.find((f) => (f.size === file.size || sealedSize(f.size) === file.size) && (f.uri.split('/').pop() ?? '').startsWith(prefix))?.uri ?? null;
 }
 
 /** This phone's copy of a kept file, or null. */
@@ -43,7 +45,7 @@ export function createBackfill(deps: BackfillRunnerDeps) {
       running = controller;
       try {
         const files = await deps.listFiles();
-        const result = await backfillMissingFiles({ files, relay, readLocal: deps.readLocal, signal: controller.signal });
+        const result = await backfillMissingFiles({ files, relay, readLocal: deps.readLocal, sealedSize, signal: controller.signal });
         if (!controller.signal.aborted) deps.onNotFound(result.notFound);
       } catch {
         // offline, or a relay from before kept files: the next app launch asks again

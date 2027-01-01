@@ -1,4 +1,5 @@
 import type { StorageFile } from '@tarry/shared';
+import { sealedSize } from '@tarry/relay/client';
 import { createBackfill, findLocalCopy } from './backfill';
 
 const id = '0a1b2c3d-0000-4000-8000-000000000001';
@@ -12,6 +13,11 @@ describe('this phone copy of a kept file', () => {
     expect(findLocalCopy({ transfer_id: id, size: 20 }, received)).toBe('file:///Tarry/0a1b2c3d-b.png');
     expect(findLocalCopy({ transfer_id: id, size: 30 }, received)).toBeNull();
     expect(findLocalCopy({ transfer_id: '9a1b2c3d-0000-4000-8000-000000000001', size: 20 }, received)).toBeNull();
+  });
+
+  it('takes the recorded size of a memo file, which is the sealed one', () => {
+    expect(findLocalCopy({ transfer_id: id, size: sealedSize(20) }, received)).toBe('file:///Tarry/0a1b2c3d-b.png');
+    expect(findLocalCopy({ transfer_id: id, size: sealedSize(20) + 1 }, received)).toBeNull();
   });
 });
 
@@ -62,5 +68,18 @@ describe('uploading missing files again', () => {
     });
     await s.backfill.run();
     expect(s.onNotFound).not.toHaveBeenCalled();
+  });
+
+  it('restores a copy under the sealed size a memo file recorded, not under another', async () => {
+    const s = setup();
+    s.listFiles.mockResolvedValue([file('have', sealedSize(3)), file('gone', sealedSize(3))]);
+    await s.backfill.run();
+    expect(s.restore).toHaveBeenCalledWith('have', expect.anything());
+    expect(s.onNotFound).toHaveBeenCalledWith(['gone']);
+    s.restore.mockClear();
+    s.world.userId = 'u2';
+    s.listFiles.mockResolvedValue([file('have', sealedSize(3) + 1)]);
+    await s.backfill.run();
+    expect(s.restore).not.toHaveBeenCalled();
   });
 });
