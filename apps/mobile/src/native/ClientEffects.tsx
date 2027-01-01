@@ -10,7 +10,7 @@ import { receiveTransfer } from './fileTransfer';
 import { isDocOrImage } from './openAttachment';
 import { receiving } from './receiving';
 import { createPresenceBeat } from './presence';
-import { registerForPush, unregisterPush } from './push';
+import { registerForPush, retryOwedUnregister, unregisterPush } from './push';
 
 /** Kept files stay on the server until opened; of the rest only what a phone can show is fetched. */
 export function shouldAutoReceive(t: Pick<FileTransfer, 'expires_at' | 'file_name' | 'mime_type'>): boolean {
@@ -22,6 +22,7 @@ export function shouldAutoReceive(t: Pick<FileTransfer, 'expires_at' | 'file_nam
  *  - app foreground/background -> query focus + token auto refresh
  *  - this phone registers itself after sign-in, and again on the way to the front if that did not work
  *  - this phone's push token (`apns:` / `fcm:`) -> `devices.push_token` once this phone has its device id
+ *  - signed out and back in front: an unregistration that did not get through is tried again
  *  - a sign of life every 30 s while the app is in front, so the PC's device list can show this phone as online
  *  - incoming file transfers -> pictures and documents are downloaded, stored in app documents and ACKed, and the
  *    top banner offers to open them; other files, and files kept on the server, wait until the user asks for them
@@ -36,7 +37,9 @@ function Effects() {
   const runtime = useClientRuntime();
   const ports = usePorts();
   const devices = useStore(ports.devices.state);
-  const userId = useStore(ports.auth.state).session?.userId ?? null;
+  const auth = useStore(ports.auth.state);
+  const userId = auth.session?.userId ?? null;
+  const signedOut = auth.status === 'signedOut';
   const thisDeviceId = devices.thisDeviceId;
   const pushedFor = useRef<string | null>(null);
   const handled = useRef(new Set<string>());
@@ -99,6 +102,15 @@ function Effects() {
     };
     void save();
   }, [userId, thisDeviceId, ports]);
+
+  // signed out: an unregistration that did not get through (Android needs a network) is tried again in front
+  useEffect(() => {
+    if (!signedOut) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void retryOwedUnregister();
+    });
+    return () => sub.remove();
+  }, [signedOut]);
 
   // incoming transfers
   useEffect(() => {

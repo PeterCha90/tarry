@@ -5,7 +5,7 @@ import { TarryDataProvider } from '@/data/hooks';
 import type { TarryPorts } from '@/data/ports';
 import { createStore } from '@/data/store';
 import { ClientEffects, shouldAutoReceive } from './ClientEffects';
-import { unregisterPush } from './push';
+import { PUSH_OFF_OWED_KEY, unregisterPush } from './push';
 
 const secureStore = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
 const native = jest.requireMock('expo-notifications') as { getDevicePushTokenAsync: jest.Mock; unregisterForNotificationsAsync: jest.Mock };
@@ -128,6 +128,28 @@ describe('an unregistration that outlasts the wait', () => {
     expect(update).toHaveBeenCalledTimes(1);
     expect(native.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
     expect(native.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('coming to the front while signed out', () => {
+  it('retries an owed unregistration', async () => {
+    secureStore.clear();
+    native.unregisterForNotificationsAsync.mockReset().mockResolvedValue(undefined);
+    const auth = createStore(createMockPorts({ signedIn: true }).ports.auth.state.getSnapshot());
+    await mount({}, (p) => {
+      p.auth.state = auth;
+      p.devices.ensureRegistered = async () => undefined;
+    });
+    secureStore.set(PUSH_OFF_OWED_KEY, '1');
+    await toFront();
+    expect(native.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+
+    await act(async () => auth.set({ status: 'signedOut', session: null }));
+    await toFront();
+    await waitFor(() => expect(secureStore.has(PUSH_OFF_OWED_KEY)).toBe(false));
+    expect(native.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    await toFront();
+    expect(native.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
   });
 });
 
