@@ -4,7 +4,7 @@
  * pose wants it. Walking, turning on the spot, setting off and sitting down all come out of this one rule.
  */
 import { LEGS, type LegName } from './bones.js';
-import { cadence, type Gait, clamp, DUTY, fraction, LEG_PHASE, legPhase, smooth, swingLift, swingTravel } from './gait.js';
+import { cadence, type Gait, clamp, dutyAt, fraction, LEG_PHASE, legPhase, RUN_PHASE, smooth, swingLift, swingTravel } from './gait.js';
 
 export interface Ground {
   x: number;
@@ -54,11 +54,14 @@ export class Feet {
   private moving = false;
   /** Walk cycles since it set off. */
   private cycles = 0;
+  /** 0 walking, 1 trotting. */
+  private run = 0;
 
   constructor(
     private readonly gait: Gait,
     body: Body,
     home: (leg: LegName) => Ground,
+    private readonly trot: Gait = gait,
   ) {
     this.feet = {} as Record<LegName, Foot>;
     this.reset(body, home);
@@ -73,8 +76,11 @@ export class Feet {
     }
   }
 
-  /** `home` is where the pose wants a foot, in the body's own axes. */
-  update(dt: number, body: Body, home: (leg: LegName) => Ground): void {
+  /** `home` is where the pose wants a foot, in the body's own axes. `run` is how far the walk has become a trot. */
+  update(dt: number, body: Body, home: (leg: LegName) => Ground, run = 0): void {
+    const runBefore = this.run;
+    this.run = run;
+    const duty = dutyAt(run);
     const feet = this.feet as Record<LegName, FootState>;
     // Turning on the spot counts as walking at the speed of the front feet, and some: they step sideways.
     const front = home('frontLeft');
@@ -87,23 +93,24 @@ export class Feet {
       this.phase = this.firstPhase(body, home);
       this.cycles = 0;
     }
-    const rate = this.moving ? cadence(gait, speed) * (1 + HURRY * (1 - smooth(Math.min(this.cycles, 1)))) : 0;
+    const beat = cadence(gait, speed) + (run ? (cadence(this.trot, speed) - cadence(gait, speed)) * run : 0);
+    const rate = this.moving ? beat * (1 + HURRY * (1 - smooth(Math.min(this.cycles, 1)))) : 0;
     this.effort += (clamp(speed / (0.92 * gait.speed), 0, 1) - this.effort) * (1 - Math.exp(-dt * 7));
     this.turning += (body.turnRate - this.turning) * (1 - Math.exp(-dt * FOLLOW));
     const before = this.phase;
     this.phase = fraction(this.phase + rate * dt);
     this.cycles += rate * dt;
-    const stanceSeconds = rate ? DUTY / rate : 0;
+    const stanceSeconds = rate ? duty / rate : 0;
 
     for (const leg of LEGS) {
       const foot = feet[leg];
-      const u = legPhase(leg, this.phase);
+      const u = legPhase(leg, this.phase, run);
       if (foot.swing === null) {
-        const due = u >= DUTY && legPhase(leg, before) < DUTY;
-        if (this.moving && (due || this.leftBehind(foot, body, home(leg)))) this.leave(foot, home(leg), (1 - DUTY) / rate);
+        const due = u >= duty && legPhase(leg, before, runBefore) < dutyAt(runBefore);
+        if (this.moving && (due || this.leftBehind(foot, body, home(leg)))) this.leave(foot, home(leg), (1 - duty) / rate);
       }
       if (foot.swing === null) continue;
-      foot.swing += dt / (this.moving ? Math.min((1 - DUTY) / rate, foot.seconds * 1.3) : foot.seconds);
+      foot.swing += dt / (this.moving ? Math.min((1 - duty) / rate, foot.seconds * 1.3) : foot.seconds);
       const wanted = home(leg);
       const near = 1 - Math.exp(-dt * FOLLOW);
       foot.goal = { x: foot.goal.x + (wanted.x - foot.goal.x) * near, z: foot.goal.z + (wanted.z - foot.goal.z) * near };
@@ -159,7 +166,9 @@ export class Feet {
   }
 
   private leftBehind(foot: Foot, body: Body, home: Ground): boolean {
-    return gap(foot, place(body, home)) > FAR * this.gait.stride;
+    // Setting off at a run, the body is soon far ahead of a foot that waits: it must not stretch after it.
+    const early = this.run * (1 - Math.min(this.cycles, 1));
+    return gap(foot, place(body, home)) > FAR * this.gait.stride * (1 - 0.3 * early);
   }
 
   /** How far a foot is from where the pose wants it. */
@@ -181,7 +190,7 @@ export class Feet {
       const score = behind + (leg.startsWith('hind') ? 0.02 : 0);
       if (score > most) [first, most] = [leg, score];
     }
-    return fraction(LEG_PHASE[first] + DUTY - 1e-6);
+    return fraction(LEG_PHASE[first] + (RUN_PHASE[first] - LEG_PHASE[first]) * this.run + dutyAt(this.run) - 1e-6);
   }
 }
 

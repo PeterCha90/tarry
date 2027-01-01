@@ -6,7 +6,18 @@
 import { LIE_CHEST, SIT_CHEST, type Build } from './build.js';
 import { clamp, smooth } from './gait.js';
 
-export type ActionName = 'idle' | 'walk' | 'sit' | 'lie' | 'happy' | 'bark' | 'beg' | 'sulk' | 'spin' | 'pant' | 'speak' | 'held' | 'fall' | 'crouch' | 'startle';
+export type ActionName = 'idle' | 'walk' | 'sit' | 'lie' | 'happy' | 'bark' | 'beg' | 'sulk' | 'spin' | 'pant' | 'speak' | 'held' | 'fall' | 'crouch' | 'startle'
+  /** A trot, faster than the walk. */
+  | 'run'
+  /** Walking or trotting with something in the mouth: the head level and high, not looking round. */
+  | 'carry'
+  /** Watching something come in, then snapping at it `CATCH.peak` seconds after it began. */
+  | 'catch'
+  | 'chew'
+  /** The front end goes down until the mouth is at the ground, and comes up again, on the times of `PICK`. */
+  | 'pickup'
+  /** As `pickup`, and it looks up at what it looks at afterwards. */
+  | 'drop';
 
 export interface Pose {
   /** Heights of the hip and shoulder joints. The trunk lies between them. */
@@ -67,6 +78,10 @@ export interface Pose {
   grab: number;
   /** How much of a look at something the head follows. */
   look: number;
+  /** The front paws off the ground, as a share of the height of the shoulders. */
+  lift: number;
+  /** 1 takes the neck down until the mouth is at the ground. */
+  reach: number;
 }
 
 export function standing(b: Build): Pose {
@@ -111,6 +126,8 @@ export function standing(b: Build): Pose {
     leap: 0,
     grab: 0,
     look: 1,
+    lift: 0,
+    reach: 0,
   };
 }
 
@@ -125,7 +142,7 @@ export interface Stages {
 /** Getting up, the chest rises before the front feet go back under it. */
 export const UP: Stages = { step: 0.4 };
 type Key = keyof Pose;
-const FRONT = new Set<Key>(['shoulders', 'chestPitch', 'neckPitch', 'chin', 'elbowsOut', 'frontFlat']);
+const FRONT = new Set<Key>(['shoulders', 'chestPitch', 'neckPitch', 'chin', 'elbowsOut', 'frontFlat', 'lift', 'reach']);
 const HIND = new Set<Key>(['hips', 'kneesOut', 'hindFlat', 'tailFloor']);
 const FRONT_HOME = new Set<Key>(['frontWidth', 'frontZ']);
 const HIND_HOME = new Set<Key>(['hindWidth', 'hindZ']);
@@ -217,6 +234,44 @@ export const BEG = {
 };
 /** From one sigh of a sulking dog to the next. */
 const SIGH_SECONDS = 8;
+
+/**
+ * The catch, in seconds from when it begins: it waits with its weight back, starts up at `snap`, has its mouth highest
+ * at `peak`, and is down again at `end`. What is thrown to it has to arrive at `peak`.
+ */
+export const CATCH = { snap: 0.6, peak: 0.8, end: 1.2 };
+/** Going down to the ground and up again: at the ground at `down`, there for `hold`, up again in `rise`. Seconds. */
+export const PICK = { down: 0.55, hold: 0.16, rise: 0.5 };
+/** How long a dog chews a treat, and one of its little nods. */
+export const CHEW = { seconds: 1.3, nod: 0.29 };
+
+/** The front end down and the mouth at the ground. `e` is how far. */
+const dipped = (b: Build, e: number): Pose => {
+  const pose = standing(b);
+  pose.shoulders = (1 - 0.46 * e) * b.stand.shoulders;
+  pose.hips = (1 - 0.06 * e) * b.stand.hips;
+  pose.z = -0.05 * b.hips.y * e;
+  pose.chestPitch = 0.12 * e;
+  pose.headPitch = 0.9 * e;
+  pose.reach = e;
+  pose.frontWidth *= 1 + 0.15 * e;
+  pose.elbowsOut = 0.05 + 0.25 * e;
+  pose.tailLift = -0.06 + 0.3 * e;
+  pose.tailWag = 0.3;
+  pose.tailRate = 1.6;
+  pose.look = 0;
+  return pose;
+};
+const dip = (t: number) => (t < PICK.down + PICK.hold ? smooth(clamp(t / PICK.down, 0, 1)) : 1 - smooth(clamp((t - PICK.down - PICK.hold) / PICK.rise, 0, 1)));
+
+/** Legs of a dog that walks or trots. */
+const striding = (b: Build): Pose => ({
+  ...standing(b),
+  ...b.walk,
+  frontWidth: 0.74 * b.frontWidth,
+  hindWidth: 0.72 * b.hindWidth,
+  hindZ: b.walkHindZ,
+});
 
 export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(t: number, b: Build): Pose }> = {
   idle: {
@@ -502,6 +557,89 @@ export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(
       pose.tailLift = 0.4;
       pose.tailWag = 0;
       pose.look = 0;
+      return pose;
+    },
+  },
+  run: {
+    blend: 0.3,
+    pose(_, b) {
+      const pose = striding(b);
+      // A little lower, for spring in the legs, and stretched out ahead.
+      pose.hips *= 0.96;
+      pose.shoulders *= 0.96;
+      pose.neckPitch = 0.14;
+      pose.headPitch = -0.06;
+      pose.tailLift = 0.3;
+      pose.tailWag = 0.22;
+      pose.tailRate = 1 / b.trot.cycle;
+      pose.look = 0.6;
+      return pose;
+    },
+  },
+  carry: {
+    blend: 0.3,
+    pose(_, b) {
+      const pose = striding(b);
+      pose.neckPitch = -0.2;
+      pose.headPitch = -0.02;
+      pose.tailLift = 0.25;
+      pose.tailWag = 0.32;
+      pose.tailRate = 1.8;
+      pose.look = 0;
+      return pose;
+    },
+  },
+  catch: {
+    blend: 0.25,
+    pose(t, b) {
+      const pose = standing(b);
+      const snap = t < CATCH.peak ? smooth(clamp((t - CATCH.snap) / (CATCH.peak - CATCH.snap), 0, 1)) : 1 - smooth(clamp((t - CATCH.peak) / (CATCH.end - CATCH.peak), 0, 1));
+      // Gathered back on its hind legs while it waits, and then up and at it.
+      const ready = smooth(clamp(t / 0.3, 0, 1)) * (1 - smooth(clamp((t - CATCH.snap) / 0.12, 0, 1)));
+      const h = b.hips.y;
+      pose.hips = b.stand.hips - (0.09 * ready + 0.05 * snap) * h;
+      pose.shoulders = b.stand.shoulders - 0.04 * ready * h + 0.14 * snap * h;
+      pose.z = (-0.08 * ready + 0.09 * snap) * h;
+      pose.neckPitch = -0.08 * ready - 0.36 * snap;
+      pose.headPitch = -0.14 * ready - 0.4 * snap;
+      pose.lift = 0.17 * snap;
+      pose.chestPitch = -0.08 * snap;
+      pose.tailLift = 0.15;
+      pose.tailWag = 0.1 + 0.35 * snap;
+      pose.tailRate = 2;
+      pose.look = 1 - 0.6 * snap;
+      return pose;
+    },
+  },
+  chew: {
+    blend: 0.28,
+    pose(t, b) {
+      const pose = standing(b);
+      // The mouth has no bones: it is all in quick small nods of a low head.
+      const nod = wave(t, CHEW.nod);
+      breathe(pose, t);
+      pose.shoulders = (0.88 + 0.012 * nod) * b.stand.shoulders;
+      pose.neckPitch = 0.7 + 0.08 * nod;
+      pose.headPitch = 0.24 + 0.17 * nod;
+      pose.headRoll = 0.09 * wave(t, 2.6 * CHEW.nod);
+      pose.y += 0.006 * nod;
+      pose.tailWag = 0.55;
+      pose.tailRate = 2.3;
+      pose.tailLift = 0.08;
+      pose.hipSway = 0.07;
+      pose.look = 0.15;
+      return pose;
+    },
+  },
+  pickup: {
+    blend: 0.22,
+    pose: (t, b) => dipped(b, dip(t)),
+  },
+  drop: {
+    blend: 0.22,
+    pose(t, b) {
+      const pose = dipped(b, dip(t));
+      pose.look = smooth(clamp((t - PICK.down - PICK.hold) / PICK.rise, 0, 1));
       return pose;
     },
   },

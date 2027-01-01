@@ -21,6 +21,22 @@ export function gaitFor(hipHeight: number): Gait {
   return { stride, cycle, speed: stride / cycle };
 }
 
+/**
+ * The run is a trot: the diagonal pairs move together, and for a moment in each half of a cycle no foot is down. A
+ * `run` between 0 (the walk) and 1 (the trot) changes over from one to the other.
+ */
+export const RUN_DUTY = 0.43;
+/** `frontRight` is a whole cycle on, which is the same beat, so that the change from the walk goes the short way. */
+export const RUN_PHASE: Record<LegName, number> = { hindLeft: 0, frontLeft: 0.5, hindRight: 0.5, frontRight: 1 };
+export const dutyAt = (run: number) => DUTY + (RUN_DUTY - DUTY) * run;
+
+/** The trot of a dog with hips this high. */
+export function trotFor(hipHeight: number): Gait {
+  const stride = 1.5 * hipHeight;
+  const cycle = 0.52 * Math.sqrt(hipHeight);
+  return { stride, cycle, speed: stride / cycle };
+}
+
 /** Slower, the steps get shorter more than they get rarer. This share of the cadence is left near standstill. */
 const SLOW_CADENCE = 0.65;
 
@@ -35,7 +51,7 @@ export const smooth = (u: number) => u * u * (3 - 2 * u);
 export const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 /** How far a leg is through its own cycle: 0 as it lands, `DUTY` as it leaves the ground. */
-export const legPhase = (leg: LegName, phase: number) => fraction(phase - LEG_PHASE[leg]);
+export const legPhase = (leg: LegName, phase: number, run = 0) => fraction(phase - (LEG_PHASE[leg] + (RUN_PHASE[leg] - LEG_PHASE[leg]) * run));
 
 /** Share of the way from lift-off to landing. It starts and ends at rest, so a foot neither jerks nor skids. */
 export const swingTravel = (s: number) => smooth(clamp(s, 0, 1));
@@ -78,4 +94,28 @@ export function bodySway(phase: number): Sway {
     arch: 0.045 * wave(2 * phase, 0.1),
     nod: 0.05 * wave(2 * phase, 0.24),
   };
+}
+
+/** What the trunk does during a trot: it is highest while no foot is down, twice a cycle, and hardly sways. */
+export function runSway(phase: number): Sway {
+  const up = wave(2 * phase, RUN_DUTY + 0.5);
+  return {
+    hips: 0.034 * up,
+    shoulders: 0.038 * up,
+    side: 0.008 * wave(phase, 0.22),
+    hipYaw: -0.05 * wave(phase, 0),
+    shoulderYaw: 0.045 * wave(phase, 0),
+    hipRoll: -0.02 * wave(phase, 0.72),
+    shoulderRoll: -0.02 * wave(phase, 0.22),
+    arch: 0.03 * wave(2 * phase, 0.2),
+    nod: 0.035 * wave(2 * phase, 0.15),
+  };
+}
+
+export function swayAt(phase: number, run: number): Sway {
+  const walk = bodySway(phase);
+  if (!run) return walk;
+  const trot = runSway(phase);
+  for (const key of Object.keys(walk) as (keyof Sway)[]) walk[key] += (trot[key] - walk[key]) * run;
+  return walk;
 }

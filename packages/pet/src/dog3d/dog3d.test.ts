@@ -119,7 +119,7 @@ describe.each(['dog', 'dog-v2'])('planted paws of %s', (model) => {
     expect(most).toBeLessThan(0.01);
   });
 
-  it.each<ActionName>(['idle', 'sit', 'lie', 'happy', 'bark', 'beg', 'sulk', 'spin', 'pant', 'speak'])('stay where they are into and out of "%s"', async (action) => {
+  it.each<ActionName>(['idle', 'sit', 'lie', 'happy', 'bark', 'beg', 'sulk', 'spin', 'pant', 'speak', 'run', 'carry', 'catch', 'chew', 'pickup', 'drop'])('stay where they are into and out of "%s"', async (action) => {
     const { most } = await slide(
       model,
       7,
@@ -144,7 +144,8 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
     let before = places();
     let most = 0;
     let where = '';
-    const actions: ActionName[] = ['sit', 'lie', 'happy', 'sulk', 'bark', 'beg', 'walk', 'sit', 'spin', 'beg', 'idle', 'lie', 'walk', 'speak', 'walk', 'lie', 'sit', 'sulk', 'pant', 'held', 'fall', 'idle', 'crouch', 'fall', 'walk', 'startle', 'fall', 'sit', 'held', 'beg', 'idle'];
+    const actions: ActionName[] = ['sit', 'lie', 'happy', 'sulk', 'bark', 'beg', 'walk', 'sit', 'spin', 'beg', 'idle', 'lie', 'walk', 'speak', 'walk', 'lie', 'sit', 'sulk', 'pant', 'held', 'fall', 'idle', 'crouch', 'fall', 'walk', 'startle', 'fall', 'sit', 'held', 'beg', 'idle',
+      'catch', 'chew', 'idle', 'pickup', 'carry', 'idle', 'run', 'walk', 'carry', 'drop', 'sit', 'catch', 'lie', 'pickup', 'run', 'idle'];
     // Long enough to arrive, and then again so fast that one blend cuts into the last.
     for (const frames of [100, 9]) {
       for (const action of actions) {

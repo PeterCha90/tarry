@@ -4,7 +4,7 @@
  */
 import { Quaternion, SkinnedMesh, Vector3, type BufferAttribute, type Object3D } from 'three';
 import { isFront, LEGS, sideOf, type LegName, type Rig, type RigBone } from './bones.js';
-import { clamp, DUTY, gaitFor, type Gait } from './gait.js';
+import { clamp, DUTY, gaitFor, trotFor, type Gait } from './gait.js';
 import { frameAlong } from './ik.js';
 
 const X = new Vector3(1, 0, 0);
@@ -43,6 +43,9 @@ export interface Heights {
 export interface Build {
   legs: Record<LegName, Leg>;
   gait: Gait;
+  trot: Gait;
+  /** Where the dog holds things: at the front of the muzzle, from the joint of the head, as modelled. */
+  mouth: Vector3;
   /** The middle of the dog, in the model. */
   middle: Vector3;
   /** Nose to tail, and the top of the head. */
@@ -343,11 +346,21 @@ export function measure(scene: Object3D, rig: Rig): Build {
     const is = new Vector3().subVectors(next.restPosition, bone.restPosition).normalize();
     tailStraight.push(new Quaternion().setFromUnitVectors(is, is.clone().setX(0).normalize()));
   });
+  // A little behind the tip of the nose, in the lower part of the muzzle.
+  const skull = flesh.filter(({ bone }) => bone === rig.head.object).map(({ position }) => position);
+  const tip = skull.reduce((a, b) => (b.z > a.z ? b : a));
+  const back = 0.14 * (tip.z - head.z);
+  const muzzle = skull.filter((p) => Math.abs(p.z - (tip.z - back)) < 0.4 * back);
+  const span = (value: (p: Vector3) => number) => [Math.min(...muzzle.map(value)), Math.max(...muzzle.map(value))] as const;
+  const [[x0, x1], [y0, y1]] = [span((p) => p.x), span((p) => p.y)];
+  const mouth = new Vector3((x0 + x1) / 2, y0 + 0.3 * (y1 - y0), tip.z - back).sub(head);
   const [root, , end] = rig.tail.map((bone) => bone.restPosition) as [Vector3, Vector3, Vector3];
 
   return {
     legs,
     gait,
+    trot: trotFor(hips.y),
+    mouth,
     middle,
     length: high.z - low.z,
     height,

@@ -5,13 +5,13 @@
  * The dog walks in a world of its own and `root` stays where the host put it. The host moves its window (or the
  * scenery) by `groundSpeed`, along `travelDirection`, and the feet then stand still on the screen.
  */
-import { Group, Quaternion, Vector3, type Object3D } from 'three';
+import { Group, Object3D, Quaternion, Vector3 } from 'three';
 import { carry, isFront, LEGS, readRig, sideOf, writeBone, type LegName } from './bones.js';
 import { bentTrunk, GLIDE, measure, mendLegs, STRETCH, trunkPitch } from './build.js';
 import { Feet, type Body } from './feet.js';
-import { bodySway, clamp, smooth } from './gait.js';
+import { clamp, smooth, swayAt } from './gait.js';
 import { frameAlong, middleJoint } from './ik.js';
-import { ACTIONS, blendInto, SPIN_SECONDS, standing, UP, type ActionName, type Pose, type Stages } from './pose.js';
+import { ACTIONS, blendInto, PICK, SPIN_SECONDS, standing, UP, type ActionName, type Pose, type Stages } from './pose.js';
 import { Spring } from './spring.js';
 
 export interface Dog3D {
@@ -30,11 +30,25 @@ export interface Dog3D {
    * `null`, the `walk` action goes at `walkSpeed` the way the dog faces.
    */
   setTravel(speed: number | null, direction?: number): void;
+  /**
+   * As `setHeading`, but round the short way from where it faces now, whatever was asked before and however often it
+   * has spun.
+   */
+  face(radians: number): void;
   /** Units per second the ground passes under the dog right now. */
   readonly groundSpeed: number;
   readonly travelDirection: number;
   /** Full walking speed. */
   readonly walkSpeed: number;
+  /** Full speed of the trot: the `run` action goes this fast by itself. */
+  readonly runSpeed: number;
+  /**
+   * The front of the muzzle, where something is held: +Z of it is where the nose points and X runs across the muzzle.
+   * It moves with the head. Put a child on it, or read its place after `update`.
+   */
+  readonly mouth: Object3D;
+  /** How far ahead of `root` the mouth is when `pickup` and `drop` have it at the ground. */
+  readonly groundReach: number;
   /** Nose to tail and top of the head, as modelled. `root` is below the middle of that. */
   readonly size: { length: number; height: number };
   /**
@@ -74,6 +88,8 @@ const SETTLED = new Set<ActionName>(['sit', 'lie', 'beg', 'sulk', 'speak']);
 /** In the air. */
 const LOOSE = new Set<ActionName>(['held', 'fall']);
 const STILL = 0.2;
+/** How high over the ground the mouth is when it is put down to it, as a share of the height of the hips. */
+const MOUTH_LOW = 0.085;
 /** Getting up takes at least this long, whatever comes next. */
 const RISE_SECONDS = 0.55;
 
@@ -100,6 +116,8 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   const facing = new Group();
   scene.position.sub(middle);
   facing.add(scene);
+  const mouth = new Object3D();
+  facing.add(mouth);
   hung.add(facing);
   root.add(hung);
 
@@ -140,7 +158,11 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const front = isFront(leg);
     return { x: sideOf(leg) * (front ? pose.frontWidth : pose.hindWidth), z: (front ? pose.frontZ : pose.hindZ) - middle.z };
   };
-  const feet = new Feet(gait, body, home);
+  const feet = new Feet(gait, body, home, build.trot);
+  /** How far the walk has become a trot. */
+  let running = 0;
+  /** Faster than this, a dog that carries something trots. */
+  const TROT_FROM = 1.25 * gait.speed;
 
   let target: { x: number; y: number; z: number } | null = null;
   const look = { yaw: new Spring(0, 1.5, 0.9), pitch: new Spring(0, 1.5, 0.95), roll: new Spring(0, 1.3, 0.9) };
@@ -223,12 +245,15 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     }
     body.heading = heading.value;
 
-    const auto = pace.update(dt, travel === null && currentAction() === 'walk' ? gait.speed : 0);
+    const doing = currentAction();
+    const auto = pace.update(dt, travel !== null ? 0 : doing === 'walk' || doing === 'carry' ? gait.speed : doing === 'run' ? build.trot.speed : 0);
     const speed = travel ? travel.speed : auto < 0.01 ? 0 : auto;
     const direction = travel?.direction ?? body.heading;
     body.velocity = { x: speed * Math.sin(direction), z: speed * Math.cos(direction) };
     if (dt) lean.update(dt, clamp((speed - speedBefore) / dt / gait.speed / 2.5, -1, 1));
     speedBefore = speed;
+    const trots = doing === 'run' || (doing === 'carry' && speed > TROT_FROM);
+    running = clamp(running + (trots ? dt : -dt) / 0.3, 0, 1);
     body.x += body.velocity.x * dt;
     body.z += body.velocity.z * dt;
   }
@@ -263,7 +288,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   function poseTrunk() {
     const g = walking.share;
     const k = g * build.hips.y;
-    const sway = bodySway(feet.phase);
+    const sway = swayAt(feet.phase, running);
     const { trunk, spine, chest, neck, head } = rig;
     const chestPitch = pose.chestPitch + g * sway.arch;
 
@@ -299,6 +324,15 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     carry(neck);
     neck.turn.copy(chest.turn).slerp(head.turn, 0.45).multiply(q.setFromAxisAngle(X, pose.neckPitch));
     carry(head);
+    if (pose.reach > 0) {
+      // The neck goes down until the mouth is at the ground.
+      const reach = v.subVectors(head.position, neck.position);
+      const length = Math.hypot(reach.y, reach.z);
+      const height = MOUTH_LOW * build.hips.y - w.copy(build.mouth).applyQuaternion(head.turn).y;
+      const down = Math.atan2(reach.y, reach.z) - Math.asin(clamp((height - neck.position.y) / length, -1, 1));
+      neck.turn.premultiply(q.setFromAxisAngle(X, down * pose.reach));
+      carry(head);
+    }
     if (pose.grab > 0) {
       // All of it goes to where the scruff is in the hand.
       const shift = scruffAt(v).sub(w.set(middle.x, handHeight, middle.z)).multiplyScalar(-pose.grab);
@@ -335,7 +369,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const [dx, dz] = [foot.x - body.x, foot.z - body.z];
     const contact = contacts[name].set(
       middle.x + dx * cos - dz * sin,
-      foot.lift * (front ? LIFT.front : LIFT.hind) * topRest * low,
+      foot.lift * (front ? LIFT.front : LIFT.hind) * (1 + 0.45 * running) * topRest * low,
       middle.z + dx * sin + dz * cos,
     );
     let yaw = foot.yaw - body.heading;
@@ -357,6 +391,13 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       contact.z += 0.45 * (leg.upper + leg.lower) * Math.sin(Math.PI * raised);
       yaw *= 1 - raised;
       pitch += (pawPitch - pitch) * raised;
+    }
+
+    if (front && pose.lift > 0) {
+      // Off the ground in a little hop, the paws hanging back.
+      contact.y += pose.lift * topRest;
+      contact.z += 0.5 * pose.lift * topRest;
+      pitch += 3 * pose.lift;
     }
 
     if (pose.hang > 0) {
@@ -430,7 +471,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   function poseTail(dt: number) {
     wagPhase += pose.tailRate * dt;
     // What the root of the tail is carried along by: the tail stays behind and swings after it.
-    const sway = bodySway(feet.phase);
+    const sway = swayAt(feet.phase, running);
     const yaw = body.heading + pose.yaw + walking.share * sway.hipYaw;
     const height = pose.y + pose.hips + walking.share * sway.hips * build.hips.y;
     const rate = first || !dt ? 0 : (yaw - carried.yaw) / dt;
@@ -473,7 +514,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     blendLayers(dt);
     moveBody(dt);
     if (pose.hang === 1) feet.reset(body, home);
-    else feet.update(dt, body, home);
+    else feet.update(dt, body, home, running);
     // Going down it waits for the feet to get there: a body that lands on legs still under it would fold them double.
     const waiting = (front: boolean) => {
       const [height, rest] = front ? [pose.shoulders, build.shoulders.y] : [pose.hips, build.hips.y];
@@ -504,8 +545,21 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     poseTail(dt);
     for (const bone of bones) writeBone(bone, locals.get(bone)!, shifted.has(bone));
     facing.rotation.y = body.heading;
+    placeMouth();
     first = false;
   }
+
+  function placeMouth() {
+    const { head } = rig;
+    mouth.position.copy(build.mouth).applyQuaternion(head.turn).add(head.position).sub(middle);
+    mouth.quaternion.copy(head.turn);
+  }
+
+  // Where the mouth gets to at the ground, found by putting the dog there once.
+  pose = ACTIONS.pickup.pose(PICK.down, build);
+  poseTrunk();
+  placeMouth();
+  const groundReach = mouth.position.z;
   update(0);
 
   return {
@@ -525,6 +579,12 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       heading.velocity = 0;
       body.heading = radians;
       feet.reset(body, home);
+    },
+    face(radians) {
+      wantedHeading = nearest(radians, heading.value);
+      turns = wantedHeading - radians;
+      spun = 0;
+      asked = radians;
     },
     get heading() {
       return heading.value;
@@ -551,6 +611,9 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       return { x: at.x, y: at.y, z: at.z };
     },
     walkSpeed: gait.speed,
+    runSpeed: build.trot.speed,
+    mouth,
+    groundReach,
     size: { length: build.length, height: build.height },
     footContact(name) {
       // Read from the drawn bone, so that a leg that cannot reach shows as a slide.
@@ -560,7 +623,8 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       facing.worldToLocal(bone.object.getWorldPosition(v));
       v.sub(w.copy(toPaw).applyQuaternion(bone.turn));
       const [sin, cos] = [Math.sin(body.heading), Math.cos(body.heading)];
-      return { x: body.x + v.x * cos + v.z * sin, y: v.y, z: body.z - v.x * sin + v.z * cos, down: feet.feet[name].swing === null && pose.hang === 0 };
+      const lifted = isFront(name) && pose.lift > 0.005;
+      return { x: body.x + v.x * cos + v.z * sin, y: v.y, z: body.z - v.x * sin + v.z * cos, down: feet.feet[name].swing === null && pose.hang === 0 && !lifted };
     },
   };
 }
