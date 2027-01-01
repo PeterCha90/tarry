@@ -1255,7 +1255,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             } catch {
               // best effort
             }
-            await dropRelayFile(transferId);
+            // the entry may still be there: its file must stay then (unsure counts as stored)
+            if (!(await client.storage.isFileStored(transferId).catch(() => true))) await dropRelayFile(transferId);
             await qc.invalidateQueries({ queryKey: qk.storage });
             throw new Error('aborted');
           }

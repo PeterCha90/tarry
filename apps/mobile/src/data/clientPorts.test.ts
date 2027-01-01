@@ -305,6 +305,35 @@ describe('files are kept until deleted', () => {
     expect(s.ports.storage.state.getSnapshot().notFound).toEqual([]);
   });
 
+  describe('an upload cancelled while its entry was being made', () => {
+    async function cancelled(stored: () => Promise<boolean>) {
+      const deleteRelayFile = jest.fn(async () => undefined);
+      const s = setup({ deleteRelayFile });
+      const abort = new AbortController();
+      s.spies.addFile.mockImplementation(async () => {
+        abort.abort();
+        return file('cccccccc-3');
+      });
+      s.spies.isFileStored.mockImplementation(stored);
+      const res = await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null, { signal: abort.signal });
+      expect(res.ok).toBe(false);
+      expect(s.spies.isFileStored).toHaveBeenCalledWith('cccccccc-3');
+      return deleteRelayFile;
+    }
+
+    it('drops the relay copy once no entry holds it', async () => {
+      expect(await cancelled(async () => false)).toHaveBeenCalledWith('cccccccc-3');
+    });
+
+    it('keeps the relay copy while the entry is still there', async () => {
+      expect(await cancelled(async () => true)).not.toHaveBeenCalled();
+    });
+
+    it('keeps the relay copy when the server cannot be asked', async () => {
+      expect(await cancelled(() => Promise.reject(new Error('offline')))).not.toHaveBeenCalled();
+    });
+  });
+
   it('says the drawer is full and files nothing', async () => {
     const s = setup();
     s.spies.send.mockRejectedValue(new TarryError('quota_exceeded', 'quota_exceeded'));
