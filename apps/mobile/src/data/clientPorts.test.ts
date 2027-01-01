@@ -175,6 +175,23 @@ describe('signing out in settings', () => {
     expect(s.spies.signOut).toHaveBeenCalled();
     expect(s.ports.auth.state.getSnapshot().status).toBe('signedOut');
   });
+
+  it('signs out after 3 seconds when clearing the token never settles', async () => {
+    const s = await registered();
+    s.spies.update.mockReturnValue(new Promise(() => undefined));
+    jest.useFakeTimers();
+    try {
+      const done = s.ports.auth.signOut();
+      await jest.advanceTimersByTimeAsync(2999);
+      expect(s.spies.signOut).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await done;
+      expect(s.spies.signOut).toHaveBeenCalled();
+      expect(s.ports.auth.state.getSnapshot().status).toBe('signedOut');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('a failed sign-out of this phone', () => {

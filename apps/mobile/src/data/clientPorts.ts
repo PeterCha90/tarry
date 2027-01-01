@@ -107,6 +107,8 @@ const GOOGLE_REDIRECT_PATH = 'google-callback';
 
 /** The phone draws at most this many pages: a bigger picture would not fit in one bitmap. */
 const WIKI_PHONE_NODES = 200;
+/** The longest sign-out waits for this phone's push token to be cleared. */
+const PUSH_TOKEN_CLEAR_TIMEOUT_MS = 3000;
 
 function trimWikiGraph<G extends { nodes: { id: string }[]; edges: { from: string; to: string }[] }>(g: G, max: number): G {
   const t = trimGraph(g.nodes, g.edges, max);
@@ -773,7 +775,15 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       async signOut() {
         // while there is still a session: a signed-out phone must not get this account's reminders
         const id = deviceIdStore.getSnapshot();
-        if (id) await client.devices.update(id, { push_token: null }).catch(() => undefined);
+        if (id) {
+          // a stalled connection must not hold up signing out
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            client.devices.update(id, { push_token: null }).catch(() => undefined),
+            new Promise<void>((resolve) => (timer = setTimeout(resolve, PUSH_TOKEN_CLEAR_TIMEOUT_MS))),
+          ]);
+          clearTimeout(timer);
+        }
         try {
           await client.auth.signOut();
         } finally {
