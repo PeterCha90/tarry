@@ -252,7 +252,7 @@ export function StorageView({
   ];
 
   const crumbs: { key: string; label: string; to: StorageLocation }[] = [
-    { key: 'root', label: t('storage.root'), to: null },
+    { key: 'root', label: t('nav.storage'), to: null },
     ...(inMemos ? [{ key: MEMOS, label: t('storage.fromMemos'), to: MEMOS }] : path.map((f) => ({ key: f.id, label: f.name, to: f.id }))),
   ];
 
@@ -261,7 +261,8 @@ export function StorageView({
     <div className="storage">
       <div className="storage-bar">
         <nav className="storage-crumbs" aria-label={t('storage.breadcrumb')}>
-          <ol>
+          {/* at the top the page header already says where this is */}
+          {crumbs.length > 1 && <ol>
             {crumbs.map((c, i) => {
               const last = i === crumbs.length - 1;
               return (
@@ -277,7 +278,7 @@ export function StorageView({
                 </Fragment>
               );
             })}
-          </ol>
+          </ol>}
         </nav>
         {picking ? (
           <div className="storage-actions" role="toolbar" aria-label={t('storage.select')}>
