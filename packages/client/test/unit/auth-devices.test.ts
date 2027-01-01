@@ -197,6 +197,13 @@ describe('auth api', () => {
     await expect(createAuthApi(makeCtx(fake2)).completeReauth({ code: '000000' })).rejects.toMatchObject({ code: 'invalid_otp' });
   });
 
+  it('signOut ends this device’s session only', async () => {
+    const fake = fakeSupabase();
+    await createAuthApi(makeCtx(fake)).signOut();
+    // the default scope would sign out every device of the account, the PC that runs AI included
+    expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
   it('signOut clears the re-auth proof', async () => {
     const fake = fakeSupabase();
     const auth = createAuthApi(makeCtx(fakeSupabase((c) => (c.kind === 'invoke' ? { data: {} } : undefined))));
