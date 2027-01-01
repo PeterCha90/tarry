@@ -9,7 +9,7 @@ export interface WalkerState {
   x: number;
   /** The way it walks. Changes when a turn is over. */
   dir: 1 | -1;
-  /** Horizontal scale of the picture: 1 looks right, -1 looks left, in between only while turning. */
+  /** Which way it looks: 1 right, -1 left, in between only while turning, when `turnView` picks the picture. */
   facing: number;
   /** Share of the walking speed, 0..1. */
   speed: number;
@@ -22,15 +22,13 @@ export interface WalkerState {
   turn: boolean;
 }
 
-/** Drawn width of a grown pet, in px: the size `WALK_SPEED` is for. */
+/** Drawn width of a grown pet, in px. */
 export const ADULT_WIDTH = 170;
-/** Walking speed of a grown pet, in px/s. A smaller pet is slower in proportion. */
-export const WALK_SPEED = 40;
 /** Most time one call advances, in s. Shorter than any phase, so a late frame cannot skip one. */
 export const MAX_STEP = 0.1;
 
 export const SLOW_SECONDS = 0.4;
-export const TURN_SECONDS = 0.35;
+export const TURN_SECONDS = 0.45;
 export const START_SECONDS = 0.4;
 /** The stand before a turn. */
 export const BEAT_SECONDS = { min: 0.3, max: 0.6 };
@@ -47,10 +45,17 @@ const smooth = (u: number) => u * u * (3 - 2 * u);
 const smoothArea = (u: number) => u * u * u - (u * u * u * u) / 2;
 
 /** `rand` returns 0..1 and is only asked when the pet stops or sets off. */
-export function stepWalker(s: WalkerState, dt: number, area: { width: number }, petWidth: number, rand: () => number): WalkerState {
+export function stepWalker(
+  s: WalkerState,
+  dt: number,
+  area: { width: number },
+  /** `pace` is its full walking speed in px/s (see `walkPace`). */
+  pet: { width: number; pace: number },
+  rand: () => number,
+): WalkerState {
   if (dt <= 0) return s;
+  const { width: petWidth, pace } = pet;
   const right = area.width - petWidth;
-  const pace = WALK_SPEED * (petWidth / ADULT_WIDTH);
   /** Distance it takes to stop. Starting covers as much. */
   const brake = (pace * SLOW_SECONDS) / 2;
   if (right < 2 * brake) {
@@ -108,7 +113,8 @@ export function stepWalker(s: WalkerState, dt: number, area: { width: number }, 
       }
     } else if (phase === 'turning') {
       const { to, done } = advance(TURN_SECONDS);
-      facing = dir * (1 - 2 * smooth(to));
+      // even, so that the views of the turn get their share of time
+      facing = dir * (1 - 2 * to);
       if (done) {
         dir = dir === 1 ? -1 : 1;
         facing = dir;

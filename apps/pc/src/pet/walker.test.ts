@@ -7,7 +7,6 @@ import {
   START_SECONDS,
   stepWalker,
   TURN_SECONDS,
-  WALK_SPEED,
   type WalkerPhase,
   type WalkerState,
 } from './walker';
@@ -15,6 +14,9 @@ import {
 const area = { width: 1000 };
 const right = area.width - ADULT_WIDTH;
 const FRAME = 1 / 60;
+/** About the pace of a grown pet, in px/s. */
+const PACE = 65;
+const grown = { width: ADULT_WIDTH, pace: PACE };
 const walking = (over: Partial<WalkerState> = {}): WalkerState => ({
   x: 400,
   dir: 1,
@@ -26,8 +28,8 @@ const walking = (over: Partial<WalkerState> = {}): WalkerState => ({
   turn: false,
   ...over,
 });
-const step = (s: WalkerState, dt: number, rand = 0.5, petWidth = ADULT_WIDTH, within = area) =>
-  stepWalker(s, dt, within, petWidth, () => rand);
+const step = (s: WalkerState, dt: number, rand = 0.5, pet = grown, within = area) =>
+  stepWalker(s, dt, within, pet, () => rand);
 
 /** Frames from `s` until `stop` says so, the start included. */
 function run(s: WalkerState, stop: (s: WalkerState, previous: WalkerState) => boolean, rand = 0.5, dt = FRAME) {
@@ -48,10 +50,10 @@ const pairs = (frames: WalkerState[]) => frames.slice(1).map((s, i) => [frames[i
 const phasesOf = (frames: WalkerState[]) => frames.map((s) => s.phase).filter((p, i, all) => p !== all[i - 1]);
 
 describe('stepWalker', () => {
-  it('walks 40 px/s at adult size, slower when the pet is drawn smaller', () => {
-    expect(step(walking(), 0.1).x).toBeCloseTo(404);
-    expect(step(walking({ dir: -1 }), 0.1).x).toBeCloseTo(396);
-    expect(step(walking(), 0.1, 0.5, ADULT_WIDTH * 0.6).x).toBeCloseTo(402.4);
+  it('walks at the pace it is given', () => {
+    expect(step(walking(), 0.1).x).toBeCloseTo(406.5);
+    expect(step(walking({ dir: -1 }), 0.1).x).toBeCloseTo(393.5);
+    expect(step(walking(), 0.1, 0.5, { width: ADULT_WIDTH * 0.6, pace: 24 }).x).toBeCloseTo(402.4);
   });
 
   it.each([1, -1] as const)('turns around at the edge in order (heading %i)', (dir) => {
@@ -63,10 +65,10 @@ describe('stepWalker', () => {
   });
 
   it('changes speed without a jump', () => {
-    // The steepest part of a 0.4 s ease from 40 px/s is 150 px/s², or 2.5 px/s in one frame.
+    // The steepest part of a 0.4 s ease from 65 px/s is 244 px/s², or 4.06 px/s in one frame.
     const speeds = pairs(edgeTurn(1)).map(([a, b]) => Math.abs(b.x - a.x) / FRAME);
-    speeds.slice(1).forEach((v, i) => expect(Math.abs(v - speeds[i]!)).toBeLessThan(2.6));
-    for (const [a, b] of pairs(edgeTurn(1))) expect(Math.abs(b.speed - a.speed) * WALK_SPEED).toBeLessThan(2.6);
+    speeds.slice(1).forEach((v, i) => expect(Math.abs(v - speeds[i]!)).toBeLessThan(4.1));
+    for (const [a, b] of pairs(edgeTurn(1))) expect(Math.abs(b.speed - a.speed) * PACE).toBeLessThan(4.1);
   });
 
   it('never leaves the area', () => {
@@ -78,23 +80,24 @@ describe('stepWalker', () => {
     }
   });
 
-  it('turns on the spot, through edge-on, in one direction', () => {
+  it('turns on the spot, through the front, at an even pace', () => {
     const turning = pairs(edgeTurn(1)).filter(([a]) => a.phase === 'turning');
     for (const [a, b] of turning) {
-      expect(b.x).toBe(a.x);
+      // the frame that ends the turn also has the first moment of the start
+      if (b.phase === 'turning') expect(b.x).toBe(a.x);
       expect(b.facing).toBeLessThan(a.facing);
     }
-    expect(turning[0]![0].facing).toBe(1);
+    // the first turning frame may already have a moment of the turn in it
+    expect(turning[0]![0].facing).toBeGreaterThan(0.9);
     expect(turning.at(-1)![1].facing).toBe(-1);
     expect(turning.some(([a, b]) => a.facing > 0 && b.facing <= 0)).toBe(true);
-    // eased: slower at the start than through the middle
-    const change = turning.map(([a, b]) => a.facing - b.facing);
-    expect(change[0]!).toBeLessThan(change[Math.floor(change.length / 2)]! / 3);
+    // the views share the time, so facing moves the same amount each frame (the last may be a part of one)
+    for (const [a, b] of turning.slice(0, -1)) expect(a.facing - b.facing).toBeCloseTo((2 * FRAME) / TURN_SECONDS);
   });
 
   it('never flips the picture in one frame', () => {
     for (const dir of [1, -1] as const) {
-      for (const [a, b] of pairs(edgeTurn(dir))) expect(Math.abs(b.facing - a.facing)).toBeLessThan(0.15);
+      for (const [a, b] of pairs(edgeTurn(dir))) expect(Math.abs(b.facing - a.facing)).toBeLessThan(0.08);
     }
   });
 
@@ -147,8 +150,8 @@ describe('stepWalker', () => {
 
   it('stays idle in the middle when the area is narrower than the pet', () => {
     const narrow = { width: 100 };
-    let s = step(walking(), 0.1, 0.5, ADULT_WIDTH, narrow);
-    for (let i = 0; i < 100; i++) s = step(s, 0.1, 0.5, ADULT_WIDTH, narrow);
+    let s = step(walking(), 0.1, 0.5, grown, narrow);
+    for (let i = 0; i < 100; i++) s = step(s, 0.1, 0.5, grown, narrow);
     expect(s).toMatchObject({ x: (100 - ADULT_WIDTH) / 2, phase: 'standing', speed: 0, facing: 1 });
   });
 
