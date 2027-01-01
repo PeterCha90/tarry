@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { MemoField } from '../../components/MemoField';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Banner, Button, Card, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, errMessage, useToast } from '../../components/ui';
-import { connectGoogleWithMail, useCalendar, useGmail, useReminders } from '../../data/hooks';
+import { connectGoogleWithMail, useCalendar, useCoreStatus, useGmail, useReminders } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { addDays, addMonths, formatDate, formatHour, formatTime, formatTime24, fromLocalInput, isSameDay, startOfDay, toLocalInput, weekdayName } from '../../lib/format';
 import { eventColor, eventsOnDay, isEventWritable, isToday, layoutDay, monthMatrix, rangeLabel, visibleEvents, weekDays, writableCalendars, type CalendarView } from './calendarLogic';
@@ -78,6 +78,8 @@ export function CalendarScreen() {
   const { t } = useTranslation();
   const cal = useCalendar();
   const gmail = useGmail();
+  // Gmail is an AI feature: without AI the calendar is all that is asked of Google
+  const aiOn = useCoreStatus().aiEnabled === true;
   const toast = useToast();
   const [view, setView] = useState<CalendarView>(loadView);
   const [anchor, setAnchor] = useState(() => new Date());
@@ -96,7 +98,7 @@ export function CalendarScreen() {
             <h2>{t('calendar.connectTitle')}</h2>
             <p className="muted">{t('calendar.connectBody')}</p>
             <ul className="gate-points small muted">
-              <li><Icon name="check" size={14} /> {t('calendar.connectPoint1')}</li>
+              <li><Icon name="check" size={14} /> {t(aiOn ? 'calendar.connectPoint1' : 'calendar.connectPoint1NoAi')}</li>
               <li><Icon name="check" size={14} /> {t('calendar.connectPoint2')}</li>
             </ul>
             {connectError && <Banner tone="danger" icon="alert">{connectError}</Banner>}

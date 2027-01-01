@@ -144,7 +144,7 @@ function GoogleCalendars({ gmail }: { gmail: ReturnType<typeof useGmail> }) {
     };
     return (
       <div className="stack">
-        <p className="muted small">{t('settings.gcal.notConnected')}</p>
+        <p className="muted small">{t(aiOn ? 'settings.gcal.notConnected' : 'settings.gcal.notConnectedNoAi')}</p>
         <div className="row"><Button variant="primary" icon="calendar" loading={connecting} onClick={() => void connect()}>{t('settings.gcal.connect')}</Button></div>
       </div>
     );

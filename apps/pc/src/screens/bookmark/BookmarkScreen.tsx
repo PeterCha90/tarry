@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { parseWebLink, type Bookmark } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton, Input, Modal, PageHeader, SearchInput, Segmented, Select, errMessage, useToast } from '../../components/ui';
-import { useBookmarks } from '../../data/hooks';
+import { useBookmarks, useCoreStatus } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { usePersistentString } from '../../lib/usePersistentString';
 import { CategoryTree } from './CategoryTree';
@@ -38,6 +38,7 @@ export function filterBookmarks(list: Bookmark[], opts: { checked: ReadonlySet<s
 
 export function BookmarkScreen() {
   const { t } = useTranslation();
+  const ai = useCoreStatus().aiEnabled === true;
   const bm = useBookmarks();
   const toast = useToast();
   const native = useNative();
@@ -115,7 +116,7 @@ export function BookmarkScreen() {
         )}
         <div className="page-scroll">
           {visible.length === 0 ? (
-            <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? t('bookmark.emptyNone') : t('bookmark.emptyFiltered')} hint={t('bookmark.emptyHint')} />
+            <EmptyState icon="bookmark" title={bm.bookmarks.length === 0 ? t('bookmark.emptyNone') : t('bookmark.emptyFiltered')} hint={t(ai ? 'bookmark.emptyHint' : 'bookmark.emptyHintNoAi')} />
           ) : (
             <ul className="bm-grid">
               {visible.map((b) => {

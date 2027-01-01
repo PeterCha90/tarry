@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icon';
 import { MemoField } from '../../components/MemoField';
 import { RemindersEditor } from '../../components/RemindersEditor';
 import { Badge, Button, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Switch, Tabs, errMessage, useToast } from '../../components/ui';
-import { useReminders, useTodos } from '../../data/hooks';
+import { useCoreStatus, useReminders, useTodos } from '../../data/hooks';
 import { useNative } from '../../data/provider';
 import { remainingText } from '../../i18n/sharedText';
 import { defaultDueDate, defaultDueTime, formatTime, fromLocalInput, relativeDay, toLocalInput } from '../../lib/format';
@@ -22,6 +22,7 @@ const TODO_SORTS: readonly TodoSort[] = ['due', 'created', 'manual'];
 
 export function TodoScreen() {
   const { t } = useTranslation();
+  const ai = useCoreStatus().aiEnabled === true;
   const todos = useTodos();
   const reminders = useReminders();
   const toast = useToast();
@@ -214,7 +215,7 @@ export function TodoScreen() {
 
             {visible.length === 0 ? (
               <div className="paper-empty">
-                <EmptyState icon="todo" title={todos.todos.length === 0 ? t('todo.emptyNone') : t('todo.emptyFiltered')} hint={hideDone ? t('todo.emptyHidden') : t('todo.emptyHint')} />
+                <EmptyState icon="todo" title={todos.todos.length === 0 ? t('todo.emptyNone') : t('todo.emptyFiltered')} hint={hideDone ? t('todo.emptyHidden') : t(ai ? 'todo.emptyHint' : 'todo.emptyHintNoAi')} />
               </div>
             ) : (
               <ul ref={listRef} className={`todo-list${paged.pageCount > 1 ? ' is-paged' : ''}${drag ? ' sorting' : ''}`}>
