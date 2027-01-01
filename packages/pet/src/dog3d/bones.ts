@@ -11,7 +11,7 @@ export const BONES = {
   chest: 'Spine',
   neck: 'neck',
   head: 'Head',
-  // From the top joint down. The two last bones of a leg are moved as one stiff foot.
+  // From the top down. Which joint is the elbow and which the wrist differs between models: see `build.ts`.
   frontLeft: ['LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand'],
   frontRight: ['RightShoulder', 'RightArm', 'RightForeArm', 'RightHand'],
   hindLeft: ['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase'],

@@ -4,7 +4,9 @@ import type { Dog3D } from '@tarry/pet/dog3d';
 import { startAttention, stepAttention } from './attention';
 import { directDog, isWalking, pickRest, TIMING, type Rest } from './behavior3d';
 import { growthScale, growthStage } from './growth';
-import { OWNER, Pet3DCanvas, pixelsPerUnit, pointAt } from './Pet3DCanvas';
+import type { DogModel } from './dogModels';
+import type { DogView } from './dogView';
+import { Pet3DCanvas } from './Pet3DCanvas';
 import { createWindowPlacer } from './placeWindow';
 import { watchPointer } from './pointer';
 import { ADULT_WIDTH, MAX_STEP, startWalking, stepWalker } from './walker';
@@ -13,7 +15,7 @@ import type { WorkArea } from './workArea';
 /** The window is a square this wide (see `pet_spike_open`). */
 const SIZE = ADULT_WIDTH;
 
-export function PetSpike3D({ area, cycle }: { area: WorkArea; cycle: boolean }) {
+export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: boolean; model: DogModel }) {
   const [placer] = useState(createWindowPlacer);
   const pointer = useRef<ReturnType<typeof watchPointer> | null>(null);
   const state = useRef({
@@ -30,7 +32,7 @@ export function PetSpike3D({ area, cycle }: { area: WorkArea; cycle: boolean }) 
   }, [placer]);
 
   const onFrame = useCallback(
-    (dog: Dog3D, seconds: number) => {
+    (dog: Dog3D, seconds: number, view: DogView) => {
       const s = state.current;
       const dt = Math.min(seconds, MAX_STEP);
       s.seconds += dt;
@@ -41,7 +43,7 @@ export function PetSpike3D({ area, cycle }: { area: WorkArea; cycle: boolean }) 
         dog.root.scale.setScalar(scale);
       }
       const width = SIZE * scale;
-      const unit = pixelsPerUnit(SIZE) * scale;
+      const unit = view.unit * scale;
 
       const before = s.walker;
       // It glances at the owner with its head, so it does not have to stop for that.
@@ -63,12 +65,12 @@ export function PetSpike3D({ area, cycle }: { area: WorkArea; cycle: boolean }) 
       const distance = at && Math.hypot(at.x - SIZE / 2, at.y - SIZE / 2);
       s.attention = stepAttention(s.attention, dt, { walking: isWalking(next.phase), pointer: distance }, Math.random);
       const { gaze } = s.attention;
-      dog.lookAt(gaze === 'pointer' && at ? pointAt(at.x, at.y, SIZE) : gaze === 'owner' ? OWNER : null);
+      dog.lookAt(gaze === 'pointer' && at ? view.pointAt(at.x, at.y) : gaze === 'owner' ? view.owner : null);
       dog.update(dt);
       placer.place(area.x + next.x - (SIZE - width) / 2, area.y + area.height - SIZE);
     },
     [area, cycle, placer],
   );
 
-  return <Pet3DCanvas size={SIZE} onFrame={onFrame} />;
+  return <Pet3DCanvas size={SIZE} model={model} onFrame={onFrame} />;
 }

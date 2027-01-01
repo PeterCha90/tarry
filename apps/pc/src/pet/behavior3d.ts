@@ -3,7 +3,7 @@ import type { ActionName } from '@tarry/pet/dog3d';
 import type { WalkerPhase, WalkerState, WalkerTiming } from './walker';
 
 /** A real turn takes steps, so it takes longer than the drawn one. */
-export const TIMING: WalkerTiming = { turn: 1.5, slow: 0.55, start: 0.6 };
+export const TIMING: WalkerTiming = { turn: 1.5, slow: 0.65, start: 0.95 };
 /** Heading of a dog that walks along the edge: a little toward the viewer, so that it shows its face. */
 export const SIDE_HEADING = (76 * Math.PI) / 180;
 

@@ -12,31 +12,13 @@ import {
   WebGLRenderer,
   type Material,
   type Object3D,
+  type ShaderMaterial,
+  type Texture,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { applyDogLook, createDog3D, type Dog3D } from '@tarry/pet/dog3d';
-import modelUrl from '@tarry/pet/assets/3d/dog.glb?url';
-
-/** Width of what the camera sees at the dog, in units of the model. The dog is 2.6 long. */
-const VIEW_WIDTH = 2.86;
-/** A long lens: a short one would make the near paws slide against the far ones. */
-const LENS = 16;
-/** How far the camera looks down. */
-const DOWN = (11 * Math.PI) / 180;
-/** Height of the middle of the picture. It puts the paws of a dog that faces the camera just above the lower edge. */
-const MIDDLE = 1.13;
-const DISTANCE = VIEW_WIDTH / 2 / Math.tan((LENS * Math.PI) / 360);
-
-/** Screen px per unit of the model, for a grown dog in a canvas `size` px wide. */
-export const pixelsPerUnit = (size: number) => size / VIEW_WIDTH;
-/** Where the owner's eyes are, in the dog's axes. */
-export const OWNER = { x: 0, y: MIDDLE + DISTANCE * Math.sin(DOWN), z: DISTANCE * Math.cos(DOWN) };
-
-/** The point a little in front of the dog that is seen at this place of the canvas, in px from its top left. */
-export function pointAt(x: number, y: number, size: number): { x: number; y: number; z: number } {
-  const unit = pixelsPerUnit(size);
-  return { x: (x - size / 2) / unit, y: MIDDLE - (y - size / 2) / unit, z: 1.6 };
-}
+import { createDog3D, type Dog3D } from '@tarry/pet/dog3d';
+import { DOG_MODELS, type DogModel } from './dogModels';
+import { dogView, LENS, type DogView } from './dogView';
 
 function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   const canvas = document.createElement('canvas');
@@ -56,8 +38,9 @@ function disposeAll(scene: Object3D) {
   scene.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     (object.geometry as PlaneGeometry).dispose();
-    const material = object.material as Material & { map?: CanvasTexture | null };
+    const material = object.material as Material & { map?: Texture | null } & Partial<Pick<ShaderMaterial, 'uniforms'>>;
     material.map?.dispose();
+    for (const { value } of Object.values(material.uniforms ?? {})) if ((value as Texture | null)?.isTexture) (value as Texture).dispose();
     material.dispose();
   });
 }
@@ -66,7 +49,15 @@ function disposeAll(scene: Object3D) {
  * The 3D dog on a transparent canvas. It asks `onFrame` what the dog does, moves it and draws it, once per frame
  * and only while the window can be seen. `onFrame` has to stay the same function.
  */
-export function Pet3DCanvas({ size, onFrame }: { size: number; onFrame: (dog: Dog3D, dt: number) => void }): JSX.Element {
+export function Pet3DCanvas({
+  size,
+  model,
+  onFrame,
+}: {
+  size: number;
+  model: DogModel;
+  onFrame: (dog: Dog3D, dt: number, view: DogView) => void;
+}): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -76,9 +67,6 @@ export function Pet3DCanvas({ size, onFrame }: { size: number; onFrame: (dog: Do
     renderer.setSize(size, size);
     renderer.setClearColor(0x000000, 0);
     const scene = new Scene();
-    const camera = new PerspectiveCamera(LENS, 1, 1, 40);
-    camera.position.set(OWNER.x, OWNER.y, OWNER.z);
-    camera.lookAt(new Vector3(0, MIDDLE, 0));
     let frame = 0;
     let last = NaN;
     let stopped = false;
@@ -97,20 +85,26 @@ export function Pet3DCanvas({ size, onFrame }: { size: number; onFrame: (dog: Do
         parser.textureLoader = new TextureLoader(parser.options.manager);
         return { name: 'tarry_image_element' };
       })
-      .loadAsync(modelUrl)
+      .loadAsync(DOG_MODELS[model].url)
       .then((gltf) => {
         if (stopped) return disposeAll(gltf.scene);
-        applyDogLook(gltf.scene);
+        DOG_MODELS[model].applyLook(gltf.scene);
         const dog = createDog3D(gltf.scene);
+        const view = dogView(size, dog.size.length);
+        const camera = new PerspectiveCamera(LENS, 1, 1, 40);
+        camera.position.set(view.owner.x, view.owner.y, view.owner.z);
+        camera.lookAt(new Vector3(0, view.middle, 0));
         const ground = new Group();
         ground.add(blobShadow());
+        // The shadow was drawn for a dog 2.6 long.
+        ground.scale.setScalar(dog.size.length / 2.6);
         dog.root.add(ground);
         scene.add(dog.root);
         draw = (now) => {
           frame = requestAnimationFrame(draw!);
           const dt = Number.isNaN(last) ? 0 : (now - last) / 1000;
           last = now;
-          onFrame(dog, dt);
+          onFrame(dog, dt, view);
           ground.rotation.y = dog.heading;
           renderer.render(scene, camera);
         };
@@ -125,7 +119,7 @@ export function Pet3DCanvas({ size, onFrame }: { size: number; onFrame: (dog: Do
       disposeAll(scene);
       renderer.dispose();
     };
-  }, [size, onFrame]);
+  }, [size, model, onFrame]);
 
   return <canvas ref={ref} style={{ display: 'block', width: size, height: size }} />;
 }

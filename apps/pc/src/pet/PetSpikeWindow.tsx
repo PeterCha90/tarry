@@ -1,6 +1,6 @@
 /**
  * Development only: the puppy walking along the bottom of the screen, in the window that the debug command
- * `pet_spike_open` makes. It shows the 3D dog, and the drawn one with `?pet=2d`. `?cycle=1` goes through the
+ * `pet_spike_open` makes. It shows the 3D dog (`?model=v1` for the first model), and the drawn one with `?pet=2d`. `?cycle=1` goes through the
  * growth stages, since the window never gets the keyboard.
  */
 import { useEffect, useState } from 'react';
@@ -81,5 +81,11 @@ function PetSpike2D({ area, cycle }: { area: WorkArea; cycle: boolean }) {
 
 const area = await invoke<WorkArea>('pet_spike_open');
 const query = new URLSearchParams(window.location.search);
-const Pet = query.get('pet') === '2d' ? PetSpike2D : PetSpike3D;
-createRoot(document.getElementById('root')!).render(<Pet area={area} cycle={query.get('cycle') === '1'} />);
+const cycle = query.get('cycle') === '1';
+createRoot(document.getElementById('root')!).render(
+  query.get('pet') === '2d' ? (
+    <PetSpike2D area={area} cycle={cycle} />
+  ) : (
+    <PetSpike3D area={area} cycle={cycle} model={query.get('model') === 'v1' ? 'v1' : 'v2'} />
+  ),
+);

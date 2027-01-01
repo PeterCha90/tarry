@@ -9,11 +9,11 @@ import type { ActionName } from './pose.js';
 
 const FRAME = 1 / 60;
 /** From the nose to the root of the tail, in units of the model. Less than its whole length, so this is strict. */
-const BODY_LENGTH = 2;
+const BODY_LENGTH = 1.7;
 
 /** The real model without its picture, which needs a browser to decode. */
-async function loadTestModel(): Promise<Group> {
-  const file = readFileSync(new URL('../../assets/3d/dog.glb', import.meta.url));
+async function loadTestModel(model: string): Promise<Group> {
+  const file = readFileSync(new URL(`../../assets/3d/${model}.glb`, import.meta.url));
   const jsonLength = file.readUInt32LE(12);
   const json = JSON.parse(file.toString('utf8', 20, 20 + jsonLength)) as Record<string, unknown>;
   for (const key of ['materials', 'textures', 'images', 'samplers']) delete json[key];
@@ -58,8 +58,8 @@ function soles(scene: Group, dog: Dog3D): Record<LegName, () => Vector3> {
  * Plays `seconds` of something and returns how far a planted paw moved at most, over the ground the host moves
  * past it, as a share of the body's length.
  */
-async function slide(seconds: number, drive: (dog: Dog3D, frame: number) => void, skip?: LegName) {
-  const scene = await loadTestModel();
+async function slide(model: string, seconds: number, drive: (dog: Dog3D, frame: number) => void, skip?: LegName) {
+  const scene = await loadTestModel(model);
   const dog = createDog3D(scene, () => 0.5);
   const sole = soles(scene, dog);
   const from = new Map<LegName, Vector3>();
@@ -96,15 +96,15 @@ async function slide(seconds: number, drive: (dog: Dog3D, frame: number) => void
 const ramp = (dog: Dog3D, frame: number, from: number, to: number) =>
   dog.walkSpeed * smooth(Math.min(1, Math.max(0, (frame - from) / 30))) * (1 - smooth(Math.min(1, Math.max(0, (frame - to) / 30))));
 
-describe('planted paws', () => {
+describe.each(['dog', 'dog-v2'])('planted paws of %s', (model) => {
   it('stay where they are through a walk', async () => {
-    const { most, travelled } = await slide(6, (dog) => dog.setAction('walk'));
+    const { most, travelled } = await slide(model, 6, (dog) => dog.setAction('walk'));
     expect(travelled).toBeGreaterThan(6);
     expect(most).toBeLessThan(0.01);
   });
 
   it('stay where they are when the host moves the dog sideways of its nose, setting off and stopping', async () => {
-    const { most } = await slide(6, (dog, frame) => {
+    const { most } = await slide(model, 6, (dog, frame) => {
       if (frame === 0) dog.setHeading(1.36, true);
       dog.setTravel(ramp(dog, frame, 30, 260), Math.PI / 2);
     });
@@ -112,7 +112,7 @@ describe('planted paws', () => {
   });
 
   it('stay where they are through a turn on the spot', async () => {
-    const { most } = await slide(4, (dog, frame) => {
+    const { most } = await slide(model, 4, (dog, frame) => {
       if (frame === 0) dog.setHeading(1.36, true);
       if (frame >= 30) dog.setHeading(Math.max(-1.36, 1.36 - ((frame - 30) / 90) * 2.72));
     });
@@ -121,6 +121,7 @@ describe('planted paws', () => {
 
   it.each<ActionName>(['idle', 'sit', 'lie', 'happy', 'bark', 'beg', 'sulk', 'spin'])('stay where they are into and out of "%s"', async (action) => {
     const { most } = await slide(
+      model,
       7,
       (dog, frame) => {
         if (frame === 60) dog.setAction(action);
@@ -132,9 +133,9 @@ describe('planted paws', () => {
   });
 });
 
-describe('the dog', () => {
+describe.each(['dog', 'dog-v2'])('%s', (model) => {
   it('never jumps, whatever action follows which', async () => {
-    const scene = await loadTestModel();
+    const scene = await loadTestModel(model);
     const dog = createDog3D(scene, () => 0.5);
     const bones = [...LEGS.flatMap((leg) => [...BONES[leg]]), BONES.trunk, BONES.chest, BONES.head].map((name) => scene.getObjectByName(name)!);
     const places = () => bones.map((bone) => bone.getWorldPosition(new Vector3()));
@@ -166,7 +167,7 @@ describe('the dog', () => {
   });
 
   it('turns through every heading on the way and never mirrors', async () => {
-    const dog = createDog3D(await loadTestModel());
+    const dog = createDog3D(await loadTestModel(model));
     dog.setHeading(Math.PI / 2, true);
     dog.update(FRAME);
     dog.setHeading(-Math.PI / 2);
@@ -181,7 +182,7 @@ describe('the dog', () => {
   });
 
   it('spins once around and then stands', async () => {
-    const dog = createDog3D(await loadTestModel());
+    const dog = createDog3D(await loadTestModel(model));
     dog.setAction('spin');
     for (let i = 0; i < 300; i++) dog.update(FRAME);
     expect(dog.action).toBe('idle');
@@ -189,7 +190,7 @@ describe('the dog', () => {
   });
 
   it('turns its head to what it looks at, but not farther than a neck goes', async () => {
-    const scene = await loadTestModel();
+    const scene = await loadTestModel(model);
     const dog = createDog3D(scene);
     const head = scene.getObjectByName(BONES.head)!;
     const rest = head.getWorldQuaternion(new Quaternion());
@@ -207,7 +208,7 @@ describe('the dog', () => {
   });
 
   it('says which bone is missing', async () => {
-    const scene = await loadTestModel();
+    const scene = await loadTestModel(model);
     scene.getObjectByName(BONES.head)!.name = 'Skull';
     expect(() => createDog3D(scene)).toThrow(/"Head"/);
   });

@@ -4,7 +4,7 @@
  * pose wants it. Walking, turning on the spot, setting off and sitting down all come out of this one rule.
  */
 import { LEGS, type LegName } from './bones.js';
-import { cadence, clamp, DUTY, fraction, LEG_PHASE, legPhase, smooth, swingLift, swingTravel } from './gait.js';
+import { cadence, type Gait, clamp, DUTY, fraction, LEG_PHASE, legPhase, smooth, swingLift, swingTravel } from './gait.js';
 
 export interface Ground {
   x: number;
@@ -28,18 +28,16 @@ export interface Body extends Ground {
   turnRate: number;
 }
 
-/** Turning on the spot counts as walking at the speed of a foot this far from the middle. */
-const TURN_RADIUS = 0.9;
-/** Slower than this, the walk's clock stands still. */
-const MOVING = 0.06;
-/** A standing dog corrects a foot that is this far off, in units and in radians. */
-const OFF = 0.045;
+/** Slower than this share of its walk, the walk's clock stands still. */
+const MOVING = 0.05;
+/** A standing dog corrects a foot that is this far off, as a share of its stride and in radians. */
+const OFF = 0.04;
 const OFF_YAW = 0.16;
 const SETTLE_SECONDS = 0.25;
 /** Setting off, the steps come this much faster: the last foot would otherwise wait for most of a cycle. */
-const HURRY = 0.7;
-/** A foot this far from its home, in units, does not wait for its turn. */
-const FAR = 0.42;
+const HURRY = 0.45;
+/** A foot this far from its home, as a share of the stride, does not wait for its turn. */
+const FAR = 0.38;
 
 export class Feet {
   readonly feet: Record<LegName, Foot>;
@@ -51,7 +49,11 @@ export class Feet {
   /** Walk cycles since it set off. */
   private cycles = 0;
 
-  constructor(body: Body, home: (leg: LegName) => Ground) {
+  constructor(
+    private readonly gait: Gait,
+    body: Body,
+    home: (leg: LegName) => Ground,
+  ) {
     this.feet = {} as Record<LegName, Foot>;
     this.reset(body, home);
   }
@@ -68,15 +70,19 @@ export class Feet {
   /** `home` is where the pose wants a foot, in the body's own axes. */
   update(dt: number, body: Body, home: (leg: LegName) => Ground): void {
     const feet = this.feet as Record<LegName, FootState>;
-    const speed = Math.hypot(body.velocity.x, body.velocity.z) + Math.abs(body.turnRate) * TURN_RADIUS;
+    // Turning on the spot counts as walking at the speed of the front feet, and some: they step sideways.
+    const front = home('frontLeft');
+    const turnRadius = 1.25 * Math.hypot(front.x, front.z);
+    const { gait } = this;
+    const speed = Math.hypot(body.velocity.x, body.velocity.z) + Math.abs(body.turnRate) * turnRadius;
     const wasMoving = this.moving;
-    this.moving = speed > MOVING;
+    this.moving = speed > MOVING * gait.speed;
     if (this.moving && !wasMoving) {
       this.phase = this.firstPhase(body, home);
       this.cycles = 0;
     }
-    const rate = this.moving ? cadence(speed) * (1 + HURRY * (1 - smooth(Math.min(this.cycles, 1)))) : 0;
-    this.effort += (clamp(speed / 1.2, 0, 1) - this.effort) * (1 - Math.exp(-dt * 9));
+    const rate = this.moving ? cadence(gait, speed) * (1 + HURRY * (1 - smooth(Math.min(this.cycles, 1)))) : 0;
+    this.effort += (clamp(speed / (0.92 * gait.speed), 0, 1) - this.effort) * (1 - Math.exp(-dt * 7));
     const before = this.phase;
     this.phase = fraction(this.phase + rate * dt);
     this.cycles += rate * dt;
@@ -131,14 +137,14 @@ export class Feet {
       const foot = feet[leg];
       if (foot.swing !== null) continue;
       const want = place(body, home(leg));
-      const off = Math.max(gap(foot, want) / OFF, Math.abs(want.yaw - foot.yaw) / OFF_YAW);
+      const off = Math.max(gap(foot, want) / (OFF * this.gait.stride), Math.abs(want.yaw - foot.yaw) / OFF_YAW);
       if (off > most) [worst, most] = [foot, off];
     }
     if (worst) this.leave(worst, SETTLE_SECONDS);
   }
 
   private leftBehind(foot: Foot, body: Body, home: Ground): boolean {
-    return gap(foot, place(body, home)) > FAR;
+    return gap(foot, place(body, home)) > FAR * this.gait.stride;
   }
 
   /** How far a foot is from where the pose wants it. */

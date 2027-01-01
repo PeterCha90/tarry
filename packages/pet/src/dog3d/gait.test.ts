@@ -2,8 +2,11 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LEGS, type LegName } from './bones.js';
 import { Feet, type Body } from './feet.js';
-import { cadence, CYCLE_SECONDS, DUTY, legPhase, STRIDE, swingLift, swingTravel, WALK_SPEED } from './gait.js';
+import { cadence, DUTY, gaitFor, legPhase, swingLift, swingTravel } from './gait.js';
 import { middleJoint } from './ik.js';
+
+const gait = gaitFor(0.92);
+const { stride: STRIDE, cycle: CYCLE_SECONDS, speed: WALK_SPEED } = gait;
 
 describe('the walk', () => {
   it('has four beats, a quarter of a cycle apart, hind foot before the front foot of the same side', () => {
@@ -19,9 +22,16 @@ describe('the walk', () => {
   });
 
   it('covers one stride per cycle at full speed, and shorter ones when it is slower', () => {
-    expect(WALK_SPEED / cadence(WALK_SPEED)).toBeCloseTo(STRIDE);
-    expect(1 / cadence(WALK_SPEED)).toBeCloseTo(CYCLE_SECONDS);
-    expect((WALK_SPEED / 2) / cadence(WALK_SPEED / 2)).toBeLessThan(STRIDE);
+    expect(WALK_SPEED / cadence(gait, WALK_SPEED)).toBeCloseTo(STRIDE);
+    expect(1 / cadence(gait, WALK_SPEED)).toBeCloseTo(CYCLE_SECONDS);
+    expect((WALK_SPEED / 2) / cadence(gait, WALK_SPEED / 2)).toBeLessThan(STRIDE);
+  });
+
+  it('has longer and slower steps for longer legs', () => {
+    const tall = gaitFor(1.2);
+    expect(tall.stride).toBeGreaterThan(STRIDE);
+    expect(tall.cycle).toBeGreaterThan(CYCLE_SECONDS);
+    expect(tall.speed).toBeGreaterThan(WALK_SPEED);
   });
 
   it('lifts and lands a foot at rest', () => {
@@ -37,7 +47,8 @@ describe('the feet', () => {
   const standing = (): Body => ({ x: 0, z: 0, heading: 0, velocity: { x: 0, z: 0 }, turnRate: 0 });
 
   it('do not move while the dog stands', () => {
-    const feet = new Feet(standing(), home);
+    const feet = new Feet(gait, standing(), home);
+    feet.update(1 / 60, standing(), home);
     const before = structuredClone(feet.feet);
     for (let i = 0; i < 100; i++) feet.update(1 / 60, standing(), home);
     expect(feet.feet).toEqual(before);
@@ -45,7 +56,7 @@ describe('the feet', () => {
 
   it('step one stride per cycle and keep the body in the middle of its steps', () => {
     const body = { ...standing(), velocity: { x: 0, z: WALK_SPEED } };
-    const feet = new Feet(body, home);
+    const feet = new Feet(gait, body, home);
     const landings: number[] = [];
     const offsets: number[] = [];
     let down = true;
@@ -65,7 +76,7 @@ describe('the feet', () => {
 
   it('step back under a body that was pushed aside, one at a time', () => {
     const body = standing();
-    const feet = new Feet(body, home);
+    const feet = new Feet(gait, body, home);
     body.x = 0.2;
     for (let i = 0; i < 150; i++) {
       feet.update(1 / 60, body, home);
