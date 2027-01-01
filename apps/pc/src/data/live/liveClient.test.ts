@@ -245,3 +245,40 @@ describe('live client without a Core', () => {
     expect(s.deletes()).toBe(0);
   });
 });
+
+describe('live client, files the server does not have', () => {
+  /** A relay that answers only "which of these are missing" with whatever `gone` holds. */
+  async function withLostFile() {
+    const gone = new Set(['lost']);
+    const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (!String(url).endsWith('/files/exists')) return new Response('{}', { status: 200 });
+      const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+      return new Response(JSON.stringify({ missing: ids.filter((id) => gone.has(id)) }), { status: 200 });
+    });
+    const s = setup({ relayUrl: 'http://relay.test', fetch: fetchImpl as typeof fetch });
+    s.sdk.storage.listFiles.mockResolvedValue([{ transfer_id: 'lost', size: 1, file_name: 'a.bin' }] as never);
+    Object.assign(s.sdk.storage, { listFolders: async () => [] });
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    await vi.waitFor(() => expect(s.client.storage.getSnapshot().notFound).toEqual(['lost']));
+    return { ...s, gone };
+  }
+
+  it('drops the mark when the drawer is opened after another device uploaded the file again', async () => {
+    const s = await withLostFile();
+    s.gone.clear();
+    const off = s.client.storage.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.storage.getSnapshot().notFound).toEqual([]));
+    off();
+  });
+
+  it('drops the mark when the drawer list is read again', async () => {
+    const s = await withLostFile();
+    const off = s.client.storage.subscribe(() => undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.client.storage.getSnapshot().notFound).toEqual(['lost']);
+    s.gone.clear();
+    await s.qc.invalidateQueries();
+    await vi.waitFor(() => expect(s.client.storage.getSnapshot().notFound).toEqual([]));
+    off();
+  });
+});

@@ -85,10 +85,11 @@ export function FileTile({ item, menu, drag, dragging, notFound = false, pick }:
   const expMs = ref.expiresAt ? Date.parse(ref.expiresAt) : NaN;
   const relayExpired = Number.isFinite(expMs) && expMs <= Date.now();
   const image = isThumbImage(item.name, item.mime);
-  const { entry } = useLocalEntry(ref, relayExpired || notFound, true);
+  const { entry, loading } = useLocalEntry(ref, relayExpired || notFound, true);
   // a copy this PC kept still opens, whatever happened to the server's
   const expired = relayExpired && !entry?.local;
-  const missing = notFound && !entry?.local;
+  // not before this PC's copy has been looked for
+  const missing = notFound && !loading && !entry?.local;
   const gone = expired || missing;
   const save = () => {
     if (busy) return;

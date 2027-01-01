@@ -4,7 +4,7 @@
  * Server state lives in the TanStack query cache shared with `@tarry/client/react`
  * (`TarryProvider`, A2UI data provider), so a realtime change refreshes both.
  */
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, hashKey } from '@tanstack/react-query';
 import {
   createTarryClient as createSdk,
   deriveAiEnabled,
@@ -863,8 +863,18 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     relay,
     readAttachment: (id) => nativeRaw.readAttachment(id),
   });
+  // another device may upload a missing file again: ask each time the drawer list is read or the drawer is opened
+  const storageFilesHash = hashKey(qk.storageFiles);
+  qc.getQueryCache().subscribe((e) => {
+    if (e.type === 'updated' && e.action.type === 'success' && e.query.queryHash === storageFilesHash) void backfill.recheck();
+  });
+  const storageState = derived([storageFoldersQ, storageFilesQ, backfill.notFound], (f, l, notFound): StorageState => ({ folders: f.data ?? [], files: l.data ?? [], notFound, loading: f.loading || l.loading }));
   const storageApi: TarryClient['storage'] = {
-    ...derived([storageFoldersQ, storageFilesQ, backfill.notFound], (f, l, notFound): StorageState => ({ folders: f.data ?? [], files: l.data ?? [], notFound, loading: f.loading || l.loading })),
+    getSnapshot: storageState.getSnapshot,
+    subscribe(listener) {
+      void backfill.recheck();
+      return storageState.subscribe(listener);
+    },
     usage: () => sdk.storage.usage(),
     async createFolder(name, parentId) {
       const f = await sdk.storage.createFolder(name, parentId);

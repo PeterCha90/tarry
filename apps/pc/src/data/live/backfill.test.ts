@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RelayError } from '@tarry/relay/client';
+import { RelayError, sealedSize } from '@tarry/relay/client';
 import type { StorageFile } from '@tarry/shared';
 import { createBackfill } from './backfill';
 
@@ -44,5 +44,34 @@ describe('backfill of 저장소 files', () => {
     s.relay.missing.mockRejectedValue(new RelayError(404, 'not_found', 'no route'));
     await expect(s.backfill.run('u1')).resolves.toBeUndefined();
     expect(s.backfill.notFound.getSnapshot()).toEqual([]);
+  });
+
+  it('restores a file moved from a memo, whose recorded size is the sealed one', async () => {
+    const s = setup([file('have', sealedSize(2))]);
+    await s.backfill.run('u1');
+    expect(s.relay.restore).toHaveBeenCalledWith('have', expect.anything());
+    const wrong = setup([file('have', sealedSize(2) + 1)]);
+    await wrong.backfill.run('u1');
+    expect(wrong.relay.restore).not.toHaveBeenCalled();
+  });
+
+  it('drops the mark once the server has the file again, and keeps it dropped', async () => {
+    const s = setup([file('lost'), file('still')]);
+    await s.backfill.run('u1');
+    expect(s.backfill.notFound.getSnapshot()).toEqual(['lost', 'still']);
+    s.relay.missing.mockResolvedValue(['still']);
+    await s.backfill.recheck();
+    expect(s.backfill.notFound.getSnapshot()).toEqual(['still']);
+    // the next look at this account shows the corrected list, not the first answer
+    await s.backfill.run('u1');
+    expect(s.backfill.notFound.getSnapshot()).toEqual(['still']);
+  });
+
+  it('keeps the mark while the server cannot be asked', async () => {
+    const s = setup([file('lost')]);
+    await s.backfill.run('u1');
+    s.relay.missing.mockRejectedValue(new Error('offline'));
+    await s.backfill.recheck();
+    expect(s.backfill.notFound.getSnapshot()).toEqual(['lost']);
   });
 });

@@ -136,6 +136,41 @@ describe('저장소 content', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '가계부.xlsx 열기' })).not.toBeInTheDocument());
   });
 
+  /** The mock drawer with `name` reported as gone from the server. */
+  function withNotFound(name: string) {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
+    const gone = client.storage.getSnapshot().files.find((f) => f.file_name === name)!;
+    const real = client.storage.getSnapshot;
+    const seen = new WeakMap<object, ReturnType<typeof real>>();
+    client.storage.getSnapshot = () => {
+      const s = real();
+      if (!seen.has(s)) seen.set(s, { ...s, notFound: [gone.transfer_id] });
+      return seen.get(s)!;
+    };
+    return { client, gone };
+  }
+
+  it('a file held on this PC still opens when the server says it is not found', async () => {
+    const { client, gone } = withNotFound('가계부.xlsx');
+    const native = createBrowserNative();
+    native.readAttachment = async (id) => (id === gone.transfer_id ? { name: gone.file_name, bytes: new Uint8Array(1) } : null);
+    const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
+    const { user } = await openStorage({ client, native });
+    await waitFor(() => expect(tile('가계부.xlsx')).not.toHaveTextContent('파일을 찾을 수 없어요'));
+    await user.click(screen.getByRole('button', { name: '가계부.xlsx 열기' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '다운로드' }));
+    await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: gone.transfer_id })));
+    expect(screen.queryByText('파일을 찾을 수 없어요')).not.toBeInTheDocument();
+  });
+
+  it('does not call a file missing while this PC’s copy is still being read', async () => {
+    const { client } = withNotFound('가계부.xlsx');
+    const native = createBrowserNative();
+    native.readAttachment = () => new Promise(() => undefined);
+    await openStorage({ client, native });
+    expect(tile('가계부.xlsx')).not.toHaveTextContent('파일을 찾을 수 없어요');
+  });
+
   it('an old memo attachment still expires by its transfer', async () => {
     const attachment = (id: string, name: string, expiresAt: string) => ({ id, name, size: 1, mime: null, expiresAt });
     const message = {
