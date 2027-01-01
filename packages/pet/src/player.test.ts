@@ -5,7 +5,17 @@ import { PetLoadError, PetPlayer, type PetAssets } from './index.js';
 const fixture = (name: string) => readFileSync(new URL(`../test/fixtures/${name}`, import.meta.url), 'utf8');
 const tiny: PetAssets = { skeleton: fixture('tiny.json'), atlas: fixture('tiny.atlas') };
 
-const load = (growth = 0) => PetPlayer.load(tiny, { skin: 'dog-03', growth });
+const load = (growth = 0, assets = tiny) => PetPlayer.load(assets, { skin: 'dog-03', growth });
+
+const atlasOf = (...regions: string[]) =>
+  `tiny.png\nsize: 64, 64\n${regions.map((name) => `${name}\nbounds: 0, 0, 10, 8\n`).join('')}`;
+
+/** The tiny skeleton, changed by `edit`. */
+function tinyWith(edit: (json: any) => void): string {
+  const json = JSON.parse(fixture('tiny.json'));
+  edit(json);
+  return JSON.stringify(json);
+}
 
 /** World transform of the `head` bone: [a c tx; b d ty]. */
 function head(p: PetPlayer): { a: number; b: number } {
@@ -130,5 +140,72 @@ describe('PetPlayer', () => {
   test('broken atlas throws PetLoadError with part "atlas"', () => {
     expect(loadError({ ...tiny, atlas: '' }).part).toBe('atlas');
     expect(loadError({ ...tiny, atlas: '<!doctype html>' }).part).toBe('atlas');
+  });
+
+  test('a multi-line error page is not an atlas', () => {
+    const page = '<!doctype html>\n<html>\n<body>\nNot Found\n</body>\n</html>\n';
+    expect(loadError({ ...tiny, atlas: page }).part).toBe('atlas');
+  });
+
+  test('an atlas without an image the skin needs throws, naming it', () => {
+    const error = loadError({ ...tiny, atlas: atlasOf('zzz') });
+    expect(error.part).toBe('atlas');
+    expect(error.message).toMatch(/"head"/);
+  });
+
+  test('attachments hidden in the setup pose need their images too', () => {
+    const skeleton = tinyWith((json) => {
+      json.skins[0].attachments.head['head-blink'] = { width: 10, height: 8 };
+    });
+    expect(loadError({ skeleton, atlas: tiny.atlas }).message).toMatch(/"head-blink"/);
+    expect(() => load(0, { skeleton, atlas: atlasOf('head', 'head-blink') })).not.toThrow();
+  });
+
+  test('needs the images of the default skin, meshes, linked meshes and sequence frames', () => {
+    const mesh = { type: 'mesh', uvs: [0, 0, 1, 0, 1, 1], triangles: [0, 1, 2], vertices: [0, 0, 1, 0, 1, 1] };
+    const skeleton = tinyWith((json) => {
+      json.skins[0].attachments.head.fur = { ...mesh, path: 'dog-03/fur' };
+      json.skins.push({
+        name: 'default',
+        attachments: {
+          head: {
+            ear: { type: 'linkedmesh', parent: 'fur', skin: 'dog-03' },
+            tail: { width: 4, height: 4, sequence: { count: 2, start: 1, digits: 2 } },
+          },
+        },
+      });
+    });
+    const all = ['head', 'dog-03/fur', 'ear', 'tail01', 'tail02'];
+    expect(() => load(0, { skeleton, atlas: atlasOf(...all) })).not.toThrow();
+    for (const missing of all) {
+      const atlas = atlasOf(...all.filter((name) => name !== missing));
+      expect(loadError({ skeleton, atlas }).message).toContain(`"${missing}"`);
+    }
+  });
+
+  test('does not need images of other skins, replaced attachments or shapes without a picture', () => {
+    const skeleton = tinyWith((json) => {
+      json.skins.push(
+        { name: 'dog-04', attachments: { head: { head: { path: 'dog-04/head', width: 10, height: 8 } } } },
+        {
+          name: 'default',
+          attachments: {
+            head: {
+              head: { path: 'replaced', width: 10, height: 8 },
+              hit: { type: 'boundingbox', vertexCount: 3, vertices: [0, 0, 1, 0, 1, 1] },
+              nose: { type: 'point' },
+            },
+          },
+        },
+      );
+    });
+    expect(() => load(0, { skeleton, atlas: tiny.atlas })).not.toThrow();
+  });
+
+  test('an indexed atlas region is found by name and index', () => {
+    const skeleton = tinyWith((json) => {
+      json.skins[0].attachments.head.head.path = 'head2';
+    });
+    expect(() => load(0, { skeleton, atlas: `${tiny.atlas}index: 2\n` })).not.toThrow();
   });
 });

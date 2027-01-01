@@ -51,11 +51,46 @@ function readSkeleton(source: Uint8Array | string): Skeleton {
   }
 }
 
-/** The atlas parser accepts any text, so an atlas is broken when it names no region. */
-function checkAtlas(text: string): void {
-  if (!parseAtlas(text).pages.some((page) => page.regions.length > 0)) {
-    throw new PetLoadError('atlas', 'the atlas has no regions');
+/** The parts of Rigby2D's skeleton model that say which images a skin draws. */
+interface SkinModel {
+  slots: { attachments: Attachment[] }[];
+  findSkin(name: string): { slots: { slot: number; attachments: Attachment[] }[] } | undefined;
+}
+
+interface Attachment {
+  name: string;
+  type: string;
+  image: string;
+  sequence?: { count?: number; start?: number; digits?: number };
+}
+
+/** Atlas region names an attachment draws. Shapes such as bounding boxes draw none. */
+function imagesOf({ type, image, sequence }: Attachment): string[] {
+  if (type !== 'region' && type !== 'mesh' && type !== 'linkedmesh') return [];
+  if (!sequence) return [image];
+  const { count = 1, start = 1, digits = 0 } = sequence;
+  // Frame names as Rigby2D builds them: the image name plus a zero-padded number.
+  return Array.from({ length: Math.max(1, count) }, (_, frame) => image + String(start + frame).padStart(digits, '0'));
+}
+
+/**
+ * Checks that the atlas has every image the skin can show, not only those of the setup pose. This
+ * also rejects text that is not an atlas, which the parser accepts without complaint.
+ */
+function checkAtlas(text: string, skeleton: SkinModel, skin: string): void {
+  const regions = new Set(
+    parseAtlas(text).pages.flatMap((page) => page.regions.map((r) => (r.index >= 0 ? `${r.name}${r.index}` : r.name))),
+  );
+  // The skin's attachments replace the default skin's of the same slot and name.
+  const shown = new Map<string, Attachment>();
+  skeleton.slots.forEach((slot, i) => {
+    for (const attachment of slot.attachments) shown.set(`${i}/${attachment.name}`, attachment);
+  });
+  for (const { slot, attachments } of skeleton.findSkin(skin)!.slots) {
+    for (const attachment of attachments) shown.set(`${slot}/${attachment.name}`, attachment);
   }
+  const missing = [...shown.values()].flatMap(imagesOf).find((image) => !regions.has(image));
+  if (missing !== undefined) throw new PetLoadError('atlas', `the atlas has no "${missing}" region`);
 }
 
 export class PetPlayer {
@@ -78,10 +113,10 @@ export class PetPlayer {
 
   static load(assets: PetAssets, options: PetPlayerOptions): PetPlayer {
     const skeleton = readSkeleton(assets.skeleton);
-    checkAtlas(assets.atlas);
     if (!skeleton.findSkin(options.skin)) {
       throw new PetLoadError('skin', `the skeleton has no "${options.skin}" skin`);
     }
+    checkAtlas(assets.atlas, skeleton as unknown as SkinModel, options.skin);
     skeleton.skin = options.skin;
     return new PetPlayer(skeleton, options.growth);
   }
