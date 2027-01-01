@@ -1,4 +1,4 @@
-import { TarryError } from '@tarry/client';
+import { TarryError, createStorageApi } from '@tarry/client';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAttachmentCache } from '../../lib/attachmentLocal';
@@ -147,7 +147,7 @@ describe('저장소 content', () => {
       created_at: new Date().toISOString(),
       attachments: [attachment('t-old', 'old.zip', new Date(Date.now() - 1000).toISOString()), attachment('t-kept', 'kept.zip', '9999-01-01T00:00:00.000Z')],
     } as unknown as ChatMessage;
-    const { user } = renderWithProviders(<StorageView messages={[message]} dropTarget={{ current: null }} />);
+    const { user } = renderWithProviders(<StorageView messages={[message]} dropTarget={{ current: null }} onTakeOffMemo={async () => undefined} />);
     await user.click(await screen.findByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
     expect(tile('old.zip')).toHaveTextContent('만료됨');
     expect(tile('kept.zip')).not.toHaveTextContent('만료됨');
@@ -582,7 +582,7 @@ describe('메모에 올린 파일 → 폴더로 이동', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument());
   });
 
-  it('moving a memo item files the existing upload and it leaves the built-in folder; deleting the entry brings it back', async () => {
+  it('moving a memo item files the existing upload and takes it off its note', async () => {
     const client = await clientWithMemoFiles();
     const addExisting = vi.spyOn(client.storage, 'addExisting');
     const { user } = await openStorage({ client });
@@ -600,11 +600,84 @@ describe('메모에 올린 파일 → 폴더로 이동', () => {
     expect(entry.folder_id).toBe(docs.id);
     await enter(user, '문서');
     expect(fileNames()).toContain('old.pdf');
-    // deleting the entry puts the attachment back in the built-in folder
+    const onNotes = () => client.chat.messages(notesId(client)).getSnapshot().messages.flatMap((m) => m.attachments.map((x) => x.name));
+    expect(onNotes()).toEqual([]);
+    // deleting the entry really deletes the file: nothing puts it back in the built-in folder
     await client.storage.deleteFile(entry.id);
     await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }));
-    await user.click(await screen.findByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
-    expect(fileNames()).toEqual(['old.pdf']);
+    await waitFor(() => expect(folderNames()).toContain('문서'));
+    expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument();
+  });
+
+  /** The real `deleteFile` of `@tarry/client` (and so its rule for the server copy) over the mock account's rows. */
+  function serverDeleteRule(client: TarryClient, remove: (transferId: string) => Promise<void>) {
+    const deleteEntry = client.storage.deleteFile;
+    const from = (table: string) => {
+      const ops: Record<string, unknown[]> = {};
+      const answer = async () => {
+        const entries = client.storage.getSnapshot().files;
+        if (ops.delete) {
+          const gone = entries.find((f) => f.id === ops.eq![1])!;
+          await deleteEntry(gone.id);
+          return { data: { transfer_id: gone.transfer_id }, error: null };
+        }
+        const notes = client.chat.messages(notesId(client)).getSnapshot().messages;
+        const data = table === 'messages'
+          ? notes.filter((m) => m.attachments.some((x) => x.id === (ops.contains![1] as string[])[0]))
+          : entries.filter((f) => f.transfer_id === ops.eq![1]);
+        return { data, error: null };
+      };
+      const query: unknown = new Proxy({}, {
+        get: (_t, name: string) =>
+          name === 'then'
+            ? (done: (v: unknown) => void, fail: (e: unknown) => void) => void answer().then(done, fail)
+            : (...args: unknown[]) => ((ops[name] = args), query),
+      });
+      return query;
+    };
+    const api = createStorageApi({ supabase: { from }, relay: { remove } } as never);
+    client.storage.deleteFile = (id) => api.deleteFile(id);
+  }
+
+  async function moveToDocs(user: ReturnType<typeof renderWithProviders>['user']) {
+    await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
+    await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '문서' }));
+  }
+
+  it('after a move, deleting the drawer file removes the server copy once', async () => {
+    const client = await clientWithMemoFiles();
+    const remove = vi.fn(async () => undefined);
+    serverDeleteRule(client, remove);
+    const { user } = await openStorage({ client });
+    await moveToDocs(user);
+    await screen.findByText('old.pdf을(를) 옮겼어요');
+    await enter(user, '문서');
+    await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
+    await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(client.storage.getSnapshot().files.some((f) => f.file_name === 'old.pdf')).toBe(false);
+    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }));
+    expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument();
+  });
+
+  it.each(['making the drawer entry', 'taking it off the note'])('keeps the file when a move fails at %s', async (step) => {
+    const client = await clientWithMemoFiles();
+    const onNotes = () => client.chat.messages(notesId(client)).getSnapshot().messages.flatMap((m) => m.attachments.map((x) => x.name));
+    const hide = vi.fn(client.chat.hideAttachment);
+    client.chat.hideAttachment = hide;
+    if (step === 'making the drawer entry') client.storage.addExisting = vi.fn(async () => Promise.reject(new Error('offline')));
+    else hide.mockRejectedValue(new Error('offline'));
+    const { user } = await openStorage({ client });
+    await moveToDocs(user);
+    expect(await screen.findByText('offline')).toBeInTheDocument();
+    // still on its note; in the drawer too once the entry was made
+    expect(onNotes()).toEqual(['old.pdf']);
+    const stored = client.storage.getSnapshot().files.some((f) => f.file_name === 'old.pdf');
+    expect(stored).toBe(step === 'taking it off the note');
+    if (step === 'making the drawer entry') expect(hide).not.toHaveBeenCalled();
   });
 });
 

@@ -15,7 +15,7 @@ export function StorageScreen() {
   return (
     <div className="page" ref={pageRef}>
       <PageHeader title={t('nav.storage')} />
-      <StorageView messages={chat.messages} dropTarget={pageRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} />
+      <StorageView messages={chat.messages} dropTarget={pageRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} onTakeOffMemo={(id, a) => client.chat.hideAttachment(id, a)} />
     </div>
   );
 }

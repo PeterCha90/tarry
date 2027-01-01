@@ -49,11 +49,14 @@ export function StorageView({
   messages,
   dropTarget,
   onDeleteMemoFile,
+  onTakeOffMemo,
 }: {
   messages: ChatMessage[];
   dropTarget: RefObject<HTMLElement | null>;
   /** Deletes one file of a note (the note loses it too). Without it, memo files can only be opened or moved. */
   onDeleteMemoFile?: (messageId: string, file: FileItem['ref']) => Promise<void>;
+  /** Takes a moved memo file off its note: left there, deleting the drawer entry would keep the server copy. */
+  onTakeOffMemo: (messageId: string, file: FileItem['ref']) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -191,7 +194,11 @@ export function StorageView({
 
   async function moveItem(item: FileItem, to: string | null) {
     if (item.entry) await store.moveFile(item.entry.id, to);
-    else await store.addExisting({ transferId: item.ref.id, name: item.name, mime: item.mime, size: item.size }, to);
+    else {
+      // the entry first: if the second step fails, the file is in both places, never in neither
+      await store.addExisting({ transferId: item.ref.id, name: item.name, mime: item.mime, size: item.size }, to);
+      if (item.messageId) await onTakeOffMemo(item.messageId, item.ref);
+    }
     toast.show(t('storage.moved', { name: item.name }));
   }
 
