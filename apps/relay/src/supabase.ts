@@ -40,10 +40,19 @@ export interface MemoryBackupRow {
   created_at: string;
 }
 
+/** What a re-upload is checked against: the user's 보관소 row and the relay's own record of the transfer. */
+export interface StoredTransfer {
+  stored: boolean;
+  transfer: { size: number; created_at: string } | null;
+}
+
 export interface Supabase {
   /** Non-revoked device ids of the user. */
   listActiveDeviceIds(userId: string): Promise<string[]>;
   upsertFileTransfer(row: FileTransferRow): Promise<void>;
+  /** Of `ids`, those that neither a 보관소 file nor a memo refers to. */
+  unreferencedTransfers(ids: string[]): Promise<string[]>;
+  findStoredTransfer(userId: string, id: string): Promise<StoredTransfer>;
   upsertMemoryBackup(row: MemoryBackupRow): Promise<void>;
   deleteMemoryBackups(userId: string, ids: string[]): Promise<void>;
 }
@@ -88,6 +97,29 @@ export function createSupabase(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE
       return rows.map((r) => r.id).filter((id): id is string => typeof id === 'string');
     },
     upsertFileTransfer: (row) => upsert('file_transfers', row),
+    async unreferencedTransfers(ids) {
+      const res = await call('rpc/unreferenced_transfers', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ p_ids: ids }),
+      });
+      const rows: unknown = await res.json();
+      // anything but a list of ids must read as "could not check", never as "nothing refers to them"
+      if (!Array.isArray(rows) || !rows.every((r) => typeof r === 'string')) {
+        throw new SupabaseError('unexpected unreferenced_transfers response', 0);
+      }
+      return rows as string[];
+    },
+    async findStoredTransfer(userId, id) {
+      const user = encodeURIComponent(userId);
+      const transferId = encodeURIComponent(id);
+      const get = async (path: string): Promise<unknown[]> => (await (await call(path, { method: 'GET' })).json()) as unknown[];
+      const [files, transfers] = await Promise.all([
+        get(`storage_files?user_id=eq.${user}&transfer_id=eq.${transferId}&select=id&limit=1`),
+        get(`file_transfers?user_id=eq.${user}&id=eq.${transferId}&select=size,created_at`),
+      ]);
+      return { stored: files.length > 0, transfer: (transfers[0] as StoredTransfer['transfer']) ?? null };
+    },
     upsertMemoryBackup: (row) => upsert('memory_backups', row),
     async deleteMemoryBackups(userId, ids) {
       if (ids.length === 0) return;

@@ -58,6 +58,11 @@ export async function sleep(ms: number): Promise<void> {
 /** In-memory stand-in for Supabase PostgREST, installed over global fetch. */
 export class FakeSupabase {
   devices = new Map<string, string[]>();
+  /** 보관소 rows, and transfer ids a memo message still attaches. */
+  storageFiles: Array<{ userId: string; transferId: string }> = [];
+  memoAttachments = new Set<string>();
+  /** The id lists `unreferenced_transfers` was asked about. */
+  ownerChecks: string[][] = [];
   fileTransfers = new Map<string, FileTransferRow>();
   fileTransferWrites: FileTransferRow[] = [];
   backups = new Map<string, MemoryBackupRow>();
@@ -85,6 +90,21 @@ export class FakeSupabase {
       return new Response(JSON.stringify({ message: 'injected failure' }), { status: failure.status });
     }
     const table = url.pathname.replace('/rest/v1/', '');
+    const eq = (column: string) => url.searchParams.get(column)?.replace(/^eq\./, '') ?? '';
+    if (req.method === 'POST' && table === 'rpc/unreferenced_transfers') {
+      const { p_ids } = (await req.json()) as { p_ids: string[] };
+      this.ownerChecks.push(p_ids);
+      const used = new Set([...this.storageFiles.map((f) => f.transferId), ...this.memoAttachments]);
+      return Response.json(p_ids.filter((id) => !used.has(id)));
+    }
+    if (req.method === 'GET' && table === 'storage_files') {
+      const found = this.storageFiles.filter((f) => f.userId === eq('user_id') && f.transferId === eq('transfer_id'));
+      return Response.json(found.map(() => ({ id: uuid() })));
+    }
+    if (req.method === 'GET' && table === 'file_transfers') {
+      const row = this.fileTransfers.get(eq('id'));
+      return Response.json(row && row.user_id === eq('user_id') ? [{ size: row.size, created_at: row.created_at }] : []);
+    }
     if (req.method === 'GET' && table === 'devices') {
       const userId = /user_id=eq\.([^&]+)/.exec(url.search)?.[1] ?? '';
       return Response.json((this.devices.get(userId) ?? []).map((id) => ({ id })));

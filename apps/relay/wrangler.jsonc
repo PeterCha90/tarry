@@ -21,14 +21,17 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransferTracker"] }],
 
-  // Hourly TTL sweep (FILE-4): deletes relay objects older than 48 h.
+  // Hourly sweep (FILE-4): temporary objects older than 48 h, and kept files nothing refers to.
   "triggers": { "crons": ["0 * * * *"] },
 
   // Secrets are NOT set here. Local: copy .dev.vars.example to .dev.vars.
   // Deployed: `wrangler secret put RELAY_HMAC_SECRET|SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY`.
   "vars": {
     "MAX_FILE_BYTES": "104857600",
-    "MAX_BACKUP_BYTES": "104857600"
+    "MAX_BACKUP_BYTES": "104857600",
+    "QUOTA_BYTES": "1073741824",
+    // Whoever deploys this sets it to the deploy time: files sent before then can be sent again over quota.
+    "BACKFILL_BEFORE": "2027-01-31T00:00:00Z"
   },
 
   "observability": { "enabled": true }
