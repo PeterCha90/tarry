@@ -112,7 +112,7 @@ export const en: Copy = {
   },
   dogs: {
     title: 'Pick the face. Pick the name.',
-    body: 'Eleven dogs are waiting, from a Shiba to a Dachshund. Call yours whatever you like, and change it whenever you feel like it.',
+    body: 'Ten dogs are waiting, from a Shiba to a Dachshund. Call yours whatever you like, and change it whenever you feel like it.',
     breeds: ['Shiba Inu', 'Golden Retriever', 'Goldendoodle', 'Dalmatian', 'Husky', 'Poodle', 'Corgi', 'Beagle', 'Border Collie', 'Dachshund'],
   },
   faq: {
