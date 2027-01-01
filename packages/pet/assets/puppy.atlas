@@ -4,26 +4,22 @@ filter: Linear, Linear
 dog-03/body
 bounds: 2, 342, 549, 267
 dog-03/ear_l
-bounds: 236, 611, 138, 180
+bounds: 833, 342, 138, 180
 dog-03/eye_closed
-bounds: 645, 611, 32, 32
+bounds: 144, 611, 32, 32
 dog-03/eye_open
-bounds: 679, 611, 30, 30
+bounds: 178, 611, 30, 30
 dog-03/head
-bounds: 683, 342, 278, 240
+bounds: 553, 342, 278, 240
 dog-03/leg_bl
-bounds: 2, 2, 191, 338
+bounds: 2, 2, 187, 338
 dog-03/leg_br
-bounds: 452, 2, 133, 284
+bounds: 191, 2, 187, 338
+dog-03/leg_fl
+bounds: 380, 2, 126, 316
+dog-03/leg_fr
+bounds: 508, 2, 126, 316
 dog-03/muzzle
-bounds: 503, 611, 140, 113
-dog-03/shin_fl
-bounds: 119, 611, 115, 191
-dog-03/shin_fr
-bounds: 376, 611, 125, 173
+bounds: 2, 611, 140, 113
 dog-03/tail
-bounds: 195, 2, 255, 304
-dog-03/thigh_fl
-bounds: 553, 342, 128, 259
-dog-03/thigh_fr
-bounds: 2, 611, 115, 234
+bounds: 636, 2, 255, 304

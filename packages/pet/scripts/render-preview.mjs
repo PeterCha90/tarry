@@ -1,7 +1,11 @@
 // Draws the exported puppy in software, to judge its motion without a browser. Needs `pnpm build` first.
 // One frame:  node packages/pet/scripts/render-preview.mjs <animation> <growth> <seconds> <out.png>
+// The looping walks, with the ground passing by (needs ffmpeg):  node packages/pet/scripts/render-preview.mjs gif
 // The contact sheets in docs/superpowers/notes/puppy-phase0:  node packages/pet/scripts/render-preview.mjs
-import { mkdir, readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { PetPlayer, parseAtlas } from '../dist/index.js';
@@ -87,8 +91,17 @@ function drawQuad(canvas, quad, scale) {
   }
 }
 
-/** The posed puppy at its drawing size, with a line where the ground is. */
-function drawFrame(player, zoom) {
+/** How fast the PC moves the puppy, in skeleton units per second (see apps/pc/src/pet/PetSpikeWindow.tsx). */
+const walkSpeed = (growth) => 220 + 140 * growth;
+const WALK_SECONDS = 0.8;
+/** Marks on the ground per walk cycle: a whole number, so that the loop closes. */
+const TICKS = 6;
+
+/**
+ * The posed puppy at its drawing size, with a line where the ground is. With `walked`, the seconds it has
+ * walked, the ground has marks that pass by at walking speed: a planted paw keeps its place between them.
+ */
+function drawFrame(player, zoom, walked, growth) {
   const width = Math.round((VIEW.right - VIEW.left) * zoom);
   const height = Math.round((VIEW.top - VIEW.bottom) * zoom);
   const canvas = { width, height, zoom, data: new Uint8ClampedArray(width * height * 3) };
@@ -96,6 +109,19 @@ function drawFrame(player, zoom) {
   for (let i = 0; i < canvas.data.length; i++) {
     const onGround = Math.floor(i / 3 / width) === ground;
     canvas.data[i] = (onGround ? GROUND_LINE : BACKGROUND)[i % 3];
+  }
+  if (walked !== undefined) {
+    const speed = walkSpeed(growth) * player.scale * zoom;
+    const gap = (speed * WALK_SECONDS) / TICKS;
+    const first = (((-VIEW.left * zoom - speed * walked) % gap) + gap) % gap;
+    for (let x = first; x < width; x += gap) {
+      for (let y = ground; y < ground + 16 * zoom; y++) {
+        for (let dx = 0; dx < Math.max(1, 3 * zoom); dx++) {
+          const column = Math.round(x) + dx;
+          if (column >= 0 && column < width) canvas.data.set(GROUND_LINE, (y * width + column) * 3);
+        }
+      }
+    }
   }
   for (const quad of player.quads()) drawQuad(canvas, quad, player.scale);
   return sharp(Buffer.from(canvas.data), { raw: { width, height, channels: 3 } }).png().toBuffer();
@@ -111,8 +137,30 @@ async function writeSheet(file, players, columns, zoom) {
     .toFile(fileURLToPath(new URL(file, sheets)));
 }
 
+/** One walk cycle at 50 frames a second, the fastest a GIF can hold exactly: 40 frames of 0.02 s. */
+async function writeWalk(file, growth) {
+  const rate = 50;
+  const player = playTo('walk', growth, 2 * WALK_SECONDS);
+  const directory = await mkdtemp(join(tmpdir(), 'puppy-walk-'));
+  try {
+    for (let i = 0; i < WALK_SECONDS * rate; i++) {
+      const frame = await drawFrame(player, 0.5, i / rate, growth);
+      await sharp(frame).toFile(join(directory, `f${String(i).padStart(2, '0')}.png`));
+      player.update(1 / rate);
+    }
+    const filter = 'split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none';
+    const input = ['-framerate', String(rate), '-i', join(directory, 'f%02d.png')];
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, '-vf', filter, '-loop', '0', fileURLToPath(new URL(file, sheets))]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 const [animation, growth, seconds, out] = process.argv.slice(2);
-if (animation) {
+if (animation === 'gif') {
+  await writeWalk('walk-adult.gif', 1);
+  await writeWalk('walk-newborn.gif', 0);
+} else if (animation) {
   if (!out) throw new Error('usage: render-preview.mjs <animation> <growth> <seconds> <out.png>');
   await sharp(await drawFrame(playTo(animation, Number(growth), Number(seconds)), 1)).toFile(out);
 } else {

@@ -208,6 +208,29 @@ function animationEdits(rig, animations) {
   return edits;
 }
 
+/** Adds the far legs: the near ones again, moved sideways in the picture and half a cycle later in the walk. */
+function addFarLegs(rig, animations, parts) {
+  for (const [near, far] of Object.entries(rig.farLegs)) {
+    const { shift } = parts[`leg_${far}`];
+    const ofNear = (name) => name.endsWith(`_${near}`);
+    const rename = (name) => (ofNear(name) ? name.slice(0, -near.length) + far : name);
+    const move = (point) => point && [point[0] + shift, point[1]];
+
+    const bones = rig.bones.filter(({ name }) => ofNear(name));
+    rig.bones.push(...bones.map((b) => ({ ...b, name: rename(b.name), parent: rename(b.parent), at: move(b.at), to: move(b.to) })));
+    rig.slots[`leg_${far}`] = rig.slots[`leg_${near}`];
+    const { spacing, chain } = rig.meshes[`leg_${near}`];
+    rig.meshes[`leg_${far}`] = { spacing, chain: chain.map((c) => ({ ...c, bone: rename(c.bone), at: move(c.at) })) };
+
+    for (const { tracks, gait } of Object.values(animations)) {
+      tracks.push(...tracks.filter(({ bone }) => bone && ofNear(bone)).map((t) => ({ ...t, bone: rename(t.bone) })));
+      if (!gait) continue;
+      const leg = gait.legs[near];
+      gait.legs[far] = { ...leg, bones: leg.bones.map(rename), phase: leg.phase + 0.5 };
+    }
+  }
+}
+
 async function main() {
   if (!existsSync(join(rigby2d, 'node_modules'))) {
     throw new Error(`Rigby2D is not installed: run "pnpm --filter @tarry/pet vendor", then "npm ci" in ${rigby2d}`);
@@ -215,6 +238,7 @@ async function main() {
   const rig = await readJson(join(art, 'rig.json'));
   const { about: _, ...animations } = await readJson(join(art, 'animations.json'));
   const { parts } = await readJson(join(art, rig.art, 'parts.json'));
+  addFarLegs(rig, animations, parts);
 
   const temp = await mkdtemp(join(tmpdir(), 'puppy-rig-'));
   try {

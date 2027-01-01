@@ -4,7 +4,7 @@
 // Everything is in skeleton units of the adult, y up. Angles are degrees counterclockwise; the dog faces
 // right, so on a leg a negative angle leaves the foot behind.
 
-const SAMPLES = 32;
+const SAMPLES = 64;
 const RADIANS = Math.PI / 180;
 
 const turn = ([x, y], degrees) => {
@@ -44,7 +44,7 @@ export function cyclicCurve(points) {
 }
 
 /** Where the foot is, seen from the body: on the ground it moves back at walking speed, then swings forward. */
-function footPath({ stance, landing, lift }, stride) {
+function footPath({ landing, lift }, stance, stride) {
   const swing = 1 - stance;
   const leaving = landing - stride * stance;
   return (phase) => {
@@ -59,18 +59,19 @@ function footPath({ stance, landing, lift }, stride) {
   };
 }
 
-/** The joint between two bones of these lengths. Hind knee and front wrist both bend forward. */
-function middleJoint(start, end, first, second) {
+/** The joint between two bones of these lengths; `side` is 1 when it points forward and -1 when back. */
+function middleJoint(start, end, first, second, side) {
   const line = sub(end, start);
   const reach = Math.hypot(...line);
-  if (reach > first + second || reach < Math.abs(first - second)) return null;
+  // Written so that NaN is out of reach too.
+  if (!(reach <= first + second && reach >= Math.abs(first - second))) return null;
   const cos = (first ** 2 + reach ** 2 - second ** 2) / (2 * first * reach);
   const angle = Math.acos(Math.min(1, cos)) / RADIANS;
-  return add(start, turn([(line[0] / reach) * first, (line[1] / reach) * first], angle));
+  return add(start, turn([(line[0] / reach) * first, (line[1] / reach) * first], side * angle));
 }
 
 /** Bone tracks for one cycle. `rest` has each bone's place, rotation and length in skeleton space. */
-export function gaitTracks({ speed, sway, legs }, duration, rest, parents) {
+export function gaitTracks({ speed, stance, sway, legs }, duration, rest, parents) {
   const stride = speed * duration;
   const place = (bone) => [rest.get(bone).x, rest.get(bone).y];
   const tip = (bone) => add(place(bone), turn([rest.get(bone).length, 0], rest.get(bone).rotation));
@@ -87,60 +88,60 @@ export function gaitTracks({ speed, sway, legs }, duration, rest, parents) {
   };
 
   const solvers = Object.entries(legs).map(([name, leg]) => {
-    const { bones, phase, hock, paw } = leg;
+    const { bones, phase, bend } = leg;
     const body = parents.get(bones[0]);
-    const path = footPath(leg, stride);
-    const toe = tip(bones.at(-1));
-    const top = place(bones[0]);
-    const knee = place(bones[1]);
-    const end = hock ? place(bones[2]) : toe;
-    const upper = sub(knee, top);
-    const lengths = [Math.hypot(...upper), Math.hypot(...sub(end, knee))];
-    const hockAt = hock && cyclicCurve(hock);
-    const pawAt = paw && cyclicCurve(paw);
+    const path = footPath(leg, stance, stride);
+    const [top, middle, ankle, pawJoint] = bones.map(place);
+    const toe = tip(bones[3]);
+    const [upper, lower] = [sub(middle, top), sub(ankle, middle)];
+    const side = bend === 'forward' ? 1 : -1;
+    const footAt = cyclicCurve(leg.foot);
+    const pawAt = cyclicCurve(leg.paw);
 
     return (cycle) => {
       const u = fraction(cycle - phase);
       const tilt = swayAt(body, 'rotate', cycle);
       const shift = [0, swayAt(body, 'translate', cycle)];
-      const start = add(add(place(body), shift), turn(sub(top, place(body)), tilt));
+      const start = add(top, shift);
       const [x, y] = path(u);
       // A sole painted a little below the ground line is put on it.
       const contact = [top[0] + x, Math.max(toe[1], 0) + y];
-
-      const turns = [];
-      let target;
-      if (hock) {
-        const pawTurn = pawAt(u);
-        const pawJoint = add(contact, turn(sub(place(bones[3]), toe), pawTurn));
-        // `hock` is the angle of the bone itself from straight down.
-        const hockTurn = hockAt(u) - (rest.get(bones[2]).rotation + 90);
-        target = add(pawJoint, turn(sub(end, place(bones[3])), hockTurn));
-        turns.push(hockTurn, pawTurn);
-      } else {
-        // A front leg is a straight post while it carries the dog. Leaning, its end rises off the ground
-        // about as much as the heel or the toes of its stiff paw go down.
-        const reach = (lengths[0] + lengths[1]) * 0.9999;
-        const across = contact[0] - start[0];
-        target = [contact[0], start[1] - Math.sqrt(reach ** 2 - across ** 2) + y];
-      }
-      const bend = middleJoint(start, target, ...lengths);
-      if (!bend) throw new Error(`gait: leg ${name} cannot reach its foot at ${u.toFixed(3)} of its step`);
-      turns.unshift(angleOf(sub(bend, start)) - angleOf(upper), angleOf(sub(target, bend)) - angleOf(sub(end, knee)));
-      return turns.map((value, i) => wrap(value - (i ? turns[i - 1] : tilt)));
+      const pawTurn = pawAt(u);
+      // `foot` is the angle of the bone itself from straight down.
+      const footTurn = footAt(u) - (rest.get(bones[2]).rotation + 90);
+      const target = add(add(contact, turn(sub(pawJoint, toe), pawTurn)), turn(sub(ankle, pawJoint), footTurn));
+      const joint = middleJoint(start, target, Math.hypot(...upper), Math.hypot(...lower), side);
+      if (!joint) throw new Error(`gait: leg ${name} cannot reach its foot at ${u.toFixed(3)} of its step`);
+      const turns = [
+        angleOf(sub(joint, start)) - angleOf(upper),
+        angleOf(sub(target, joint)) - angleOf(lower),
+        footTurn,
+        pawTurn,
+      ];
+      const offset = sub(top, place(body));
+      return {
+        turns: turns.map((value, i) => wrap(value - (i ? turns[i - 1] : tilt))),
+        // The body's tilt would lift one leg of a pair and lower the other: this holds their top joints still.
+        hold: tilt && sub(turn(offset, -tilt), offset),
+      };
     };
   });
 
   for (let i = 0; i <= SAMPLES; i++) {
     const cycle = i / SAMPLES;
     const time = Math.round(cycle * duration * 1e4) / 1e4;
-    const round = (value) => Math.round(value * 1000) / 1000 || 0;
+    const round = (value) => {
+      if (!Number.isFinite(value)) throw new Error(`gait: a key at ${time}s is not a number`);
+      return Math.round(value * 1000) / 1000 || 0;
+    };
     for (const { bone, channel } of sway) {
       const value = round(swayAt(bone, channel, cycle));
       key(bone, channel, time, channel === 'translate' ? [0, value] : value);
     }
     Object.values(legs).forEach(({ bones }, leg) => {
-      solvers[leg](cycle).forEach((value, b) => key(bones[b], 'rotate', time, round(value)));
+      const { turns, hold } = solvers[leg](cycle);
+      turns.forEach((value, b) => key(bones[b], 'rotate', time, round(value)));
+      if (hold) key(bones[0], 'translate', time, hold.map(round));
     });
   }
   return [...keys.values()];

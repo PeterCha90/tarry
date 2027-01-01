@@ -14,7 +14,8 @@ export async function cutParts(sourceBuffer, { canvas: [width, height], parts })
   }
 
   const layers = new Map();
-  for (const [name, part] of Object.entries(parts)) {
+  for (const [name, own] of Object.entries(parts)) {
+    const part = own.copyOf ? parts[own.copyOf] : own;
     if (part.polygon.some(([x, y]) => x < 0 || y < 0 || x > width || y > height)) {
       throw new Error(`${name}: polygon point outside the canvas`);
     }
@@ -22,10 +23,10 @@ export async function cutParts(sourceBuffer, { canvas: [width, height], parts })
     if (!part.hidden) {
       const mask = await polygonMask(width, height, part.polygon);
       // The closed eye has no source art: fur from beside the eye covers it, then a line is drawn.
-      const picture = part.shade ? await shadeInside(source, width, height, part.shade) : source;
-      pixels = applyMask(picture, mask, width, part.patchFrom);
+      pixels = applyMask(source, mask, width, part.patchFrom);
       if (name === 'eye_closed') pixels = await drawClosedEye(pixels, source, width, height, part.polygon);
     }
+    if (own.copyOf) pixels = copyPart(pixels, width, own);
     layers.set(name, await toPng(pixels, width, height));
   }
   return layers;
@@ -43,12 +44,14 @@ function polygonMask(width, height, polygon) {
   return sharp(svg(width, height, shape)).blur(FEATHER_SIGMA).extractChannel(0).raw().toBuffer();
 }
 
-/** Darkens the picture inside a polygon: fur of the near leg stands in for the far leg hidden behind it. */
-async function shadeInside(source, width, height, { polygon, by }) {
-  const mask = await polygonMask(width, height, polygon);
-  const out = Buffer.from(source);
-  for (let i = 0; i < mask.length; i++) {
-    for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.round(source[i * 4 + c] * (1 - ((1 - by[c]) * mask[i]) / 255));
+/** `leg_br` and its like: another part again, `shift` px to the right and darker, for the far side. */
+function copyPart(pixels, width, { shift, shade }) {
+  const out = Buffer.alloc(pixels.length);
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (!pixels[i + 3]) continue;
+    if (((i / 4) % width) + shift >= width) throw new Error('a copied part leaves the canvas');
+    for (let c = 0; c < 3; c++) out[i + shift * 4 + c] = Math.round(pixels[i + c] * shade[c]);
+    out[i + shift * 4 + 3] = pixels[i + 3];
   }
   return out;
 }
@@ -96,8 +99,7 @@ const EXPLODE_MARGIN = 150;
 const EXPLODE = {
   tail: [-70, -30],
   head: [60, -50], muzzle: [140, -40], eye_open: [110, -130], eye_closed: [150, -130], ear_l: [-40, -110], ear_r: [-150, -120],
-  leg_bl: [-110, 100], leg_br: [0, 120],
-  thigh_fl: [-40, 70], shin_fl: [-50, 145], thigh_fr: [80, 60], shin_fr: [95, 130],
+  leg_bl: [-110, 100], leg_br: [0, 120], leg_fl: [-45, 110], leg_fr: [85, 100],
 };
 
 async function writePreviews(directory, layers, { canvas: [width, height], parts }) {

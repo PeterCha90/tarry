@@ -6,7 +6,7 @@ import { cutParts } from './cut-parts.mjs';
 const art = new URL('../../../art/pet/dog-03/', import.meta.url);
 const NAMES = [
   'head', 'muzzle', 'eye_open', 'eye_closed', 'ear_l', 'ear_r', 'body', 'tail',
-  'thigh_fl', 'shin_fl', 'thigh_fr', 'shin_fr', 'leg_bl', 'leg_br',
+  'leg_fl', 'leg_fr', 'leg_bl', 'leg_br',
 ];
 
 const square = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -44,15 +44,18 @@ describe('cutParts', () => {
     expect(body.at(35, 20)[3]).toBe(0);
   });
 
-  it('darkens only the shaded area of a part', async () => {
+  it('makes a far leg as a darker copy of the near one, moved sideways', async () => {
     const source = await solid(60, 40, '#c86432');
     const layers = await cutParts(source, {
       canvas: [60, 40],
-      parts: { leg: { polygon: square(5, 5, 55, 35), z: 0, shade: { polygon: square(5, 5, 30, 35), by: [0.5, 0.8, 1] } } },
+      parts: {
+        near: { polygon: square(5, 5, 25, 35), z: 1 },
+        far: { copyOf: 'near', shift: 30, shade: [0.5, 0.8, 1], z: 0 },
+      },
     });
-    const leg = await pixels(layers.get('leg'));
-    expect(leg.at(15, 20)).toEqual([100, 80, 50, 255]);
-    expect(leg.at(45, 20)).toEqual([200, 100, 50, 255]);
+    const far = await pixels(layers.get('far'));
+    expect(far.at(45, 20)).toEqual([100, 80, 50, 255]);
+    expect(far.at(15, 20)[3]).toBe(0);
   });
 
   it('leaves a hidden part empty', async () => {
@@ -97,7 +100,7 @@ describe('dog-03', () => {
     parts: JSON.parse(await readFile(new URL('parts.json', art), 'utf8')),
   });
 
-  it('has all 14 layers, and stacked in z order they leave no hole in the dog', async () => {
+  it('has all 12 layers, and stacked in z order they leave no hole in the near side of the dog', async () => {
     const { source, parts } = await load();
     const layers = await cutParts(source, parts);
     expect([...layers.keys()].sort()).toEqual([...NAMES].sort());
@@ -110,8 +113,13 @@ describe('dog-03', () => {
 
     const want = await sharp(source).ensureAlpha().raw().toBuffer();
     const got = await sharp(stacked).ensureAlpha().raw().toBuffer();
+    // The painted far legs are not used: copies of the near legs stand there, in another place.
+    const farLeg = (x, y) => y > 395 && ((x > 312 && x < 440) || (x > 670 && x < 800));
     let holes = 0;
-    for (let i = 3; i < want.length; i += 4) if (want[i] - got[i] > 24) holes++;
+    for (let i = 3; i < want.length; i += 4) {
+      const pixel = (i - 3) / 4;
+      if (want[i] - got[i] > 24 && !farLeg(pixel % width, Math.floor(pixel / width))) holes++;
+    }
     expect(holes).toBe(0);
   });
 

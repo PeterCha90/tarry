@@ -27,13 +27,18 @@ function onBone(p: PetPlayer, name: string, at: 0 | 1): Point {
   return { x, y };
 }
 const joint = (p: PetPlayer, name: string) => onBone(p, name, 0);
-/** The bottom of a foot: a front leg ends in its shin, a hind leg in the toes it rolls off. */
-const sole = (p: PetPlayer, leg: Leg) => onBone(p, `${leg === 'bl' || leg === 'br' ? 'paw' : 'shin'}_${leg}`, 1);
+/** The toes a leg rolls off: the tip of its paw bone. */
+const sole = (p: PetPlayer, leg: Leg) => onBone(p, `paw_${leg}`, 1);
 
-/** Length of the legs compared to the adult's. */
-const legScale = (growth: number) => 0.611 + 0.389 * growth;
-/** The far hind paw is painted 9px higher than the near one, because it stands further away. */
-const groundOf = (leg: Leg, growth: number) => (leg === 'br' ? 9 * legScale(growth) : 0);
+const JOINTS: Record<Leg, string[]> = {
+  fl: ['upper_fl', 'fore_fl', 'wrist_fl', 'paw_fl'],
+  fr: ['upper_fr', 'fore_fr', 'wrist_fr', 'paw_fr'],
+  bl: ['thigh_bl', 'shin_bl', 'hock_bl', 'paw_bl'],
+  br: ['thigh_br', 'shin_br', 'hock_br', 'paw_br'],
+};
+const GROWTHS = [0, 0.5, 1];
+/** How fast the PC moves the body, in skeleton units per second: see apps/pc/src/pet/PetSpikeWindow.tsx. */
+const walkSpeed = (growth: number) => 220 + 140 * growth;
 
 /** Size of the box around what one slot's attachment draws. */
 function drawnSize(p: PetPlayer, attachment: string): { width: number; height: number } {
@@ -71,6 +76,61 @@ function walkSoles(growth: number): Record<Leg, Point[]> {
   return path;
 }
 
+const CYCLE = 160;
+/** When each foot lands, as part of the cycle. */
+const LANDS: Record<Leg, number> = { bl: 0, fl: 0.25, br: 0.5, fr: 0.75 };
+
+interface Frame {
+  /** Every joint from the top of the leg down, and the toes. */
+  legs: Record<Leg, Point[]>;
+  body: Record<string, number>;
+}
+
+/** One walk cycle in even steps, once the tail and ear have settled into the rhythm. */
+function walkCycle(growth: number): Frame[] {
+  const p = load(growth);
+  p.play('walk', true);
+  const step = 0.8 / CYCLE;
+  for (let i = 0; i < 3 * CYCLE; i++) p.update(step);
+  const { skeleton, pose } = p as unknown as Posed;
+  const angle = (name: string) => {
+    const world = pose.world[skeleton.boneIndex(name)]!;
+    const [[x, y], [toX, toY]] = [world.apply([0, 0]), world.apply([10, 0])];
+    return Math.atan2(toY - y, toX - x) * (180 / Math.PI);
+  };
+  return Array.from({ length: CYCLE }, () => {
+    const frame = {
+      legs: Object.fromEntries(LEGS.map((leg) => [leg, [...JOINTS[leg].map((name) => joint(p, name)), sole(p, leg)]])) as Frame['legs'],
+      body: {
+        hip: joint(p, 'hip').y,
+        shoulder: joint(p, 'chest').y,
+        pelvis: angle('hip'),
+        head: angle('head'),
+        tail: angle('tail_1'),
+        tailTip: angle('tail_3'),
+        ear: angle('ear_l'),
+      },
+    };
+    p.update(step);
+    return frame;
+  });
+}
+
+/** When each foot is down: while its toes go back as fast as the body goes forward. Parts of the cycle. */
+function footfalls(growth: number): Record<Leg, { down: number; duty: number; stride: number }> {
+  const cycle = walkCycle(growth);
+  const way = (walkSpeed(growth) * 0.8) / CYCLE;
+  const measure = (leg: Leg) => {
+    const x = (i: number) => cycle[i % CYCLE]!.legs[leg].at(-1)!.x;
+    const planted = cycle.map((_, i) => Math.abs(x(i + 1) - x(i) + way) < 0.1 * way);
+    const down = planted.findIndex((now, i) => now && !planted[(i + CYCLE - 1) % CYCLE] && planted[(i + 20) % CYCLE]);
+    let length = 0;
+    while (length < CYCLE && planted[(down + length) % CYCLE]) length++;
+    return { down: down / CYCLE, duty: length / CYCLE, stride: x(down) - x(down + length) };
+  };
+  return { bl: measure('bl'), fl: measure('fl'), br: measure('br'), fr: measure('fr') };
+}
+
 describe('exported puppy', () => {
   test('loads with the agreed names', () => {
     const p = load(0.5);
@@ -87,7 +147,7 @@ describe('exported puppy', () => {
     const proportions = (growth: number) => {
       const p = load(growth);
       const bodyLength = joint(p, 'chest').x - joint(p, 'hip').x;
-      const legLength = joint(p, 'thigh_fl').y - sole(p, 'fl').y;
+      const legLength = joint(p, 'upper_fl').y - sole(p, 'fl').y;
       return {
         bodyLength,
         head: drawnSize(p, 'head').height / bodyLength,
@@ -106,7 +166,7 @@ describe('exported puppy', () => {
 
   test.each([0, 0.5, 1])('stands on the ground line at growth %d', (growth) => {
     const p = load(growth);
-    for (const leg of LEGS) expect(Math.abs(sole(p, leg).y - groundOf(leg, growth)), leg).toBeLessThan(3);
+    for (const leg of LEGS) expect(Math.abs(sole(p, leg).y), leg).toBeLessThan(3);
   });
 
   test('walk moves all four feet and returns to its start after one loop', () => {
@@ -139,63 +199,73 @@ describe('exported puppy', () => {
     }
   });
 
-  test('the feet land one after another: hind, fore of the same side, other hind, other fore', () => {
-    const steps = 80;
-    const landings = LEGS.map((leg) => {
-      const p = load(1);
-      p.play('walk', true);
-      p.update(0);
-      const xs: number[] = [];
-      for (let i = 0; i < steps; i++) {
-        xs.push(sole(p, leg).x);
-        p.update(0.8 / steps);
-      }
-      // A foot lands where it is furthest forward.
-      return [leg, xs.indexOf(Math.max(...xs)) / steps] as const;
-    });
-    const at = Object.fromEntries(landings) as Record<Leg, number>;
-    const after = (leg: Leg) => (at[leg] - at.bl + 1) % 1;
-    expect(Math.abs(after('fl') - 0.25)).toBeLessThan(0.06);
-    expect(Math.abs(after('br') - 0.5)).toBeLessThan(0.06);
-    expect(Math.abs(after('fr') - 0.75)).toBeLessThan(0.06);
-  });
-
-  test.each([0, 0.5, 1])('a planted foot stays where it is on the ground at growth %d', (growth) => {
-    const speed = 220 + 140 * growth; // how fast the PC moves the body, see apps/pc/src/pet/PetSpikeWindow.tsx
-    const step = 0.0125;
-    for (const leg of LEGS) {
-      const p = load(growth);
-      p.play('walk', true);
-      p.update(0);
-      let longest: number[] = [];
-      let current: number[] = [];
-      // Two cycles, so that one whole step is seen from landing to lifting.
-      for (let i = 0; i < 128; i++) {
-        const { x, y } = sole(p, leg);
-        // The end of a straight front leg rises while the leg leans, and its paw tips to keep touching.
-        const planted = y - groundOf(leg, growth) < (leg.startsWith('b') ? 1 : 8);
-        current = planted ? [...current, x + speed * step * i] : [];
-        if (current.length > longest.length) longest = current;
-        p.update(step);
-      }
-      expect(longest.length * step, `${leg} seconds on the ground`).toBeGreaterThan(leg.startsWith('b') ? 0.45 : 0.3);
-      expect(Math.max(...longest) - Math.min(...longest), `${leg} slides`).toBeLessThan(3);
+  test.each(GROWTHS)('the two legs of a pair do the same, half a cycle apart, at growth %d', (growth) => {
+    const cycle = walkCycle(growth);
+    for (const [near, far] of [['bl', 'br'], ['fl', 'fr']] as const) {
+      cycle.forEach((frame, i) => {
+        const other = cycle[(i + CYCLE / 2) % CYCLE]!;
+        const [a, b] = [frame.legs[near], other.legs[far]];
+        for (let j = 1; j < a.length; j++) {
+          // Seen from the top of its own leg, every joint and the toes must be in the same place.
+          const gap = Math.hypot(a[j]!.x - a[0]!.x - (b[j]!.x - b[0]!.x), a[j]!.y - b[j]!.y);
+          expect(gap, `${near} and ${far}, joint ${j}, frame ${i}`).toBeLessThan(0.3);
+        }
+      });
     }
   });
 
-  test.each([0, 0.5, 1])('no painted part of a hind leg goes below the ground at growth %d', async (growth) => {
+  test.each(GROWTHS)('the feet land a quarter cycle apart and all stay down equally long at growth %d', (growth) => {
+    const steps = footfalls(growth);
+    const after = (leg: Leg) => (steps[leg].down - steps.bl.down + 1) % 1;
+    expect(after('fl')).toBeCloseTo(0.25, 1.7);
+    expect(after('br')).toBeCloseTo(0.5, 1.7);
+    expect(after('fr')).toBeCloseTo(0.75, 1.7);
+    for (const leg of LEGS) {
+      expect(steps[leg].duty, leg).toBeGreaterThan(0.6);
+      expect(steps[leg].duty, leg).toBeLessThan(0.75);
+      expect(Math.abs(steps[leg].duty - steps.bl.duty), leg).toBeLessThan(0.01);
+      // The stride on the ground is as long as the way the body goes meanwhile.
+      const way = walkSpeed(growth) * steps[leg].duty * 0.8;
+      expect(Math.abs(steps[leg].stride - way), `${leg} stride`).toBeLessThan(2);
+    }
+  });
+
+  test.each(GROWTHS)('the body moves the same for the left and the right step at growth %d', (growth) => {
+    const cycle = walkCycle(growth);
+    for (const part of Object.keys(cycle[0]!.body)) {
+      const curve = cycle.map(({ body }) => body[part]!);
+      const uneven = Math.max(...curve.map((value, i) => Math.abs(value - curve[(i + CYCLE / 2) % CYCLE]!)));
+      expect(uneven, part).toBeLessThan(0.1);
+      expect(Math.max(...curve) - Math.min(...curve), `${part} moves`).toBeGreaterThan(0.5);
+    }
+  });
+
+  test.each(GROWTHS)('painted paws touch the ground line while they stand, never pass it, and do not slide at growth %d', async (growth) => {
     const [page] = parseAtlas(readAssets().atlas).pages as unknown as AtlasPage[];
     const { data, info } = await sharp(readFileSync(asset('puppy.png'))).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const quadOf = (p: PetPlayer, leg: Leg) => p.quads().find((q) => q.attachment.name === `leg_${leg}`)! as unknown as MeshQuad;
+    const standing = load(growth);
+    const solePoint = Object.fromEntries(
+      LEGS.map((leg) => {
+        const ys = quadOf(standing, leg).positions.map(([, y]) => y);
+        return [leg, ys.indexOf(Math.min(...ys))];
+      }),
+    ) as Record<Leg, number>;
+    const spots: Record<Leg, number[]> = { fl: [], fr: [], bl: [], br: [] };
+
     const p = load(growth);
     p.play('walk', true);
     p.update(0);
-    for (let i = 0; i < 32; i++) {
-      for (const leg of ['bl', 'br']) {
-        const quad = p.quads().find((q) => q.attachment.name === `leg_${leg}`)! as unknown as MeshQuad;
+    // 7 ms steps fall between the keys, which are 12.5 ms apart.
+    const step = 0.007;
+    for (let time = 0; time < 1.6; time += step) {
+      for (const leg of LEGS) {
+        const quad = quadOf(p, leg);
         const region = page!.regions.find((r) => r.name === quad.image)!;
         let lowest = Infinity;
         for (let t = 0; t < quad.triangles.length; t += 3) {
           const corners = quad.triangles.slice(t, t + 3);
+          if (Math.min(...corners.map((c) => quad.positions[c]![1])) > 12) continue;
           // Only solid fur counts, so look up the picture at points spread over each triangle.
           for (const mix of SPREAD) {
             const blend = (of: [number, number][], axis: 0 | 1) => corners.reduce((sum, c, k) => sum + of[c]![axis] * mix[k]!, 0);
@@ -204,30 +274,59 @@ describe('exported puppy', () => {
             if ((data[(py * info.width + px) * 4 + 3] ?? 0) > 128) lowest = Math.min(lowest, blend(quad.positions, 1));
           }
         }
-        expect(lowest, `leg_${leg} at ${(i * 0.025).toFixed(3)}s`).toBeGreaterThan(-1);
+        const phase = (time / 0.8 - LANDS[leg] + 2) % 1;
+        const label = `leg_${leg} at ${time.toFixed(3)}s`;
+        expect(lowest, label).toBeGreaterThan(-1.5);
+        // Flat first, then rolling off the rounded toes.
+        if (phase > 0.02 && phase < 0.6) expect(lowest, `${label} stands`).toBeLessThan(phase < 0.42 ? 2 : 4);
+        // Flat on the ground, before the heel comes up. One step only: the next one is elsewhere.
+        if (phase > 0.02 && phase < 0.42 && time >= LANDS[leg] * 0.8 && time < (LANDS[leg] + 0.5) * 0.8) {
+          spots[leg].push(quad.positions[solePoint[leg]]![0] + walkSpeed(growth) * time);
+        }
       }
-      p.update(0.025);
+      p.update(step);
+    }
+    for (const leg of LEGS) {
+      expect(spots[leg].length, leg).toBeGreaterThan(40);
+      expect(Math.max(...spots[leg]) - Math.min(...spots[leg]), `${leg} slides`).toBeLessThan(1.5);
     }
   });
 
-  test('a hind leg folds at the knee to swing, and its hock gives under weight and opens to push off', () => {
-    for (const [leg, start] of [['bl', 0], ['br', 0.4]] as const) {
-      const bend = (time: number) => {
-        const p = load(1);
-        p.play('walk', true);
-        for (let left = time; left > 1e-9; left -= 0.05) p.update(Math.min(left, 0.05));
-        const points = [`thigh_${leg}`, `shin_${leg}`, `hock_${leg}`, `paw_${leg}`].map((name) => joint(p, name));
-        const angle = (a: Point, b: Point, c: Point) => {
-          const turn = Math.atan2(a.y - b.y, a.x - b.x) - Math.atan2(c.y - b.y, c.x - b.x);
-          return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) * (180 / Math.PI);
-        };
-        return { knee: angle(points[0]!, points[1]!, points[2]!), hock: angle(points[1]!, points[2]!, points[3]!) };
+  test('every leg bends the right way, gives under weight, folds to swing, and never snaps', () => {
+    const cycle = walkCycle(1);
+    for (const leg of LEGS) {
+      // Positive: the joint points forward. 0 is a straight leg.
+      const bends = cycle.map(({ legs }) =>
+        [1, 2].map((j) => {
+          const [a, b, c] = [legs[leg][j - 1]!, legs[leg][j]!, legs[leg][j + 1]!];
+          const turn = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x);
+          return -Math.atan2(Math.sin(turn), Math.cos(turn)) * (180 / Math.PI);
+        }),
+      );
+      const upper = bends.map(([value]) => value!);
+      const lower = bends.map(([, value]) => value!);
+      const hind = leg.startsWith('b');
+      const at = (curve: number[], phase: number) => curve[Math.round((LANDS[leg] + phase) * CYCLE) % CYCLE]!;
+      const range = (curve: number[], from: number, to: number) => {
+        const part = Array.from({ length: 20 }, (_, i) => at(curve, from + ((to - from) * i) / 19));
+        return Math.max(...part) - Math.min(...part);
       };
-      const carrying = bend((start + 0.1) % 0.8);
-      const pushing = bend((start + 0.45) % 0.8);
-      const swinging = bend((start + 0.625) % 0.8);
-      expect(pushing.knee - swinging.knee, `${leg} knee`).toBeGreaterThan(20);
-      expect(pushing.hock - carrying.hock, `${leg} hock`).toBeGreaterThan(20);
+      // Hind: knee forward, hock back. Front: elbow back, wrist forward when the paw hangs.
+      if (hind) {
+        expect(Math.min(...upper), `${leg} knee`).toBeGreaterThan(20);
+        expect(Math.max(...lower), `${leg} hock`).toBeLessThan(0);
+        expect(at(upper, 0.75) - at(upper, 0.5), `${leg} knee folds`).toBeGreaterThan(20);
+      } else {
+        expect(Math.max(...upper), `${leg} elbow`).toBeLessThan(-10);
+        expect(Math.max(...lower), `${leg} wrist folds`).toBeGreaterThan(50);
+      }
+      expect(range(upper, 0.02, 0.6), `${leg} is a stiff post`).toBeGreaterThan(8);
+      for (const curve of [upper, lower]) {
+        curve.forEach((value, i) => {
+          const [before, next] = [curve[(i + CYCLE - 1) % CYCLE]!, curve[(i + 1) % CYCLE]!];
+          expect(Math.abs(next - 2 * value + before), `${leg} snaps at ${i}`).toBeLessThan(2.5);
+        });
+      }
     }
   });
 
