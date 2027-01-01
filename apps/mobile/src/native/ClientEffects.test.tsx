@@ -132,7 +132,7 @@ describe('an unregistration that outlasts the wait', () => {
 });
 
 describe('late unregistrations one after another', () => {
-  it('lead to one follow-up registration, not a chain of them', async () => {
+  it('lead to one follow-up registration per sign-in, not a chain of them', async () => {
     secureStore.clear();
     native.getDevicePushTokenAsync.mockReset().mockResolvedValue({ data: 'abc' });
     const ends: { fail(): void; finish(): void }[] = [];
@@ -140,6 +140,8 @@ describe('late unregistrations one after another', () => {
       () => new Promise<void>((resolve, reject) => ends.push({ finish: resolve, fail: () => reject(new Error('offline')) })),
     );
     const update = jest.fn(async () => undefined);
+    const auth = createStore(createMockPorts({ signedIn: true }).ports.auth.state.getSnapshot());
+    const signedIn = auth.getSnapshot();
     const settle = (end: () => void) =>
       act(async () => {
         end();
@@ -149,6 +151,7 @@ describe('late unregistrations one after another', () => {
     try {
       void unregisterPush();
       await mount({}, (p) => {
+        p.auth.state = auth;
         p.devices.ensureRegistered = async () => undefined;
         p.devices.updatePushToken = update;
       });
@@ -159,12 +162,22 @@ describe('late unregistrations one after another', () => {
       expect(update).toHaveBeenCalledTimes(2);
       await settle(ends[1]!.finish);
       await act(() => jest.advanceTimersByTimeAsync(3000));
+      expect(ends).toHaveLength(2);
+      expect(native.getDevicePushTokenAsync).toHaveBeenCalledTimes(2);
+      expect(update).toHaveBeenCalledTimes(2);
+
+      // the next sign-in has its own follow-up
+      await act(async () => auth.set({ status: 'signedOut', session: null }));
+      void unregisterPush();
+      await act(async () => auth.set(signedIn));
+      await act(() => jest.advanceTimersByTimeAsync(3000));
+      expect(update).toHaveBeenCalledTimes(3);
+      await settle(ends[2]!.finish);
     } finally {
       jest.useRealTimers();
     }
-    expect(ends).toHaveLength(2);
-    expect(native.getDevicePushTokenAsync).toHaveBeenCalledTimes(2);
-    expect(update).toHaveBeenCalledTimes(2);
+    expect(ends).toHaveLength(3);
+    expect(update).toHaveBeenCalledTimes(4);
   });
 });
 
