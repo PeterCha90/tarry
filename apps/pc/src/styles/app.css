@@ -79,9 +79,6 @@
 .step-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .welcome-dogs { display: flex; gap: 8px; }
 .welcome-dogs .avatar { border: 3px solid var(--c-surface); box-shadow: var(--shadow-sm); margin-right: -14px; }
-.point-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
-.point-list li { display: flex; gap: 14px; align-items: flex-start; }
-.point-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--c-primary-subtle); color: var(--c-primary); display: grid; place-items: center; flex: none; }
 .keybox { border: 1px dashed var(--c-border-strong); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; background: var(--c-surface-sunken); }
 .keybox-head { display: flex; justify-content: space-between; }
 .keybox-fp { font-size: 15px; letter-spacing: 0.08em; color: var(--c-primary-hover); }
@@ -128,9 +125,6 @@
 .conv-active, .conv-active:hover { background: var(--c-primary-subtle); }
 .conv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; border: 0; background: none; padding: 8px 10px; text-align: left; border-radius: 10px; }
 .conv-title { max-width: 100%; font-weight: 600; }
-.conv-main-notes { flex-direction: row; align-items: center; gap: 8px; }
-.conv-emoji { flex: none; font-size: 18px; line-height: 1; }
-.conv-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .conv-del { opacity: 0; border: 0; background: none; color: var(--c-text-muted); width: 28px; height: 28px; margin-right: 4px; border-radius: 8px; display: grid; place-items: center; }
 .conv:hover .conv-del, .conv-del:focus-visible { opacity: 1; }
 .conv-del:hover { color: var(--tone-danger-solid); background: var(--tone-danger-bg); }
@@ -149,16 +143,7 @@
 .msg-hit .bubble { animation: msg-hit 1.6s ease-out; }
 @keyframes msg-hit { 0%, 55% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 45%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .msg-hit .bubble { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 45%, transparent); } }
-/* 보관소: the pin sits at the right end of the row (where other rows show delete), not on its own line */
-.conv-pin { width: 28px; height: 28px; margin-right: 4px; display: grid; place-items: center; color: var(--c-primary); flex: none; }
 .chat-pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-/* 보관소 tabs (메모장 / 저장소). The pane has no floating avatar, so the tab bar takes the top and the message list
-   starts right under it instead of leaving the avatar's 88px, with a short fade instead of the tall one. */
-.notes-tabs { padding: 12px 28px 4px; display: flex; justify-content: flex-start; }
-.notes-panel { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; position: relative; }
-.notes-panel[hidden] { display: none; }
-.chat-pane[data-notes] .messages { padding-top: 16px; }
-.chat-pane[data-notes] .chat-fade { height: 28px; }
 .chat-banner { padding: 0 28px 8px; }
 .chat-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: 88px 28px 8px; } /* room for the floating avatar at the very top; scrolled messages pass underneath it */
@@ -568,7 +553,6 @@
   .auth-hero { display: none; }
 }
 
-.onboard-notice { position: fixed; top: 16px; left: 300px; right: 24px; z-index: 5; }
 .chat-surface { margin-top: 8px; max-width: 100%; }
 
 /* ---- layout: window top strip, collapsible LNB rail, right-side conversation list ---- */
@@ -1152,7 +1136,7 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 @media (prefers-reduced-motion: reduce) { .note-chat { animation: none; } .note-chat-fab, .note-chat-fab:hover, .note-chat-fab:active { transition: none; transform: none; } }
 .note-chat-head { display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 16px; border-bottom: 1px solid var(--c-border); }
 .note-chat-name { flex: 1; min-width: 0; font-weight: 600; }
-.note-chat .messages, .chat-pane[data-notes] .note-chat .messages { padding: 10px 14px 8px; }
+.note-chat .messages { padding: 10px 14px 8px; }
 .note-chat .msg-col { max-width: 90%; }
 .note-chat .jump-latest { right: 14px; }
 .note-chat .chat-empty { padding: 20px; text-align: center; }

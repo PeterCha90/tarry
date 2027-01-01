@@ -1,9 +1,6 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { setOnboardingInProgress } from '../app/onboardingFlag';
 import { createMockClient } from '../data/mock/client';
-import { createStore } from '../data/store';
-import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
 
 describe('auth screen', () => {
@@ -13,7 +10,7 @@ describe('auth screen', () => {
     await user.type(screen.getByLabelText('이메일'), 'peter@example.com');
     await user.type(screen.getByLabelText('비밀번호'), 'password1');
     await user.click(screen.getByRole('button', { name: '로그인' }));
-    // Core exists in this fixture, so we land in the app.
+    // sign-in sends the user back to where they were heading
     expect(await screen.findByRole('heading', { name: 'Todo' })).toBeInTheDocument();
   });
 
@@ -116,101 +113,7 @@ describe('auth screen: Google / Apple', () => {
   });
 });
 
-describe('Core onboarding wizard (PRD 8.1)', () => {
-  it('forces Core registration before the app is usable', async () => {
-    renderApp({ route: '/todo', mock: { core: 'none' } });
-    expect(await screen.findByRole('heading', { name: '환영해요! 먼저 이 PC를 설정할게요' })).toBeInTheDocument();
-  });
-
-  it('moves on instead of registering again when this PC already is the Core', async () => {
-    // the wizard reopened at its first step although this PC is registered: the server would refuse a second time
-    const { user, client } = renderApp({ route: '/onboarding', mock: { core: 'online' }, native: createBrowserNative() });
-    const again = vi.spyOn(client.core, 'registerThisDevice').mockRejectedValue(new Error('core_device_exists'));
-    await user.click(await screen.findByRole('button', { name: '시작하기' }));
-    await user.click(await screen.findByRole('button', { name: '이 PC를 Core로 등록' }));
-    expect(await screen.findByRole('heading', { name: '쓸 AI 도구를 골라요' })).toBeInTheDocument();
-    expect(again).not.toHaveBeenCalled();
-  });
-
-  it('waits for the Core status before it picks the step to resume at', async () => {
-    // a reload in the middle of the wizard: the device list is still loading when the screen opens
-    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', googleConnected: true });
-    const real = client.core.getSnapshot();
-    const status = createStore<typeof real>({ ...real, registered: false, isThisDeviceCore: false, loading: true });
-    Object.assign(client.core, { getSnapshot: status.getSnapshot, subscribe: status.subscribe });
-    renderApp({ route: '/onboarding', client, native: createBrowserNative() });
-    setOnboardingInProgress(true);
-    expect(screen.queryByRole('button', { name: '시작하기' })).not.toBeInTheDocument();
-    act(() => status.set(real));
-    expect(await screen.findByRole('heading', { name: '쓸 AI 도구를 골라요' })).toBeInTheDocument();
-    setOnboardingInProgress(false);
-  });
-
-  it('walks through all six steps, including recovery-key confirmation with two re-typed words', async () => {
-    const native = createBrowserNative();
-    const { user, client } = renderApp({ route: '/', mock: { core: 'none' }, native });
-
-    // 1 welcome
-    await user.click(await screen.findByRole('button', { name: '시작하기' }));
-    // 2 register
-    await user.click(await screen.findByRole('button', { name: '이 PC를 Core로 등록' }));
-    await waitFor(() => expect(client.core.getSnapshot().registered).toBe(true));
-    // 3 engines: Claude Code + Codex are detected by the stand-in
-    expect(await screen.findByRole('heading', { name: '쓸 AI 도구를 골라요' })).toBeInTheDocument();
-    await screen.findByText('Claude Code');
-    await user.click(await screen.findByRole('button', { name: '다음' }));
-    expect(client.core.getSnapshot().engine).toBe('claude-code');
-    expect(client.core.getSnapshot().availableEngines).toEqual(['claude-code', 'codex']);
-
-    // 4 recovery key
-    expect(await screen.findByRole('heading', { name: '복구 키를 보관해 주세요' })).toBeInTheDocument();
-    const grid = await screen.findByTestId('recovery-key');
-    await waitFor(() => expect(grid.querySelectorAll('.recovery-word')).toHaveLength(13));
-    const words = [...grid.querySelectorAll('.recovery-word .mono')].map((n) => n.textContent ?? '');
-    const next = screen.getByRole('button', { name: '다음: 확인하기' });
-    expect(next).toBeDisabled();
-    await user.click(screen.getByRole('checkbox', { name: /안전한 곳에 적어 두었어요/ }));
-    await user.click(next);
-
-    // wrong words are rejected
-    expect(await screen.findByRole('heading', { name: '복구 키를 잘 적어 두셨는지 확인해요' })).toBeInTheDocument();
-    const inputs = [screen.getByLabelText(/번째 묶음/, { selector: '#confirm-0' }), screen.getByLabelText(/번째 묶음/, { selector: '#confirm-1' })];
-    await user.type(inputs[0]!, 'ZZZZ');
-    await user.type(inputs[1]!, 'ZZZZ');
-    await user.click(screen.getByRole('button', { name: '확인했어요' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('맞지 않아요');
-
-    // the right words (by the indices the challenge asks for) pass
-    const idx = [0, 1].map((i) => Number(/(\d+)번째/.exec(screen.getByText(/번째 묶음/, { selector: `label[for="confirm-${i}"]` }).textContent ?? '')![1]) - 1);
-    await user.clear(inputs[0]!);
-    await user.clear(inputs[1]!);
-    await user.type(inputs[0]!, words[idx[0]!]!);
-    await user.type(inputs[1]!, words[idx[1]!]!);
-    await user.click(screen.getByRole('button', { name: '확인했어요' }));
-
-    // 5 profile: pick Corgi, rename
-    expect(await screen.findByRole('heading', { name: '비서의 얼굴과 이름을 정해요' })).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: '코기' }));
-    expect(client.profile.getSnapshot()?.agent.preset_id).toBe('dog-07');
-    const name = screen.getByLabelText('비서 이름');
-    await user.clear(name);
-    await user.type(name, '몽이');
-    await user.click(screen.getByRole('button', { name: '다음' }));
-    expect(client.profile.getSnapshot()?.agent.name).toBe('몽이');
-
-    // 6 pairing: QR + 6-digit code + countdown
-    expect(await screen.findByRole('heading', { name: '모바일 앱을 연결해요' })).toBeInTheDocument();
-    const code = await screen.findByTestId('pairing-code');
-    await waitFor(() => expect(code.textContent).toMatch(/^\d{3} \d{3}$/));
-    expect(screen.getByTestId('pairing-countdown')).toHaveTextContent(/[45]:\d{2} 뒤 만료/);
-    expect(document.querySelector('svg[role="img"], svg title')).not.toBeNull();
-
-    await user.click(screen.getByRole('button', { name: '설정 마치기' }));
-    // lands in the chat with the new agent name
-    expect(await screen.findByRole('region', { name: '채팅 · 몽이' })).toBeInTheDocument();
-    expect((await native.runtimeStatus()).state).toBe('ready');
-  });
-
+describe('profile picker', () => {
   it('the profile picker offers 11 dog presets and no upload', async () => {
     const { user } = renderApp({ route: '/settings' });
     const group = await screen.findByRole('radiogroup', { name: '프로필 이미지' });

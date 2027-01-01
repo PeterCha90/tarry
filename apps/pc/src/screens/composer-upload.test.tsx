@@ -4,35 +4,47 @@ import { createMockClient } from '../data/mock/client';
 import type { AttachmentRef, SendInput } from '../data/ports';
 import { renderApp } from '../test/render';
 
-const dropFiles = (target: Element, files: File[]) => {
-  fireEvent.dragEnter(target, { dataTransfer: { types: ['Files'], files } });
-  fireEvent.drop(target, { dataTransfer: { types: ['Files'], files } });
-};
+const drag = (files: File[] = []) => ({ dataTransfer: { types: ['Files'], files } });
+
+/**
+ * Drags files over the chat. The pane listens from an effect, which may not have run when the box first shows, and an
+ * event sent before that is lost. Repeating until the overlay appears cannot count twice: a lost event leaves no trace.
+ */
+async function dragOverChat(): Promise<Element> {
+  const pane = (await screen.findByLabelText('메시지 입력')).closest('.chat-pane')!;
+  await waitFor(() => {
+    fireEvent.dragEnter(pane, drag());
+    expect(screen.getByTestId('drop-overlay')).toBeInTheDocument();
+  });
+  return pane;
+}
 
 describe('composer drag and drop', () => {
   it('shows a drop overlay while dragging files over the chat and hides it on leave', async () => {
     renderApp({ route: '/chat' });
-    const pane = (await screen.findByLabelText('메시지 입력')).closest('.chat-pane')!;
+    await screen.findByLabelText('메시지 입력');
     expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument();
-    fireEvent.dragEnter(pane, { dataTransfer: { types: ['Files'], files: [] } });
-    expect(await screen.findByTestId('drop-overlay')).toHaveTextContent('파일을 여기에 놓으면 첨부돼요');
-    fireEvent.dragLeave(pane, { dataTransfer: { types: ['Files'], files: [] } });
+    const pane = await dragOverChat();
+    expect(screen.getByTestId('drop-overlay')).toHaveTextContent('파일을 여기에 놓으면 첨부돼요');
+    fireEvent.dragLeave(pane, drag());
     expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument();
   });
 
   it('ignores drags that carry no files (text selection)', async () => {
     renderApp({ route: '/chat' });
-    const pane = (await screen.findByLabelText('메시지 입력')).closest('.chat-pane')!;
+    // first a file drag, so that the pane is known to be listening
+    const pane = await dragOverChat();
+    fireEvent.dragLeave(pane, drag());
     fireEvent.dragEnter(pane, { dataTransfer: { types: ['text/plain'], files: [] } });
     expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument();
   });
 
   it('dropping files attaches them like the attach button, with the same size limit', async () => {
     renderApp({ route: '/chat' });
-    const pane = (await screen.findByLabelText('메시지 입력')).closest('.chat-pane')!;
+    const pane = await dragOverChat();
     const big = new File(['x'], 'big.bin');
     Object.defineProperty(big, 'size', { value: 101 * 1024 * 1024 });
-    dropFiles(pane, [new File(['hello'], 'dropped.txt', { type: 'text/plain' }), big]);
+    fireEvent.drop(pane, drag([new File(['hello'], 'dropped.txt', { type: 'text/plain' }), big]));
     expect(await screen.findByText('dropped.txt')).toBeInTheDocument();
     expect(await screen.findByText(/big\.bin은\(는\) 100MB를 넘어서/)).toBeInTheDocument();
     expect(screen.queryByText('big.bin')).not.toBeInTheDocument();
