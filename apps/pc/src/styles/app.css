@@ -531,6 +531,7 @@
 .setting-row + .setting-row { border-top: 1px solid var(--c-border); }
 .setting-col { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--c-border); }
 .select-w { width: 170px; }
+.setting-row.danger-zone { border-top: 1px solid var(--c-border); }
 .danger-zone strong { color: var(--tone-danger-solid); }
 .device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .device { display: flex; align-items: center; gap: 14px; padding: 12px 0; }

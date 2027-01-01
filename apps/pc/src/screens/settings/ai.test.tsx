@@ -356,6 +356,11 @@ describe('the sign-out hint', () => {
     expect(within(section('s-account')).getByText(hint)).toBeInTheDocument();
   });
 
+  it('does not take away the line above account deletion', () => {
+    // the hint sits between the two rows, so the row-after-row border rule no longer reaches the second one
+    expect(readFileSync('src/styles/app.css', 'utf8')).toMatch(/\.setting-row\.danger-zone \{[^}]*border-top: 1px solid/);
+  });
+
   it.each(['none', 'elsewhere'] as const)('is absent when this PC does not run it (%s)', (core) => {
     open(setup(core));
     expect(screen.queryByText(hint)).toBeNull();
