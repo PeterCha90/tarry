@@ -4,6 +4,7 @@ import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import type { StorageFile, StorageFolder } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useChat, useStorage } from '@/data/hooks';
+import { usePorts } from '@/data/provider';
 import type { ChatAttachment, OutgoingAttachment, Result } from '@/data/ports';
 import { formatDateShort } from '@/lib/format';
 import { pickDocument, pickImage, takePhoto, formatBytes } from '@/native/filePicker';
@@ -76,6 +77,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const tr = useTr();
   const toast = useToast();
   const storage = useStorage();
+  const chatPort = usePorts().chat;
   const { messages, deleteAttachment } = useChat(conversationId);
   const locate = useAttachmentFile();
   const { folders, files } = storage;
@@ -337,8 +339,11 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const moveMemoTo = async (item: MemoFile, folderId: string | null) => {
     setOverlay(null);
     const a = item.attachment;
-    // size or type may be unknown for an attachment; the storage row then simply shows less
-    const res = await storage.addExisting({ transferId: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }, folderId);
+    // The file has to leave its memo, or deleting the drawer entry would keep the server copy for the memo. A message
+    // that cannot be changed is only filed. Size or type may be unknown; the storage row then simply shows less.
+    const res = canDeleteAttachment(item.message, a)
+      ? await chatPort.hideAttachment(item.message.id, a, folderId)
+      : await storage.addExisting({ transferId: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }, folderId);
     if (settle(res)) toast.show({ message: tr('storage.movedToast', { name: a.name }), tone: 'success' });
   };
 

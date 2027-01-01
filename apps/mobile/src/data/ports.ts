@@ -252,10 +252,11 @@ export interface ChatPort {
    */
   deleteAttachment(messageId: string, attachmentId: string): Promise<Result>;
   /**
-   * 보관소: take one file out of its note but keep it in 저장소 (filed at the top level when it has no entry yet).
+   * 보관소: take one file out of its note but keep it in 저장소 (filed in `folderId`, or at the top level,
+   * when it has no entry yet).
    * Nothing is deleted from the relay. A note left with no text and no files disappears.
    */
-  hideAttachment(messageId: string, attachment: ChatAttachment): Promise<Result>;
+  hideAttachment(messageId: string, attachment: ChatAttachment, folderId?: string | null): Promise<Result>;
   /** Messages in every conversation (and 보관소) that contain `keyword`, newest first. A blank keyword finds nothing. */
   search(keyword: string): Promise<Result<SearchHit[]>>;
   /**

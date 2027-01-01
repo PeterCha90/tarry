@@ -637,10 +637,33 @@ describe('built-in folder 메모에 올린 파일', () => {
     alert.mockRestore();
   });
 
+  it('a moved file that is then deleted does not come back among the memo files', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await openStorage();
+    const att = memoAtts(ports)[0]!;
+    await fireEvent.press(screen.getByTestId('storage-memo-folder'));
+    await fireEvent.press(screen.getByTestId(`storage-memo-file-${att.id}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-memo-move'));
+    await fireEvent.press(await screen.findByTestId('storage-move-root'));
+    await waitFor(() => expect(snap(ports).files.some((f) => f.transfer_id === att.id)).toBe(true));
+    // off the memo, so the drawer entry is the only thing holding the file
+    await waitFor(() => expect(memoAtts(ports).map((a) => a.id)).not.toContain(att.id));
+
+    const entry = snap(ports).files.find((f) => f.transfer_id === att.id)!;
+    await fireEvent.press(screen.getByTestId('storage-path-root'));
+    await fireEvent.press(await screen.findByTestId(`storage-file-${entry.id}-menu`));
+    await fireEvent.press(await screen.findByTestId('storage-file-delete'));
+    await confirmDestructive(alert);
+    await waitFor(() => expect(snap(ports).files.some((f) => f.transfer_id === att.id)).toBe(false));
+    await fireEvent.press(screen.getByTestId('storage-memo-folder'));
+    expect(screen.queryByTestId(`storage-memo-file-${att.id}`)).toBeNull();
+    alert.mockRestore();
+  });
+
   it('offers open, move and delete (no rename), and moving files it into the chosen folder', async () => {
     mockLocate.fn = jest.fn(async () => null);
     const { ports } = await openStorage();
-    ports.storage.addExisting = jest.fn(ports.storage.addExisting);
+    ports.chat.hideAttachment = jest.fn(ports.chat.hideAttachment);
     const att = memoAtts(ports)[0]!;
     const travel = folderNamed(ports, '여행');
     await fireEvent.press(screen.getByTestId('storage-memo-folder'));
@@ -658,7 +681,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     expect(await screen.findByTestId('storage-move-root')).toBeTruthy();
     await fireEvent.press(screen.getByTestId(`storage-move-${travel.id}`));
 
-    await waitFor(() => expect(ports.storage.addExisting).toHaveBeenCalledWith({ transferId: att.id, name: att.name, mimeType: att.mimeType, size: att.size ?? 0 }, travel.id));
+    await waitFor(() => expect(ports.chat.hideAttachment).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ id: att.id }), travel.id));
     await waitFor(() => expect(snap(ports).files.some((f) => f.transfer_id === att.id && f.folder_id === travel.id)).toBe(true));
     expect(await screen.findByText(`"${att.name}" 파일을 옮겼어요`)).toBeTruthy();
     expect(screen.queryByTestId(`storage-memo-file-${att.id}`)).toBeNull();

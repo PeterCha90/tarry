@@ -1,6 +1,6 @@
 /** The registration, AI, storage and bookmark wiring of the real ports, on a stubbed client. */
 import { QueryClient } from '@tanstack/react-query';
-import { TarryError, type TarryClient } from '@tarry/client';
+import { TarryError, createChatApi, createStorageApi, type TarryClient } from '@tarry/client';
 import { qk } from '@tarry/client/react';
 import { createClientPorts } from './clientPorts';
 
@@ -249,5 +249,95 @@ describe('files are kept until deleted', () => {
     const res = await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null);
     expect(res).toEqual({ ok: false, error: '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요.' });
     expect(s.spies.addFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('a memo file moved into the drawer', () => {
+  type Row = Record<string, unknown>;
+  const TRANSFER = '11111111-1111-4111-8111-111111111111';
+
+  /** The two tables the real chat and storage APIs read, in memory. `fail` makes one `table.verb` answer with an error. */
+  function world() {
+    const tables: Record<'messages' | 'storage_files', Row[]> = {
+      messages: [{ id: 'm1', role: 'user', content: '', attachment_transfer_ids: [TRANSFER] }],
+      storage_files: [],
+    };
+    const fail = new Set<string>();
+    const from = (name: keyof typeof tables) => {
+      let verb = 'select';
+      let payload: Row = {};
+      let one = false;
+      const filters: ((r: Row) => boolean)[] = [];
+      const run = () => {
+        if (fail.has(`${name}.${verb}`)) return { data: null, error: { message: 'offline' } };
+        if (verb === 'insert') tables[name].push({ ...payload });
+        const hit = verb === 'insert' ? [payload] : tables[name].filter((r) => filters.every((f) => f(r)));
+        if (verb === 'update') hit.forEach((r) => Object.assign(r, payload));
+        if (verb === 'delete') tables[name] = tables[name].filter((r) => !hit.includes(r));
+        return { data: one ? (hit[0] ?? null) : hit, error: null };
+      };
+      const q: Record<string, unknown> = {
+        select: () => q,
+        order: () => q,
+        limit: () => q,
+        insert: (row: Row) => ((verb = 'insert'), (payload = row), q),
+        update: (row: Row) => ((verb = 'update'), (payload = row), q),
+        delete: () => ((verb = 'delete'), q),
+        eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
+        contains: (k: string, v: unknown[]) => (filters.push((r) => v.every((x) => (r[k] as unknown[]).includes(x))), q),
+        single: () => ((one = true), q),
+        maybeSingle: () => ((one = true), q),
+        then: (done: (v: unknown) => unknown, failed?: (e: unknown) => unknown) => Promise.resolve().then(run).then(done, failed),
+      };
+      return q;
+    };
+    const remove = jest.fn(async () => undefined);
+    const ctx = { supabase: { from }, relay: { remove }, userId: async () => 'u1', newId: () => 'f1', language: () => 'ko', now: () => 0 } as never;
+    const client = {
+      ctx,
+      supabase: { from },
+      auth: { getSession: () => Promise.resolve(null), onAuthStateChange: () => () => undefined },
+      storage: createStorageApi(ctx),
+      chat: createChatApi(ctx, {} as never),
+      devices: { list: async () => [] },
+      live: { getSnapshot: () => ({ shared: {}, runs: {}, order: [] }), subscribe: () => () => undefined },
+      realtime: { addListener: () => () => undefined },
+      keyStore: { getDeviceKey: () => Promise.resolve(null) },
+    } as unknown as TarryClient;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    clients.push(qc);
+    return { tables, fail, remove, client, ports: createClientPorts({ client, queryClient: qc, initialDeviceId: null }) };
+  }
+
+  const attachment = { id: TRANSFER, name: 'a.png', mimeType: 'image/png', size: 3, kind: 'image' as const, uri: null, transfer: 'ready' as const };
+  const referenced = (w: ReturnType<typeof world>) => w.tables.messages.some((m) => (m.attachment_transfer_ids as string[]).includes(TRANSFER));
+
+  it('goes into the chosen folder, and deleting it there removes the server copy once', async () => {
+    const w = world();
+    expect(await w.ports.chat.hideAttachment('m1', attachment, 'folder-1')).toMatchObject({ ok: true });
+    expect(w.tables.storage_files).toMatchObject([{ transfer_id: TRANSFER, folder_id: 'folder-1' }]);
+    expect(referenced(w)).toBe(false);
+    expect(w.remove).not.toHaveBeenCalled();
+    expect(await w.ports.storage.deleteFile('f1')).toMatchObject({ ok: true });
+    expect(w.remove).toHaveBeenCalledTimes(1);
+    expect(w.remove).toHaveBeenCalledWith(TRANSFER);
+  });
+
+  it('stays in the drawer and the memo when taking it off the memo fails', async () => {
+    const w = world();
+    w.fail.add('messages.delete');
+    expect((await w.ports.chat.hideAttachment('m1', attachment, 'folder-1')).ok).toBe(false);
+    expect(w.tables.storage_files).toMatchObject([{ transfer_id: TRANSFER, folder_id: 'folder-1' }]);
+    expect(referenced(w)).toBe(true);
+    expect(w.remove).not.toHaveBeenCalled();
+  });
+
+  it('stays in the memo when filing it fails', async () => {
+    const w = world();
+    w.fail.add('storage_files.insert');
+    expect((await w.ports.chat.hideAttachment('m1', attachment, 'folder-1')).ok).toBe(false);
+    expect(w.tables.storage_files).toEqual([]);
+    expect(referenced(w)).toBe(true);
+    expect(w.remove).not.toHaveBeenCalled();
   });
 });

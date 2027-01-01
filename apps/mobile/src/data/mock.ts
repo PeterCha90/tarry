@@ -841,9 +841,9 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async deleteAttachment(messageId, attachmentId) {
         return dropAttachment(messageId, attachmentId);
       },
-      async hideAttachment(messageId, a) {
+      async hideAttachment(messageId, a, folderId = null) {
         if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
-          const row: StorageFile = { id: uid(), user_id: userId, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+          const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
           storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
         return dropAttachment(messageId, a.id);
