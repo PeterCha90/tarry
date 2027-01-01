@@ -45,8 +45,13 @@ function setup(opts: { relayUrl?: string; fetch?: typeof fetch } = {}) {
     live: { getSnapshot: () => ({ runs: {}, order: [], shared: { availableEngines: [], queueLength: 0, engine: null } }), subscribe: () => () => undefined },
     realtime: { addListener: () => () => undefined },
     files: { listTransfers: async () => [] },
-    chat: { removeAttachment: vi.fn(async () => undefined) },
-    storage: { listFiles: vi.fn(async (): Promise<{ transfer_id: string }[]> => []) },
+    chat: { removeAttachment: vi.fn(async () => undefined), deleteMessage: vi.fn(async () => undefined) },
+    storage: {
+      // the server's list stops at 1000 rows: an entry past that is only found by asking for its transfer
+      listFiles: vi.fn(async () => Array.from({ length: 1000 }, (_, i) => ({ transfer_id: `other-${i}` }))),
+      isFileStored: vi.fn(async (_transferId: string) => false),
+      addFile: vi.fn(async () => undefined),
+    },
     dispose: async () => undefined,
   };
   const map = new Map<string, string>();
@@ -204,16 +209,39 @@ describe('live client without a Core', () => {
     expect(s.client.core.getSnapshot()).toMatchObject({ aiEnabled: true, isThisDeviceCore: true });
   });
 
-  it.each([
-    ['a 저장소 entry still uses the file', [{ transfer_id: 't1' }], 0],
-    ['nothing else uses the file', [], 1],
-  ])('deletes the relay copy of a removed chat attachment only when %s', async (_name, stored, deletes) => {
+  /** A live client with a relay that records its DELETEs; the chat page in the cache holds the note `m1`. */
+  async function withRelay() {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('{}', { status: 200 }));
     const s = setup({ relayUrl: 'http://relay.test', fetch: fetchImpl as typeof fetch });
     await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
-    s.sdk.storage.listFiles.mockResolvedValue(stored);
-    await s.client.chat.deleteAttachment('m1', { id: 't1', name: 'a.pdf', size: 1, mime: null });
-    expect(fetchImpl.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(deletes);
-    expect(s.sdk.chat.removeAttachment).toHaveBeenCalledWith('m1', 't1');
+    s.qc.setQueryData(['tarry', 'chat', 'pc', 'c1'], { messages: [{ id: 'm1', attachment_transfer_ids: ['t1'] }], surfaces: [], transfers: new Map() });
+    const deletes = () => fetchImpl.mock.calls.filter(([, init]) => init?.method === 'DELETE').length;
+    return { ...s, deletes };
+  }
+  const file = { id: 't1', name: 'a.pdf', size: 1, mime: null };
+
+  it.each([
+    ['attachment', (s: Awaited<ReturnType<typeof withRelay>>) => s.client.chat.deleteAttachment('m1', file)],
+    ['message', (s: Awaited<ReturnType<typeof withRelay>>) => s.client.chat.deleteMessage('m1')],
+  ])('deleting a %s keeps the relay copy of a stored file, and drops it otherwise', async (_what, remove) => {
+    const stored = await withRelay();
+    stored.sdk.storage.isFileStored.mockResolvedValue(true);
+    await remove(stored);
+    expect(stored.sdk.storage.isFileStored).toHaveBeenCalledWith('t1');
+    expect(stored.deletes()).toBe(0);
+    handle?.dispose();
+
+    const unheld = await withRelay();
+    await remove(unheld);
+    expect(unheld.deletes()).toBe(1);
+  });
+
+  it('deletes nothing when the drawer check is not answered', async () => {
+    const s = await withRelay();
+    s.sdk.storage.isFileStored.mockRejectedValue(new Error('offline'));
+    await expect(s.client.chat.deleteAttachment('m1', file)).rejects.toThrow('offline');
+    expect(s.sdk.chat.removeAttachment).not.toHaveBeenCalled();
+    await s.client.chat.deleteMessage('m1');
+    expect(s.deletes()).toBe(0);
   });
 });

@@ -632,7 +632,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async deleteAttachment(messageId, a) {
       // a 저장소 entry on the same transfer keeps the file; not knowing fails the delete rather than risk it
-      if (relay && !(await sdk.storage.listFiles()).some((f) => f.transfer_id === a.id)) {
+      if (relay && !(await sdk.storage.isFileStored(a.id))) {
         try {
           await relay.deleteFile(a.id);
         } catch (e) {
@@ -646,7 +646,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async hideAttachment(messageId, a) {
       // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
-      const stored = (await sdk.storage.listFiles()).some((f) => f.transfer_id === a.id);
+      const stored = await sdk.storage.isFileStored(a.id);
       if (!stored) await sdk.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mime, size: a.size, folderId: null });
       await sdk.chat.removeAttachment(messageId, a.id);
       await invalidate(qk.storage);
@@ -702,9 +702,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       // removes anything left over.
       try {
         if (relay && fileIds.length > 0) {
-          const stored = new Set((await sdk.storage.listFiles()).map((f) => f.transfer_id));
           for (const fileId of fileIds) {
-            if (stored.has(fileId)) continue;
+            if (await sdk.storage.isFileStored(fileId)) continue;
             try {
               await relay.deleteFile(fileId);
             } catch (e) {

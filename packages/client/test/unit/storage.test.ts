@@ -214,3 +214,26 @@ describe('storage delete and usage', () => {
     }
   });
 });
+
+describe('isFileStored', () => {
+  /** A server that caps an unfiltered list at 1000 rows (`max_rows`) and answers a filtered question exactly. */
+  const server: Handler = (c) => {
+    const rows = Array.from({ length: 1500 }, (_, i) => ({ id: `f${i}`, transfer_id: i === 1200 ? T : `other-${i}` }));
+    const wanted = op(c, 'eq');
+    return { data: wanted ? rows.filter((r) => r.transfer_id === wanted[1]) : rows.slice(0, 1000) };
+  };
+
+  it('finds an entry that an unfiltered list would not reach', async () => {
+    const fake = fakeSupabase(server);
+    const api = createStorageApi(makeCtx(fake));
+    await expect(api.isFileStored(T)).resolves.toBe(true);
+    expect(fake.calls[0]!.name).toBe('storage_files');
+    expect(op(fake.calls[0]!, 'eq')).toEqual(['transfer_id', T]);
+    await expect(api.isFileStored('22222222-2222-4222-8222-222222222222')).resolves.toBe(false);
+  });
+
+  it('rejects when the server does not answer, so that no caller takes it for "not stored"', async () => {
+    const api = createStorageApi(makeCtx(fakeSupabase(() => ({ error: { message: 'offline' } }))));
+    await expect(api.isFileStored(T)).rejects.toBeDefined();
+  });
+});

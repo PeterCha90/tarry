@@ -46,6 +46,11 @@ export interface StorageApi {
   /** All of the user's files, newest first. */
   listFiles(): Promise<StorageFile[]>;
   addFile(input: AddStorageFileInput): Promise<StorageFile>;
+  /**
+   * Whether an entry holds this transfer. Ask this, not `listFiles()`, before deleting a blob: the server caps a
+   * list (`max_rows`). Rejects when it cannot tell.
+   */
+  isFileStored(transferId: string): Promise<boolean>;
   /** null = top level */
   moveFile(id: string, folderId: string | null): Promise<StorageFile>;
   renameFile(id: string, fileName: string): Promise<StorageFile>;
@@ -85,16 +90,21 @@ function unwrapFolder<T>(res: { data: T | null; error: unknown }, lang: Language
 export function createStorageApi(ctx: ClientContext): StorageApi {
   const { supabase } = ctx;
 
+  async function isFileStored(transferId: string): Promise<boolean> {
+    const res = await supabase.from('storage_files').select('id').eq('transfer_id', transferId).limit(1);
+    return (unwrap(res) as unknown[]).length > 0;
+  }
+
   /** Best effort: the entry is already gone, and the relay's cleanup collects unreferenced blobs. */
   async function removeBlob(transferId: string): Promise<void> {
     if (!ctx.relay?.remove) return;
     try {
-      const [memos, entries] = await Promise.all([
+      // an unanswered check must not delete anything (`isFileStored` rejects then)
+      const [memos, stored] = await Promise.all([
         supabase.from('messages').select('id').contains('attachment_transfer_ids', [transferId]).limit(1),
-        supabase.from('storage_files').select('id').eq('transfer_id', transferId).limit(1),
+        isFileStored(transferId),
       ]);
-      // an unanswered check must not delete anything
-      if (memos.error || entries.error || memos.data?.length || entries.data?.length) return;
+      if (memos.error || memos.data?.length || stored) return;
       await ctx.relay.remove(transferId);
     } catch {
       /* ignored */
@@ -160,6 +170,8 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
         .single();
       return unwrap(res) as unknown as StorageFile;
     },
+
+    isFileStored,
 
     async moveFile(id, folderId) {
       const res = await supabase.from('storage_files').update({ folder_id: folderId }).eq('id', id).select('*').single();
