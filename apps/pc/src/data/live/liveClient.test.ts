@@ -78,7 +78,11 @@ function setup(opts: { relayUrl?: string; fetch?: typeof fetch } = {}) {
   // the screens would be subscribed
   client.core.subscribe(() => undefined);
   client.devices.subscribe(() => undefined);
-  return { client, sdk, map, native, emit: (e: RuntimeEvent) => runtimeEvent(e), runtime: handle.runtime, signOut, setTrayCoreVisible, setDevices: (d: Device[]) => (devices = d), qc: handle.queryClient };
+  const signInAgain = () => {
+    session = { user: { id: 'u1', email: 'a@b.co' }, access_token: 'a', refresh_token: 'r' };
+    listeners.forEach((l) => l('SIGNED_IN', session));
+  };
+  return { client, sdk, map, native, signInAgain, emit: (e: RuntimeEvent) => runtimeEvent(e), runtime: handle.runtime, signOut, setTrayCoreVisible, setDevices: (d: Device[]) => (devices = d), qc: handle.queryClient };
 }
 
 describe('live client without a Core', () => {
@@ -239,6 +243,10 @@ describe('live client without a Core', () => {
       expect(s.client.auth.getSnapshot().status).toBe('signedOut');
       expect(s.native.runtimeStart).toHaveBeenCalledTimes(1);
       expect(s.native.memoryStop).toHaveBeenCalled();
+
+      // the stop made on the way out does not keep the next sign-in from starting the runtime
+      s.signInAgain();
+      await vi.waitFor(() => expect(s.native.runtimeStart).toHaveBeenCalledTimes(2));
     });
 
     it('is not held up by an ai-memory stop that never answers', async () => {
