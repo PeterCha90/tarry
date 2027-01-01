@@ -21,24 +21,12 @@ import { useNoteSession } from './useNoteSession';
  * 메모장 tab of 보관소: the user's long-form notes. The list, or one note open in place of it (state of this tab,
  * not a route, so leaving the tab leaves the note too).
  */
-/**
- * `onEditingChange` says whether a note is open in the editor (or the small chat is open over the tab). The chat screen turns its sideways swipe off only
- * then: the editor is a web view where a sideways drag selects text, while the list of notes has nothing like it.
- */
-export function NotepadView({ onEditingChange }: { onEditingChange?: (editing: boolean) => void } = {}) {
+export function NotepadView() {
   const [open, setOpen] = useState<NotepadNote | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const ai = useCoreStatus().aiEnabled === true;
   // turned off with the chat open: it must not come back by itself when AI is on again
   if (!ai && chatOpen) setChatOpen(false);
-  const editing = open !== null || (ai && chatOpen);
-  const report = useRef(onEditingChange);
-  report.current = onEditingChange;
-  useEffect(() => {
-    report.current?.(editing);
-  }, [editing]);
-  // leaving the tab (or 보관소) with a note open: the swipe is not held off by an editor that is gone
-  useEffect(() => () => report.current?.(false), []);
   return (
     <View style={{ flex: 1 }}>
       {open ? <NoteScreen key={open.id} note={open} onClose={() => setOpen(null)} /> : <NoteList onOpen={setOpen} />}

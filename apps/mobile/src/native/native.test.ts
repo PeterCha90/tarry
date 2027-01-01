@@ -1,5 +1,5 @@
 import { createSecureAuthStorage, createSecureKeyStore, DEVICE_KEY_STORAGE_KEY, clearDeviceKey } from './keyStore';
-import { normalizeCodeInput, parsePairingPayload } from './pairing';
+import { normalizeCodeInput } from './pairing';
 import * as Notifications from 'expo-notifications';
 import { act, renderHook } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -64,20 +64,7 @@ describe('React Native AES-GCM provider for the relay', () => {
   });
 });
 
-describe('pairing payload parsing', () => {
-  it.each([
-    ['123456', '123456'],
-    [' 123456\n', '123456'],
-    ['tarry://pair?code=654321', '654321'],
-    ['https://tarry.app/pair?code=222333', null],
-    ['{"code":"010203"}', null],
-    ['12345', null],
-    ['hello', null],
-    ['tarry://pair?code=12', null],
-  ])('%s -> %s', (raw, expected) => {
-    expect(parsePairingPayload(raw)).toBe(expected);
-  });
-
+describe('code input', () => {
   it('normalizes typed input to at most 6 digits', () => {
     expect(normalizeCodeInput('12 34-56789')).toBe('123456');
   });

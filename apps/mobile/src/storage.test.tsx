@@ -345,16 +345,12 @@ describe('storage view: file actions', () => {
 
   it('fetches a three day old file at once, with no restore request', async () => {
     mockLocate.fn = jest.fn(async (a: { name: string }) => `file:///doc/Tarry/abcd1234-${a.name}`);
-    let requestRestore!: jest.SpyInstance;
-    const { ports } = await openStorage((p) => {
-      requestRestore = jest.spyOn(p.storage, 'requestRestore');
-    });
+    const { ports } = await openStorage();
     const file = fileNamed(ports, '여행 일정.pdf');
     await updateStorage(ports, (v) => ({ ...v, files: v.files.map((f) => (f.id === file.id ? { ...f, created_at: new Date(Date.now() - 3 * 86_400_000).toISOString() } : f)) }));
     await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
     expect(await screen.findByTestId('file-preview')).toBeTruthy();
     expect(mockLocate.fn).toHaveBeenCalledTimes(1);
-    expect(requestRestore).not.toHaveBeenCalled();
     expect(screen.queryByText(/Core PC/)).toBeNull();
   });
 
@@ -363,13 +359,9 @@ describe('storage view: file actions', () => {
       opts?.onExpired?.();
       return null;
     });
-    let requestRestore!: jest.SpyInstance;
-    const { ports } = await openStorage((p) => {
-      requestRestore = jest.spyOn(p.storage, 'requestRestore');
-    });
+    const { ports } = await openStorage();
     await fireEvent.press(screen.getByTestId(`storage-file-${fileNamed(ports, '여행 일정.pdf').id}`));
     expect(await screen.findByText('서버에서 파일을 찾지 못했어요')).toBeTruthy();
-    expect(requestRestore).not.toHaveBeenCalled();
     expect(screen.queryByText(/Core PC/)).toBeNull();
     expect(screen.queryByTestId('file-preview')).toBeNull();
   });

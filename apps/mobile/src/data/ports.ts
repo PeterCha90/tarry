@@ -86,14 +86,7 @@ export interface AuthPort {
   signOut(): Promise<void>;
 }
 
-// ---- devices & pairing -----------------------------------------------------
-
-export interface RegisterDeviceInput {
-  name: string;
-  platform: DevicePlatform;
-  /** Ed25519 public key, base64. Optional: the real adapter generates the key pair itself while pairing. */
-  publicKey?: string;
-}
+// ---- devices ---------------------------------------------------------------
 
 /** Whether this phone has its device row. `limit` = the account already has the most devices it can. */
 export type DeviceRegistration = 'pending' | 'ready' | 'limit' | 'failed';
@@ -112,15 +105,8 @@ export interface DevicesPort {
   ensureRegistered(): Promise<void>;
   /** Removes a device and ends its login; signing out this phone ends the local session too. */
   signOutDevice(deviceId: string): Promise<Result>;
-  /** Pair this phone with the Core PC using the 6 digit code from its QR / screen (PRD 4.3). */
-  pairWithCode(code: string, device: RegisterDeviceInput): Promise<Result<{ deviceId: string }>>;
   /** Saved to `devices.push_token` (APNs/FCM token). */
   updatePushToken(token: string | null): Promise<void>;
-  revokeDevice(deviceId: string): Promise<Result>;
-  /** Force release step 1: checks the password and emails a verification code to the account. */
-  requestForceReleaseCode(password: string): Promise<Result>;
-  /** PRD 4.2 / 8.5: step 2, verifies the emailed code (re-auth) and releases the Core device. */
-  forceReleaseCore(input: { emailCode: string }): Promise<Result>;
 }
 
 // ---- core status -----------------------------------------------------------
@@ -396,11 +382,6 @@ export interface StoragePort {
   moveFile(id: string, folderId: string | null): Promise<Result>;
   renameFile(id: string, fileName: string): Promise<Result>;
   deleteFile(id: string): Promise<Result>;
-  /**
-   * Asks the Core PC to upload the file again after the relay dropped it. The PC answers by pointing the row at a new
-   * transfer, which reaches `state` by itself; this only records the request.
-   */
-  requestRestore(id: string): Promise<Result<StorageFile>>;
 }
 
 // ---- notepad (메모장 tab of 보관소) --------------------------------------------------

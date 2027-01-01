@@ -53,7 +53,10 @@ describe('what is fetched by itself', () => {
 describe('push token', () => {
   it('is saved once when this phone gets its device id', async () => {
     const update = jest.fn(async () => undefined);
-    const ports = await mount({ paired: false }, (p) => {
+    const ports = await mount({}, (p) => {
+      const state = createStore({ ...p.devices.state.getSnapshot(), thisDeviceId: null as string | null });
+      p.devices.state = state;
+      p.devices.ensureRegistered = async () => state.update((s) => ({ ...s, thisDeviceId: 'this-phone' }));
       p.devices.updatePushToken = update;
     });
     // mounted without a device id: the effects register this phone themselves

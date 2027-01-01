@@ -1,7 +1,7 @@
 /**
  * In-memory adapter for every data port, so the whole app runs with no backend.
  * Also used by the jest tests. Mock-only affordances (documented in the UI in dev builds):
- *  - pairing code `123456`, email OTP / force-release code `123456`
+ *  - email OTP code `123456`
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
@@ -46,7 +46,6 @@ export interface MockOptions {
   latencyMs?: number;
   coreOnline?: boolean;
   signedIn?: boolean;
-  paired?: boolean;
   /** false = AI is off: the PC is an ordinary device, not the Core. Default true. */
   ai?: boolean;
   googleConnected?: boolean;
@@ -162,12 +161,11 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     created_at: iso(now() - 2 * DAY),
   };
 
-  const paired = opts.paired ?? true;
   const devicesStore = createStore<DevicesState>({
     loading: false,
-    devices: seed ? (paired ? [coreDevice, extraPc, mobileSelf] : [coreDevice, extraPc]) : paired ? [coreDevice, mobileSelf] : [coreDevice],
-    thisDeviceId: paired ? mobileSelf.id : null,
-    registration: paired ? 'ready' : 'pending',
+    devices: seed ? [coreDevice, extraPc, mobileSelf] : [coreDevice, mobileSelf],
+    thisDeviceId: mobileSelf.id,
+    registration: 'ready',
   });
 
   /** The status with a Core PC (AI on) or without one (AI off). */
@@ -666,48 +664,10 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         if (mine) authStore.set({ status: 'signedOut', session: null });
         return okVoid();
       },
-      async pairWithCode(code, device) {
-        await wait();
-        if (code !== MOCK_CODE) return fail(t('errors.pairCodeWrong'));
-        const row: Device = {
-          ...mobileSelf,
-          id: uid(),
-          name: device.name,
-          platform: device.platform,
-          public_key: device.publicKey ?? 'mock-public-key',
-          created_at: iso(now()),
-        };
-        devicesStore.update((s) => ({ ...s, devices: [...s.devices, row], thisDeviceId: row.id }));
-        return ok({ deviceId: row.id });
-      },
       async updatePushToken(token) {
         const id = devicesStore.getSnapshot().thisDeviceId;
         if (!id) return;
         devicesStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, push_token: token } : d)) }));
-      },
-      async revokeDevice(deviceId) {
-        await wait();
-        const target = devicesStore.getSnapshot().devices.find((d) => d.id === deviceId);
-        if (!target) return fail(t('errors.deviceNotFound'));
-        if (target.is_core) return fail(t('errors.coreCantRevoke'));
-        devicesStore.update((s) => ({ ...s, devices: s.devices.filter((d) => d.id !== deviceId) }));
-        return okVoid();
-      },
-      async requestForceReleaseCode(password) {
-        await wait();
-        if (password.length < 8) return fail(t('errors.passwordWrong'));
-        return okVoid();
-      },
-      async forceReleaseCore({ emailCode }) {
-        await wait();
-        if (emailCode !== MOCK_CODE) return fail(t('errors.authCodeWrong'));
-        devicesStore.update((s) => ({
-          ...s,
-          devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
-        }));
-        coreOnline = false;
-        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, aiEnabled: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable', memoryEnabled: false, agentCatalog: null });
-        return okVoid();
       },
     },
 
@@ -1050,14 +1010,6 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async deleteFile(id) {
         storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
         return okVoid();
-      },
-      async requestRestore(id) {
-        // sample data has no Core PC: the request is only recorded, nothing answers it
-        const row = storageStore.getSnapshot().files.find((f) => f.id === id);
-        if (!row) return fail(t('errors.fileNotFound'));
-        const next: StorageFile = { ...row, restore_requested_at: iso(now()) };
-        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? next : f)) }));
-        return ok(next);
       },
     },
 

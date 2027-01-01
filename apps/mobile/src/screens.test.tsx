@@ -826,8 +826,8 @@ describe('devices', () => {
 
   it('explains the device limit and tries again', async () => {
     let retry!: jest.SpyInstance;
-    await renderScreen(<DevicesScreen />, { paired: false }, (p) => {
-      p.devices.state = createStore<DevicesState>({ ...p.devices.state.getSnapshot(), registration: 'limit' });
+    await renderScreen(<DevicesScreen />, {}, (p) => {
+      p.devices.state = createStore<DevicesState>({ ...p.devices.state.getSnapshot(), thisDeviceId: null, registration: 'limit' });
       retry = jest.spyOn(p.devices, 'ensureRegistered');
     });
     expect(screen.getByText('기기를 더 등록할 수 없어요')).toBeTruthy();

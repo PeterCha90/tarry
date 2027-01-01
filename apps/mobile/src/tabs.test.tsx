@@ -8,6 +8,7 @@ import NotFound from '@/app/+not-found';
 import { createMockPorts, type MockOptions } from '@/data/mock';
 import { TarryDataProvider } from '@/data/hooks';
 import type { TarryPorts } from '@/data/ports';
+import { createStore } from '@/data/store';
 import { resetAppState } from '@/state/app';
 import { ThemeProvider } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
@@ -122,7 +123,7 @@ describe('tabs with AI', () => {
 describe('after sign-in', () => {
   it('does not send an unregistered phone to a pairing screen', async () => {
     // a route only so that a push to the removed screen would show
-    await renderApp({ ai: false, paired: false }, undefined, '/', { pair: stub('pair') });
+    await renderApp({ ai: false }, (p) => (p.devices.state = createStore({ ...p.devices.state.getSnapshot(), thisDeviceId: null, registration: 'pending' as const })), '/', { pair: stub('pair') });
     await act(async () => {});
     expect(pathname()).toBe('/todo');
     expect(screen.queryByTestId('stub-pair')).toBeNull();

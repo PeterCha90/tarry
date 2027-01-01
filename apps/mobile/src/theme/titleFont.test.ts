@@ -4,7 +4,7 @@ import { sans, TITLE_FONT, titleFont } from '@/theme/fonts';
 // every string a ScreenHeader or the chat header shows as its title
 const KEYS = [
   'settings.title', 'support.title', 'profile.title', 'devices.title', 'memory.title', 'memory.subtitle', 'conversations.title',
-  'force.title', 'reminders.settingsTitle', 'todo.newTitle', 'todo.editTitle',
+  'reminders.settingsTitle', 'todo.newTitle', 'todo.editTitle',
   'calendar.newTitle', 'calendar.editTitle', 'calendar.viewTitle', 'calendar.connectTitle', 'chat.notes', 'archive.title',
 ];
 const LITERALS = ['Todo', 'Bookmark', 'Calendar', '태리', 'Tarry'];

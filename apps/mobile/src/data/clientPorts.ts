@@ -42,7 +42,6 @@ import * as WebBrowser from 'expo-web-browser';
 import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
 import { createOAuthReturn } from './oauthReturn';
-import { currentPlatform } from '@/native/pairing';
 import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
 import { presetOnlyAgent } from './agentProfile';
 import { createSupportPort } from './supportPort';
@@ -797,30 +796,11 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           if (mine) await signOutHere();
           else await invalidateDevices();
         }),
-      pairWithCode: (code, device) =>
-        attempt(async () => {
-          const row = await client.devices.claimPairingCode({ code, name: device.name, deviceType: 'mobile', platform: device.platform ?? currentPlatform() });
-          deviceIdStore.set(row.id);
-          await invalidateDevices();
-          return { deviceId: row.id };
-        }),
       async updatePushToken(token) {
         const id = deviceIdStore.getSnapshot();
         if (!id) return;
         await client.devices.update(id, { push_token: token });
       },
-      revokeDevice: (deviceId) =>
-        attempt(async () => {
-          await client.devices.revoke(deviceId);
-          await invalidateDevices();
-        }),
-      requestForceReleaseCode: (password) => attempt(() => client.auth.startReauth({ password })),
-      forceReleaseCore: ({ emailCode }) =>
-        attempt(async () => {
-          await client.auth.completeReauth({ code: emailCode });
-          await client.devices.forceReleaseCore(client.auth);
-          await invalidateDevices();
-        }),
     },
 
     core: {
@@ -1302,12 +1282,6 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.storage.deleteFile(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
-        }),
-      requestRestore: (id) =>
-        attempt(async () => {
-          const row = await client.storage.requestRestore(id);
-          await qc.invalidateQueries({ queryKey: qk.storage });
-          return row;
         }),
     },
 
