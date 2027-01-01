@@ -1,5 +1,5 @@
 import { parseWebLink, type Bookmark, type BookmarkCategory } from '@tarry/shared';
-import { TarryError, unwrap, unwrapVoid } from './errors.js';
+import { TarryError, toTarryError, unwrap, unwrapVoid } from './errors.js';
 import type { ClientContext } from './types.js';
 import { invokeFn } from './functions.js';
 import { escapeLike, quoteFilterValue } from './util.js';
@@ -47,7 +47,10 @@ const PREVIEW_COLUMNS = ['title', 'description', 'thumbnail'] as const;
 export interface BookmarksApi {
   /** Page texts from the edge function `bookmark-preview`. Errors: `invalid_url`, `blocked_url`, `rate_limited`. */
   preview(url: string): Promise<BookmarkPreview>;
-  /** Writes only the columns that are still null. null = nothing was written. */
+  /**
+   * Writes only the columns that are still null. null = nothing was written. A failed preview is null; a failed write
+   * rejects (earlier columns stay), so run it after the bookmark is saved and catch.
+   */
   fillPreview(bookmark: Bookmark): Promise<Bookmark | null>;
   listCategories(): Promise<BookmarkCategory[]>;
   createCategory(name: string): Promise<BookmarkCategory>;
@@ -109,6 +112,7 @@ export function createBookmarksApi(ctx: ClientContext): BookmarksApi {
         const patch: Partial<Record<(typeof PREVIEW_COLUMNS)[number], string>> = { [column]: value };
         // one column per write: something filled meanwhile (Core PC, the user) stays and does not block the others
         const res = await supabase.from('bookmarks').update(patch).eq('id', bookmark.id).is(column, null).select('*').maybeSingle();
+        if (res.error) throw toTarryError(res.error);
         if (res.data) written = res.data as unknown as Bookmark;
       }
       return written;

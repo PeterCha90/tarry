@@ -429,9 +429,11 @@ describe('self registration', () => {
     const a = api.ensureRegistered(phone);
     await Promise.resolve();
     await Promise.resolve();
+    const aDropped = expect(a).rejects.toMatchObject({ code: 'not_authenticated' });
     user = 'user-2';
     const b = api.ensureRegistered(phone);
-    expect(await b).not.toBe(await a);
+    await expect(b).resolves.toMatchObject({ created: true, device: { user_id: 'user-2' } });
+    await aDropped;
     expect(rpcs()).toHaveLength(2);
   });
 
@@ -471,6 +473,61 @@ describe('self registration', () => {
       const api = createDevicesApi(makeCtx(fake, { keyStore }));
       await expect(api.ensureRegistered(phone)).rejects.toMatchObject({ name: 'TarryError', code });
       expect(keyStore.record).toBe(before);
+    }
+  });
+
+  describe('two accounts registering over one key store', () => {
+    /** RPC replies are released by hand so that the order of completion is fixed. */
+    function overlapping() {
+      let user = 'user-1';
+      const release: Record<string, (r: { data?: Device; error?: { message: string } }) => void> = {};
+      const fake = fakeSupabase((c) => {
+        if (c.name !== 'register_this_device') return { data: null };
+        const name = (op(c, 'args')?.[0] as { p_device_name: string }).p_device_name;
+        return new Promise((resolve) => (release[name] = resolve));
+      });
+      const keyStore = registeredKeyStore('old');
+      const old = keyStore.record;
+      const api = createDevicesApi(makeCtx(fake, { keyStore, userId: async () => user }));
+      const sent = (name: string) => vi.waitFor(() => expect(release[name]).toBeDefined());
+      return { api, keyStore, old, release, sent, switchTo: (u: string) => (user = u) };
+    }
+
+    for (const outcome of ['succeeds', 'fails']) {
+      it(`the previous account's registration ${outcome} last and leaves the new key alone`, async () => {
+        const { api, keyStore, release, sent, switchTo } = overlapping();
+        const a = api.ensureRegistered({ ...phone, name: 'A' });
+        const aFailed = expect(a).rejects.toMatchObject({ name: 'TarryError' });
+        await sent('A');
+        switchTo('user-2');
+        const b = api.ensureRegistered({ ...phone, name: 'B' });
+        await sent('B');
+        release['B']!({ data: device({ id: 'dev-b', user_id: 'user-2' }) });
+        await b;
+        const mine = keyStore.record;
+        release['A']!(outcome === 'succeeds' ? { data: device({ id: 'dev-a' }) } : { error: { message: 'boom' } });
+        await aFailed;
+        expect(keyStore.record).toBe(mine);
+        expect(mine?.deviceId).toBe('dev-b');
+      });
+    }
+
+    it('drops a result that arrives after the account changed, also for a PC key', async () => {
+      const { api, keyStore, old, release, sent, switchTo } = overlapping();
+      const a = api.ensureRegistered({ ...phone, name: 'A', publicKey: 'pk' });
+      const dropped = expect(a).rejects.toMatchObject({ code: 'not_authenticated' });
+      await sent('A');
+      switchTo('user-2');
+      release['A']!({ data: device({ id: 'dev-a' }) });
+      await dropped;
+      expect(keyStore.record).toBe(old);
+    });
+  });
+
+  it('signOutDevice surfaces server errors', async () => {
+    for (const code of ['device_not_found', 'not_authenticated']) {
+      const api = createDevicesApi(makeCtx(fakeSupabase(() => ({ error: { message: code } }))));
+      await expect(api.signOutDevice('d1')).rejects.toMatchObject({ name: 'TarryError', code });
     }
   });
 

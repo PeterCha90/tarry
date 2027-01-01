@@ -456,6 +456,16 @@ describe('bookmark preview', () => {
     expect(full.calls).toHaveLength(0);
   });
 
+  it('throws when a write fails, also after an earlier column was written', async () => {
+    let writes = 0;
+    const fake = fakeSupabase((c) => {
+      if (c.kind === 'invoke') return { data: page };
+      return ++writes === 1 ? { data: bm({ title: 'T' }) } : { error: { message: 'permission denied for table bookmarks', code: '42501' } };
+    });
+    await expect(createBookmarksApi(makeCtx(fake)).fillPreview(bm())).rejects.toMatchObject({ name: 'TarryError', message: 'permission denied for table bookmarks' });
+    expect(writes).toBe(2);
+  });
+
   it('returns null instead of throwing when the function is rate limited', async () => {
     const body = JSON.stringify({ error: 'rate_limited', message: 'slow down', retry_after_seconds: 7 });
     const fake = fakeSupabase(() => ({ error: { name: 'FunctionsHttpError', message: 'non-2xx', context: new Response(body, { status: 429 }) } }));

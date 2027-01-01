@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { StorageFolder } from '@tarry/shared';
+import { TarryError } from '../../src/errors.js';
 import type { RelayClient } from '../../src/types.js';
 import { STORAGE_MAX_DEPTH, createStorageApi, storageFolderDepth } from '../../src/storage.js';
 import { fakeSupabase, makeCtx, op, type Handler } from '../helpers/fake-supabase.js';
@@ -195,6 +196,14 @@ describe('storage delete and usage', () => {
     const api = createStorageApi(makeCtx(fakeSupabase(() => ({ error: { message: 'nope' } })), { relay: relay(remove) }));
     await expect(api.deleteFile('f1')).rejects.toBeDefined();
     expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('maps usage failures to TarryError', async () => {
+    const failing = (err: unknown) => createStorageApi(makeCtx(fakeSupabase(), { relay: { ...relay(undefined), usage: async () => Promise.reject(err) } })).usage();
+    await expect(failing(new TypeError('network'))).rejects.toMatchObject({ name: 'TarryError', code: 'unknown', message: 'network' });
+    await expect(failing({ status: 401, message: 'unauthorized' })).rejects.toMatchObject({ code: 'not_authenticated' });
+    const own = new TarryError('relay_unavailable');
+    await expect(failing(own)).rejects.toBe(own);
   });
 
   it('usage comes from the relay', async () => {

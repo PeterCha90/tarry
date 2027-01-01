@@ -48,6 +48,36 @@ describe('backfillMissingFiles', () => {
     await expect(backfillMissingFiles(d.all)).resolves.toMatchObject({ restored: ['b', 'd'], failed: [] });
   });
 
+  it('counts already_exists wrapped as a cause', async () => {
+    const d = deps();
+    d.relay.restore.mockRejectedValue(new Error('upload', { cause: { code: 'already_exists' } }));
+    d.relay.restore.mockRejectedValueOnce({ code: 'unknown', cause: { code: 'already_exists' } });
+    await expect(backfillMissingFiles(d.all)).resolves.toMatchObject({ restored: ['b', 'd'], failed: [] });
+  });
+
+  it('rejects when the relay cannot say what is missing, without reading or uploading', async () => {
+    const d = deps();
+    d.relay.missing.mockRejectedValue({ status: 404 });
+    await expect(backfillMissingFiles(d.all)).rejects.toEqual({ status: 404 });
+    expect(d.readLocal).not.toHaveBeenCalled();
+    expect(d.relay.restore).not.toHaveBeenCalled();
+  });
+
+  it('a second run has nothing left to do', async () => {
+    const stored = new Set<string>();
+    const relay = {
+      missing: vi.fn(async (ids: readonly string[]) => ids.filter((i) => !stored.has(i))),
+      restore: vi.fn(async (id: string) => {
+        stored.add(id);
+        return { id };
+      }),
+    };
+    const d = deps({ files: [file('a'), file('b')], relay });
+    await expect(backfillMissingFiles(d.all)).resolves.toMatchObject({ restored: ['a', 'b'] });
+    await expect(backfillMissingFiles(d.all)).resolves.toEqual({ restored: [], notFound: [], failed: [] });
+    expect(relay.restore).toHaveBeenCalledTimes(2);
+  });
+
   it('stops at the next file when cancelled', async () => {
     const ac = new AbortController();
     const d = deps({ signal: ac.signal });

@@ -131,7 +131,8 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
       await bindSession();
       return device;
     } catch (e) {
-      if (previous) await keyStore.setDeviceKey(previous);
+      // an overlapping registration (another account) may own the key store by now: leave its record alone
+      if (previous && (await keyStore.getDeviceKey())?.publicKey === pending.publicKey) await keyStore.setDeviceKey(previous);
       throw e;
     }
   }
@@ -166,8 +167,8 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
         return { device: data as unknown as Device, created: false };
       }
     }
-    const rpc = async (publicKey: string): Promise<Device> =>
-      unwrap(
+    const rpc = async (publicKey: string): Promise<Device> => {
+      const device = unwrap(
         await supabase.rpc('register_this_device', {
           p_device_type: input.type,
           p_device_name: input.name,
@@ -175,6 +176,11 @@ export function createDevicesApi(ctx: ClientContext): DevicesApi {
           p_public_key: publicKey,
         }),
       ) as unknown as Device;
+      // the account changed while waiting: its device must not be recorded under the new one
+      if ((await ctx.userId()) !== userId) throw new TarryError('not_authenticated', 'account changed during registration');
+      return device;
+    };
+    // `created` means the RPC ran; the server may have returned an existing row of this login session
     return { device: await (input.publicKey ? rpc(input.publicKey) : withNewKey(rpc)), created: true };
   }
 

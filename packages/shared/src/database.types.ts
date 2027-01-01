@@ -24,7 +24,6 @@ export type Database = {
         }
         Returns: Json
       }
-      unreferenced_transfers: { Args: { p_ids: string[] }; Returns: string[] }
     }
     Enums: {
       [_ in never]: never
@@ -1261,6 +1260,10 @@ export type Database = {
         Args: { p_conversation_id?: string; p_from: string; p_to: string }
         Returns: number
       }
+      device_session_signed_out: {
+        Args: { p_session_id: string; p_type: string; p_user_id: string }
+        Returns: boolean
+      }
       heartbeat: { Args: { p_device_id: string }; Returns: string }
       invoke_edge_function: {
         Args: { p_body?: Json; p_path: string }
@@ -1284,6 +1287,7 @@ export type Database = {
           p_public_key: string
         }
         Returns: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -1376,6 +1380,7 @@ export type Database = {
       set_core: {
         Args: { p_device_id: string; p_on: boolean }
         Returns: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -1402,6 +1407,7 @@ export type Database = {
       sign_out_device: {
         Args: { p_device_id: string }
         Returns: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -1433,6 +1439,7 @@ export type Database = {
           status: string
         }[]
       }
+      unreferenced_transfers: { Args: { p_ids: string[] }; Returns: string[] }
     }
     Enums: {
       [_ in never]: never
