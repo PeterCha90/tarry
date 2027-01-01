@@ -25,3 +25,7 @@ apps/pc/public/pdfjs/
 
 # Firebase config for Android push: per project, provided at build time (apps/mobile/app.config.js)
 apps/mobile/google-services.json
+
+# scratch for tools fetched at build time
+/.cache/
+/.superpowers/
