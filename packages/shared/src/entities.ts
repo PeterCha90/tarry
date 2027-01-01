@@ -262,14 +262,6 @@ export function isRetainedTransfer(t: Pick<FileTransfer, 'expires_at'>): boolean
   return Date.parse(t.expires_at) > RETAINED_AFTER_MS;
 }
 
-/** How long the relay keeps an upload that is not retained. */
-export const RELAY_FILE_TTL_MS = 48 * 60 * 60 * 1000;
-
-/** Until when a 저장소 file can be fetched from the relay (ms): 48 hours from its upload, or from its last restore. */
-export function storageFileExpiresAt(f: Pick<StorageFile, 'created_at' | 'restored_at'>): number {
-  return Date.parse(f.restored_at ?? f.created_at) + RELAY_FILE_TTL_MS;
-}
-
 export const CalendarEventSchema = z.object({
   id: UuidSchema,
   user_id: UuidSchema,

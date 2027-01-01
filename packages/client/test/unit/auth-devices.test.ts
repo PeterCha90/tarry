@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { verifyMessage, signMessage, type Device } from '@tarry/shared';
 import { callbackParams, createAuthApi, REAUTH_VALID_MS } from '../../src/auth.js';
-import { createDevicesApi, deriveAiEnabled, deriveCoreStatus, parsePairingInput, pairingUri } from '../../src/devices.js';
+import { createDevicesApi, deriveAiEnabled, deriveCoreStatus } from '../../src/devices.js';
 import { fakeSupabase, makeCtx, memoryKeyStore, op, registeredKeyStore, type Call } from '../helpers/fake-supabase.js';
 
 const device = (over: Partial<Device> = {}): Device => ({
@@ -39,16 +39,6 @@ describe('deriveCoreStatus (90 s rule)', () => {
   });
 });
 
-describe('pairing input', () => {
-  it('accepts raw codes and QR uris', () => {
-    expect(parsePairingInput(' 123456 ')).toBe('123456');
-    expect(parsePairingInput(pairingUri('654321'))).toBe('654321');
-    expect(parsePairingInput('tarry://pair?x=1&code=111222')).toBe('111222');
-    expect(parsePairingInput('12345')).toBeNull();
-    expect(parsePairingInput('https://evil.test/?code=123456')).toBeNull();
-  });
-});
-
 describe('devices api', () => {
   it('registerCore generates a key, stores it, registers the public key and binds the device id', async () => {
     const keyStore = memoryKeyStore(null);
@@ -72,112 +62,15 @@ describe('devices api', () => {
     expect(keyStore.record).toBe(before);
   });
 
-  it('claimPairingCode validates the code, then claims through the pair-device function', async () => {
-    const keyStore = memoryKeyStore(null);
-    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { device: device({ id: 'm1', is_core: false, type: 'mobile' }) } } : { data: null }));
-    const api = createDevicesApi(makeCtx(fake, { keyStore }));
-    await expect(api.claimPairingCode({ code: 'abc', name: 'iPhone', deviceType: 'mobile', platform: 'ios' })).rejects.toMatchObject({
-      code: 'invalid_pairing_code',
-    });
-    expect(fake.calls).toHaveLength(0);
-    await api.claimPairingCode({ code: pairingUri('123456'), name: 'iPhone', deviceType: 'mobile', platform: 'ios' });
-    const inv = fake.calls[0] as Call;
-    expect(inv).toMatchObject({ kind: 'invoke', name: 'pair-device' });
-    expect((op(inv, 'opts')?.[0] as { body: Record<string, string> }).body).toMatchObject({
-      code: '123456',
-      device_type: 'mobile',
-      platform: 'ios',
-      device_name: 'iPhone',
-      public_key: keyStore.record?.publicKey,
-    });
-    expect(keyStore.record?.deviceId).toBe('m1');
-    expect(fake.calls.some((c) => c.name === 'bind_device_session')).toBe(true);
-  });
-
-  it('claims with a key the device already holds (a PC whose key lives in the OS keychain) and leaves the key store alone', async () => {
-    const keyStore = memoryKeyStore(null);
-    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { device: device({ id: 'pc2', is_core: false, type: 'pc' }) } } : { data: null }));
-    const api = createDevicesApi(makeCtx(fake, { keyStore }));
-    const d = await api.claimPairingCode({ code: '123456', name: 'MacBook', deviceType: 'pc', platform: 'macos', publicKey: 'PUB-FROM-KEYCHAIN' });
-    expect(d.id).toBe('pc2');
-    expect((op(fake.calls[0] as Call, 'opts')?.[0] as { body: Record<string, string> }).body).toMatchObject({
-      code: '123456',
-      device_type: 'pc',
-      platform: 'macos',
-      public_key: 'PUB-FROM-KEYCHAIN',
-    });
-    expect(keyStore.record).toBeNull();
-  });
-
-  it('falls back to the RPC only when the pair-device function is not reachable', async () => {
-    const fake = fakeSupabase((c) => {
-      if (c.kind === 'invoke') return { error: { name: 'FunctionsFetchError', message: 'Failed to send a request' } };
-      return { data: device({ id: 'm2', is_core: false, type: 'mobile' }) };
-    });
-    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null) }));
-    const d = await api.claimPairingCode({ code: '123456', name: 'x', deviceType: 'mobile', platform: 'ios' });
-    expect(d.id).toBe('m2');
-    expect(fake.calls.some((c) => c.kind === 'rpc' && c.name === 'claim_pairing_code')).toBe(true);
-  });
-
-  it('does NOT fall back when the function rejects the code (rate limit / wrong code)', async () => {
-    const body = JSON.stringify({ error: 'too_many_attempts', message: 'slow down', retry_after_seconds: 600 });
-    const fake = fakeSupabase((c) =>
-      c.kind === 'invoke' ? { error: { name: 'FunctionsHttpError', message: 'non-2xx', context: new Response(body, { status: 429 }) } } : { data: null },
-    );
-    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null) }));
-    const err = await api.claimPairingCode({ code: '123456', name: 'x', deviceType: 'mobile', platform: 'ios' }).catch((e) => e);
-    expect(err).toMatchObject({ code: 'too_many_attempts', details: { retry_after_seconds: 600 } });
-    expect(fake.calls.some((c) => c.kind === 'rpc')).toBe(false);
-  });
-
-  it('maps pairing errors to stable codes', async () => {
-    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { error: { name: 'FunctionsFetchError', message: 'x' } } : { error: { message: 'pairing_code_expired' } }));
-    const api = createDevicesApi(makeCtx(fake, { keyStore: memoryKeyStore(null) }));
-    await expect(api.claimPairingCode({ code: '123456', name: 'x', deviceType: 'mobile', platform: 'ios' })).rejects.toMatchObject({
-      code: 'pairing_code_expired',
-    });
-  });
-
-  it('createPairingCode returns the code with a QR uri', async () => {
-    const fake = fakeSupabase(() => ({ data: { id: 'p', code: '123456', expires_at: 'x' } }));
-    const api = createDevicesApi(makeCtx(fake));
-    expect(await api.createPairingCode()).toMatchObject({ code: '123456', uri: 'tarry://pair?code=123456' });
-  });
-
-  it('list hides revoked devices by default; revoke and heartbeat use RPCs', async () => {
+  it('list hides revoked devices by default; heartbeat uses its RPC', async () => {
     const fake = fakeSupabase(() => ({ data: [] }));
     const api = createDevicesApi(makeCtx(fake, { keyStore: registeredKeyStore('dev-7') }));
     await api.list();
     expect(op(fake.calls[0] as Call, 'is')).toEqual(['revoked_at', null]);
     await api.list({ includeRevoked: true });
     expect(op(fake.calls[1] as Call, 'is')).toBeUndefined();
-    await api.revoke('d2').catch(() => undefined);
-    expect(fake.calls[2]).toMatchObject({ kind: 'rpc', name: 'revoke_device' });
     await api.heartbeat().catch(() => undefined);
-    expect(op(fake.calls[3] as Call, 'args')).toEqual([{ p_device_id: 'dev-7' }]);
-  });
-
-  it('forceReleaseCore releases the active core through the edge function', async () => {
-    const fake = fakeSupabase((c) => (c.kind === 'invoke' ? { data: { released: true, device_id: 'd1' } } : { data: [device()] }));
-    const ctx = makeCtx(fake);
-    const api = createDevicesApi(ctx);
-    const auth = createAuthApi(ctx);
-    const res = await api.forceReleaseCore(auth);
-    expect(res).toEqual({ deviceId: 'd1' });
-    const inv = fake.calls.find((c) => c.kind === 'invoke') as Call;
-    expect(inv.name).toBe('force-release-core');
-    expect((op(inv, 'opts')?.[0] as { body: unknown }).body).toEqual({ action: 'release', core_device_id: 'd1' });
-  });
-
-  it('forceReleaseCore surfaces the server re-auth requirement and a missing core', async () => {
-    const body = JSON.stringify({ error: 'reauth_required', message: '다시 진행해주세요' });
-    const fake = fakeSupabase((c) =>
-      c.kind === 'invoke' ? { error: { name: 'FunctionsHttpError', message: 'x', context: new Response(body, { status: 403 }) } } : { data: [device()] },
-    );
-    await expect(createDevicesApi(makeCtx(fake)).forceReleaseCore()).rejects.toMatchObject({ code: 'reauth_required' });
-    const none = fakeSupabase(() => ({ data: [] }));
-    await expect(createDevicesApi(makeCtx(none)).forceReleaseCore()).rejects.toMatchObject({ code: 'no_core_device' });
+    expect(op(fake.calls[2] as Call, 'args')).toEqual([{ p_device_id: 'dev-7' }]);
   });
 });
 

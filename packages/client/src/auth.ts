@@ -17,7 +17,7 @@ export interface SignUpResult {
 export interface ReauthProof {
   /** Password check passed (ms epoch) and the emailed code was sent. */
   passwordVerifiedAt: number | null;
-  /** Emailed code check passed (ms epoch). Both set and fresh => `devices.forceReleaseCore()` can succeed. */
+  /** Emailed code check passed (ms epoch). Both set and fresh => the server accepts actions that need a re-auth. */
   otpVerifiedAt: number | null;
 }
 

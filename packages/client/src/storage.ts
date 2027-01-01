@@ -59,11 +59,9 @@ export interface StorageApi {
   /** Bytes the account keeps on the relay and its limit. */
   usage(): Promise<StorageUsage>;
   /**
-   * Asks for a file the relay no longer has: a PC that kept its copy uploads it again (see `completeRestore`).
-   * The answer arrives as a change of the row (`transfer_id`, `restored_at`), whenever such a PC is next online.
+   * Answers an older phone's request for a file the relay no longer has (`restore_requested_at`): the PC that kept its
+   * copy uploads it again, and this points the entry at the new transfer and clears the request.
    */
-  requestRestore(id: string): Promise<StorageFile>;
-  /** The PC's half of a restore: point the entry at the transfer it just uploaded and clear the request. */
   completeRestore(id: string, transferId: string): Promise<StorageFile>;
 }
 
@@ -202,11 +200,6 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
       } catch (e) {
         throw toTarryError(e);
       }
-    },
-
-    async requestRestore(id) {
-      const res = await supabase.from('storage_files').update({ restore_requested_at: new Date(ctx.now()).toISOString() }).eq('id', id).select('*').single();
-      return unwrap(res) as unknown as StorageFile;
     },
 
     async completeRestore(id, transferId) {

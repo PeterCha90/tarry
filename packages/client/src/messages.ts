@@ -48,11 +48,6 @@ const MESSAGES = {
   e_core_offline: { ko: 'PC가 오프라인이에요', en: 'Your PC is offline' },
   e_core_device_exists: { ko: '이미 Core PC가 등록되어 있어요', en: 'A Core PC is already registered' },
   e_no_core_device: { ko: '등록된 Core PC가 없어요', en: 'No Core PC is registered' },
-  e_invalid_pairing_code: { ko: '연동 코드가 올바르지 않아요', en: 'That pairing code is not valid' },
-  e_pairing_code_expired: {
-    ko: '연동 코드가 만료됐어요. 새 코드를 만들어 주세요',
-    en: 'That pairing code has expired. Please create a new one',
-  },
   e_device_not_active: { ko: '해제된 기기예요', en: 'That device has been removed' },
   e_reminder_limit_exceeded: {
     ko: '알림은 항목당 최대 5개까지 추가할 수 있어요',

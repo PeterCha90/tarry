@@ -11,8 +11,6 @@ export type TarryErrorCode =
   | 'core_device_must_be_pc'
   | 'no_core_device'
   | 'not_core_device'
-  | 'invalid_pairing_code'
-  | 'pairing_code_expired'
   | 'core_device_unavailable'
   | 'invalid_device_type'
   | 'device_not_active'
@@ -51,8 +49,6 @@ const SERVER_CODES: readonly TarryErrorCode[] = [
   'core_device_must_be_pc',
   'no_core_device',
   'not_core_device',
-  'invalid_pairing_code',
-  'pairing_code_expired',
   'core_device_unavailable',
   'invalid_device_type',
   'device_not_active',
@@ -132,8 +128,6 @@ export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): 
     case 'core_offline':
     case 'core_device_exists':
     case 'no_core_device':
-    case 'invalid_pairing_code':
-    case 'pairing_code_expired':
     case 'device_not_active':
     case 'reminder_limit_exceeded':
     case 'subscription_expired':

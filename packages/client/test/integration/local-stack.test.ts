@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { verifyJobSignature, type AgentJob, type Device } from '@tarry/shared';
-import { TarryError } from '../../src/index.js';
+import { generateKeyPair, verifyJobSignature, type AgentJob, type Device } from '@tarry/shared';
+import { deriveAiEnabled, TarryError } from '../../src/index.js';
 import { adminClient, loadLocalEnv, newClient, uniqueEmail, waitUntil, type LocalEnv } from './env.js';
 
 const env: LocalEnv | null = await loadLocalEnv();
@@ -15,11 +15,13 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
   const created: string[] = [];
   const emailA = uniqueEmail('a');
   const emailB = uniqueEmail('b');
-  let a: ReturnType<typeof newClient>; // user A, the Core PC
-  let a2: ReturnType<typeof newClient>; // user A, second device (mobile)
+  let a: ReturnType<typeof newClient>; // user A, the PC (second session)
+  let a2: ReturnType<typeof newClient>; // user A, the phone (first session)
   let b: ReturnType<typeof newClient>; // user B (RLS counterpart)
   let userA = '';
   let core: Device;
+  let phone: Device;
+  const aiEnabled = async (c: ReturnType<typeof newClient>) => deriveAiEnabled(await c.devices.list(), null);
 
   async function signUpAndIn(client: ReturnType<typeof newClient>, email: string): Promise<string> {
     const res = await client.auth.signUp(email, PASSWORD);
@@ -74,37 +76,77 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
   });
 
   // ---------------------------------------------------------------------------------------------------------------
-  it('registers the Core device (RPC) and keeps exactly one core', async () => {
-    core = await a.devices.registerCore({ name: 'Integration Mac', platform: 'macos' });
-    expect(core).toMatchObject({ is_core: true, type: 'pc', name: 'Integration Mac' });
-    expect(a.keys.record).toMatchObject({ deviceId: core.id, publicKey: core.public_key });
-    const before = a.keys.record;
-    await expect(a.devices.registerCore({ name: 'Second', platform: 'macos' })).rejects.toMatchObject({ code: 'core_device_exists' });
-    expect(a.keys.record).toBe(before); // key restored after the failed attempt
-    expect((await a.devices.getCore()).state).toBe('online'); // register_device stamps last_seen_at
-    await a.devices.heartbeat();
-    expect((await a.devices.getCore()).state).toBe('online');
-    expect((await a.devices.getThisDevice())?.id).toBe(core.id);
+  it('a new account\'s phone registers itself after sign-in; AI is off without a Core', async () => {
+    await a2.auth.signInWithPassword(emailA, PASSWORD);
+    const first = await a2.devices.ensureRegistered({ type: 'mobile', name: 'Test iPhone', platform: 'ios' });
+    phone = first.device;
+    expect(first.created).toBe(true);
+    expect(phone).toMatchObject({ type: 'mobile', is_core: false, user_id: userA });
+    expect(a2.keys.record).toMatchObject({ deviceId: phone.id, publicKey: phone.public_key });
+    // a second start of the app registers nothing new
+    expect(await a2.devices.ensureRegistered({ type: 'mobile', name: 'Test iPhone', platform: 'ios' })).toMatchObject({ created: false, device: { id: phone.id } });
+    expect(await aiEnabled(a2)).toBe(false);
+    expect((await a2.devices.getCore()).state).toBe('none');
   });
 
-  it('pairs a second device with a 6-digit code (single use, owner only)', async () => {
-    const pairing = await a.devices.createPairingCode();
-    expect(pairing.code).toMatch(/^\d{6}$/);
-    expect(pairing.uri).toBe(`tarry://pair?code=${pairing.code}`);
+  it('the PC registers in a second session and turns AI on: the phone sees it and can write a signed job', async () => {
+    core = (await a.devices.ensureRegistered({ type: 'pc', name: 'Integration Mac', platform: 'macos' })).device;
+    expect(core).toMatchObject({ type: 'pc', is_core: false, name: 'Integration Mac' });
+    expect((await a.devices.getThisDevice())?.id).toBe(core.id);
+    expect(await aiEnabled(a2)).toBe(false);
 
-    // another account cannot claim it
-    await expect(b.devices.claimPairingCode({ code: pairing.code, name: 'Evil', deviceType: 'mobile', platform: 'ios' })).rejects.toMatchObject({
-      code: 'invalid_pairing_code',
-    });
+    await expect(a.devices.setCore(phone.id, true)).rejects.toMatchObject({ code: 'core_device_must_be_pc' });
+    core = await a.devices.setCore(core.id, true);
+    expect(core.is_core).toBe(true);
+    expect(await aiEnabled(a2)).toBe(true);
+    await a.devices.heartbeat();
+    expect((await a.devices.getCore()).state).toBe('online');
 
-    await a2.auth.signInWithPassword(emailA, PASSWORD);
-    const mobile = await a2.devices.claimPairingCode({ code: pairing.uri, name: 'Test iPhone', deviceType: 'mobile', platform: 'ios' });
-    expect(mobile).toMatchObject({ type: 'mobile', is_core: false, user_id: userA });
-    expect(a2.keys.record?.deviceId).toBe(mobile.id);
-    await expect(a2.devices.claimPairingCode({ code: pairing.code, name: 'Again', deviceType: 'mobile', platform: 'ios' })).rejects.toMatchObject({
-      code: 'invalid_pairing_code',
-    });
-    expect((await a.devices.list()).map((d) => d.id).sort()).toEqual([core.id, mobile.id].sort());
+    const conv = await a2.chat.createConversation('AI 켜기');
+    const sent = await a2.chat.sendMessage({ conversationId: conv.id, text: '켜졌어?', engine: 'claude-code' });
+    expect(sent.job).toMatchObject({ status: 'queued', requested_by_device_id: phone.id });
+    const { id, message_id, kind, payload, signature } = sent.job!;
+    expect(verifyJobSignature({ id, message_id: message_id as string, kind, payload }, signature as string, phone.public_key as string)).toBe(true);
+    await a.chat.deleteConversation(conv.id);
+  });
+
+  it('turning AI off keeps the PC in the device list', async () => {
+    await a.devices.setCore(core.id, false);
+    expect(await aiEnabled(a2)).toBe(false);
+    expect((await a2.devices.list()).map((d) => d.id).sort()).toEqual([core.id, phone.id].sort());
+    // back on: the chat and memory tests below need a Core
+    core = await a.devices.setCore(core.id, true);
+    expect(await aiEnabled(a2)).toBe(true);
+  });
+
+  it('apps that still pair by code keep working against the same server (old flow, direct RPCs)', async () => {
+    const pcKey = generateKeyPair();
+    const pc = await b.supabase.rpc('register_device', { p_device_name: 'Old Mac', p_platform: 'macos', p_public_key: pcKey.publicKey, p_device_type: 'pc' });
+    expect(pc.error).toBeNull();
+    expect(pc.data).toMatchObject({ is_core: true, type: 'pc' });
+    const bound = await b.supabase.rpc('bind_device_session', { p_device_id: (pc.data as Device).id });
+    expect(bound.error).toBeNull();
+
+    const pairing = await b.supabase.rpc('create_pairing_code', {});
+    expect(pairing.error).toBeNull();
+    const code = (pairing.data as { code: string }).code;
+    expect(code).toMatch(/^\d{6}$/);
+
+    const oldPhone = newClient(e);
+    try {
+      await oldPhone.auth.signInWithPassword(emailB, PASSWORD);
+      const claimed = await oldPhone.supabase.rpc('claim_pairing_code', {
+        p_code: code,
+        p_device_name: 'Old iPhone',
+        p_device_type: 'mobile',
+        p_platform: 'ios',
+        p_public_key: generateKeyPair().publicKey,
+      });
+      expect(claimed.error).toBeNull();
+      expect(claimed.data).toMatchObject({ is_core: false, type: 'mobile' });
+    } finally {
+      await oldPhone.dispose();
+    }
   });
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -290,10 +332,12 @@ describe.skipIf(!env)('@tarry/client against the local Supabase stack', () => {
     expect((await a.chat.listConversations()).some((c) => c.id === conv.id)).toBe(false);
   });
 
-  it('revoked devices can no longer submit jobs', async () => {
-    const mobileId = a2.keys.record!.deviceId as string;
-    await a.devices.revoke(mobileId);
-    await expect(a2.chat.sendMessage({ conversationId: null, text: 'after revoke' })).rejects.toBeInstanceOf(TarryError);
+  it('a signed-out phone can neither submit jobs nor register again', async () => {
+    await a.devices.signOutDevice(phone.id);
+    await expect(a2.chat.sendMessage({ conversationId: null, text: 'after sign out' })).rejects.toBeInstanceOf(TarryError);
+    const err = await a2.devices.ensureRegistered({ type: 'mobile', name: 'Test iPhone', platform: 'ios' }).catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(TarryError);
+    expect(['device_revoked', 'not_authenticated']).toContain((err as TarryError).code);
     expect((await a.devices.list()).map((d) => d.id)).toEqual([core.id]);
     expect((await a.devices.list({ includeRevoked: true })).length).toBe(2);
   });
