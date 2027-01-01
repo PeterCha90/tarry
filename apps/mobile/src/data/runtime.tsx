@@ -41,8 +41,8 @@ export function getClientRuntime(): Built {
   const ref: { client: TarryClient | null } = { client: null };
 
   // relay token (edge function `relay-token`, 10 min), cached until shortly before it expires
-  // (kept per user id: a token names its account, the next account on this phone must never send with it)
-  let cached: { userId: string; token: string; exp: number } | null = null;
+  // (kept per user and device id: a token names both, so a new account or a new registration needs a new one)
+  let cached: { userId: string; deviceId: string | null; token: string; exp: number } | null = null;
   const sessionUserId = async (): Promise<string> => {
     const client = ref.client;
     if (!client) throw new Error('client not ready');
@@ -53,15 +53,16 @@ export function getClientRuntime(): Built {
   };
   const getToken = async ({ refresh }: { refresh: boolean }): Promise<string> => {
     const userId = await sessionUserId();
-    if (!refresh && cached && cached.userId === userId && cached.exp - 30_000 > Date.now()) return cached.token;
+    const key = await keyStore.getDeviceKey();
+    const deviceId = key?.deviceId ?? null;
+    if (!refresh && cached && cached.userId === userId && cached.deviceId === deviceId && cached.exp - 30_000 > Date.now()) return cached.token;
     const client = ref.client;
     if (!client) throw new Error('client not ready');
-    const key = await keyStore.getDeviceKey();
-    const { data, error } = await client.supabase.functions.invoke('relay-token', { body: key?.deviceId ? { device_id: key.deviceId } : {} });
+    const { data, error } = await client.supabase.functions.invoke('relay-token', { body: deviceId ? { device_id: deviceId } : {} });
     if (error) throw error;
     const d = data as { token?: string; expires_at?: string } | null;
     if (!d?.token) throw new Error('relay-token returned no token');
-    cached = { userId, token: d.token, exp: d.expires_at ? Date.parse(d.expires_at) : Date.now() + 5 * 60_000 };
+    cached = { userId, deviceId, token: d.token, exp: d.expires_at ? Date.parse(d.expires_at) : Date.now() + 5 * 60_000 };
     return d.token;
   };
 

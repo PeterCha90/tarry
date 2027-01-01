@@ -16,7 +16,10 @@ const ko = {
     open: '열기',
     unknownError: '실행하지 못했어요',
   },
-  tabs: { chat: '채팅', todo: 'Todo', bookmark: 'Bookmark', calendar: 'Calendar', settings: '설정' },
+  tabs: { chat: '채팅', todo: 'Todo', bookmark: 'Bookmark', calendar: 'Calendar', settings: '설정', archive: '보관함' },
+  archive: {
+    title: '보관함',
+  },
   agent: { defaultName: '태리' },
   activity: {
     think1: '생각 중이에요',
@@ -439,6 +442,9 @@ const ko = {
     chatHint: '이 메모에 대해 물어보거나 고쳐 달라고 해 보세요.',
   },
   storage: {
+    notFound: '서버에서 파일을 찾지 못했어요',
+    usage: '{{used}} / {{quota}} 사용 중',
+    quotaExceeded: '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요.',
     receiving: '파일 받는 중 · {{name}}',
     receivingMany: '파일 {{count}}개 받는 중',
     tabNotepad: '메모장',
@@ -510,6 +516,10 @@ const ko = {
     previewTextCut: '앞부분만 보여줘요. 전체는 공유 버튼으로 다른 앱에서 확인해 주세요.',
   },
   settings: {
+    aiHint: 'AI 어시스턴트는 PC 앱에서 켤 수 있어요',
+    devicesCount: '기기 {{count}}대',
+    devicesCount_one: '기기 {{count}}대',
+    devicesCount_other: '기기 {{count}}대',
     title: '설정',
     editProfile: '프로필 수정',
     connection: '연결',
@@ -691,6 +701,13 @@ const ko = {
     wikiEmptyBody: '보관소 메모장에 글을 쓰거나 태리와 대화하면 여기에 이어서 보여줄게요',
   },
   devices: {
+    signOut: '로그아웃',
+    signOutTitle: '"{{name}}"에서 로그아웃할까요?',
+    signOutBody: '그 기기에서는 다시 로그인해야 태리를 쓸 수 있어요. AI가 돌던 PC라면 AI도 꺼져요.',
+    signedOut: '기기에서 로그아웃했어요',
+    limitTitle: '기기를 더 등록할 수 없어요',
+    limitBody: '기기는 10대까지 등록할 수 있어요. 안 쓰는 기기를 로그아웃한 뒤 다시 시도해 주세요.',
+    retry: '다시 시도',
     title: '기기 관리',
     notPaired: '이 폰은 아직 PC와 연결되지 않았어요',
     connect: '연결',

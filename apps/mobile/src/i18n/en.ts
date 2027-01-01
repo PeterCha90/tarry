@@ -18,7 +18,10 @@ const en: typeof ko = {
     open: 'Open',
     unknownError: 'Something went wrong',
   },
-  tabs: { chat: 'Chat', todo: 'Todo', bookmark: 'Bookmark', calendar: 'Calendar', settings: 'Settings' },
+  tabs: { chat: 'Chat', todo: 'Todo', bookmark: 'Bookmark', calendar: 'Calendar', settings: 'Settings', archive: 'Archive' },
+  archive: {
+    title: 'Archive',
+  },
   agent: { defaultName: 'Tarry' },
   activity: {
     think1: 'Thinking',
@@ -441,6 +444,9 @@ const en: typeof ko = {
     chatHint: 'Ask about this note, or have it changed.',
   },
   storage: {
+    notFound: 'This file is not on the server',
+    usage: '{{used}} of {{quota}} used',
+    quotaExceeded: 'Your storage is full. Delete some files and try again.',
     receiving: 'Receiving · {{name}}',
     receivingMany: 'Receiving {{count}} files',
     tabNotepad: 'Notepad',
@@ -512,6 +518,10 @@ const en: typeof ko = {
     previewTextCut: 'Only the first part is shown. Use the share button to see the whole file in another app.',
   },
   settings: {
+    aiHint: 'You can turn on the AI assistant in the PC app',
+    devicesCount: '{{count}} devices',
+    devicesCount_one: '{{count}} device',
+    devicesCount_other: '{{count}} devices',
     title: 'Settings',
     editProfile: 'Edit profile',
     connection: 'Connection',
@@ -693,6 +703,13 @@ const en: typeof ko = {
     wikiEmptyBody: 'Write in your Archive notepad or chat with Tarry and it will show up here, linked together',
   },
   devices: {
+    signOut: 'Sign out',
+    signOutTitle: 'Sign out of "{{name}}"?',
+    signOutBody: 'That device has to sign in again to use Tarry. If it is the PC running AI, AI turns off too.',
+    signedOut: 'Signed the device out',
+    limitTitle: 'No room for another device',
+    limitBody: 'An account can have 10 devices. Sign out one you no longer use, then try again.',
+    retry: 'Try again',
     title: 'Devices',
     notPaired: "This phone isn't connected to your PC yet",
     connect: 'Connect',

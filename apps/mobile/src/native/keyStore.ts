@@ -18,7 +18,7 @@ function isRecord(v: unknown): v is DeviceKeyRecord {
 
 /**
  * `@tarry/client` KeyStore on top of expo-secure-store. The Ed25519 key pair and the device id live in one
- * keychain item; `@tarry/client` generates the pair when this phone is paired.
+ * keychain item; `@tarry/client` generates the pair when this phone registers itself.
  */
 export function createSecureKeyStore(storageKey: string = DEVICE_KEY_STORAGE_KEY): KeyStore {
   let cached: DeviceKeyRecord | null | undefined;
@@ -44,7 +44,7 @@ export function createSecureKeyStore(storageKey: string = DEVICE_KEY_STORAGE_KEY
   };
 }
 
-/** Used when the phone is unpaired for good (not on a plain sign-out: the same account keeps its pairing). */
+/** Forgets this install's device record (not on a plain sign-out: the same account keeps its device). */
 export async function clearDeviceKey(storageKey: string = DEVICE_KEY_STORAGE_KEY): Promise<void> {
   await SecureStore.deleteItemAsync(storageKey, OPTIONS);
 }

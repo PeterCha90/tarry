@@ -5,7 +5,7 @@ import { sans, TITLE_FONT, titleFont } from '@/theme/fonts';
 const KEYS = [
   'settings.title', 'support.title', 'profile.title', 'devices.title', 'memory.title', 'memory.subtitle', 'conversations.title',
   'force.title', 'reminders.settingsTitle', 'todo.newTitle', 'todo.editTitle',
-  'calendar.newTitle', 'calendar.editTitle', 'calendar.viewTitle', 'calendar.connectTitle', 'chat.notes',
+  'calendar.newTitle', 'calendar.editTitle', 'calendar.viewTitle', 'calendar.connectTitle', 'chat.notes', 'archive.title',
 ];
 const LITERALS = ['Todo', 'Bookmark', 'Calendar', '태리', 'Tarry'];
 

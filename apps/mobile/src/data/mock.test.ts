@@ -429,3 +429,40 @@ describe('mock adapter: notepad (메모장)', () => {
     expect((await ports.notepad.get(other)).ok).toBe(true);
   });
 });
+
+describe('AI as an option', () => {
+  it('is on by default', () => {
+    const { ports } = createMockPorts({ latencyMs: 0 });
+    expect(ports.core.state.getSnapshot()).toMatchObject({ aiEnabled: true, hasCore: true });
+  });
+
+  it('can be off, with this phone registered all the same', () => {
+    const { ports, controls } = createMockPorts({ latencyMs: 0, ai: false });
+    expect(ports.core.state.getSnapshot()).toMatchObject({ aiEnabled: false, hasCore: false, online: false });
+    const devices = ports.devices.state.getSnapshot();
+    expect(devices.thisDeviceId).not.toBeNull();
+    expect(devices.registration).toBe('ready');
+    expect(devices.devices.some((d) => d.is_core)).toBe(false);
+    controls.setAiEnabled(true);
+    expect(ports.core.state.getSnapshot()).toMatchObject({ aiEnabled: true, hasCore: true });
+    expect(ports.devices.state.getSnapshot().devices.filter((d) => d.is_core)).toHaveLength(1);
+    controls.setAiEnabled(false);
+    expect(ports.core.state.getSnapshot().aiEnabled).toBe(false);
+  });
+
+  it('signs a device out, and turns AI off with the Core PC', async () => {
+    const { ports } = createMockPorts({ latencyMs: 0, signedIn: true });
+    const core = ports.devices.state.getSnapshot().devices.find((d) => d.is_core)!;
+    expect((await ports.devices.signOutDevice(core.id)).ok).toBe(true);
+    expect(ports.core.state.getSnapshot().aiEnabled).toBe(false);
+    expect((await ports.devices.signOutDevice(ports.devices.state.getSnapshot().thisDeviceId!)).ok).toBe(true);
+    expect(ports.auth.state.getSnapshot().status).toBe('signedOut');
+  });
+
+  it('reports storage use and no missing files', async () => {
+    const { ports } = createMockPorts({ latencyMs: 0 });
+    const files = ports.storage.state.getSnapshot().files;
+    expect(ports.storage.state.getSnapshot().notFound).toEqual([]);
+    expect(await ports.storage.usage()).toEqual({ ok: true, value: { usedBytes: files.reduce((n, f) => n + f.size, 0), quotaBytes: 1_073_741_824 } });
+  });
+});

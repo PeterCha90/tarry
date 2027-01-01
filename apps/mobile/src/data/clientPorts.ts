@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   TarryError,
   buildChatItems,
+  deriveAiEnabled,
   deriveCoreStatus,
   describeError,
   deriveSubscriptionStatus,
@@ -45,6 +46,9 @@ import { currentPlatform } from '@/native/pairing';
 import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
 import { presetOnlyAgent } from './agentProfile';
 import { createSupportPort } from './supportPort';
+import { createAiMemory } from './aiState';
+import { createDeviceRegistration } from './deviceRegistration';
+import { createBackfill, readLocalCopy } from '@/native/backfill';
 import * as iap from '@/native/iap';
 import {
   summarizePlan,
@@ -279,15 +283,87 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
 
   // ---- devices ---------------------------------------------------------------------------------------------------
 
-  const devicesState = derive<DevicesState>([devicesQ, deviceIdStore], ([d, id]) => {
+  const invalidateDevices = () => qc.invalidateQueries({ queryKey: qk.devices });
+
+  const signedInUser = () => authStore.getSnapshot().session?.userId ?? null;
+
+  /** Ends the session on this phone only: the other devices stay signed in. */
+  const signOutHere = async () => {
+    deviceIdStore.set(null);
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } finally {
+      applySession(null);
+    }
+  };
+
+  // files the relay lost are uploaded again from this phone's copies, once the phone is registered
+  const notFoundStore = createStore<readonly string[]>(EMPTY);
+  const backfill = createBackfill({
+    userId: signedInUser,
+    relay: () => {
+      const relay = client.ctx.relay;
+      return relay?.missing && relay.restore ? { missing: relay.missing.bind(relay), restore: relay.restore.bind(relay) } : null;
+    },
+    listFiles: () => client.storage.listFiles(),
+    readLocal: readLocalCopy,
+    onNotFound: (ids) => notFoundStore.set(ids),
+  });
+
+  const registration = createDeviceRegistration({
+    userId: signedInUser,
+    devices: client.devices,
+    onRegistered: async (id) => {
+      deviceIdStore.set(id);
+      await invalidateDevices().catch(() => undefined);
+      void backfill.run();
+    },
+    onSignedOut: signOutHere,
+    listedDevices: () => devicesQ.getSnapshot().data,
+    subscribeDevices: (listener) => devicesQ.subscribe(listener),
+  });
+
+  const devicesState = derive<DevicesState>([devicesQ, deviceIdStore, registration.state], ([d, id, r]) => {
     const snap = d as Snap<Device[]>;
     const deviceId = id as string | null | undefined;
     const devices = snap.data ?? (EMPTY as Device[]);
     const mine = deviceId ? devices.find((x) => x.id === deviceId && !x.revoked_at) : undefined;
-    return { loading: snap.loading || deviceId === undefined, devices, thisDeviceId: mine ? mine.id : null };
+    return { loading: snap.loading || deviceId === undefined, devices, thisDeviceId: mine ? mine.id : null, registration: r as DevicesState['registration'] };
   });
 
-  const invalidateDevices = () => qc.invalidateQueries({ queryKey: qk.devices });
+  // ---- is AI on --------------------------------------------------------------------------------------------------
+
+  const aiMemory = createAiMemory();
+  /** What this account's AI state was the last time it was read. */
+  const rememberedAi = createStore<boolean | null>(null);
+  accountResets.push(() => {
+    rememberedAi.set(null);
+    notFoundStore.set(EMPTY);
+    backfill.reset();
+    registration.reset();
+    // a list read for the previous account (or signed out) must not answer for this one
+    void qc.resetQueries({ queryKey: qk.devices });
+  });
+  authStore.subscribe(() => {
+    const userId = signedInUser();
+    if (!userId) return;
+    void aiMemory.read(userId).then((on) => {
+      if (signedInUser() === userId && rememberedAi.getSnapshot() === null) rememberedAi.set(on);
+    });
+  });
+  /** The list only says something about AI when it is the signed-in account's own. */
+  const ownDevices = (list: readonly Device[] | undefined) => {
+    const userId = signedInUser();
+    return userId && list?.every((d) => d.user_id === userId) ? list : undefined;
+  };
+  const rememberAi = () => {
+    const userId = signedInUser();
+    const list = ownDevices(devicesQ.getSnapshot().data);
+    const on = list ? deriveAiEnabled(list, null) : null;
+    if (!userId || on === null || on === rememberedAi.getSnapshot()) return;
+    rememberedAi.set(on);
+    void aiMemory.write(userId, on);
+  };
 
   // ---- core status -------------------------------------------------------------------------------------------------
 
@@ -318,7 +394,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   })();
   const liveStore = fromExternal(client.live.subscribe, client.live.getSnapshot);
 
-  const coreState = derive<CoreStatus>([devicesQ, liveStore, clock, pendingJobsQ, engineOverride], ([d, live, now, pending, override]) => {
+  const coreStatus = derive<CoreStatus>([devicesQ, liveStore, clock, pendingJobsQ, engineOverride, rememberedAi], ([d, live, now, pending, override, remembered]) => {
     const devices = (d as Snap<Device[]>).data ?? (EMPTY as Device[]);
     const shared = (live as ReturnType<typeof client.live.getSnapshot>).shared;
     const core = deriveCoreStatus(devices, now as number);
@@ -333,6 +409,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       coreName: core.core?.name ?? null,
       engine,
       availableEngines: shared.availableEngines,
+      aiEnabled: deriveAiEnabled(ownDevices((d as Snap<Device[]>).data), remembered as boolean | null),
       queueLength: Math.max(shared.queueLength, queued),
       memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
       memoryEnabled: core.core?.memory_enabled ?? false,
@@ -340,6 +417,18 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       lastSeenAt: core.lastSeenAt,
     };
   });
+  const coreState: Store<CoreStatus> = {
+    getSnapshot: coreStatus.getSnapshot,
+    subscribe(listener) {
+      const off = coreStatus.subscribe(listener);
+      const offMemory = devicesQ.subscribe(rememberAi);
+      rememberAi();
+      return () => {
+        off();
+        offMemory();
+      };
+    },
+  };
 
   // ---- chat ---------------------------------------------------------------------------------------------------------
 
@@ -654,6 +743,21 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
 
     devices: {
       state: devicesState,
+      ensureRegistered: () => registration.ensure(),
+      signOutDevice: (deviceId) =>
+        attempt(async () => {
+          const mine = deviceId === deviceIdStore.getSnapshot();
+          // stop watching first, so our own sign-out is not mistaken for someone else's
+          if (mine) registration.reset();
+          try {
+            await client.devices.signOutDevice(deviceId);
+          } catch (e) {
+            if (mine) void registration.ensure(); // still signed in: watch again
+            throw e;
+          }
+          if (mine) await signOutHere();
+          else await invalidateDevices();
+        }),
       pairWithCode: (code, device) =>
         attempt(async () => {
           const row = await client.devices.claimPairingCode({ code, name: device.name, deviceType: 'mobile', platform: device.platform ?? currentPlatform() });
@@ -1040,6 +1144,11 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           const b = await client.bookmarks.create({ url });
           await qc.invalidateQueries({ queryKey: qk.bookmarks });
+          // the title and picture arrive later; a failed write may still have filled some columns
+          void client.bookmarks.fillPreview(b).then(
+            (written) => (written ? qc.invalidateQueries({ queryKey: qk.bookmarks }) : undefined),
+            () => qc.invalidateQueries({ queryKey: qk.bookmarks }),
+          );
           return b;
         }),
       setRead: (id, isRead) =>
@@ -1071,11 +1180,12 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     },
 
     storage: {
-      state: derive<StorageState>([storageFoldersQ, storageFilesQ], ([fo, fi]) => {
+      state: derive<StorageState>([storageFoldersQ, storageFilesQ, notFoundStore], ([fo, fi, notFound]) => {
         const folders = fo as Snap<StorageFolder[]>;
         const files = fi as Snap<StorageFile[]>;
-        return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]) };
+        return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]), notFound: notFound as readonly string[] };
       }),
+      usage: () => attempt(() => client.storage.usage()),
       createFolder: (name, parentId) =>
         attempt(async () => {
           const f = await client.storage.createFolder(name, parentId);
@@ -1096,7 +1206,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           const signal = opts?.signal;
           const bytes = await readLocalFile(file.uri);
-          // retain: the relay keeps the blob for the full 48 hours even after another device has fetched it
+          // retain: the relay keeps the blob until the file is deleted
           const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) });
           // cancelled while the last bytes landed: nothing is filed and the relay copy goes
           if (signal?.aborted) {
@@ -1107,7 +1217,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           try {
             writeReceivedFile(transferId, file.name, bytes);
           } catch {
-            // the upload itself worked; only opening it here after 48 hours is affected
+            // the upload itself worked; opening it here just downloads it again
           }
           const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
           if (signal?.aborted) {

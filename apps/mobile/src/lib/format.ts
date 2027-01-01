@@ -123,6 +123,14 @@ export function formatWhen(iso: string | null | undefined, now: number = Date.no
   return formatDue(iso, now);
 }
 
+const MB = 1024 ** 2;
+const GB = 1024 ** 3;
+
+/** Sizes of the file drawer: "320MB", "1GB", "1.5GB". */
+export function formatStorageSize(bytes: number): string {
+  return bytes >= GB ? `${Number((bytes / GB).toFixed(1))}GB` : `${Math.round(bytes / MB)}MB`;
+}
+
 export function isUrl(s: string): boolean {
   return /^https?:\/\/\S+\.\S+/.test(s.trim());
 }

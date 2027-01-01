@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { focusManager } from '@tanstack/react-query';
 import { qk } from '@tarry/client/react';
-import type { FileTransfer } from '@tarry/shared';
+import { isRetainedTransfer, type FileTransfer } from '@tarry/shared';
 import { useClientRuntime, usePorts } from '@/data/provider';
 import { useStore } from '@/data/hooks';
 import { queryStore } from '@/data/queryStore';
@@ -12,13 +12,19 @@ import { receiving } from './receiving';
 import { createPresenceBeat } from './presence';
 import { registerForPush } from './push';
 
+/** Kept files stay on the server until opened; of the rest only what a phone can show is fetched. */
+export function shouldAutoReceive(t: Pick<FileTransfer, 'expires_at' | 'file_name' | 'mime_type'>): boolean {
+  return !isRetainedTransfer(t) && isDocOrImage(t.file_name ?? '', t.mime_type);
+}
+
 /**
  * Background duties of the real (non-mock) data layer, mounted once under the toast provider:
  *  - app foreground/background -> query focus + token auto refresh
- *  - this phone's push token (`apns:` / `fcm:`) -> `devices.push_token` once this phone is paired
+ *  - this phone registers itself after sign-in, and again on the way to the front if that did not work
+ *  - this phone's push token (`apns:` / `fcm:`) -> `devices.push_token` once this phone has its device id
  *  - a sign of life every 30 s while the app is in front, so the PC's device list can show this phone as online
  *  - incoming file transfers -> pictures and documents are downloaded, stored in app documents and ACKed, and the
- *    top banner offers to open them; other files wait until the user asks for them
+ *    top banner offers to open them; other files, and files kept on the server, wait until the user asks for them
  */
 export function ClientEffects() {
   const runtime = useClientRuntime();
@@ -30,6 +36,7 @@ function Effects() {
   const runtime = useClientRuntime();
   const ports = usePorts();
   const devices = useStore(ports.devices.state);
+  const userId = useStore(ports.auth.state).session?.userId ?? null;
   const thisDeviceId = devices.thisDeviceId;
   const pushedFor = useRef<string | null>(null);
   const handled = useRef(new Set<string>());
@@ -47,6 +54,17 @@ function Effects() {
     const sub = AppState.addEventListener('change', apply);
     return () => sub.remove();
   }, [runtime]);
+
+  // register after sign-in; a failed or refused attempt is repeated when the app comes to the front
+  useEffect(() => {
+    if (!userId) return;
+    void ports.devices.ensureRegistered();
+    const sub = AppState.addEventListener('change', (state) => {
+      const { registration } = ports.devices.state.getSnapshot();
+      if (state === 'active' && (registration === 'failed' || registration === 'limit')) void ports.devices.ensureRegistered();
+    });
+    return () => sub.remove();
+  }, [userId, ports]);
 
   // sign of life while the app is in front
   useEffect(() => {
@@ -92,9 +110,9 @@ function Effects() {
         );
         for (const t of pending) {
           handled.current.add(t.id);
-          // An installer, an archive or a video is for the PC: it is not fetched here unless the user opens it and
-          // asks for it. Not ACKed either, so it stays on the relay for that.
-          if (!isDocOrImage(t.file_name ?? '', t.mime_type)) continue;
+          // An installer, an archive or a video is for the PC, and a kept file can be fetched any time: neither is
+          // fetched here unless the user opens it. Not ACKed either, so it stays on the relay for that.
+          if (!shouldAutoReceive(t)) continue;
           try {
             const file = await receiveTransfer(relay, t, fileKey);
             // the end is told at the top, where the progress was

@@ -39,6 +39,9 @@ import type {
   WikiPage,
   WikiStats,
 } from '@tarry/shared';
+import type { StorageUsage } from '@tarry/client';
+
+export type { StorageUsage };
 
 export type Unsubscribe = () => void;
 
@@ -92,15 +95,23 @@ export interface RegisterDeviceInput {
   publicKey?: string;
 }
 
+/** Whether this phone has its device row. `limit` = the account already has the most devices it can. */
+export type DeviceRegistration = 'pending' | 'ready' | 'limit' | 'failed';
+
 export interface DevicesState {
   loading: boolean;
   devices: Device[];
-  /** `devices.id` of this phone once paired, else null. */
+  /** `devices.id` of this phone once registered, else null. */
   thisDeviceId: string | null;
+  registration: DeviceRegistration;
 }
 
 export interface DevicesPort {
   state: Store<DevicesState>;
+  /** Registers this phone for the signed-in account. Never rejects; the outcome is in `state.registration`. */
+  ensureRegistered(): Promise<void>;
+  /** Removes a device and ends its login; signing out this phone ends the local session too. */
+  signOutDevice(deviceId: string): Promise<Result>;
   /** Pair this phone with the Core PC using the 6 digit code from its QR / screen (PRD 4.3). */
   pairWithCode(code: string, device: RegisterDeviceInput): Promise<Result<{ deviceId: string }>>;
   /** Saved to `devices.push_token` (APNs/FCM token). */
@@ -122,6 +133,8 @@ export interface CoreStatus {
   coreName: string | null;
   engine: Engine | null;
   availableEngines: Engine[];
+  /** AI is on while the account has an active Core device; null until that is known. */
+  aiEnabled: boolean | null;
   /** Number of queued jobs waiting for the Core. */
   queueLength: number;
   memoryStatus: MemoryStatus;
@@ -356,6 +369,8 @@ export interface StorageState {
   folders: StorageFolder[];
   /** Every file, newest first. */
   files: StorageFile[];
+  /** Transfer ids that neither the server nor this phone has. */
+  notFound: readonly string[];
 }
 
 export interface StoragePort {
@@ -365,8 +380,10 @@ export interface StoragePort {
   renameFolder(id: string, name: string): Promise<Result>;
   /** Subfolders go too; files inside move to the top level. */
   deleteFolder(id: string): Promise<Result>;
+  /** Bytes the account keeps on the server and its limit. */
+  usage(): Promise<Result<StorageUsage>>;
   /**
-   * Sends the file to the relay (kept 48 hours, like notes) and files it under `folderId` (null = top level).
+   * Sends the file to the relay (kept until deleted, like notes) and files it under `folderId` (null = top level).
    * Aborting `opts.signal` stops it: nothing is filed, the relay copy is deleted (best effort) and the result is a failure.
    */
   upload(file: OutgoingAttachment, folderId: string | null, opts?: { signal?: AbortSignal }): Promise<Result<StorageFile>>;
