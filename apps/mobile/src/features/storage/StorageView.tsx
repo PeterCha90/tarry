@@ -540,7 +540,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
 
       <Sheet visible={overlay?.kind === 'help'} onClose={() => setOverlay(null)} title={tr('storage.helpTitle')} testID="storage-help-sheet">
         <View style={{ gap: t.spacing.md, paddingHorizontal: t.spacing.xs, paddingBottom: t.spacing.lg }}>
-          {(['helpLine1', 'helpLine2', 'helpLine3', 'helpLine4'] as const).map((k) => (
+          {(['helpLine1', 'helpLine2'] as const).map((k) => (
             <AppText key={k} variant="body" tone="muted">
               {tr(`storage.${k}`)}
             </AppText>

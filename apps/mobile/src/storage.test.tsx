@@ -154,7 +154,9 @@ describe('storage view: help', () => {
     expect(help.props.accessibilityLabel).toBe('저장소 안내');
     await fireEvent.press(help);
     expect(await screen.findByText('저장소는 이렇게 동작해요')).toBeTruthy();
-    expect(screen.getByText('Core PC는 주고받은 파일의 사본을 계속 보관해요.')).toBeTruthy();
+    expect(screen.getByText('올린 파일은 지울 때까지 보관돼요. 어느 기기에서든 받을 수 있어요.')).toBeTruthy();
+    expect(screen.getByText('계정당 1GB까지 보관할 수 있어요.')).toBeTruthy();
+    expect(screen.queryByText(/Core PC|48시간/)).toBeNull();
   });
 });
 
