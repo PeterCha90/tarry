@@ -241,6 +241,20 @@ describe('live client without a Core', () => {
       expect(s.native.memoryStop).toHaveBeenCalled();
     });
 
+    it('is not held up by an ai-memory stop that never answers', async () => {
+      const s = await withMemory();
+      s.native.memoryStop.mockImplementation(() => new Promise<never>(() => undefined));
+      vi.useFakeTimers();
+      try {
+        void s.client.auth.signOut();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(s.native.memoryStop).toHaveBeenCalled();
+        expect(s.sdk.auth.signOut).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('waits no longer than 3 seconds for the server, and a late refusal does not restart anything', async () => {
       const s = await withMemory();
       s.emit({ kind: 'status', status: { type: 'ready', port: 1, controlToken: 'x' } });

@@ -1189,8 +1189,9 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       new Promise<void>((resolve) => (timer = setTimeout(resolve, SIGN_OUT_TURN_OFF_MS))),
     ]);
     clearTimeout(timer);
-    // also when the server did not say yes: nothing of this account keeps running here
-    await runtime.stopMemory();
+    // also when the server did not say yes: nothing of this account keeps running here. Not awaited, so a stop that
+    // does not answer cannot add to the wait; it never rejects.
+    void runtime.stopMemory();
   }
 
   /** Stops what runs for this account on this PC and ends the local login. */
