@@ -14,7 +14,7 @@ const STEPS = [
   { id: 'finish', label: 'ai.stepFinish' },
 ] as const;
 
-/** Engine, recovery key, then "on". Nothing is sent to the server before the last button. */
+/** Engine, recovery key, then "on". AI is turned on only by the last button; the engine step already saves this PC's memory choice, which stays after a cancel. */
 export function TurnOnAiDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   // mounted only while open, so every opening starts at the first step
   return open ? <TurnOnAiFlow onClose={onClose} /> : null;
