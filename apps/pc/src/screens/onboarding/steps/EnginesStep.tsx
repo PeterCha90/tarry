@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { t as tr } from '../../../i18n';
 import type { Engine } from '@tarry/shared';
 import { Banner, Badge, Button, Spinner, errMessage } from '../../../components/ui';
 import { EngineKeyField } from '../../../components/EngineKeyField';
-import { useCoreStatus } from '../../../data/hooks';
+import { useCoreStatus, useDevices } from '../../../data/hooks';
 import { useNative } from '../../../data/provider';
 import { ENGINE_LABEL, ENGINE_NEEDS_KEY } from '../../../lib/engines';
 import type { EngineInfo, MemorySnapshot } from '../../../native/bridge';
@@ -27,6 +27,17 @@ export function EnginesStep({ next }: StepProps) {
   const [memory, setMemory] = useState<MemorySnapshot | null>(null);
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { devices, thisDeviceId } = useDevices();
+  const remembered = devices.find((d) => d.id === thisDeviceId)?.memory_enabled === true;
+  const restored = useRef(false);
+  const turnedOff = useRef(false);
+
+  // turning AI off stopped ai-memory: bring back what this PC had on, once
+  useEffect(() => {
+    if (restored.current || !memory) return;
+    restored.current = true;
+    if (remembered && memory.status === 'off') void native.memoryStart().then(setMemory).catch((e) => setError(errMessage(e)));
+  }, [memory, remembered, native]);
 
   const detect = useCallback(async () => {
     setEngines(null);
@@ -56,7 +67,9 @@ export function EnginesStep({ next }: StepProps) {
   async function toggleMemory() {
     setMemoryBusy(true);
     try {
-      const snap = memory?.status === 'ready' || memory?.status === 'starting' ? await native.memoryStop() : await native.memoryStart();
+      const on = memory?.status === 'ready' || memory?.status === 'starting';
+      turnedOff.current = on;
+      const snap = on ? await native.memoryStop() : await native.memoryStart();
       setMemory(snap);
     } catch (e) {
       setError(errMessage(e));
@@ -67,13 +80,20 @@ export function EnginesStep({ next }: StepProps) {
 
   async function save() {
     const installed = (engines ?? []).filter((e) => e.installed).map((e) => e.id);
-    await core.setEngines({ available: installed, defaultEngine: selected });
-    await core.setMemoryEnabled(memory?.status === 'ready' || memory?.status === 'starting');
-    next();
+    const on = memory?.status === 'ready' || memory?.status === 'starting';
+    try {
+      await core.setEngines({ available: installed, defaultEngine: selected });
+      // a memory that only failed to start keeps the saved choice
+      if (on || turnedOff.current) await core.setMemoryEnabled(on);
+      next();
+    } catch (e) {
+      setError(errMessage(e));
+    }
   }
 
   const memOn = memory?.status === 'ready' || memory?.status === 'starting';
   const memBadge = memory ? MEMORY_BADGE[memory.status] : MEMORY_BADGE.off;
+  const anyInstalled = !!engines?.some((e) => e.installed);
 
   return (
     <div className="step-body">
@@ -100,7 +120,8 @@ export function EnginesStep({ next }: StepProps) {
           </div>
         ))}
       </div>
-      <div><Button size="sm" variant="ghost" icon="refresh" onClick={() => void detect()}>{t('onboarding.engines.rescan')}</Button></div>
+      {engines?.some((e) => e.installed && ENGINE_NEEDS_KEY[e.id]) && <p className="muted small">{t('ai.keyOptional')}</p>}
+      <div><Button size="sm" variant="ghost" icon="refresh" onClick={() => void detect()}>{t('ai.recheck')}</Button></div>
 
       <div className="memory-row">
         <div className="grow">
@@ -112,16 +133,16 @@ export function EnginesStep({ next }: StepProps) {
         </Button>
       </div>
 
-      {engines && !engines.some((e) => e.installed) && (
+      {engines && !anyInstalled && (
         <Banner tone="warning" icon="alert" title={t('onboarding.engines.noneTitle')}>
-          {t('onboarding.engines.noneBody')}
+          {t('ai.installHint')}
         </Banner>
       )}
 
       <div className="step-actions">
         <span />
-        <Button variant="primary" size="lg" disabled={engines === null} onClick={() => void save()}>
-          {engines?.some((e) => e.installed) ? t('common.next') : t('common.skip')}
+        <Button variant="primary" size="lg" disabled={!anyInstalled} onClick={() => void save()}>
+          {t('common.next')}
         </Button>
       </div>
     </div>
