@@ -983,7 +983,7 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-tile.is-picked .storage-main { border-color: var(--c-primary); background: var(--c-primary-subtle); }
 .storage-tile.is-picking .storage-main:disabled { opacity: 0.45; cursor: default; }
 .storage-tile.is-picking .storage-main:disabled:hover { border-color: transparent; background: none; }
-.storage-uploads { padding: 0 28px 8px; }
+.storage-uploads { padding: 0 32px 8px; }
 .storage-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .storage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 32px 24px; scrollbar-width: none; }
 .storage-scroll::-webkit-scrollbar { display: none; }

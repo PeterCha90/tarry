@@ -208,8 +208,8 @@ export function createServices(deps: ServicesDeps): Services {
   }
 
   /**
-   * 저장소 files outlive the relay's 48 hours only as copies on devices. When another device asks for one
-   * (`restore_requested_at`), upload the copy this PC kept as a new transfer and point the entry at it. A file
+   * The relay keeps 저장소 files until they are deleted; this answers old phone app versions that still ask for a
+   * restore (`restore_requested_at`). Upload the copy this PC kept as a new transfer and point the entry at it. A file
    * this PC has no copy of is left alone: the request stays for a PC that has one.
    */
   function answerRestoreRequests(): Promise<number> {

@@ -198,8 +198,8 @@ describe('저장소 content', () => {
 
   it('the help button explains that files are kept until deleted, without any PC or time limit', async () => {
     const { user } = await openStorage();
-    await user.click(screen.getByRole('button', { name: '저장소 안내' }));
-    const dialog = await screen.findByRole('dialog', { name: '저장소는 이렇게 동작해요' });
+    await user.click(screen.getByRole('button', { name: '보관소 안내' }));
+    const dialog = await screen.findByRole('dialog', { name: '보관소는 이렇게 동작해요' });
     expect(within(dialog).getByText(/지울 때까지/)).toBeInTheDocument();
     expect(within(dialog).getByText(/1GB/)).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent(/48|Core PC|복원|다시 가져/);
@@ -274,7 +274,7 @@ describe('저장소 folders', () => {
     await user.click(within(folderTile('여행')).getByRole('button', { name: '여행 폴더 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '삭제' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('폴더와 하위 폴더가 삭제되고, 안의 파일은 저장소 맨 위로 옮겨져요.');
+    expect(dialog).toHaveTextContent('폴더와 하위 폴더가 삭제되고, 안의 파일은 보관소 맨 위로 옮겨져요.');
     expect(client.storage.getSnapshot().folders).toHaveLength(5);
     await user.click(within(dialog).getByRole('button', { name: '삭제' }));
     await waitFor(() => expect(client.storage.getSnapshot().folders.map((f) => f.name).sort()).toEqual(['문서', '사진']));
@@ -304,7 +304,7 @@ describe('저장소 files', () => {
     const pane = page();
     const files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')];
     fireEvent.dragEnter(pane, { dataTransfer: { types: ['Files'], files } });
-    expect(await screen.findByTestId('drop-overlay')).toHaveTextContent('저장소에 올라가요');
+    expect(await screen.findByTestId('drop-overlay')).toHaveTextContent('보관소에 올라가요');
     fireEvent.drop(pane, { dataTransfer: { types: ['Files'], files } });
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
     expect(upload).toHaveBeenCalledWith(files[0], null, expect.any(Function), expect.any(AbortSignal));
@@ -388,7 +388,7 @@ describe('저장소 files', () => {
     await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
     const dialog = await screen.findByRole('dialog');
     // the top level is offered (and is where the file is now); nested folders are listed too
-    expect(within(dialog).getByRole('button', { name: /저장소 맨 위/ })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: /보관소 맨 위/ })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: '영수증' })).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: '문서' }));
     const docs = client.storage.getSnapshot().folders.find((f) => f.name === '문서')!;
@@ -401,7 +401,7 @@ describe('저장소 files', () => {
     await enter(user, '문서');
     await user.click(within(tile('회의록.txt')).getByRole('button', { name: '회의록.txt 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /저장소 맨 위/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /보관소 맨 위/ }));
     await waitFor(() => expect(client.storage.getSnapshot().files.find((f) => f.file_name === '회의록.txt')!.folder_id).toBeNull());
   });
 
@@ -422,7 +422,7 @@ describe('저장소 files', () => {
     await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '삭제' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('저장소에서 삭제할까요? 이미 기기에 내려받은 사본은 그대로 남아요.');
+    expect(dialog).toHaveTextContent('보관소에서 삭제할까요? 이미 기기에 내려받은 사본은 그대로 남아요.');
     // cancelling keeps the file
     await user.click(within(dialog).getByRole('button', { name: '취소' }));
     expect(client.storage.getSnapshot().files.some((f) => f.file_name === '가계부.xlsx')).toBe(true);
@@ -474,8 +474,8 @@ describe('저장소 selection mode', () => {
 
     await user.click(screen.getByRole('button', { name: '삭제' }));
     const dialog = await screen.findByRole('dialog', { name: '2개 항목을 삭제할까요?' });
-    expect(dialog).toHaveTextContent('파일은 저장소에서 삭제돼요');
-    expect(dialog).toHaveTextContent('안의 파일은 저장소 맨 위로 옮겨져요');
+    expect(dialog).toHaveTextContent('파일은 보관소에서 삭제돼요');
+    expect(dialog).toHaveTextContent('안의 파일은 보관소 맨 위로 옮겨져요');
     await user.click(within(dialog).getByRole('button', { name: '삭제' }));
     expect(await screen.findByText('2개 삭제됨')).toBeInTheDocument();
     // the mode is over: tiles open again, and only what was picked is gone

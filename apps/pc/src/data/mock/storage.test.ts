@@ -71,7 +71,7 @@ describe('mock storage port', () => {
     const row = await c.storage.addExisting({ transferId: 'tr-1', name: 'memo.pdf', mime: 'application/pdf', size: 12 }, f.id);
     expect(row).toMatchObject({ transfer_id: 'tr-1', file_name: 'memo.pdf', folder_id: f.id, mime_type: 'application/pdf', size: 12 });
     expect(c.storage.getSnapshot().files.map((x) => x.id)).toEqual([row.id]);
-    await expect(c.storage.addExisting({ transferId: 'tr-1', name: 'again.pdf', mime: null, size: 12 }, null)).rejects.toThrow('이미 저장소에');
+    await expect(c.storage.addExisting({ transferId: 'tr-1', name: 'again.pdf', mime: null, size: 12 }, null)).rejects.toThrow('이미 보관소에');
     expect(c.storage.getSnapshot().files).toHaveLength(1);
     // after the entry is deleted the transfer can be filed again
     await c.storage.deleteFile(row.id);
