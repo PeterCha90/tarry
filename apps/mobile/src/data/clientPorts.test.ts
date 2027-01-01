@@ -41,6 +41,8 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
     fillPreview: jest.fn(() => new Promise<unknown>(() => undefined)),
     listBookmarks: jest.fn(async () => []),
     listFiles: jest.fn(async () => [file('aaaaaaaa-1'), file('bbbbbbbb-2')]),
+    // an entry past the server's row cap: the drawer holds it although `listFiles` does not show it
+    isFileStored: jest.fn(async (id: string) => ['aaaaaaaa-1', 'bbbbbbbb-2', 'eeeeeeee-5'].includes(id)),
     addFile: jest.fn(async () => file('cccccccc-3')),
     send: jest.fn(async () => ({ transferId: 'cccccccc-3' })),
     removeAttachment: jest.fn(async () => undefined),
@@ -60,7 +62,7 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
       getThisDevice: spies.getThisDevice,
       signOutDevice: spies.signOutDevice,
     }),
-    storage: namespace({ listFiles: spies.listFiles, addFile: spies.addFile, usage: spies.usage }),
+    storage: namespace({ listFiles: spies.listFiles, isFileStored: spies.isFileStored, addFile: spies.addFile, usage: spies.usage }),
     bookmarks: namespace({ create: spies.create, fillPreview: spies.fillPreview, list: spies.listBookmarks }),
     live: { getSnapshot: () => ({ shared: {}, runs: {}, order: [] }), subscribe: () => () => undefined },
     keyStore: { getDeviceKey: () => Promise.resolve(null) },
@@ -194,10 +196,40 @@ describe('files are kept until deleted', () => {
   it('deletes nothing when the drawer cannot be read', async () => {
     const deleteRelayFile = jest.fn(async () => undefined);
     const s = setup({ deleteRelayFile });
-    s.spies.listFiles.mockRejectedValue(new Error('offline'));
+    s.spies.isFileStored.mockRejectedValue(new Error('offline'));
     expect((await s.ports.chat.deleteAttachment('m1', 'aaaaaaaa-1')).ok).toBe(false);
     expect(deleteRelayFile).not.toHaveBeenCalled();
     expect(s.spies.removeAttachment).not.toHaveBeenCalled();
+  });
+
+  it('keeps the server copy of a drawer file that the list is too long to show', async () => {
+    const deleteRelayFile = jest.fn(async () => undefined);
+    const s = setup({ deleteRelayFile });
+    expect(await s.ports.chat.deleteAttachment('m1', 'eeeeeeee-5')).toMatchObject({ ok: true });
+    expect(deleteRelayFile).not.toHaveBeenCalled();
+    s.qc.setQueryData([...qk.chat, 'port', 'c1'], { messages: [{ id: 'm2', attachment_transfer_ids: ['eeeeeeee-5', 'dddddddd-4'] }] });
+    expect(await s.ports.chat.deleteMessage('m2')).toMatchObject({ ok: true });
+    // the other file of the same message is held by nothing
+    expect(deleteRelayFile.mock.calls).toEqual([['dddddddd-4']]);
+  });
+
+  it('deletes no file of a message when the drawer cannot be asked about one of them', async () => {
+    const deleteRelayFile = jest.fn(async () => undefined);
+    const s = setup({ deleteRelayFile });
+    s.spies.isFileStored.mockImplementation(async (id: string) => {
+      if (id === 'eeeeeeee-5') throw new Error('offline');
+      return false;
+    });
+    s.qc.setQueryData([...qk.chat, 'port', 'c1'], { messages: [{ id: 'm2', attachment_transfer_ids: ['dddddddd-4', 'eeeeeeee-5'] }] });
+    expect(await s.ports.chat.deleteMessage('m2')).toMatchObject({ ok: true });
+    expect(deleteRelayFile).not.toHaveBeenCalled();
+  });
+
+  it('does not file a second entry for a file the drawer holds past the row cap', async () => {
+    const s = setup();
+    expect(await s.ports.chat.hideAttachment('m1', { id: 'eeeeeeee-5', name: 'a.png', mimeType: 'image/png', size: 3, kind: 'image', uri: null, transfer: 'ready' })).toMatchObject({ ok: true });
+    expect(s.spies.addFile).not.toHaveBeenCalled();
+    expect(s.spies.removeAttachment).toHaveBeenCalledWith('m1', 'eeeeeeee-5');
   });
 
   it('stops calling a file missing once the server has it again', async () => {

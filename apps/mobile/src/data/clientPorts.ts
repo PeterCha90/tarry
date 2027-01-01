@@ -1010,9 +1010,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         // stays on the relay for that entry. Best effort: the relay's TTL removes anything left over.
         try {
           if (deleteRelayFile && fileIds.length > 0) {
-            const stored = new Set((await client.storage.listFiles()).map((f) => f.transfer_id));
-            for (const fileId of fileIds) {
-              if (stored.has(fileId)) continue;
+            // every answer before any delete: one that cannot be had means nothing is deleted
+            const stored = await Promise.all(fileIds.map((id) => client.storage.isFileStored(id)));
+            for (const [i, fileId] of fileIds.entries()) {
+              if (stored[i]) continue;
               try {
                 await deleteRelayFile(fileId);
               } catch (e) {
@@ -1042,8 +1043,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         }),
       deleteAttachment: (messageId, attachmentId) =>
         attempt(async () => {
-          // a file that also has a 저장소 entry is kept for that entry; if the drawer cannot be read, nothing is deleted
-          if (deleteRelayFile && !(await client.storage.listFiles()).some((f) => f.transfer_id === attachmentId)) {
+          // a file that also has a 저장소 entry is kept for that entry; if the drawer cannot be asked, nothing is deleted
+          if (deleteRelayFile && !(await client.storage.isFileStored(attachmentId))) {
             try {
               await deleteRelayFile(attachmentId);
             } catch (e) {
@@ -1059,7 +1060,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       hideAttachment: (messageId, a, folderId = null) =>
         attempt(async () => {
           // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
-          const stored = (await client.storage.listFiles()).some((f) => f.transfer_id === a.id);
+          const stored = await client.storage.isFileStored(a.id);
           if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId });
           try {
             await client.chat.removeAttachment(messageId, a.id);
