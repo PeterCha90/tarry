@@ -1192,7 +1192,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         const device = await sdk.devices.setCore(id, on);
         qc.setQueryData<Device[]>([...qk.deviceList, false], (list) => list?.map((d) => (d.id === device.id ? device : d)));
       } catch (e) {
-        throw e instanceof TarryError ? new Error(describeError(e, currentLanguage())) : e;
+        // same code for the screen to branch on, with a message a person can read
+        throw e instanceof TarryError ? new TarryError(e.code, describeError(e, currentLanguage()), e) : e;
       } finally {
         await invalidate(qk.devices);
       }

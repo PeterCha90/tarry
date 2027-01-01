@@ -168,7 +168,9 @@ fn apply_core_label(app: &AppHandle) {
     let visible = *state.core_visible.lock().unwrap();
     let runtime = *state.core_state.lock().unwrap();
     let lang = *state.lang.lock().unwrap();
-    if let Some(item) = state.core_item.lock().unwrap().as_ref() {
+    // out of the lock first: off the main thread `set_text` waits for it, and it takes this lock too
+    let core = state.core_item.lock().unwrap().clone();
+    if let Some(item) = core {
         let _ = item.set_text(core_label(runtime, lang));
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -191,15 +193,15 @@ pub fn set_tray_core_visible(app: AppHandle, visible: bool) -> tauri::Result<()>
     {
         let mut shown = state.core_visible.lock().unwrap();
         if *shown != visible {
-            let menu = state.menu.lock().unwrap();
-            let core = state.core_item.lock().unwrap();
-            let sep = state.core_separator.lock().unwrap();
-            if let (Some(menu), Some(core), Some(sep)) = (menu.as_ref(), core.as_ref(), sep.as_ref()) {
+            let menu = state.menu.lock().unwrap().clone();
+            let core = state.core_item.lock().unwrap().clone();
+            let sep = state.core_separator.lock().unwrap().clone();
+            if let (Some(menu), Some(core), Some(sep)) = (menu, core, sep) {
                 if visible {
-                    menu.prepend_items(&[core as &dyn IsMenuItem<Wry>, sep])?;
+                    menu.prepend_items(&[&core as &dyn IsMenuItem<Wry>, &sep])?;
                 } else {
-                    menu.remove(core)?;
-                    menu.remove(sep)?;
+                    menu.remove(&core)?;
+                    menu.remove(&sep)?;
                 }
             }
             *shown = visible;

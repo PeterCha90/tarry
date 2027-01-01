@@ -1,5 +1,6 @@
 /** The wiring of registration, the AI switch and the tray, on the real live client over a fake SDK. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TarryError } from '@tarry/client';
 import type { Device } from '@tarry/shared';
 import { createBrowserNative, type RuntimeEvent } from '../../native/bridge';
 import { createLiveClient, type LiveHandle } from './liveClient';
@@ -124,4 +125,16 @@ describe('live client without a Core', () => {
     expect(s.native.runtimeStart).toHaveBeenCalledTimes(1);
     expect(s.signOut).not.toHaveBeenCalled();
   });
+
+  it('keeps the error code when the server refuses to turn AI on', async () => {
+    const s = setup();
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    s.sdk.devices.setCore.mockRejectedValueOnce(new TarryError('core_device_exists', 'raw server text'));
+    const error: unknown = await s.client.core.turnOnAi().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TarryError);
+    expect(error).toMatchObject({ code: 'core_device_exists' });
+    // the message is for the person, not the server's
+    expect((error as Error).message).not.toBe('raw server text');
+  });
 });
+

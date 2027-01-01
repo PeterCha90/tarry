@@ -99,12 +99,29 @@ describe('device registration', () => {
     expect(s.deviceId.getSnapshot()).toBeNull();
   });
 
+  it('does not judge a stale stored id while registration is still running', async () => {
+    // signed out from a phone while the app was closed, then signed in again: the old id is stored until the answer
+    const s = setup({ 'tarry.pc.deviceId': 'revoked', 'tarry.pc.userId': 'u1' });
+    let answer!: (r: RegisteredDevice) => void;
+    s.ensureRegistered.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    s.reg.setUser('u1');
+    const pending = s.reg.register();
+    await vi.waitFor(() => expect(s.ensureRegistered).toHaveBeenCalled());
+    await s.reg.verify([row('new-row')]);
+    expect(s.onSignedOut).not.toHaveBeenCalled();
+    answer({ device: row('new-row'), created: true });
+    await pending;
+    expect(s.deviceId.getSnapshot()).toBe('new-row');
+    expect(s.reg.state.getSnapshot()).toBe('ready');
+  });
+
   describe('a device list without the recorded id', () => {
     const stored = { 'tarry.pc.deviceId': 'mine', 'tarry.pc.userId': 'u1' };
 
     it('signs out once a fresh read agrees', async () => {
       const s = setup(stored);
       s.reg.setUser('u1');
+      await s.reg.register();
       await s.reg.verify([row('other')]);
       expect(s.onSignedOut).toHaveBeenCalledTimes(1);
       expect(s.deviceId.getSnapshot()).toBeNull();
@@ -114,6 +131,7 @@ describe('device registration', () => {
       const s = setup(stored);
       s.listDevices.mockResolvedValue([row('mine')]);
       s.reg.setUser('u1');
+      await s.reg.register();
       await s.reg.verify([row('other')]);
       expect(s.onSignedOut).not.toHaveBeenCalled();
     });
@@ -122,6 +140,7 @@ describe('device registration', () => {
       const s = setup(stored);
       s.listDevices.mockRejectedValue(new Error('offline'));
       s.reg.setUser('u1');
+      await s.reg.register();
       await s.reg.verify([]);
       expect(s.onSignedOut).not.toHaveBeenCalled();
       expect(s.deviceId.getSnapshot()).toBe('mine');
@@ -130,6 +149,7 @@ describe('device registration', () => {
     it('is not read again when the id is listed', async () => {
       const s = setup(stored);
       s.reg.setUser('u1');
+      await s.reg.register();
       await s.reg.verify([row('mine')]);
       expect(s.listDevices).not.toHaveBeenCalled();
     });
@@ -138,6 +158,7 @@ describe('device registration', () => {
   it('does not watch the id while this PC removes itself, and restores it on failure', async () => {
     const s = setup({ 'tarry.pc.deviceId': 'mine', 'tarry.pc.userId': 'u1' });
     s.reg.setUser('u1');
+    await s.reg.register();
     await expect(
       s.reg.detached(async () => {
         await s.reg.verify([]);

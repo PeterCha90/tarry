@@ -97,7 +97,8 @@ export function createDeviceRegistration(deps: DeviceRegistrationDeps) {
     /** Signs out here when the server no longer lists the recorded device. */
     async verify(devices: readonly Device[]): Promise<void> {
       const id = deviceId.getSnapshot();
-      if (!user || !id || verifying || devices.some((d) => d.id === id)) return;
+      // until registration is done the stored id may be a dead one that is about to be replaced
+      if (state.getSnapshot() !== 'ready' || !user || !id || verifying || devices.some((d) => d.id === id)) return;
       verifying = true;
       const gen = generation;
       try {
