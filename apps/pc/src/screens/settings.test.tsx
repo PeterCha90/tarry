@@ -57,10 +57,10 @@ describe('settings', () => {
     expect(document.body.textContent).not.toContain('sk-ant-secret');
   });
 
-  it('Core PC section controls the runtime and ai-memory', async () => {
+  it('the AI PC section controls the runtime and ai-memory', async () => {
     const native = createBrowserNative();
     const { user } = renderApp({ route: '/settings', native });
-    const section = await screen.findByLabelText('Core PC', { selector: 'section, div' });
+    const section = await screen.findByLabelText('AI를 켠 PC', { selector: 'section, div' });
     await user.click(await within(section).findByRole('button', { name: '시작' }));
     expect(await within(section).findByText('실행 중')).toBeInTheDocument();
     await user.click(within(section).getByRole('button', { name: '멈추기' }));

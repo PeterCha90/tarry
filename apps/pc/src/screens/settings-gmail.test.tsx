@@ -32,7 +32,7 @@ describe('settings: Gmail', () => {
     const f = fakeClient(null);
     renderApp({ route: '/settings', client: f.client });
     const sec = await gmailSection();
-    expect(await within(sec).findByText(/Core PC에서 태리가 실행 중일 때/)).toBeInTheDocument();
+    expect(await within(sec).findByText(/AI를 켠 PC에서 태리가 실행 중일 때/)).toBeInTheDocument();
     expect(within(sec).queryByRole('button')).toBeNull();
   });
 

@@ -278,7 +278,7 @@ export const ko = {
     restarted: '런타임을 다시 시작했어요',
     revokedBody: '이 PC는 더 이상 이 계정의 AI를 돌리지 않아서 런타임이 멈췄어요. 여기서 다시 쓰려면 설정에서 AI를 켜 주세요.',
     runtime: '에이전트 런타임',
-    runtimeHint: 'AI 요청을 받아 엔진을 실행하는 프로그램이에요. Core PC에서만 돌아가요.',
+    runtimeHint: 'AI 요청을 받아 엔진을 실행하는 프로그램이에요. AI를 켠 PC에서만 돌아가요.',
     runtimeProblem: '런타임에 문제가 생겼어요',
     searching: '찾는 중...',
     start: '시작',
@@ -331,7 +331,7 @@ export const ko = {
     disabledHint: '설정에서 기억(ai-memory)을 켜면 태리가 대화에서 알게 된 내용을 기억해요.',
     disabledTitle: '기억 기능이 꺼져 있어요',
     unavailableTitle: '지금은 기억을 열 수 없어요',
-    unavailableHint: '코어 PC에서 기억을 열지 못했어요. 코어 PC를 확인하고 다시 시도해 주세요.',
+    unavailableHint: 'AI를 켠 PC에서 기억을 열지 못했어요. 그 PC를 확인하고 다시 시도해 주세요.',
     enable: '기억 켜기',
     loadFailed: '기억을 불러오지 못했어요',
     offlineHint: '기억은 {{device}}에만 저장돼 있어요. PC가 다시 켜지면 바로 볼 수 있어요.',
@@ -448,7 +448,7 @@ export const ko = {
     register: {
       defaultName: '내 PC',
     },
-    revokedTitle: '이 PC는 Core에서 해제됐어요',
+    revokedTitle: '이 PC에서는 AI가 꺼졌어요',
     steps: {
       profile: '프로필',
       welcome: '시작',
@@ -496,7 +496,7 @@ export const ko = {
     savedCheck: '복구 키를 안전한 곳에 적어 두었어요',
     title: '복구 키를 보관해 주세요',
     viewAgain: '키 다시 보기',
-    warnBody: '복구 키와 Core PC를 모두 잃으면 기억은 되살릴 수 없어요. 종이에 적거나 비밀번호 관리자에 보관해 주세요.',
+    warnBody: '복구 키와 AI를 켠 PC를 모두 잃으면 기억은 되살릴 수 없어요. 종이에 적거나 비밀번호 관리자에 보관해 주세요.',
     warnTitle: '잃어버리면 복구할 수 없어요',
   },
   relay: {
@@ -526,7 +526,7 @@ export const ko = {
   runtime: {
     error: '런타임 오류',
     exited: '런타임이 예기치 않게 종료됐어요 (코드 {{code}})',
-    notRegistered: '이 PC가 Core Device로 등록되지 않았어요',
+    notRegistered: '이 PC가 AI를 켠 PC로 등록되지 않았어요',
     notRunning: '런타임이 실행 중이 아니에요',
     signInRequired: '로그인이 필요해요',
   },
@@ -562,7 +562,7 @@ export const ko = {
     },
     core: {
       desc: '이 PC에서 AI 에이전트가 일하는 방식이에요',
-      title: 'Core PC',
+      title: 'AI를 켠 PC',
     },
     dev: {
       coreOnline: 'Core 온라인',
@@ -616,7 +616,7 @@ export const ko = {
       title: 'AI 사용량',
       today: '오늘',
       tokens: '토큰 {{n}}',
-      unavailable: '사용량을 읽지 못했어요. Core PC가 켜져 있는지 확인해 주세요.',
+      unavailable: '사용량을 읽지 못했어요. AI를 켠 PC가 켜져 있는지 확인해 주세요.',
       unpriced: '금액을 알려주지 않는 엔진으로 실행한 {{n}}회는 토큰만 셌어요.',
     },
     folders: {
@@ -653,7 +653,7 @@ export const ko = {
       reconnectBody: '{{email}} 연결이 만료됐어요. 다시 연결해 주세요.',
       timedOut: '연결이 끝나지 않았어요. 다시 눌러 주세요.',
       title: 'Gmail',
-      unavailable: 'Core PC에서 태리가 실행 중일 때 연결할 수 있어요.',
+      unavailable: 'AI를 켠 PC에서 태리가 실행 중일 때 연결할 수 있어요.',
       waiting: '브라우저에서 계정을 고르고 허용해 주세요',
     },
     support: {
@@ -685,7 +685,7 @@ export const ko = {
     nav: {
       account: '계정',
       ai: 'AI',
-      core: 'Core PC',
+      core: 'AI를 켠 PC',
       devices: '기기',
       engine: 'AI 엔진',
       folders: '작업 폴더',

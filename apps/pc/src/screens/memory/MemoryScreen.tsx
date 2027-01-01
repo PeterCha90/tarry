@@ -72,7 +72,7 @@ export function MemoryScreen() {
       {view.kind === 'offline' && (
         <div className="page-scroll">
           <div className="locked" data-testid="memory-offline">
-            <EmptyState icon="wifi-off" title={t('memory.offlineTitle')} hint={t('memory.offlineHint', { device: core.coreDeviceName ?? 'Core PC' })} />
+            <EmptyState icon="wifi-off" title={t('memory.offlineTitle')} hint={t('memory.offlineHint', { device: core.coreDeviceName ?? t('settings.nav.core') })} />
           </div>
         </div>
       )}

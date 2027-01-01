@@ -279,7 +279,7 @@ export const en: Messages = {
     restarted: 'Runtime restarted',
     revokedBody: 'This PC no longer runs AI for your account, so the runtime stopped. To run it here again, turn AI on in Settings.',
     runtime: 'Agent runtime',
-    runtimeHint: 'The program that receives AI requests and runs the engine. It only runs on the Core PC.',
+    runtimeHint: 'The program that receives AI requests and runs the engine. It only runs on the PC that runs AI.',
     runtimeProblem: 'The runtime ran into a problem',
     searching: 'Searching...',
     start: 'Start',
@@ -332,7 +332,7 @@ export const en: Messages = {
     disabledHint: 'Turn on memory (ai-memory) in Settings and your assistant will remember what it learns in conversations.',
     disabledTitle: 'Memory is turned off',
     unavailableTitle: 'Memory is not available right now',
-    unavailableHint: 'The Core PC could not open its memory. Check the Core PC and try again.',
+    unavailableHint: 'The PC that runs AI could not open its memory. Check that PC and try again.',
     enable: 'Turn on memory',
     loadFailed: 'Could not load memories',
     offlineHint: 'Memories are stored only on {{device}}. You can view them as soon as the PC is back on.',
@@ -449,7 +449,7 @@ export const en: Messages = {
     register: {
       defaultName: 'My PC',
     },
-    revokedTitle: 'This PC was released as the Core',
+    revokedTitle: 'AI is off on this PC',
     steps: {
       profile: 'Profile',
       welcome: 'Start',
@@ -497,7 +497,7 @@ export const en: Messages = {
     savedCheck: 'I wrote the recovery key down somewhere safe',
     title: 'Keep your recovery key safe',
     viewAgain: 'View key again',
-    warnBody: 'If you lose both the recovery key and the Core PC, your memories cannot be restored. Write it on paper or keep it in a password manager.',
+    warnBody: 'If you lose both the recovery key and the PC that runs AI, your memories cannot be restored. Write it on paper or keep it in a password manager.',
     warnTitle: 'If you lose it, it can\'t be recovered',
   },
   relay: {
@@ -527,7 +527,7 @@ export const en: Messages = {
   runtime: {
     error: 'Runtime error',
     exited: 'The runtime stopped unexpectedly (code {{code}})',
-    notRegistered: 'This PC is not registered as the Core Device',
+    notRegistered: 'This PC is not registered as the PC that runs AI',
     notRunning: 'The runtime is not running',
     signInRequired: 'Sign-in required',
   },
@@ -563,7 +563,7 @@ export const en: Messages = {
     },
     core: {
       desc: 'How the AI agent works on this PC',
-      title: 'Core PC',
+      title: 'PC that runs AI',
     },
     dev: {
       coreOnline: 'Core online',
@@ -617,7 +617,7 @@ export const en: Messages = {
       title: 'AI usage',
       today: 'Today',
       tokens: '{{n}} tokens',
-      unavailable: 'Could not read the usage. Check that the Core PC is on.',
+      unavailable: 'Could not read the usage. Check that the PC that runs AI is on.',
       unpriced: '{{n}} runs used an engine that reports no cost: only their tokens are counted.',
     },
     folders: {
@@ -654,7 +654,7 @@ export const en: Messages = {
       reconnectBody: 'The connection for {{email}} has expired. Please connect again.',
       timedOut: 'The connection did not finish. Please try again.',
       title: 'Gmail',
-      unavailable: 'You can connect Gmail while Tarry is running on your Core PC.',
+      unavailable: 'You can connect Gmail while Tarry is running on the PC that runs AI.',
       waiting: 'Choose your account and allow access in the browser',
     },
     support: {
@@ -686,7 +686,7 @@ export const en: Messages = {
     nav: {
       account: 'Account',
       ai: 'AI',
-      core: 'Core PC',
+      core: 'PC that runs AI',
       devices: 'Devices',
       engine: 'AI engine',
       folders: 'Work folders',
