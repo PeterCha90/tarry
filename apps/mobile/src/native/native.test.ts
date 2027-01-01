@@ -183,7 +183,8 @@ describe('push registration', () => {
       expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
       const registration = registerForPush();
       await jest.advanceTimersByTimeAsync(3000);
-      expect(await registration).toEqual({ status: 'granted', token: 'apns:abc123' });
+      // told that the unregistration is still running
+      expect(await registration).toEqual({ status: 'granted', token: 'apns:abc123', late: expect.any(Promise) });
     } finally {
       jest.useRealTimers();
       finish();

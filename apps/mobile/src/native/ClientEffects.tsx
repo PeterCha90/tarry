@@ -10,7 +10,7 @@ import { receiveTransfer } from './fileTransfer';
 import { isDocOrImage } from './openAttachment';
 import { receiving } from './receiving';
 import { createPresenceBeat } from './presence';
-import { registerForPush } from './push';
+import { registerForPush, unregisterPush } from './push';
 
 /** Kept files stay on the server until opened; of the rest only what a phone can show is fetched. */
 export function shouldAutoReceive(t: Pick<FileTransfer, 'expires_at' | 'file_name' | 'mime_type'>): boolean {
@@ -86,10 +86,18 @@ function Effects() {
     if (!userId) pushedFor.current = null;
     if (!userId || !thisDeviceId || pushedFor.current === thisDeviceId) return;
     pushedFor.current = thisDeviceId;
-    void registerForPush().then(async (res) => {
+    const save = async (): Promise<void> => {
+      const res = await registerForPush();
       if (res.status === 'granted') await ports.devices.updatePushToken(res.token).catch(() => undefined);
       else if (__DEV__) console.log('[push] not registered:', res.status === 'unavailable' ? res.reason : 'permission denied');
-    });
+      if (!res.late) return;
+      // an unregistration that was still running may just have deleted the token saved above
+      await res.late;
+      // signed out meanwhile: that sign-out only joined the one already running, so ask again
+      if (ports.auth.state.getSnapshot().session) await save();
+      else await unregisterPush();
+    };
+    void save();
   }, [userId, thisDeviceId, ports]);
 
   // incoming transfers

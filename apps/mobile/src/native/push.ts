@@ -4,10 +4,17 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { t } from '@/i18n';
 
-export type PushRegistration =
+export type PushRegistration = (
   | { status: 'granted'; token: string }
   | { status: 'denied' }
-  | { status: 'unavailable'; reason: string };
+  | { status: 'unavailable'; reason: string }
+) & {
+  /**
+   * Set when an unregistration was still running after the wait. Once it settles it may have deleted this token:
+   * register again then.
+   */
+  late?: Promise<void>;
+};
 
 /** Android channel the `send-reminders` edge function targets. */
 export const REMINDER_CHANNEL_ID = 'reminders';
@@ -47,11 +54,20 @@ export async function retryOwedUnregister(): Promise<void> {
   if (owed === '1') await unregisterPush();
 }
 
-/** Lets an unregistration finish first, so that it cannot take away the token fetched after it. */
-async function settleUnregister(): Promise<void> {
+/**
+ * Lets an unregistration finish first, so that it cannot take away the token fetched after it. Hands back, as `late`,
+ * the one that outlasted the wait.
+ */
+async function settleUnregister(): Promise<{ late?: Promise<void> }> {
+  const pending = turningOff ?? retryOwedUnregister();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([turningOff ?? retryOwedUnregister(), new Promise<void>((resolve) => (timer = setTimeout(resolve, UNREGISTER_WAIT_MS)))]);
+  const timedOut = await Promise.race([
+    pending.then(() => false),
+    new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(true), UNREGISTER_WAIT_MS))),
+  ]);
   clearTimeout(timer);
+  // wrapped: a bare promise returned from an async function would be waited for
+  return timedOut ? { late: pending } : {};
 }
 
 /** Foreground presentation + Android channel. Call once at startup. */
@@ -84,17 +100,18 @@ export function configureNotifications(): void {
 export async function registerForPush(): Promise<PushRegistration> {
   if (!Device.isDevice) return { status: 'unavailable', reason: t('errors.pushSimulator') };
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return { status: 'unavailable', reason: t('errors.pushNoToken') };
+  let waited: { late?: Promise<void> } = {};
   try {
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') {
       ({ status } = await Notifications.requestPermissionsAsync());
     }
     if (status !== 'granted') return { status: 'denied' };
-    await settleUnregister();
+    waited = await settleUnregister();
     const token = await Notifications.getDevicePushTokenAsync();
-    if (typeof token.data !== 'string' || !token.data) return { status: 'unavailable', reason: t('errors.pushNoToken') };
-    return { status: 'granted', token: `${Platform.OS === 'ios' ? 'apns' : 'fcm'}:${token.data}` };
+    if (typeof token.data !== 'string' || !token.data) return { status: 'unavailable', reason: t('errors.pushNoToken'), ...waited };
+    return { status: 'granted', token: `${Platform.OS === 'ios' ? 'apns' : 'fcm'}:${token.data}`, ...waited };
   } catch (e) {
-    return { status: 'unavailable', reason: e instanceof Error ? e.message : t('errors.pushNoToken') };
+    return { status: 'unavailable', reason: e instanceof Error ? e.message : t('errors.pushNoToken'), ...waited };
   }
 }
