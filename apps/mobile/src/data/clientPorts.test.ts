@@ -1,6 +1,7 @@
 /** The registration, AI, storage and bookmark wiring of the real ports, on a stubbed client. */
 import { QueryClient } from '@tanstack/react-query';
 import { TarryError, type TarryClient } from '@tarry/client';
+import { qk } from '@tarry/client/react';
 import { createClientPorts } from './clientPorts';
 
 jest.mock('@/native/fileTransfer', () => ({
@@ -215,6 +216,19 @@ describe('files are kept until deleted', () => {
     await s.qc.invalidateQueries();
     await flush();
     expect(notFound()).toEqual([]);
+  });
+
+  it('a restore by another device shows in the transfers list alone', async () => {
+    const s = setup();
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.ports.storage.state.getSnapshot().notFound).toEqual(['bbbbbbbb-2']);
+    s.spies.missing.mockResolvedValue([]);
+    // the same transfer id comes back, so the storage row does not change
+    s.qc.setQueryData([...qk.files, 'list'], []);
+    await flush();
+    expect(s.ports.storage.state.getSnapshot().notFound).toEqual([]);
   });
 
   it('asks again when the drawer is opened', async () => {

@@ -329,7 +329,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       rechecking = false;
     }
   };
-  const fileQueries = [hashKey(qk.storageFiles), hashKey(qk.files)];
+  // a restore elsewhere reuses the transfer id, so only the transfers list (`transfersQ` below) may change
+  const fileQueries = [hashKey(qk.storageFiles), hashKey([...qk.files, 'list'])];
   qc.getQueryCache().subscribe((e) => {
     if (e.type === 'updated' && e.action.type === 'success' && fileQueries.includes(e.query.queryHash)) void recheckNotFound();
   });
