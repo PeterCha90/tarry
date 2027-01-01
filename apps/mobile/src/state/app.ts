@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { createStore } from '@/data/store';
 import { clearAllDrafts } from '@/features/chat/drafts';
+import { START, type PetHome } from '@/features/pet/homeRules';
 import { useConversations, useStore } from '@/data/hooks';
 
 export interface AppState {
@@ -12,6 +13,8 @@ export interface AppState {
   focusMessage: FocusMessage | null;
   /** The puppy walks above the tab bar (development builds only for now). */
   petWalks: boolean;
+  /** The puppy's care today, shared by the walk above the tabs and its home. In memory only. */
+  petHome: PetHome;
 }
 
 export interface FocusMessage {
@@ -22,7 +25,7 @@ export interface FocusMessage {
 }
 
 function initial(): AppState {
-  return { activeConversationId: null, lastChatId: null, focusMessage: null, petWalks: true };
+  return { activeConversationId: null, lastChatId: null, focusMessage: null, petWalks: true, petHome: START };
 }
 
 export const appStateStore = createStore<AppState>(initial());
@@ -41,6 +44,10 @@ export function setFocusMessage(target: FocusMessage | null): void {
 
 export function setPetWalks(petWalks: boolean): void {
   appStateStore.update((s) => ({ ...s, petWalks }));
+}
+
+export function updatePetHome(change: (home: PetHome) => PetHome): void {
+  appStateStore.update((s) => ({ ...s, petHome: change(s.petHome) }));
 }
 
 export function resetAppState(): void {

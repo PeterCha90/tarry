@@ -766,6 +766,12 @@ const ko = {
     careDays_one: '돌본 날 {{count}}일',
     careDays_other: '돌본 날 {{count}}일',
     preview: '미리 보기예요. 아직 저장되지 않아요.',
+    nothingToFeed: '오늘 밥은 먹었어요. 간식이 없어요.',
+    openMenu: '놀이 메뉴 열기',
+    closeMenu: '메뉴 닫기',
+    closePlay: '놀이 끝내기',
+    flickHint: '부메랑을 위로 튕겨 던져 보세요.',
+    throwIt: '부메랑 던지기',
   },
 };
 

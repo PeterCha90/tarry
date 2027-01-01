@@ -768,6 +768,12 @@ const en: typeof ko = {
     careDays_one: '{{count}} care day',
     careDays_other: '{{count}} care days',
     preview: 'This is a preview. Nothing is saved yet.',
+    nothingToFeed: 'Already fed today. No treats left.',
+    openMenu: 'Open the play menu',
+    closeMenu: 'Close the menu',
+    closePlay: 'Stop playing',
+    flickHint: 'Flick the boomerang upward to throw it.',
+    throwIt: 'Throw the boomerang',
   },
 };
 

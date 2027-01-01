@@ -38,6 +38,12 @@ export function giveTreat(home: PetHome): PetHome {
   return { ...home, treats: home.treats - 1, fullness: up(home.fullness, TREAT.fullness), mood: up(home.mood, TREAT.mood) };
 }
 
+/** What "Feed" spends: today's meal while it is due, then a treat; null when there is nothing to give. */
+export function feedChoice(home: PetHome): 'meal' | 'treat' | null {
+  if (!home.fed) return 'meal';
+  return home.treats > 0 ? 'treat' : null;
+}
+
 export function play(home: PetHome): PetHome {
   return counted(home, { ...home, mood: up(home.mood, PLAY_MOOD), played: true });
 }

@@ -1,4 +1,4 @@
-import { feed, giveTreat, play, START } from './homeRules';
+import { feed, feedChoice, giveTreat, play, START } from './homeRules';
 
 test('starts hungry enough to care for, with three treats', () => {
   expect(START).toEqual({ fullness: 60, mood: 50, treats: 3, careDays: 0, fed: false, played: false });
@@ -32,4 +32,10 @@ test('a care day is counted once, when both are done, in either order', () => {
   expect(play(feed(START)).careDays).toBe(1);
   expect(feed(play(START)).careDays).toBe(1);
   expect(giveTreat(feed(play(play(feed(START))))).careDays).toBe(1);
+});
+
+test('Feed spends the meal while it is due, then treats, then nothing', () => {
+  expect(feedChoice(START)).toBe('meal');
+  expect(feedChoice(feed(START))).toBe('treat');
+  expect(feedChoice({ ...feed(START), treats: 0 })).toBeNull();
 });

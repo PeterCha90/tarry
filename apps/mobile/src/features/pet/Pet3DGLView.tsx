@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { PixelRatio, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import type { Mesh, MeshStandardMaterial, Object3D, WebGLRenderer } from 'three';
 import { applyDogLook, applyFlatLook, createDog3D } from '@tarry/pet/dog3d';
-import { createDogShow, type Command } from './dogShow';
+import { createDogPlay, type DogPlay, type PlayEvent } from './dogPlay';
+import type { Command } from './dogShow';
 import { createRenderer, createStage, disposeModel } from './dogStage';
 import { loadDog, type DogModel } from './loadDog';
 import { texturePixels, type LocalImage } from './texturePixels';
@@ -29,15 +30,32 @@ interface Props {
   stage?: typeof createStage;
   /** Where the middle of the dog is across the picture, 0 at the left and 1 at the right; ten times a second. */
   onMove?: (at: number) => void;
+  /** The play actions of the dog once it is drawn, and null when that drawing goes away. */
+  onPlay?: (play: DogPlay | null) => void;
+  onPlayEvent?: (event: PlayEvent) => void;
+  /**
+   * The height the view is given, where it changes. Until the dog is drawn at the new height it is not shown: the
+   * old picture would be seen stretched to it.
+   */
+  height?: number;
   onStats?: (stats: Dog3DStats) => void;
 }
 
 /** Draws the rigged 3D puppy over whatever is behind the view. The drawing stops when the view goes away. */
-export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples = 0, stage = createStage, onMove, onStats }: Props) {
+export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples = 0, stage = createStage, onMove, onPlay, onPlayEvent, height, onStats }: Props) {
   const [error, setError] = useState<string | null>(null);
   const report = useRef(onStats);
   const moved = useRef(onMove);
   const wanted = useRef(command);
+  const playable = useRef(onPlay);
+  const happened = useRef(onPlayEvent);
+  /** The view's size in points as last laid out: play mode makes it taller. */
+  const laid = useRef<{ width: number; height: number } | null>(null);
+  const [drawnAt, setDrawnAt] = useState(height);
+  const asked = useRef(height);
+  useEffect(() => {
+    asked.current = height;
+  }, [height]);
   const stop = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -49,6 +67,10 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
   useEffect(() => {
     wanted.current = command;
   }, [command]);
+  useEffect(() => {
+    playable.current = onPlay;
+    happened.current = onPlayEvent;
+  }, [onPlay, onPlayEvent]);
   // Fast Refresh runs effects again on a view that stays: the drawing it stopped needs a new GL context to restart
   const [context, setContext] = useState(0);
   const dropped = useRef(false);
@@ -67,9 +89,14 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
     let frame = 0;
     let renderer: WebGLRenderer | undefined;
     let model3d: Object3D | undefined;
+    let play: DogPlay | undefined;
     stop.current = () => {
       stopped = true;
       cancelAnimationFrame(frame);
+      if (play) {
+        play.dispose();
+        playable.current?.(null);
+      }
       if (model3d) disposeModel(model3d);
       renderer?.dispose();
     };
@@ -96,7 +123,21 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
       model3d = dog.root;
       renderer = createRenderer(gl);
       const { scene, camera, reach } = stage(dog.root, dog.size, gl.drawingBufferWidth / gl.drawingBufferHeight);
-      const show = createDogShow(dog, camera.position, reach, (name) => console.log(`dog3d does ${name}`));
+      const ratio = PixelRatio.get();
+      let size = { width: gl.drawingBufferWidth / ratio, height: gl.drawingBufferHeight / ratio };
+      let resized = false;
+      let confirmed = asked.current;
+      let settled = 0;
+      play = createDogPlay({
+        dog,
+        scene,
+        camera,
+        reach,
+        base: size,
+        onStep: (name) => console.log(`dog3d does ${name}`),
+        onEvent: (event) => happened.current?.(event),
+      });
+      playable.current?.(play);
 
       let first = NaN;
       let since = NaN;
@@ -112,13 +153,28 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
           const before = performance.now();
           if (Number.isNaN(first)) first = since = now;
           else frames += 1;
-          show.set(wanted.current);
-          show.update(Number.isNaN(last) ? 0 : (now - last) / 1000);
+          const next = laid.current;
+          if (next && (Math.abs(next.width - size.width) >= 1 || Math.abs(next.height - size.height) >= 1)) {
+            // expo-gl gives the view new buffers of this size, but `drawingBufferWidth` stays as it was
+            size = next;
+            resized = true;
+            renderer!.setSize(Math.round(size.width * ratio), Math.round(size.height * ratio), false);
+          }
+          const seen = play!.update(Number.isNaN(last) ? 0 : (now - last) / 1000, size, wanted.current);
           last = now;
-          renderer!.render(scene, camera);
+          // new buffers leave another framebuffer bound, and three believes its own still is
+          if (resized) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          renderer!.render(scene, seen);
+          const want = asked.current;
+          // a few frames, for the new buffers to have reached the screen
+          if (want !== undefined && want !== confirmed && Math.abs(size.height - want) < 1 && ++settled >= 2) {
+            confirmed = want;
+            settled = 0;
+            setDrawnAt(want);
+          }
           if (moved.current && now - told >= 100) {
             told = now;
-            moved.current((dog.root.position.clone().project(camera).x + 1) / 2);
+            moved.current((dog.root.position.clone().project(seen).x + 1) / 2);
           }
           // what the JavaScript thread does itself, before it waits for the GL thread
           const drawn = performance.now();
@@ -159,7 +215,8 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
   };
 
   return (
-    <View style={style}>
+    // never flattened away: a change of the native views around the GL view would take its context with it
+    <View collapsable={false} style={[style, drawnAt !== height && styles.unseen]} onLayout={({ nativeEvent: { layout } }) => (laid.current = { width: layout.width, height: layout.height })}>
       {error ? (
         <Text style={styles.error}>{error}</Text>
       ) : (
@@ -183,4 +240,4 @@ function readFurPixels(gl: ExpoWebGLRenderingContext, model: Object3D) {
   }
 }
 
-const styles = StyleSheet.create({ fill: { flex: 1 }, error: { color: '#c0392b' } });
+const styles = StyleSheet.create({ fill: { flex: 1 }, error: { color: '#c0392b' }, unseen: { opacity: 0 } });
