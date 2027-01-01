@@ -81,6 +81,9 @@ describe('identity card on the phone while the Core is offline', () => {
     await fireEvent.changeText(screen.getByLabelText('생년월일'), BIRTH);
     await fireEvent.changeText(screen.getByLabelText('휴대폰 번호'), PHONE);
     await fireEvent.press(screen.getByLabelText('SKT'));
+    // the card recommends no method, so nothing is preselected and send stays off until one is picked
+    expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByLabelText('카카오톡'));
     await fireEvent.press(screen.getByLabelText('보내기'));
     await act(async () => {});
 
@@ -108,6 +111,7 @@ describe('identity card on the phone while the Core is offline', () => {
     await fireEvent.changeText(screen.getByLabelText('생년월일'), BIRTH);
     await fireEvent.changeText(screen.getByLabelText('휴대폰 번호'), PHONE);
     await fireEvent.press(screen.getByLabelText('SKT'));
+    await fireEvent.press(screen.getByLabelText('카카오톡'));
     expect(screen.getByLabelText('보내기').props.accessibilityState.disabled).toBe(true);
   });
 });
