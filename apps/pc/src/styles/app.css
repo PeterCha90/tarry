@@ -106,13 +106,6 @@
 .dog-option:hover { background: var(--c-surface-sunken); transform: translateY(-2px); }
 .dog-active { border-color: var(--c-primary); background: var(--c-primary-subtle); color: var(--c-text); }
 .dog-check { position: absolute; top: 4px; right: 6px; width: 20px; height: 20px; border-radius: 50%; background: var(--c-primary); color: var(--c-primary-text); display: grid; place-items: center; }
-.pairing { display: flex; gap: 28px; align-items: center; background: var(--c-surface-sunken); border: 1px solid var(--c-border); border-radius: 16px; padding: 24px; }
-.qr-box { position: relative; width: 212px; height: 212px; background: #fff; border-radius: 14px; display: grid; place-items: center; box-shadow: var(--shadow-sm); flex: none; }
-.qr-expired svg { opacity: 0.15; }
-.qr-overlay { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; color: #2a2622; }
-.pairing-side { display: flex; flex-direction: column; gap: 10px; }
-.pairing-code { font-family: var(--font-mono); font-size: 40px; line-height: 48px; font-weight: 700; letter-spacing: 0.14em; color: var(--c-primary-hover); }
-:root[data-theme='dark'] .pairing-code { color: var(--c-primary); }
 .how-to { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 
 /* ---- chat ---- */
