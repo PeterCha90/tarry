@@ -51,9 +51,15 @@ const EDGE_LOOK_CHANCE = 0.3;
 export const EDGE_LOOK_SECONDS = { min: 0.6, max: 1.2 };
 /** `facing` of the middle of the three-quarter view, facing right. */
 export const QUARTER_FACING = 1 - (2 * 0.095) / TURN_SECONDS;
-/** How far `facing` moves in a second. */
-const TURN_RATE = 2 / TURN_SECONDS;
 const EPSILON = 1e-9;
+
+/** How long a full turn from side to side, slowing down and setting off take, in s. */
+export interface WalkerTiming {
+  turn: number;
+  slow: number;
+  start: number;
+}
+const TIMING: WalkerTiming = { turn: TURN_SECONDS, slow: SLOW_SECONDS, start: START_SECONDS };
 
 const between = ({ min, max }: { min: number; max: number }, rand: () => number) => min + (max - min) * rand();
 const smooth = (u: number) => u * u * (3 - 2 * u);
@@ -83,14 +89,16 @@ export function stepWalker(
   dt: number,
   area: { width: number },
   /** `pace` is its full walking speed in px/s (see `walkPace`). */
-  pet: { width: number; pace: number },
+  pet: { width: number; pace: number; timing?: WalkerTiming },
   rand: () => number,
 ): WalkerState {
   if (dt <= 0) return s;
-  const { width: petWidth, pace } = pet;
+  const { width: petWidth, pace, timing = TIMING } = pet;
+  /** How far `facing` moves in a second. */
+  const turnRate = 2 / timing.turn;
   const right = area.width - petWidth;
-  /** Distance it takes to stop. Starting covers as much. */
-  const brake = (pace * SLOW_SECONDS) / 2;
+  /** Distance it takes to stop, or to set off if that is more. */
+  const brake = (pace * Math.max(timing.slow, timing.start)) / 2;
   if (right < 4 * brake) {
     // No room to walk: look at the owner, in the middle if the area is narrower than the pet.
     const x = right < 0 ? right / 2 : Math.min(Math.max(s.x, 0), right);
@@ -138,8 +146,8 @@ export function stepWalker(
         enter('slowing');
       }
     } else if (phase === 'slowing') {
-      const { from, to, done } = advance(SLOW_SECONDS);
-      x += dir * pace * SLOW_SECONDS * (to - from - (smoothArea(to) - smoothArea(from)));
+      const { from, to, done } = advance(timing.slow);
+      x += dir * pace * timing.slow * (to - from - (smoothArea(to) - smoothArea(from)));
       speed = 1 - smooth(to);
       if (done) {
         duration = between(BEAT_SECONDS, rand);
@@ -155,11 +163,11 @@ export function stepWalker(
       }
     } else if (phase === 'turning') {
       const way = Math.sign(target - facing);
-      const need = Math.abs(target - facing) / TURN_RATE;
+      const need = Math.abs(target - facing) / turnRate;
       const use = Math.min(left, need);
       t += use;
       left -= use;
-      facing = use >= need - EPSILON ? target : facing + way * use * TURN_RATE;
+      facing = use >= need - EPSILON ? target : facing + way * use * turnRate;
       if (facing !== target) continue;
       if (target === 1 || target === -1) {
         dir = target;
@@ -177,8 +185,8 @@ export function stepWalker(
         turnTo(leave);
       }
     } else {
-      const { from, to, done } = advance(START_SECONDS);
-      x += dir * pace * START_SECONDS * (smoothArea(to) - smoothArea(from));
+      const { from, to, done } = advance(timing.start);
+      x += dir * pace * timing.start * (smoothArea(to) - smoothArea(from));
       speed = smooth(to);
       if (done) enter('walking');
     }

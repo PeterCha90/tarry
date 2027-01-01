@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./dog3d": {
+      "types": "./dist/dog3d/index.d.ts",
+      "default": "./dist/dog3d/index.js"
+    },
     "./assets/*": "./assets/*",
     "./package.json": "./package.json"
   },
