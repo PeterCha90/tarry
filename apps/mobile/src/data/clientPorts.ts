@@ -2,7 +2,7 @@
  * `TarryPorts` backed by `@tarry/client` (Supabase + Realtime + AG-UI) and its TanStack Query cache.
  * Screens never see the client: they use the hooks in `./hooks.ts`, which read these ports.
  */
-import type { QueryClient } from '@tanstack/react-query';
+import { hashKey, type QueryClient } from '@tanstack/react-query';
 import {
   TarryError,
   buildChatItems,
@@ -309,6 +309,44 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     readLocal: readLocalCopy,
     onNotFound: (ids) => notFoundStore.set(ids),
   });
+
+  // another device may upload a missing file again: ask the relay before going on calling it missing
+  let rechecking = false;
+  const recheckNotFound = async (): Promise<void> => {
+    const ids = notFoundStore.getSnapshot();
+    const relay = client.ctx.relay;
+    if (rechecking || ids.length === 0 || !relay?.missing) return;
+    rechecking = true;
+    try {
+      const still = new Set(await relay.missing([...ids]));
+      notFoundStore.update((list) => {
+        const next = list.filter((id) => !ids.includes(id) || still.has(id));
+        return next.length === list.length ? list : next;
+      });
+    } catch {
+      // offline: the entry stays until the next look
+    } finally {
+      rechecking = false;
+    }
+  };
+  const fileQueries = [hashKey(qk.storageFiles), hashKey(qk.files)];
+  qc.getQueryCache().subscribe((e) => {
+    if (e.type === 'updated' && e.action.type === 'success' && fileQueries.includes(e.query.queryHash)) void recheckNotFound();
+  });
+
+  const storageDerived = derive<StorageState>([storageFoldersQ, storageFilesQ, notFoundStore], ([fo, fi, notFound]) => {
+    const folders = fo as Snap<StorageFolder[]>;
+    const files = fi as Snap<StorageFile[]>;
+    return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]), notFound: notFound as readonly string[] };
+  });
+  const storageState: Store<StorageState> = {
+    getSnapshot: storageDerived.getSnapshot,
+    subscribe(listener) {
+      // opening the drawer is a look at the server too
+      void recheckNotFound();
+      return storageDerived.subscribe(listener);
+    },
+  };
 
   const registration = createDeviceRegistration({
     userId: signedInUser,
@@ -1003,7 +1041,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         }),
       deleteAttachment: (messageId, attachmentId) =>
         attempt(async () => {
-          if (deleteRelayFile) {
+          // a file that also has a 저장소 entry is kept for that entry; if the drawer cannot be read, nothing is deleted
+          if (deleteRelayFile && !(await client.storage.listFiles()).some((f) => f.transfer_id === attachmentId)) {
             try {
               await deleteRelayFile(attachmentId);
             } catch (e) {
@@ -1180,11 +1219,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     },
 
     storage: {
-      state: derive<StorageState>([storageFoldersQ, storageFilesQ, notFoundStore], ([fo, fi, notFound]) => {
-        const folders = fo as Snap<StorageFolder[]>;
-        const files = fi as Snap<StorageFile[]>;
-        return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]), notFound: notFound as readonly string[] };
-      }),
+      state: storageState,
       usage: () => attempt(() => client.storage.usage()),
       createFolder: (name, parentId) =>
         attempt(async () => {
@@ -1202,12 +1237,16 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await client.storage.deleteFolder(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
         }),
-      upload: (file, folderId, opts) =>
-        attempt(async () => {
+      upload: async (file, folderId, opts) => {
+        let full = false;
+        const res = await attempt(async () => {
           const signal = opts?.signal;
           const bytes = await readLocalFile(file.uri);
           // retain: the relay keeps the blob until the file is deleted
-          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) });
+          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) }).catch((e) => {
+            full = e instanceof TarryError && e.code === 'quota_exceeded';
+            throw e;
+          });
           // cancelled while the last bytes landed: nothing is filed and the relay copy goes
           if (signal?.aborted) {
             await dropRelayFile(transferId);
@@ -1233,7 +1272,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           }
           await qc.invalidateQueries({ queryKey: qk.storage });
           return row;
-        }),
+        });
+        // the drawer has its own words for a full account
+        return full ? fail(t('storage.quotaExceeded')) : res;
+      },
       addExisting: (file, folderId) =>
         attempt(async () => {
           const row = await client.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mimeType, size: file.size, folderId });

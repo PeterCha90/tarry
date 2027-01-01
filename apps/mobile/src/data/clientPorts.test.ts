@@ -1,6 +1,6 @@
 /** The registration, AI, storage and bookmark wiring of the real ports, on a stubbed client. */
 import { QueryClient } from '@tanstack/react-query';
-import type { TarryClient } from '@tarry/client';
+import { TarryError, type TarryClient } from '@tarry/client';
 import { createClientPorts } from './clientPorts';
 
 jest.mock('@/native/fileTransfer', () => ({
@@ -24,7 +24,7 @@ afterEach(() => {
   store.clear();
 });
 
-function setup(options: { devices?: () => Promise<unknown[]> } = {}) {
+function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: (id: string) => Promise<void> } = {}) {
   const world = { devices: [device('d1'), device('core', { is_core: true })] };
   const namespace = (own: object = {}) => new Proxy(own, { get: (t, k) => (k in t ? (t as never)[k] : () => Promise.resolve([])) });
   let authChange: (e: string, s: unknown) => void = () => undefined;
@@ -39,6 +39,10 @@ function setup(options: { devices?: () => Promise<unknown[]> } = {}) {
     create: jest.fn(async () => ({ id: 'b1', url: 'https://a.co', title: null })),
     fillPreview: jest.fn(() => new Promise<unknown>(() => undefined)),
     listBookmarks: jest.fn(async () => []),
+    listFiles: jest.fn(async () => [file('aaaaaaaa-1'), file('bbbbbbbb-2')]),
+    addFile: jest.fn(async () => file('cccccccc-3')),
+    send: jest.fn(async () => ({ transferId: 'cccccccc-3' })),
+    removeAttachment: jest.fn(async () => undefined),
   };
   const client = {
     ctx: { newId: () => 'id1', userId: async () => 'u1', relay: { missing: spies.missing, restore: spies.restore } },
@@ -55,14 +59,14 @@ function setup(options: { devices?: () => Promise<unknown[]> } = {}) {
       getThisDevice: spies.getThisDevice,
       signOutDevice: spies.signOutDevice,
     }),
-    storage: namespace({ listFiles: async () => [file('aaaaaaaa-1'), file('bbbbbbbb-2')], usage: spies.usage }),
+    storage: namespace({ listFiles: spies.listFiles, addFile: spies.addFile, usage: spies.usage }),
     bookmarks: namespace({ create: spies.create, fillPreview: spies.fillPreview, list: spies.listBookmarks }),
     live: { getSnapshot: () => ({ shared: {}, runs: {}, order: [] }), subscribe: () => () => undefined },
     keyStore: { getDeviceKey: () => Promise.resolve(null) },
     realtime: { addListener: () => () => undefined },
     supabase: { auth: { signOut: spies.localSignOut } },
-    files: namespace(),
-    chat: namespace(),
+    files: namespace({ send: spies.send }),
+    chat: namespace({ removeAttachment: spies.removeAttachment }),
     todos: namespace(),
     notepad: namespace(),
     jobs: namespace(),
@@ -73,7 +77,7 @@ function setup(options: { devices?: () => Promise<unknown[]> } = {}) {
   } as unknown as TarryClient;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(qc);
-  const ports = createClientPorts({ client, queryClient: qc, initialDeviceId: null });
+  const ports = createClientPorts({ client, queryClient: qc, initialDeviceId: null, ...(options.deleteRelayFile ? { deleteRelayFile: options.deleteRelayFile } : {}) });
   const watch = (...stores: { subscribe(l: () => void): () => void }[]) => stores.forEach((s) => offs.push(s.subscribe(() => undefined)));
   watch(ports.devices.state, ports.core.state, ports.storage.state, ports.bookmarks.state);
   return { ports, spies, world, qc, watch, authChange: (s: unknown) => authChange('', s) };
@@ -171,5 +175,65 @@ describe('bookmarks', () => {
     await s.ports.bookmarks.add('https://a.co');
     await flush();
     expect(s.spies.listBookmarks.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('files are kept until deleted', () => {
+  it('taking a file out of a note leaves the relay copy the drawer still uses', async () => {
+    const deleteRelayFile = jest.fn(async () => undefined);
+    const s = setup({ deleteRelayFile });
+    expect(await s.ports.chat.deleteAttachment('m1', 'aaaaaaaa-1')).toMatchObject({ ok: true });
+    expect(s.spies.removeAttachment).toHaveBeenCalledWith('m1', 'aaaaaaaa-1');
+    expect(deleteRelayFile).not.toHaveBeenCalled();
+    // a file nothing else holds still goes
+    expect(await s.ports.chat.deleteAttachment('m1', 'dddddddd-4')).toMatchObject({ ok: true });
+    expect(deleteRelayFile).toHaveBeenCalledWith('dddddddd-4');
+  });
+
+  it('deletes nothing when the drawer cannot be read', async () => {
+    const deleteRelayFile = jest.fn(async () => undefined);
+    const s = setup({ deleteRelayFile });
+    s.spies.listFiles.mockRejectedValue(new Error('offline'));
+    expect((await s.ports.chat.deleteAttachment('m1', 'aaaaaaaa-1')).ok).toBe(false);
+    expect(deleteRelayFile).not.toHaveBeenCalled();
+    expect(s.spies.removeAttachment).not.toHaveBeenCalled();
+  });
+
+  it('stops calling a file missing once the server has it again', async () => {
+    const s = setup();
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    const notFound = () => s.ports.storage.state.getSnapshot().notFound;
+    expect(notFound()).toEqual(['bbbbbbbb-2']);
+    // still missing
+    await s.qc.invalidateQueries();
+    await flush();
+    expect(notFound()).toEqual(['bbbbbbbb-2']);
+    // another device uploaded it again
+    s.spies.missing.mockResolvedValue([]);
+    await s.qc.invalidateQueries();
+    await flush();
+    expect(notFound()).toEqual([]);
+  });
+
+  it('asks again when the drawer is opened', async () => {
+    const s = setup();
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.ports.storage.state.getSnapshot().notFound).toEqual(['bbbbbbbb-2']);
+    s.spies.missing.mockResolvedValue([]);
+    s.watch(s.ports.storage.state);
+    await flush();
+    expect(s.ports.storage.state.getSnapshot().notFound).toEqual([]);
+  });
+
+  it('says the drawer is full and files nothing', async () => {
+    const s = setup();
+    s.spies.send.mockRejectedValue(new TarryError('quota_exceeded', 'quota_exceeded'));
+    const res = await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null);
+    expect(res).toEqual({ ok: false, error: '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요.' });
+    expect(s.spies.addFile).not.toHaveBeenCalled();
   });
 });
