@@ -1,30 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { directDog, pickRest, RISE_SECONDS, SIDE_HEADING, TIMING, type Rest } from './behavior3d';
+import { directDog, isThere, SIDE_HEADING, standAt, steer, TIMING } from './behavior3d';
+import { startMind, type Mind } from './mind';
 import { startWalking, stepWalker, type WalkerState } from './walker';
 
-const walking = startWalking(100, () => 0.5);
-const sit: Rest = { action: 'sit', seconds: 8, angle: 0.45 };
-const resting: WalkerState = { ...walking, phase: 'looking', facing: 0, speed: 0, t: 1, duration: 8 };
+const walking = startWalking(300, () => 0.5);
+const mind = startMind(() => 0.5);
+const pet = { width: 170, pace: 78, timing: TIMING };
+const step = (w: WalkerState, walk: boolean) => stepWalker(steer(w, walk), 1 / 60, { width: 9000 }, pet, () => 0.5);
 
 describe('directDog', () => {
   it('walks sideways, a little toward the viewer, and mirrors nothing', () => {
-    expect(directDog(walking, null)).toEqual({ heading: SIDE_HEADING, action: 'walk' });
-    expect(directDog({ ...walking, facing: -1, dir: -1 }, null).heading).toBe(-SIDE_HEADING);
+    expect(directDog(walking, mind)).toEqual({ heading: SIDE_HEADING, action: 'walk' });
+    expect(directDog({ ...walking, facing: -1, dir: -1 }, mind).heading).toBe(-SIDE_HEADING);
     expect(SIDE_HEADING).toBeLessThan(Math.PI / 2);
   });
 
-  it('faces the owner when it stops, and rests until just before it goes on', () => {
-    expect(directDog(resting, null)).toEqual({ heading: 0, action: 'idle' });
-    expect(directDog(resting, sit)).toEqual({ heading: 0.45, action: 'sit' });
-    expect(directDog({ ...resting, t: 8 - RISE_SECONDS / 2 }, sit).action).toBe('idle');
+  it('does what it is in the mood for once it faces the owner, and joy does not wait', () => {
+    const turning: WalkerState = { ...walking, phase: 'turning', facing: 0.5, target: 0 };
+    const sulks: Mind = { ...mind, mood: 'sulking' };
+    expect(directDog(turning, sulks).action).toBe('idle');
+    expect(directDog(turning, { ...mind, mood: 'happy' }).action).toBe('happy');
+    expect(directDog(standAt(walking, 50), sulks).action).toBe('sulk');
+    expect(directDog(standAt(walking, 50), sulks).heading).toBeGreaterThan(0.2);
   });
 });
 
-describe('pickRest', () => {
-  it('has every kind of rest and never falls off the end', () => {
-    const picked = new Set(Array.from({ length: 200 }, (_, i) => pickRest(() => i / 200).action));
-    expect([...picked].sort()).toEqual(['bark', 'beg', 'happy', 'idle', 'lie', 'sit', 'spin', 'sulk']);
-    expect(pickRest(() => 1 - 1e-12).seconds).toBeGreaterThan(0);
+describe('steer', () => {
+  it('stops it from any phase without a jump, and holds it there until it may go on', () => {
+    for (const after of [5, 40, 60, 100, 160, 200, 260]) {
+      let w = { ...walking, x: 4000 };
+      // Out of a stop again, so that the later ones find it standing, turning and setting off.
+      for (let i = 0; i < 200; i++) w = step(w, false);
+      for (let i = 0; i < after; i++) w = step(w, true);
+      for (let i = 0; i < 60 * 4; i++) {
+        const next = step(w, false);
+        expect(Math.abs(next.x - w.x)).toBeLessThanOrEqual(Math.max(w.speed, next.speed) * (78 / 60) + 0.05);
+        w = next;
+      }
+      expect(isThere(w)).toBe(true);
+      const { x } = w;
+      for (let i = 0; i < 60 * 30; i++) w = step(w, false);
+      expect(w.x).toBe(x);
+      for (let i = 0; i < 60 * 4; i++) w = step(w, true);
+      expect(w.phase).toBe('walking');
+    }
   });
 });
 

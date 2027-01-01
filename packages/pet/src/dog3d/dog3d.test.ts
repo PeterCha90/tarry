@@ -240,6 +240,20 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
     expect(dog.heading).toBeCloseTo(2 * Math.PI, 1);
   });
 
+  it('spins also when the host keeps saying which way to face, and does not unwind it later', async () => {
+    const dog = createDog3D(await loadTestModel(model));
+    dog.setHeading(0.3, true);
+    dog.setAction('spin');
+    for (let i = 0; i < 300; i++) {
+      dog.setHeading(0.3);
+      dog.update(FRAME);
+    }
+    expect(dog.heading).toBeCloseTo(0.3 + 2 * Math.PI, 1);
+    dog.setHeading(-0.3);
+    for (let i = 0; i < 120; i++) dog.update(FRAME);
+    expect(dog.heading).toBeCloseTo(-0.3 + 2 * Math.PI, 1);
+  });
+
   it('turns its head to what it looks at, but not farther than a neck goes', async () => {
     const scene = await loadTestModel(model);
     const dog = createDog3D(scene);

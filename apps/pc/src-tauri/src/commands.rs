@@ -577,6 +577,9 @@ pub fn open_pet_spike(app: &AppHandle) -> Result<WorkArea> {
             // The window never gets the keyboard. On macOS a click on it still makes Tarry the active app, though:
             // only a non-activating NSPanel, which Tauri does not offer, would leave the other app active.
             .focusable(false)
+            // Without this macOS keeps the first click on a window of an inactive app to itself, and the puppy
+            // would not feel it.
+            .accept_first_mouse(true)
             .focused(false)
             .build()
             .map_err(other)?;

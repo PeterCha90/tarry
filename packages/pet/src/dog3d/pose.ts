@@ -321,7 +321,11 @@ export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(
       pose.headPitch = 0.02 - 0.08 * sigh;
       pose.headRoll = 0.1;
       pose.frontWidth = 1.35 * b.frontWidth;
-      pose.frontZ = b.lieFrontZ + 0.14 * reach;
+      // Back by as much as the head reaches forward, to stay in the middle.
+      const back = 0.2 * b.hips.y;
+      pose.z = -back;
+      pose.frontZ = b.lieFrontZ + 0.03 * reach - back;
+      pose.hindZ = b.lieHindZ - back;
       pose.elbowsOut = 1;
       pose.tailLift = -0.12;
       pose.tailCurl = -0.9;

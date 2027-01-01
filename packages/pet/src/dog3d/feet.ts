@@ -49,6 +49,8 @@ export class Feet {
   phase = 0;
   /** 0 standing, 1 walking or turning at full speed. Goes up and down smoothly. */
   effort = 0;
+  /** The turn it steps for, a little behind the real one so that no foot jerks. */
+  private turning = 0;
   private moving = false;
   /** Walk cycles since it set off. */
   private cycles = 0;
@@ -87,6 +89,7 @@ export class Feet {
     }
     const rate = this.moving ? cadence(gait, speed) * (1 + HURRY * (1 - smooth(Math.min(this.cycles, 1)))) : 0;
     this.effort += (clamp(speed / (0.92 * gait.speed), 0, 1) - this.effort) * (1 - Math.exp(-dt * 7));
+    this.turning += (body.turnRate - this.turning) * (1 - Math.exp(-dt * FOLLOW));
     const before = this.phase;
     this.phase = fraction(this.phase + rate * dt);
     this.cycles += rate * dt;
@@ -111,7 +114,7 @@ export class Feet {
         {
           x: body.x + body.velocity.x * ahead,
           z: body.z + body.velocity.z * ahead,
-          heading: body.heading + body.turnRate * ahead,
+          heading: body.heading + this.turning * ahead,
         },
         foot.goal,
       );

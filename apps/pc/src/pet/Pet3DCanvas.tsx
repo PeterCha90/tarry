@@ -1,4 +1,4 @@
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useRef, type JSX, type RefObject } from 'react';
 import {
   CanvasTexture,
   Group,
@@ -19,6 +19,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createDog3D, type Dog3D } from '@tarry/pet/dog3d';
 import { DOG_MODELS, type DogModel } from './dogModels';
 import { dogView, LENS, type DogView } from './dogView';
+
+/** Side of the square around a place that is looked at, in drawn pixels, and how solid one of them has to be. The shadow is less. */
+const TOUCH = 9;
+const SOLID = 150;
 
 function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   const canvas = document.createElement('canvas');
@@ -53,10 +57,13 @@ export function Pet3DCanvas({
   size,
   model,
   onFrame,
+  touches,
 }: {
   size: number;
   model: DogModel;
   onFrame: (dog: Dog3D, dt: number, view: DogView) => void;
+  /** Gets a function that tells whether the dog itself, not its shadow, is drawn at a place, in px from the top left. */
+  touches: RefObject<(x: number, y: number) => boolean>;
 }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -100,6 +107,16 @@ export function Pet3DCanvas({
         ground.scale.setScalar(dog.size.length / 2.6);
         dog.root.add(ground);
         scene.add(dog.root);
+        const gl = renderer.getContext();
+        const spot = new Uint8Array(4 * TOUCH ** 2);
+        touches.current = (x, y) => {
+          if (x < 0 || y < 0 || x >= size || y >= size) return false;
+          // The picture is only there to read right after it was drawn.
+          renderer.render(scene, camera);
+          const ratio = renderer.getPixelRatio();
+          gl.readPixels(Math.round(x * ratio - TOUCH / 2), Math.round((size - y) * ratio - TOUCH / 2), TOUCH, TOUCH, gl.RGBA, gl.UNSIGNED_BYTE, spot);
+          return spot.some((value, i) => i % 4 === 3 && value > SOLID);
+        };
         draw = (now) => {
           frame = requestAnimationFrame(draw!);
           const dt = Number.isNaN(last) ? 0 : (now - last) / 1000;
@@ -114,12 +131,13 @@ export function Pet3DCanvas({
 
     return () => {
       stopped = true;
+      touches.current = () => false;
       cancelAnimationFrame(frame);
       document.removeEventListener('visibilitychange', run);
       disposeAll(scene);
       renderer.dispose();
     };
-  }, [size, model, onFrame]);
+  }, [size, model, onFrame, touches]);
 
   return <canvas ref={ref} style={{ display: 'block', width: size, height: size }} />;
 }

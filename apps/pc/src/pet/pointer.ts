@@ -1,6 +1,8 @@
 import { cursorPosition, getCurrentWindow } from '@tauri-apps/api/window';
 
-const EVERY_MS = 66;
+/** Near the window it has to be known well, for clicks: see `createClickThrough`. */
+const EVERY_MS = { near: 33, far: 100 };
+const NEAR_PX = 120;
 
 /**
  * Where the pointer is, in px from the top left of this window, or null. Asks the system, since a pointer next to
@@ -18,7 +20,8 @@ export function watchPointer(windowAt: () => { x: number; y: number } | null): {
     const [{ x, y }, scale] = await Promise.all([cursorPosition(), getCurrentWindow().scaleFactor()]);
     const corner = windowAt();
     at = corner && { x: x / scale - corner.x, y: y / scale - corner.y };
-    if (!stopped) timer = setTimeout(() => void ask().catch(fallBack), EVERY_MS);
+    const near = at && Math.max(-at.x, -at.y, at.x - window.innerWidth, at.y - window.innerHeight) < NEAR_PX;
+    if (!stopped) timer = setTimeout(() => void ask().catch(fallBack), near ? EVERY_MS.near : EVERY_MS.far);
   };
   const fallBack = () => {
     if (stopped) return;

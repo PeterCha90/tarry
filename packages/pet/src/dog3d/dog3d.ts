@@ -49,6 +49,8 @@ const LIFT = { front: 0.19, hind: 0.135 };
 /** Share of their modelled height below which the hips and shoulders do not go while the feet still have to step. */
 const CROUCH = 0.72;
 const TURN_SPEED = 3.2;
+/** How fast a turn gets faster or slower, in radians per second squared. */
+const TURN_GAIN = 45;
 const LOOK = { yaw: 1.45, up: -0.55, down: 0.6, chest: 0.16 };
 /** How much each tail bone curls, and how much it swings after the body: more to the tip, and each a little later. */
 const TAIL_CURL = [0.44, 0.34, 0.26, 0.22, 0.18, 0.16];
@@ -101,6 +103,9 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   let wantedHeading = 0;
   /** Heading that is still to come from a spin. */
   let spun = 0;
+  /** Full turns it has made in spins. A heading the host asks for does not unwind them. */
+  let turns = 0;
+  let asked = 0;
   let travel: { speed: number; direction: number | null } | null = null;
   const pace = new Spring(0, 0.75, 1);
   /** The body leans into a start and back out of a stop. */
@@ -137,15 +142,17 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
 
   function setAction(name: ActionName) {
     if (currentAction() === name) return;
-    if (name === 'spin') spun = 2 * Math.PI;
-    else if (spun) {
-      // Left early: finish at the nearest way round.
+    if (name === 'spin') {
+      turns += 2 * Math.PI - spun;
+      spun = 2 * Math.PI;
+    } else if (spun === 2 * Math.PI) {
+      // Not begun yet. Once begun, a spin goes all the way round, and sitting down waits for that.
+      turns -= spun;
       spun = 0;
-      wantedHeading = nearest(wantedHeading, heading.value);
     }
     if (currentAction() === 'held') squash.velocity = -1.9 * build.hips.y;
     layers = layers.filter(({ waits }) => !waits);
-    const waits = SETTLED.has(name) && feet.effort > STILL;
+    const waits = SETTLED.has(name) && (spun > 0 || feet.effort > STILL);
     const add = (next: ActionName, waiting: boolean) => {
       const { blend, stages } = ACTIONS[next];
       const rises = SETTLED.has(currentAction()) && !SETTLED.has(next) && next !== 'held';
@@ -157,7 +164,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
 
   function blendLayers(dt: number) {
     const last = layers.at(-1)!;
-    if (last.waits && feet.effort < STILL && feet.allDown) last.waits = false;
+    if (last.waits && !spun && feet.effort < STILL && feet.allDown) last.waits = false;
     for (const layer of layers) {
       if (layer.waits) continue;
       layer.t += dt;
@@ -176,20 +183,25 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
 
   function moveBody(dt: number) {
     // It gets up before it turns.
-    if (spun && layers.at(-1)!.share > 0.7) {
+    if (spun && (currentAction() !== 'spin' || layers.at(-1)!.share > 0.7)) {
       const turn = Math.min(spun, (2 * Math.PI * dt) / SPIN_SECONDS);
       spun -= turn;
       wantedHeading += turn;
       if (spun < 1e-6) {
         spun = 0;
-        setAction('idle');
+        if (currentAction() === 'spin') setAction('idle');
       }
     }
     const before = heading.value;
     heading.update(dt, wantedHeading);
     heading.value = clamp(heading.value, before - TURN_SPEED * dt, before + TURN_SPEED * dt);
-    body.turnRate = dt ? (heading.value - before) / dt : 0;
-    heading.velocity = clamp(heading.velocity, -TURN_SPEED, TURN_SPEED);
+    if (dt) {
+      // Told to go the other way in the middle of a turn, it does not whip round.
+      const rate = clamp((heading.value - before) / dt, body.turnRate - TURN_GAIN * dt, body.turnRate + TURN_GAIN * dt);
+      heading.value = before + rate * dt;
+      if (Math.abs(rate) < Math.abs(heading.velocity) || rate * heading.velocity < 0) heading.velocity = rate;
+      body.turnRate = rate;
+    }
     body.heading = heading.value;
 
     const auto = pace.update(dt, travel === null && currentAction() === 'walk' ? gait.speed : 0);
@@ -419,7 +431,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const dt = clamp(dtSeconds, 0, 0.1);
     blendLayers(dt);
     moveBody(dt);
-    if (pose.hang > 0.5) feet.reset(body, home);
+    if (pose.hang === 1) feet.reset(body, home);
     else feet.update(dt, body, home);
     // Going down it waits for the feet to get there: a body that lands on legs still under it would fold them double.
     const waiting = (front: boolean) => {
@@ -460,8 +472,11 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       return currentAction();
     },
     setHeading(radians, immediately = false) {
-      wantedHeading = radians;
+      // `spun` is still to come.
+      wantedHeading = radians + turns - spun;
+      asked = radians;
       if (!immediately) return;
+      [turns, spun, wantedHeading] = [0, 0, radians];
       heading.value = radians;
       heading.velocity = 0;
       body.heading = radians;
