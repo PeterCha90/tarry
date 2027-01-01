@@ -874,6 +874,20 @@ describe('AI on or off', () => {
   });
 
   it.each([
+    ['to-do', <TodoTab key="t" />, '위 입력창에 적거나, 채팅으로 태리에게 맡겨 보세요', '위 입력창에 할 일을 적고 "추가"를 눌러 보세요'],
+    ['bookmark', <BookmarkTab key="b" />, '채팅에 링크를 던져 두면 태리가 정리해 줄게요', '"링크 직접 추가"를 눌러 저장해 보세요'],
+    ['calendar', <CalendarTab key="c" />, '오른쪽 위 + 버튼이나 채팅으로 일정을 만들 수 있어요', '오른쪽 위 + 버튼으로 일정을 만들 수 있어요'],
+  ])('the empty %s screen mentions chat only with AI on', async (_name, ui, withAi, withoutAi) => {
+    await renderScreen(ui, { seed: false, googleConnected: true });
+    expect(await screen.findByText(withAi)).toBeTruthy();
+    expect(screen.queryByText(withoutAi)).toBeNull();
+    await screen.unmount();
+    await renderScreen(ui, { seed: false, googleConnected: true, ai: false });
+    expect(await screen.findByText(withoutAi)).toBeTruthy();
+    expect(screen.queryByText(withAi)).toBeNull();
+  });
+
+  it.each([
     ['memory', <MemoryScreen key="m" />],
     ['conversations', <Conversations key="c" />],
   ])('/%s goes to Todo without AI', async (_name, ui) => {

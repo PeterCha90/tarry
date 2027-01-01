@@ -6,7 +6,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { rowReflow } from '@/ui/motion';
 import type { Bookmark } from '@tarry/shared';
 import { useTr } from '@/i18n';
-import { useBookmarks } from '@/data/hooks';
+import { useBookmarks, useCoreStatus } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Badge, Button, Chip, EmptyState, Icon, IconButton, ListRow, PressableScale, Screen, ScreenHeader, Separator, TextField } from '@/ui/primitives';
 import { Dropdown } from '@/ui/Dropdown';
@@ -23,6 +23,7 @@ export default function BookmarkTab() {
   const tr = useTr();
   const toast = useToast();
   const bm = useBookmarks();
+  const ai = useCoreStatus().aiEnabled === true;
   // category and unread-only are remembered on this device (see listPrefs); the search text is not
   const [prefs, setPrefs] = useListPrefs();
   const { bookmarkCategory: tab, bookmarkUnreadOnly: unreadOnly } = prefs;
@@ -110,7 +111,7 @@ export default function BookmarkTab() {
           <EmptyState
             icon="bookmark-outline"
             title={query ? tr('bookmark.noResults') : tr('bookmark.emptyTitle')}
-            description={query ? tr('bookmark.searchHint') : tr('bookmark.emptyDesc')}
+            description={query ? tr('bookmark.searchHint') : tr(ai ? 'bookmark.emptyDesc' : 'bookmark.emptyDescNoAi')}
             action={!query ? <Button label={tr('bookmark.addManual')} variant="secondary" fullWidth={false} onPress={() => setAddOpen(true)} /> : undefined}
           />
         }
