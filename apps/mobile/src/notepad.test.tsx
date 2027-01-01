@@ -1,6 +1,6 @@
 import { Alert, AppState } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import ArchiveTab from '@/app/(tabs)/archive';
 import { appStateStore } from '@/state/app';
 import { setThemePref } from '@/theme';
@@ -479,6 +479,30 @@ describe('the toolbar of an open note', () => {
     expect(screen.getByTestId('note-toolbar')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('note-tool-toggle'));
     expect(sentOf('command')).toEqual([{ type: 'command', name: 'toggle' }]);
+  });
+
+  it('fades the edge that has more tools beyond it, and no other', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '제주');
+    const row = screen.getByTestId('note-toolbar');
+    const shown = (side: 'left' | 'right') => screen.queryByTestId(`note-toolbar-fade-${side}`, { includeHiddenElements: true }) !== null;
+    await fireEvent(row, 'layout', { nativeEvent: { layout: { width: 376 } } });
+    await fireEvent(row, 'contentSizeChange', 590, 44);
+    expect([shown('left'), shown('right')]).toEqual([false, true]);
+    await fireEvent.scroll(row, { nativeEvent: { contentOffset: { x: 100 } } });
+    expect([shown('left'), shown('right')]).toEqual([true, true]);
+    await fireEvent.scroll(row, { nativeEvent: { contentOffset: { x: 214 } } });
+    expect([shown('left'), shown('right')]).toEqual([true, false]);
+    // wide enough for all of them: nothing to slide to
+    await fireEvent.scroll(row, { nativeEvent: { contentOffset: { x: 0 } } });
+    await fireEvent(row, 'layout', { nativeEvent: { layout: { width: 590 } } });
+    expect([shown('left'), shown('right')]).toEqual([false, false]);
+  });
+
+  it('draws the quote tool as quotation marks: a lone bar at the edge of the row reads as a cut button', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '제주');
+    expect(within(screen.getByTestId('note-tool-quote')).queryByText('|')).toBeNull();
   });
 
   it('marks the tools that are on at the caret', async () => {
