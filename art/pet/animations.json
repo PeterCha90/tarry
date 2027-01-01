@@ -1,5 +1,5 @@
 {
-  "about": "Keys of the puppy's animations, relative to the rest pose: [seconds, value, curve to the next key]. Rotations are degrees counterclockwise, translations skeleton units with y up, scales factors; on a limb, x runs along the bone. `age` is one second long and its time is the growth: 0 a newborn, 1 an adult. The far legs are not listed: they copy the near ones, half a cycle later. `gait` is solved into keys by packages/pet/scripts/gait.mjs: `speed` is how fast the ground goes by; `stance` is the part of the cycle every foot stays down; `sway` moves the body twice a cycle, once for each side, highest at `peak`; a leg lands at `phase` of the cycle, its toes `landing` units ahead of its top joint, and later lifts them by `lift`. `foot` (the bone above the paw, from straight down) and `paw` (from flat) are [part of the leg's own step, degrees], negative with the toes trailing.",
+  "about": "Keys of the puppy's animations, relative to the rest pose: [seconds, value, curve to the next key]. Rotations are degrees counterclockwise, translations skeleton units with y up, scales factors; on a limb, x runs along the bone. `age` is one second long and its time is the growth: 0 a newborn, 1 an adult. The far legs are not listed: they copy the near ones, half a cycle later. `gait` is solved into keys by packages/pet/scripts/gait.mjs: `speed` is how fast the ground goes by; `stance` is the part of the cycle every foot stays down; `sway` moves the body twice a cycle, once for each side, highest at `peak`; a leg lands at `phase` of the cycle, its toes `landing` units ahead of its top joint, and later lifts them by `lift`. `foot` (the bone above the paw, from straight down) and `paw` (from flat) are [part of the leg's own step, degrees], negative with the toes trailing. A front leg has `fold` instead of `foot`: how far the wrist folds back from straight.",
   "idle": {
     "duration": 2,
     "tracks": [
@@ -26,12 +26,12 @@
         {"bone": "ear_l", "channel": "rotate", "middle": 0, "size": 2, "peak": 0.25}
       ],
       "legs": {
-        "bl": {"bones": ["thigh_bl", "shin_bl", "hock_bl", "paw_bl"], "phase": 0, "bend": "forward", "landing": 72, "lift": 27,
-          "foot": [[0, 24], [0.3, 0], [0.5, -22], [0.62, -38], [0.68, -40], [0.78, -16], [0.91, 21]],
+        "bl": {"bones": ["thigh_bl", "shin_bl", "hock_bl", "paw_bl"], "phase": 0, "bend": "forward", "landing": 72, "lift": 21,
+          "foot": [[0, 24], [0.3, 0], [0.5, -22], [0.62, -37], [0.7, -38], [0.81, -20], [0.93, 21]],
           "paw": [[0, 0], [0.44, 0], [0.62, -32], [0.7, -54], [0.82, -26], [0.94, 5]]},
         "fl": {"bones": ["upper_fl", "fore_fl", "wrist_fl", "paw_fl"], "phase": 0.25, "bend": "back", "landing": 86, "lift": 27,
-          "foot": [[0, 16], [0.3, 6], [0.5, -16], [0.62, -40], [0.74, -72], [0.86, -20], [0.95, 14]],
-          "paw": [[0, 0], [0.44, 0], [0.62, -32], [0.74, -66], [0.86, -22], [0.95, 5]]}
+          "fold": [[0, 0], [0.6, 0], [0.78, 55], [0.95, 0]],
+          "paw": [[0, 0], [0.44, 0], [0.62, -32], [0.75, -62], [0.86, -24], [0.95, 5]]}
       }
     },
     "tracks": []

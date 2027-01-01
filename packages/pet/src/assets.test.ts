@@ -76,6 +76,58 @@ function walkSoles(growth: number): Record<Leg, Point[]> {
   return path;
 }
 
+const quadOf = (p: PetPlayer, leg: Leg) => p.quads().find((q) => q.attachment.name === `leg_${leg}`)! as unknown as MeshQuad;
+
+/** Gives the places of a posed picture's solid fur: points spread over its triangles, those below `top` only. */
+async function painter() {
+  const [page] = parseAtlas(readAssets().atlas).pages as unknown as AtlasPage[];
+  const { data, info } = await sharp(readFileSync(asset('puppy.png'))).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return ({ image, triangles, positions, uvs }: MeshQuad, top = Infinity) => {
+    const region = page!.regions.find((r) => r.name === image)!;
+    const points: [number, number][] = [];
+    for (let t = 0; t < triangles.length; t += 3) {
+      const corners = triangles.slice(t, t + 3);
+      if (Math.min(...corners.map((c) => positions[c]![1])) > top) continue;
+      for (const mix of SPREAD) {
+        const blend = (of: [number, number][], axis: 0 | 1) => corners.reduce((sum, c, k) => sum + of[c]![axis] * mix[k]!, 0);
+        const px = Math.floor(region.x + blend(uvs, 0) * region.width);
+        const py = Math.floor(region.y + blend(uvs, 1) * region.height);
+        if ((data[(py * info.width + px) * 4 + 3] ?? 0) > 128) points.push([blend(positions, 0), blend(positions, 1)]);
+      }
+    }
+    return points;
+  };
+}
+
+const joints = (p: PetPlayer, leg: Leg) => [...JOINTS[leg].map((name) => joint(p, name)), sole(p, leg)];
+
+/** Direction of the bone that starts at joint `i`, in radians. */
+const direction = (points: Point[], i: number) => Math.atan2(points[i + 1]!.y - points[i]!.y, points[i + 1]!.x - points[i]!.x);
+
+/** How far the leg bends at joint `i`, in degrees: 0 is straight, positive when the joint points forward. */
+function bendAt(points: Point[], i: number): number {
+  const turn = direction(points, i) - direction(points, i - 1);
+  return -Math.atan2(Math.sin(turn), Math.cos(turn)) * (180 / Math.PI);
+}
+
+/** Width of the painted leg across joint `i`, along the line that halves its angle: the unbroken fur around it. */
+function widthAt(fur: [number, number][], points: Point[], i: number): number {
+  const [before, after] = [direction(points, i - 1), direction(points, i)];
+  const along = Math.atan2(Math.sin(before) + Math.sin(after), Math.cos(before) + Math.cos(after));
+  const [cos, sin] = [Math.cos(along), Math.sin(along)];
+  const bins = new Set<number>();
+  for (const [x, y] of fur) {
+    const [dx, dy] = [x - points[i]!.x, y - points[i]!.y];
+    if (Math.abs(dx * cos + dy * sin) < 2.5) bins.add(Math.round((dy * cos - dx * sin) / 2));
+  }
+  const edge = (side: 1 | -1) => {
+    let at = 0;
+    while (bins.has(at + side) || bins.has(at + 2 * side)) at += side;
+    return at;
+  };
+  return (edge(1) - edge(-1)) * 2;
+}
+
 const CYCLE = 160;
 /** When each foot lands, as part of the cycle. */
 const LANDS: Record<Leg, number> = { bl: 0, fl: 0.25, br: 0.5, fr: 0.75 };
@@ -100,7 +152,7 @@ function walkCycle(growth: number): Frame[] {
   };
   return Array.from({ length: CYCLE }, () => {
     const frame = {
-      legs: Object.fromEntries(LEGS.map((leg) => [leg, [...JOINTS[leg].map((name) => joint(p, name)), sole(p, leg)]])) as Frame['legs'],
+      legs: Object.fromEntries(LEGS.map((leg) => [leg, joints(p, leg)])) as Frame['legs'],
       body: {
         hip: joint(p, 'hip').y,
         shoulder: joint(p, 'chest').y,
@@ -241,9 +293,7 @@ describe('exported puppy', () => {
   });
 
   test.each(GROWTHS)('painted paws touch the ground line while they stand, never pass it, and do not slide at growth %d', async (growth) => {
-    const [page] = parseAtlas(readAssets().atlas).pages as unknown as AtlasPage[];
-    const { data, info } = await sharp(readFileSync(asset('puppy.png'))).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const quadOf = (p: PetPlayer, leg: Leg) => p.quads().find((q) => q.attachment.name === `leg_${leg}`)! as unknown as MeshQuad;
+    const painted = await painter();
     const standing = load(growth);
     const solePoint = Object.fromEntries(
       LEGS.map((leg) => {
@@ -261,19 +311,7 @@ describe('exported puppy', () => {
     for (let time = 0; time < 1.6; time += step) {
       for (const leg of LEGS) {
         const quad = quadOf(p, leg);
-        const region = page!.regions.find((r) => r.name === quad.image)!;
-        let lowest = Infinity;
-        for (let t = 0; t < quad.triangles.length; t += 3) {
-          const corners = quad.triangles.slice(t, t + 3);
-          if (Math.min(...corners.map((c) => quad.positions[c]![1])) > 12) continue;
-          // Only solid fur counts, so look up the picture at points spread over each triangle.
-          for (const mix of SPREAD) {
-            const blend = (of: [number, number][], axis: 0 | 1) => corners.reduce((sum, c, k) => sum + of[c]![axis] * mix[k]!, 0);
-            const px = Math.floor(region.x + blend(quad.uvs, 0) * region.width);
-            const py = Math.floor(region.y + blend(quad.uvs, 1) * region.height);
-            if ((data[(py * info.width + px) * 4 + 3] ?? 0) > 128) lowest = Math.min(lowest, blend(quad.positions, 1));
-          }
-        }
+        const lowest = Math.min(...painted(quad, 12).map(([, y]) => y));
         const phase = (time / 0.8 - LANDS[leg] + 2) % 1;
         const label = `leg_${leg} at ${time.toFixed(3)}s`;
         expect(lowest, label).toBeGreaterThan(-1.5);
@@ -296,13 +334,7 @@ describe('exported puppy', () => {
     const cycle = walkCycle(1);
     for (const leg of LEGS) {
       // Positive: the joint points forward. 0 is a straight leg.
-      const bends = cycle.map(({ legs }) =>
-        [1, 2].map((j) => {
-          const [a, b, c] = [legs[leg][j - 1]!, legs[leg][j]!, legs[leg][j + 1]!];
-          const turn = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x);
-          return -Math.atan2(Math.sin(turn), Math.cos(turn)) * (180 / Math.PI);
-        }),
-      );
+      const bends = cycle.map(({ legs }) => [1, 2].map((j) => bendAt(legs[leg], j)));
       const upper = bends.map(([value]) => value!);
       const lower = bends.map(([, value]) => value!);
       const hind = leg.startsWith('b');
@@ -318,7 +350,7 @@ describe('exported puppy', () => {
         expect(at(upper, 0.75) - at(upper, 0.5), `${leg} knee folds`).toBeGreaterThan(20);
       } else {
         expect(Math.max(...upper), `${leg} elbow`).toBeLessThan(-10);
-        expect(Math.max(...lower), `${leg} wrist folds`).toBeGreaterThan(50);
+        expect(Math.max(...lower), `${leg} wrist folds`).toBeGreaterThan(40);
       }
       expect(range(upper, 0.02, 0.6), `${leg} is a stiff post`).toBeGreaterThan(8);
       for (const curve of [upper, lower]) {
@@ -327,6 +359,48 @@ describe('exported puppy', () => {
           expect(Math.abs(next - 2 * value + before), `${leg} snaps at ${i}`).toBeLessThan(2.5);
         });
       }
+    }
+  });
+
+  test.each(GROWTHS)('no joint bends further or the other way than a dog can at growth %d', (growth) => {
+    // Degrees from straight, positive with the joint pointing forward.
+    const limits = { elbow: [-90, -15], wrist: [-3, 65], knee: [45, 110], hock: [-75, -5] } as const;
+    const cycle = walkCycle(growth);
+    for (const leg of LEGS) {
+      const names = leg.startsWith('b') ? (['knee', 'hock'] as const) : (['elbow', 'wrist'] as const);
+      cycle.forEach(({ legs }, i) => {
+        const phase = (i / CYCLE - LANDS[leg] + 1) % 1;
+        names.forEach((name, j) => {
+          const bend = bendAt(legs[leg], j + 1);
+          const label = `${leg} ${name} at ${phase.toFixed(2)} of its step`;
+          expect(bend, label).toBeGreaterThan(limits[name][0]);
+          expect(bend, label).toBeLessThan(limits[name][1]);
+          // The wrist carries the dog straight and folds only in the air.
+          if (name === 'wrist' && phase < 0.6) expect(bend, label).toBeLessThan(5);
+        });
+      });
+    }
+  });
+
+  test.each(GROWTHS)('a bent leg stays as thick as it is painted at growth %d', async (growth) => {
+    const painted = await painter();
+    const widths = (p: PetPlayer, leg: Leg) => {
+      const [fur, points] = [painted(quadOf(p, leg)), joints(p, leg)];
+      return [1, 2].map((i) => widthAt(fur, points, i));
+    };
+    const standing = load(growth);
+    const rest = Object.fromEntries(LEGS.map((leg) => [leg, widths(standing, leg)])) as Record<Leg, number[]>;
+    const p = load(growth);
+    p.play('walk', true);
+    p.update(0);
+    for (let i = 0; i < 40; i++) {
+      for (const leg of LEGS) {
+        widths(p, leg).forEach((width, j) => {
+          expect(rest[leg][j], leg).toBeGreaterThan(40);
+          expect(width / rest[leg][j]!, `${JOINTS[leg][j + 1]} at ${(i * 0.02).toFixed(2)}s`).toBeGreaterThan(0.8);
+        });
+      }
+      p.update(0.02);
     }
   });
 

@@ -15,13 +15,13 @@
     { "name": "ear_l", "parent": "head", "at": [700, 110], "to": [705, 260] },
     { "name": "ear_r", "parent": "head", "at": [720, 110], "to": [725, 260] },
     { "name": "upper_fl", "parent": "chest", "at": [682, 350], "to": [624, 452] },
-    { "name": "fore_fl", "parent": "upper_fl", "at": [624, 452], "to": [636, 578] },
-    { "name": "wrist_fl", "parent": "fore_fl", "at": [636, 578], "to": [640, 614] },
-    { "name": "paw_fl", "parent": "wrist_fl", "at": [640, 614], "to": [682, 657] },
+    { "name": "fore_fl", "parent": "upper_fl", "at": [624, 452], "to": [635, 590] },
+    { "name": "wrist_fl", "parent": "fore_fl", "at": [635, 590], "to": [638, 620] },
+    { "name": "paw_fl", "parent": "wrist_fl", "at": [638, 620], "to": [682, 657] },
     { "name": "fur_upper_fl", "parent": "upper_fl", "at": [682, 350], "to": [624, 452] },
-    { "name": "fur_fore_fl", "parent": "fore_fl", "at": [624, 452], "to": [636, 578] },
-    { "name": "fur_wrist_fl", "parent": "wrist_fl", "at": [636, 578], "to": [640, 614] },
-    { "name": "fur_paw_fl", "parent": "paw_fl", "at": [682, 614], "to": [712, 614] },
+    { "name": "fur_fore_fl", "parent": "fore_fl", "at": [624, 452], "to": [635, 590] },
+    { "name": "fur_wrist_fl", "parent": "wrist_fl", "at": [635, 590], "to": [638, 620] },
+    { "name": "fur_paw_fl", "parent": "paw_fl", "at": [682, 620], "to": [712, 620] },
     { "name": "thigh_bl", "parent": "hip", "at": [310, 388], "to": [318, 468] },
     { "name": "shin_bl", "parent": "thigh_bl", "at": [318, 468], "to": [238, 530] },
     { "name": "hock_bl", "parent": "shin_bl", "at": [238, 530], "to": [248, 612] },
@@ -50,16 +50,16 @@
     "leg_bl": { "spacing": 10, "chain": [
       { "bone": "hip" },
       { "bone": "fur_thigh_bl", "across": [0, 1], "blend": 80 },
-      { "bone": "fur_shin_bl", "across": [-0.1, 1], "blend": 90 },
+      { "bone": "fur_shin_bl", "across": [-0.1, 1], "blend": 110 },
       { "bone": "fur_hock_bl", "across": [-0.45, 0.9], "blend": 56 },
       { "bone": "fur_paw_bl", "at": [248, 612], "across": [0.35, 1], "blend": 24 }
     ] },
     "leg_fl": { "spacing": 10, "chain": [
       { "bone": "chest" },
       { "bone": "fur_upper_fl", "at": [640, 390], "across": [0, 1], "blend": 60 },
-      { "bone": "fur_fore_fl", "across": [0, 1], "blend": 70 },
-      { "bone": "fur_wrist_fl", "across": [0, 1], "blend": 44 },
-      { "bone": "fur_paw_fl", "at": [640, 614], "across": [0.35, 1], "blend": 24 }
+      { "bone": "fur_fore_fl", "across": [0, 1], "blend": 90 },
+      { "bone": "fur_wrist_fl", "across": [0, 1], "blend": 64 },
+      { "bone": "fur_paw_fl", "at": [638, 620], "across": [0.35, 1], "blend": 30 }
     ] },
     "head": { "spacing": 20, "blend": { "from": "head", "to": "muzzle", "x": [790, 850] } },
     "muzzle": { "spacing": 20, "blend": { "from": "head", "to": "muzzle", "x": [790, 850] } }

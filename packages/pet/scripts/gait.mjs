@@ -95,7 +95,8 @@ export function gaitTracks({ speed, stance, sway, legs }, duration, rest, parent
     const toe = tip(bones[3]);
     const [upper, lower] = [sub(middle, top), sub(ankle, middle)];
     const side = bend === 'forward' ? 1 : -1;
-    const footAt = cyclicCurve(leg.foot);
+    const footAt = leg.foot && cyclicCurve(leg.foot);
+    const foldAt = leg.fold && cyclicCurve(leg.fold);
     const pawAt = cyclicCurve(leg.paw);
 
     return (cycle) => {
@@ -107,10 +108,19 @@ export function gaitTracks({ speed, stance, sway, legs }, duration, rest, parent
       // A sole painted a little below the ground line is put on it.
       const contact = [top[0] + x, Math.max(toe[1], 0) + y];
       const pawTurn = pawAt(u);
+      const reach = (footTurn) => {
+        const target = add(add(contact, turn(sub(pawJoint, toe), pawTurn)), turn(sub(ankle, pawJoint), footTurn));
+        return [target, middleJoint(start, target, Math.hypot(...upper), Math.hypot(...lower), side)];
+      };
       // `foot` is the angle of the bone itself from straight down.
-      const footTurn = footAt(u) - (rest.get(bones[2]).rotation + 90);
-      const target = add(add(contact, turn(sub(pawJoint, toe), pawTurn)), turn(sub(ankle, pawJoint), footTurn));
-      const joint = middleJoint(start, target, Math.hypot(...upper), Math.hypot(...lower), side);
+      const fromDown = (angle) => angle - (rest.get(bones[2]).rotation + 90);
+      let footTurn = fromDown(foldAt ? 0 : footAt(u));
+      let [target, joint] = reach(footTurn);
+      // `fold` is measured from the bone above, whose angle depends on where the foot is: a few rounds settle it.
+      for (let i = 0; foldAt && joint && i < 30; i++) {
+        footTurn = fromDown(wrap(angleOf(sub(target, joint)) + 90 - foldAt(u)));
+        [target, joint] = reach(footTurn);
+      }
       if (!joint) throw new Error(`gait: leg ${name} cannot reach its foot at ${u.toFixed(3)} of its step`);
       const turns = [
         angleOf(sub(joint, start)) - angleOf(upper),

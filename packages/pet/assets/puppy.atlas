@@ -2,24 +2,24 @@ puppy.png
 size: 1024, 1024
 filter: Linear, Linear
 dog-03/body
-bounds: 2, 342, 549, 267
+bounds: 2, 342, 549, 285
 dog-03/ear_l
 bounds: 833, 342, 138, 180
 dog-03/eye_closed
-bounds: 144, 611, 32, 32
+bounds: 144, 629, 32, 32
 dog-03/eye_open
-bounds: 178, 611, 30, 30
+bounds: 178, 629, 30, 30
 dog-03/head
 bounds: 553, 342, 278, 240
 dog-03/leg_bl
-bounds: 2, 2, 187, 338
+bounds: 2, 2, 185, 338
 dog-03/leg_br
-bounds: 191, 2, 187, 338
+bounds: 189, 2, 185, 338
 dog-03/leg_fl
-bounds: 380, 2, 126, 316
+bounds: 376, 2, 117, 316
 dog-03/leg_fr
-bounds: 508, 2, 126, 316
+bounds: 495, 2, 117, 316
 dog-03/muzzle
-bounds: 2, 611, 140, 113
+bounds: 2, 629, 140, 113
 dog-03/tail
-bounds: 636, 2, 255, 304
+bounds: 614, 2, 255, 304
