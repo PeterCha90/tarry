@@ -147,7 +147,7 @@ export class Runtime {
       return false;
     }
 
-    // Migration 07: tell the server which auth session belongs to this device (needed for force release).
+    // Migration 07: tell the server which auth session belongs to this device (signing it out ends that session).
     const bind = await (this.sb as unknown as { rpc(fn: string, a: unknown): Promise<{ error: { message: string } | null }> }).rpc(
       'bind_device_session',
       { p_device_id: this.deviceId },
