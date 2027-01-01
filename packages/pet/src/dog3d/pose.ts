@@ -344,7 +344,8 @@ export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(
       pose.tailWag = 0.45;
       pose.tailRate = 1.8;
       pose.hipSway = 0.02;
-      pose.look = 0.7;
+      // Not far to a side, or the muzzle gets in the way of a paw.
+      pose.look = 0.4;
       return pose;
     },
   },
