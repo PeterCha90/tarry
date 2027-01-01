@@ -16,7 +16,10 @@ jest.mock('./PetGLView', () => ({
 jest.mock('./Pet3DGLView', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return { Pet3DGLView: () => React.createElement(Text, null, 'the 3D puppy') };
+  return {
+    Pet3DGLView: ({ model, command }: { model: string; command: string }) =>
+      React.createElement(Text, null, `the 3D puppy ${model} ${command}`),
+  };
 });
 const mockLoadAtlas = jest.fn();
 jest.mock('./assets', () => ({ loadAtlas: () => mockLoadAtlas() }));
@@ -54,10 +57,13 @@ test('names the part that failed to load', async () => {
 test('switches between the 2D and the 3D puppy', async () => {
   await show();
   await act(async () => undefined);
-  expect(screen.queryByText('the 3D puppy')).toBeNull();
+  expect(screen.queryByText(/the 3D puppy/)).toBeNull();
   await fireEvent.press(screen.getByText('3D'));
-  expect(screen.getByText('the 3D puppy')).toBeOnTheScreen();
+  expect(screen.getByText('the 3D puppy v2 auto')).toBeOnTheScreen();
   expect(screen.queryByText('50%')).toBeNull();
+  await fireEvent.press(screen.getByText('v1'));
+  await fireEvent.press(screen.getByText('sit'));
+  expect(screen.getByText('the 3D puppy v1 sit')).toBeOnTheScreen();
   await fireEvent.press(screen.getByText('2D'));
-  expect(screen.queryByText('the 3D puppy')).toBeNull();
+  expect(screen.queryByText(/the 3D puppy/)).toBeNull();
 });

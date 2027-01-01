@@ -2,10 +2,11 @@
 import type { ExpoWebGLRenderingContext } from 'expo-gl';
 import * as THREE from 'three';
 
-/** Camera angle from the dog's nose toward its left side, and above level. */
-export const CAMERA_YAW = THREE.MathUtils.degToRad(35);
-const CAMERA_PITCH = THREE.MathUtils.degToRad(14);
-const FOV = 25;
+/** A long lens and a little from above, as the desktop looks at the dog. */
+const FOV = 16;
+const DOWN = THREE.MathUtils.degToRad(11);
+/** Width of the picture in body lengths: room to walk from side to side. */
+const ROOM = 1.7;
 
 // expo-gl has these; it logs a line for any other, and three sets the others on every texture upload (each frame for
 // the bone texture)
@@ -28,34 +29,21 @@ export function createRenderer(gl: ExpoWebGLRenderingContext): THREE.WebGLRender
   return renderer;
 }
 
-/** A scene holding the dog on a turntable, seen from a little above and in front-side, in soft light. */
-export function createStage(model: THREE.Object3D, aspect: number) {
+/**
+ * A scene with the dog standing in the middle of it, and the camera that sees it. `size` is the dog's own
+ * (`Dog3D.size`), `aspect` the picture's width over its height. No lights: both looks are unlit.
+ */
+export function createStage(dog: THREE.Object3D, size: { length: number; height: number }, aspect: number) {
   const scene = new THREE.Scene();
-  const turntable = new THREE.Group();
-  turntable.add(model);
-  scene.add(turntable);
-
-  // turn about the middle of the dog, and stand far enough that it fits from any side
-  model.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3());
-  model.position.sub(box.getCenter(new THREE.Vector3()));
-  const radius = Math.hypot(size.x, size.y, size.z) / 2;
-  const distance = (radius * 0.92) / Math.sin(THREE.MathUtils.degToRad(FOV) / 2) / Math.min(1, aspect);
-  const camera = new THREE.PerspectiveCamera(FOV, aspect, distance - radius * 2, distance + radius * 2);
-  camera.position.set(
-    Math.sin(CAMERA_YAW) * Math.cos(CAMERA_PITCH),
-    Math.sin(CAMERA_PITCH),
-    Math.cos(CAMERA_YAW) * Math.cos(CAMERA_PITCH),
-  );
-  camera.position.multiplyScalar(distance);
-  camera.lookAt(0, 0, 0);
-
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb59a7c, 2.4));
-  const sun = new THREE.DirectionalLight(0xfff1dd, 1.4);
-  sun.position.set(1, 2, 2);
-  scene.add(sun);
-  return { scene, turntable, camera };
+  scene.add(dog);
+  const width = ROOM * size.length;
+  const middle = 0.5 * size.height;
+  const distance = width / 2 / Math.tan(THREE.MathUtils.degToRad(FOV) / 2) / Math.min(1, aspect);
+  const camera = new THREE.PerspectiveCamera(FOV, aspect, distance / 3, distance * 2);
+  camera.position.set(0, middle + distance * Math.sin(DOWN), distance * Math.cos(DOWN));
+  camera.lookAt(0, middle, 0);
+  // how far to either side the middle of the dog may walk and still be whole in the picture
+  return { scene, camera, reach: (width - size.length) / 2 };
 }
 
 /** Frees what the dog holds on the GL side. */
@@ -66,6 +54,10 @@ export function disposeModel(model: THREE.Object3D) {
     mesh.skeleton?.dispose();
     for (const material of [mesh.material ?? []].flat()) {
       (material as THREE.MeshStandardMaterial).map?.dispose();
+      // the loose curls keep their picture in a uniform
+      for (const { value } of Object.values((material as Partial<THREE.ShaderMaterial>).uniforms ?? {})) {
+        if ((value as Partial<THREE.Texture> | null)?.isTexture) (value as THREE.Texture).dispose();
+      }
       material.dispose();
     }
   });
