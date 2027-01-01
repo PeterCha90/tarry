@@ -46,10 +46,13 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
     addFile: jest.fn(async () => file('cccccccc-3')),
     send: jest.fn(async () => ({ transferId: 'cccccccc-3' })),
     removeAttachment: jest.fn(async () => undefined),
+    update: jest.fn(async (_id: string, _patch: object) => device('d1')),
+    signOut: jest.fn(async () => undefined),
   };
   const client = {
     ctx: { newId: () => 'id1', userId: async () => 'u1', relay: { missing: spies.missing, restore: spies.restore } },
     auth: {
+      signOut: spies.signOut,
       getSession: () => Promise.resolve({ user: { id: 'u1', email: 'a@b.co' } }),
       onAuthStateChange: (cb: typeof authChange) => {
         authChange = cb;
@@ -61,6 +64,7 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
       ensureRegistered: spies.ensureRegistered,
       getThisDevice: spies.getThisDevice,
       signOutDevice: spies.signOutDevice,
+      update: spies.update,
     }),
     storage: namespace({ listFiles: spies.listFiles, isFileStored: spies.isFileStored, addFile: spies.addFile, usage: spies.usage }),
     bookmarks: namespace({ create: spies.create, fillPreview: spies.fillPreview, list: spies.listBookmarks }),
@@ -144,6 +148,32 @@ describe('registration through the ports', () => {
     expect((await s.ports.devices.signOutDevice('d1')).ok).toBe(true);
     expect(s.spies.signOutDevice).toHaveBeenLastCalledWith('d1');
     expect(s.spies.localSignOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+});
+
+describe('signing out in settings', () => {
+  const registered = async () => {
+    const s = setup();
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    return s;
+  };
+
+  it('stops reminders for this phone before the session ends', async () => {
+    const s = await registered();
+    await s.ports.auth.signOut();
+    expect(s.spies.update).toHaveBeenCalledWith('d1', { push_token: null });
+    expect(s.spies.update.mock.invocationCallOrder[0]!).toBeLessThan(s.spies.signOut.mock.invocationCallOrder[0]!);
+    expect(s.ports.auth.state.getSnapshot().status).toBe('signedOut');
+  });
+
+  it('still signs out when the token cannot be cleared', async () => {
+    const s = await registered();
+    s.spies.update.mockRejectedValue(new Error('offline'));
+    await s.ports.auth.signOut();
+    expect(s.spies.signOut).toHaveBeenCalled();
+    expect(s.ports.auth.state.getSnapshot().status).toBe('signedOut');
   });
 });
 

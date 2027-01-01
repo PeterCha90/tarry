@@ -65,6 +65,22 @@ describe('push token', () => {
     await act(async () => ports.devices.ensureRegistered());
     expect(update).toHaveBeenCalledTimes(1);
   });
+
+  it('is saved again when the same phone signs back in during one run', async () => {
+    const update = jest.fn(async () => undefined);
+    const auth = createStore(createMockPorts({ signedIn: true }).ports.auth.state.getSnapshot());
+    const signedIn = auth.getSnapshot();
+    await mount({}, (p) => {
+      p.auth.state = auth;
+      p.devices.ensureRegistered = async () => undefined;
+      p.devices.updatePushToken = update;
+    });
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    await act(async () => auth.set({ status: 'signedOut', session: null }));
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => auth.set(signedIn));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  });
 });
 
 describe('registration', () => {

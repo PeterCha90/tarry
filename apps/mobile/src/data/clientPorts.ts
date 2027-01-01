@@ -771,6 +771,9 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           }
         }),
       async signOut() {
+        // while there is still a session: a signed-out phone must not get this account's reminders
+        const id = deviceIdStore.getSnapshot();
+        if (id) await client.devices.update(id, { push_token: null }).catch(() => undefined);
         try {
           await client.auth.signOut();
         } finally {

@@ -82,13 +82,15 @@ function Effects() {
 
   // push token
   useEffect(() => {
-    if (!thisDeviceId || pushedFor.current === thisDeviceId) return;
+    // signing out clears the token on the server: the next sign-in saves it again
+    if (!userId) pushedFor.current = null;
+    if (!userId || !thisDeviceId || pushedFor.current === thisDeviceId) return;
     pushedFor.current = thisDeviceId;
     void registerForPush().then(async (res) => {
       if (res.status === 'granted') await ports.devices.updatePushToken(res.token).catch(() => undefined);
       else if (__DEV__) console.log('[push] not registered:', res.status === 'unavailable' ? res.reason : 'permission denied');
     });
-  }, [thisDeviceId, ports]);
+  }, [userId, thisDeviceId, ports]);
 
   // incoming transfers
   useEffect(() => {
