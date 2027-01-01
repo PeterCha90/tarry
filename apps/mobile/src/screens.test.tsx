@@ -24,6 +24,7 @@ import { getMockRouter, renderScreen, setMockParams } from '@/test/utils';
 import type { DevicesState } from '@/data/ports';
 import { createStore } from '@/data/store';
 import { appStateStore } from '@/state/app';
+import { i18n } from '@/i18n';
 
 const secureStore = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
 
@@ -930,6 +931,18 @@ describe('settings & profile', () => {
     await fireEvent.changeText(screen.getByTestId('agent-name-input'), '초코');
     await fireEvent.press(screen.getByTestId('save-profile'));
     await waitFor(() => expect(ports.profile.state.getSnapshot().agent.name).toBe('초코'));
+  });
+
+  it.each([
+    ['ko', '골든두들', '골든두들 프로필'],
+    ['en', 'Goldendoodle', 'Goldendoodle avatar'],
+  ])('names the dog presets in the app language (%s)', async (lang, name, picture) => {
+    await act(() => i18n.changeLanguage(lang));
+    await renderScreen(<ProfileScreen />);
+    const tile = within(screen.getByTestId('preset-dog-03'));
+    expect(tile.getByText(name)).toBeTruthy();
+    expect(screen.getByTestId('preset-dog-03').props.accessibilityLabel).toBe(name);
+    expect(tile.getByLabelText(picture, { includeHiddenElements: true })).toBeTruthy();
   });
 
   it('has no upload-your-own-photo control for the agent', async () => {

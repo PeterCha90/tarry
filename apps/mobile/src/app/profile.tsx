@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
+import { dogLabel } from '@tarry/shared';
 import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
-import { agentName, useTr } from '@/i18n';
+import { agentName, useT } from '@/i18n';
 import { useProfile } from '@/data/hooks';
 import { DOG_ART } from '@/assets/dogArt';
 import { useTheme } from '@/theme';
@@ -34,7 +35,7 @@ function PresetTile({ id, name, selected, onPress }: { id: string; name: string;
 /** PROF-1..4: agent name, 10 dog presets; and your own display name. */
 export default function ProfileScreen() {
   const t = useTheme();
-  const tr = useTr();
+  const { t: tr, language } = useT();
   const toast = useToast();
   const { agent, profile, updateAgent, updateDisplayName } = useProfile();
   const shownName = agentName(agent.name);
@@ -81,7 +82,7 @@ export default function ProfileScreen() {
           <SectionTitle>{tr('profile.presets')}</SectionTitle>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {DOG_ART.map((d) => (
-              <PresetTile key={d.id} id={d.id} name={d.label} selected={agent.preset_id === d.id} onPress={() => choosePreset(d.id)} />
+              <PresetTile key={d.id} id={d.id} name={dogLabel(d, language)} selected={agent.preset_id === d.id} onPress={() => choosePreset(d.id)} />
             ))}
           </View>
 
