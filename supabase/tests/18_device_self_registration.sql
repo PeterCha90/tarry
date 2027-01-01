@@ -137,6 +137,9 @@ reset role;
 insert into public.devices (user_id, type, name)
   select '00000000-0000-0000-0000-0000000000c3', 'mobile', 'c' || n from generate_series(1, 10) n;
 insert into ids select 'c1', id from public.devices where name = 'c1';
+-- a login made after the sign-out below: c1 has no recorded session, so older logins are refused
+insert into auth.sessions (id, user_id, created_at) values
+  ('00000000-0000-0000-0000-000000000701', '00000000-0000-0000-0000-0000000000c3', now() + interval '1 minute');
 set local role authenticated;
 select pg_temp.login('c3', '701');
 select throws_ok($$select public.register_this_device('mobile', 'c11', 'ios', 'pk')$$, '54000', 'device_limit_reached',
