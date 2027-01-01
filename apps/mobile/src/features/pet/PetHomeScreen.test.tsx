@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { appStateStore } from '@/state/app';
+import { appStateStore, refreshPetDay } from '@/state/app';
 import { fakes, finger } from '@/test/petMocks';
 import { getMockRouter, renderScreen } from '@/test/utils';
 import { PetHomeScreen } from './PetHomeScreen';
@@ -15,16 +15,18 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+/** What is behind the menu or play mode is hidden from a screen reader, and so from the queries by default. */
+const HIDDEN = { includeHiddenElements: true };
 async function show() {
   await renderScreen(<PetHomeScreen />);
   jest.useFakeTimers();
 }
-const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+const press = (id: string) => fireEvent.press(screen.getByTestId(id, HIDDEN));
 const wait = (seconds: number) => act(async () => void jest.advanceTimersByTime(seconds * 1000));
 const dog = (command: string) => expect(screen.getByText(`the 3D puppy v2 ${command}`)).toBeOnTheScreen();
-const bar = (name: 'fullness' | 'mood') => screen.getByTestId(`pet-${name}`).props.accessibilityValue.now;
-const check = (name: 'feed' | 'play') => screen.getByTestId(`pet-check-${name}`).props.accessibilityLabel;
-const disabled = (id: string) => screen.getByTestId(id).props.accessibilityState.disabled;
+const bar = (name: 'fullness' | 'mood') => screen.getByTestId(`pet-${name}`, HIDDEN).props.accessibilityValue.now;
+const check = (name: 'feed' | 'play') => screen.getByTestId(`pet-check-${name}`, HIDDEN).props.accessibilityLabel;
+const disabled = (id: string) => screen.getByTestId(id, HIDDEN).props.accessibilityState.disabled;
 
 test('starts with the dog on its own and nothing done today', async () => {
   await show();
@@ -33,7 +35,7 @@ test('starts with the dog on its own and nothing done today', async () => {
   expect(check('feed')).toBe('밥 주기, 아직이에요');
   expect(check('play')).toBe('놀아 주기, 아직이에요');
   expect(screen.getByText('간식 3개')).toBeOnTheScreen();
-  expect(screen.getByText('돌본 날 0일')).toBeOnTheScreen();
+  expect(screen.getByText('돌본 날 0일', HIDDEN)).toBeOnTheScreen();
   expect(screen.getByText('미리 보기예요. 아직 저장되지 않아요.')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
   expect(getMockRouter().back).toHaveBeenCalled();
@@ -86,7 +88,7 @@ test('Play throws in the room, without a scrim; a throw brought back makes the c
   await fakes.view!.frames(0.5);
   expect(bar('mood')).toBe(90);
   expect(check('play')).toBe('놀아 주기, 했어요');
-  expect(screen.getByText('돌본 날 0일')).toBeOnTheScreen();
+  expect(screen.getByText('돌본 날 0일', HIDDEN)).toBeOnTheScreen();
   await press('pet-feed');
   expect(screen.getByText('돌본 날 1일')).toBeOnTheScreen();
   // feeding put play mode away at once
@@ -106,8 +108,10 @@ test('holding the dog opens the menu here too', async () => {
 
 test('another screen over this one, or the background, cancels the toss', async () => {
   let background = (_: string) => {};
+  const heard: ((state: string) => void)[] = [];
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
-    background = listener;
+    heard.push(listener);
+    background = (state) => heard.forEach((each) => each(state));
     return { remove: () => undefined };
   }) as never);
   await show();
@@ -129,4 +133,48 @@ test('the walk above the tabs is on at first and can be turned off', async () =>
   await fireEvent(walk, 'valueChange', false);
   expect(appStateStore.getSnapshot().petWalks).toBe(false);
   expect(screen.getByTestId('pet-walk-switch').props.value).toBe(false);
+});
+
+test('until the dog is drawn there is nothing to touch or press', async () => {
+  fakes.loading = true;
+  await show();
+  expect(screen.queryByTestId('pet-dog')).toBeNull();
+  for (const id of ['pet-feed', 'pet-treat', 'pet-play']) expect(disabled(id)).toBe(true);
+  await fakes.view!.attach();
+  expect(screen.getByTestId('pet-dog')).toBeOnTheScreen();
+  for (const id of ['pet-feed', 'pet-treat', 'pet-play']) expect(disabled(id)).toBe(false);
+  await fakes.view!.fail();
+  expect(screen.queryByTestId('pet-dog')).toBeNull();
+  expect(disabled('pet-feed')).toBe(true);
+});
+
+test('holding the dog scrolls the page to the menu', async () => {
+  const scrollTo = jest.spyOn(require('react-native').ScrollView.prototype, 'scrollTo');
+  await show();
+  await finger.down('pet-dog');
+  await wait(1);
+  expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+  scrollTo.mockRestore();
+});
+
+test('behind the menu a screen reader finds only the menu', async () => {
+  await show();
+  await finger.down('pet-dog');
+  await wait(1);
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByTestId('pet-feed')).toBeNull();
+  await press('pet-menu-outside');
+  expect(screen.getByRole('switch')).toBeOnTheScreen();
+});
+
+test('a new day clears the checks when the screen opens', async () => {
+  jest.useFakeTimers({ now: new Date(2027, 0, 1, 12) });
+  await show();
+  jest.setSystemTime(new Date(2027, 0, 1, 12));
+  await press('pet-feed');
+  expect(disabled('pet-feed')).toBe(true);
+  jest.setSystemTime(new Date(2027, 0, 2, 9));
+  await act(async () => refreshPetDay());
+  expect(disabled('pet-feed')).toBe(false);
+  expect(check('feed')).toBe('밥 주기, 아직이에요');
 });

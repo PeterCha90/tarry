@@ -3,10 +3,10 @@
  * Only the dog takes touches; the rest of the strip lets them through to the tab's content. Holding the dog opens
  * its menu, and play mode makes the same picture taller (there is never a second one).
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, AppState, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTr } from '@/i18n';
-import { useAppState } from '@/state/app';
+import { setPetCovers, useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
 import type { Command } from './dogShow';
 import { createStripStage, STRIP } from './dogStage';
@@ -14,6 +14,7 @@ import { Pet3DGLView } from './Pet3DGLView';
 import { menuLeft, PetMenu } from './PetMenu';
 import { PlaySurface } from './PlaySurface';
 import { useDogTouch } from './useDogTouch';
+import { usePetDay } from './usePetDay';
 import { usePetPlay } from './usePetPlay';
 
 const TABS = new Set(['index', 'bookmark', 'calendar', 'archive']);
@@ -34,6 +35,7 @@ interface Props {
 /** Nothing is drawn, and so no frame loop runs, whenever the dog cannot be seen. */
 export function PetWalkStrip({ tab, focused }: Props) {
   const { petWalks } = useAppState();
+  usePetDay();
   const keyboard = useKeyboardShown();
   const background = useSyncExternalStore(watchAppState, () => AppState.currentState === 'background');
   if (!petWalks || !focused || keyboard || background || !TABS.has(tab)) return null;
@@ -41,6 +43,17 @@ export function PetWalkStrip({ tab, focused }: Props) {
     // no height of its own: it marks the tab bar's top edge, and the strip stands on it
     <View pointerEvents="box-none" style={styles.edge}>
       <WalkingDog tab={tab} />
+    </View>
+  );
+}
+
+/** Around each tab's screen: a screen reader stays out of it while the dog's menu or play mode is over it. */
+export function PetScene({ children }: { children: ReactNode }) {
+  const { petCovers } = useAppState();
+  return (
+    // never flattened: the screen must not be put together anew when this changes
+    <View collapsable={false} style={styles.fill} accessibilityElementsHidden={petCovers} importantForAccessibility={petCovers ? 'no-hide-descendants' : 'auto'}>
+      {children}
     </View>
   );
 }
@@ -70,7 +83,7 @@ function WalkingDog({ tab }: { tab: string }) {
   const { width, height } = useWindowDimensions();
   const [command, setCommand] = useState<Command>('auto');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const { dog, mode, menu, attach, onEvent, openMenu, closeMenu, toss, startPlay, stopPlay, cancel, interrupt } = usePetPlay();
+  const { dog, drawn, mode, menu, attach, onEvent, openMenu, closeMenu, toss, startPlay, stopPlay, cancel, interrupt } = usePetPlay();
   // the target is moved without rendering again
   const [left] = useState(() => new Animated.Value((width - TARGET) / 2));
   const across = useRef(width / 2);
@@ -91,6 +104,12 @@ function WalkingDog({ tab }: { tab: string }) {
     shown.current = tab;
     interrupt();
   }, [tab, interrupt]);
+
+  const covers = menu !== null || mode === 'on';
+  useEffect(() => {
+    setPetCovers(covers);
+    return () => setPetCovers(false);
+  }, [covers]);
 
   const pet = () => {
     clearTimeout(timer.current);
@@ -128,11 +147,12 @@ function WalkingDog({ tab }: { tab: string }) {
         />
       </View>
       {mode === 'on' ? <PlaySurface dog={dog} onClose={() => stopPlay()} /> : null}
-      {playing ? null : (
+      {/* no dog on the screen, no target: it would take taps meant for the list behind */}
+      {drawn && !playing ? (
         <Animated.View testID="pet-walk-target" pointerEvents="box-none" style={[styles.target, { transform: [{ translateX: left }] }]}>
           <Pressable testID="pet-walk-dog" accessibilityRole="button" accessibilityLabel={tr('pet.puppy')} {...touch.props} style={styles.fill} />
         </Animated.View>
-      )}
+      ) : null}
       {menu !== null ? (
         <PetMenu
           place={{ left: menuLeft(menu, width), bottom: TARGET + 4 }}

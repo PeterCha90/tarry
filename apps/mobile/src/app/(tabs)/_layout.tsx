@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react';
 import { Tabs, useIsFocused } from 'expo-router';
 import { BottomTabBar, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { useTr } from '@/i18n';
@@ -46,6 +47,14 @@ function tabBarWithPet(props: BottomTabBarProps, focused: boolean) {
   return <BottomTabBar {...props} />;
 }
 
+// as the walk itself: a release bundle has no wrapper around its screens
+const petScreenLayout = __DEV__
+  ? ({ children }: { children: ReactNode }) => {
+      const { PetScene } = require('@/features/pet/PetWalkStrip') as typeof import('@/features/pet/PetWalkStrip');
+      return <PetScene>{children}</PetScene>;
+    }
+  : undefined;
+
 export default function TabsLayout() {
   const focused = useIsFocused();
   const t = useTheme();
@@ -55,6 +64,7 @@ export default function TabsLayout() {
   return (
     <Tabs
       tabBar={(props) => tabBarWithPet(props, focused)}
+      screenLayout={petScreenLayout}
       screenListeners={{ tabPress: () => haptic.tap() }}
       screenOptions={{
         headerShown: false,

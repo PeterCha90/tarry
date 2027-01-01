@@ -11,8 +11,13 @@ jest.mock('./Pet3DGLView', () => {
   const React = require('react');
   const { Text } = require('react-native');
   return {
-    Pet3DGLView: ({ command, onMove }: { command: string; onMove: (at: number) => void }) => {
+    Pet3DGLView: ({ command, onMove, onPlay }: { command: string; onMove: (at: number) => void; onPlay: (play: unknown) => void }) => {
       mockOnMove = onMove;
+      // a drawn dog says so
+      React.useEffect(() => {
+        onPlay({ cancel: () => undefined, leavePlay: () => undefined });
+        return () => onPlay(null);
+      }, [onPlay]);
       return React.createElement(Text, null, `the 3D puppy ${command}`);
     },
   };
@@ -26,8 +31,10 @@ beforeEach(() => {
   mockOnMove = undefined;
   listeners = {};
   AppState.currentState = 'active';
+  const heard: Record<string, ((value?: unknown) => void)[]> = {};
   const listen = (event: string, listener: (value?: unknown) => void) => {
-    listeners[event] = listener;
+    (heard[event] ??= []).push(listener);
+    listeners[event] = (value) => heard[event]!.forEach((each) => each(value));
     return { remove: () => undefined };
   };
   jest.spyOn(Keyboard, 'addListener').mockImplementation(listen as never);

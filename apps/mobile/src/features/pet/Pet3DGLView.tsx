@@ -30,7 +30,7 @@ interface Props {
   stage?: typeof createStage;
   /** Where the middle of the dog is across the picture, 0 at the left and 1 at the right; ten times a second. */
   onMove?: (at: number) => void;
-  /** The play actions of the dog once it is drawn, and null when that drawing goes away. */
+  /** The play actions of the dog once its first frame is drawn, and null when that drawing goes away or fails. */
   onPlay?: (play: DogPlay | null) => void;
   onPlayEvent?: (event: PlayEvent) => void;
   /**
@@ -137,7 +137,6 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
         onStep: (name) => console.log(`dog3d does ${name}`),
         onEvent: (event) => happened.current?.(event),
       });
-      playable.current?.(play);
 
       let first = NaN;
       let since = NaN;
@@ -186,6 +185,8 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
           if (Number.isNaN(loadMs)) {
             // the first frame also compiles the shaders and decodes and uploads the texture
             loadMs = after - began;
+            // only now is there a dog to touch
+            playable.current?.(play!);
             console.log(
               `dog3d ${model} load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
                 `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}, msaa ${msaaSamples}`,

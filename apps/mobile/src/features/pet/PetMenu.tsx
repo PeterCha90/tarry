@@ -46,7 +46,7 @@ export function PetMenu({ place, outside, onFeed, onPlay, onClose }: Props) {
 
   return (
     <>
-      <Pressable testID="pet-menu-outside" accessibilityLabel={tr('pet.closeMenu')} onPress={onClose} style={[styles.outside, outside]} />
+      <Pressable testID="pet-menu-outside" accessibilityRole="button" accessibilityLabel={tr('pet.closeMenu')} onPress={onClose} style={[styles.outside, outside]} />
       <View testID="pet-menu" style={[styles.menu, place, { borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceRaised, borderColor: t.colors.border }]}>
         <View style={styles.row}>
           {choice('feed', onFeed, nothing)}

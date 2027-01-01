@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { AppState, Keyboard, StyleSheet, type AppStateStatus } from 'react-native';
+import { AppState, Keyboard, StyleSheet, Text, type AppStateStatus } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { flingThrow } from '@tarry/pet/dog3d';
-import { appStateStore, updatePetHome } from '@/state/app';
+import { appStateStore, setPetCovers, updatePetHome } from '@/state/app';
 import { fakes, finger } from '@/test/petMocks';
 import { renderScreen } from '@/test/utils';
 import { FLICK_POINTS_PER_UNIT } from './dogPlay';
 import { STRIP } from './dogStage';
-import { PetWalkStrip } from './PetWalkStrip';
+import { PetScene, PetWalkStrip } from './PetWalkStrip';
 
 jest.mock('@tarry/pet/dog3d', () => require('@/test/petMocks').fakeDog3D(jest.requireActual('@tarry/pet/dog3d')));
 jest.mock('./Pet3DGLView', () => ({ Pet3DGLView: require('@/test/petMocks').FakePet3DGLView }));
@@ -21,8 +21,10 @@ beforeEach(() => {
   fakes.reset();
   listeners = {};
   AppState.currentState = 'active';
+  const heard: Record<string, ((value?: unknown) => void)[]> = {};
   const listen = (event: string, listener: (value?: unknown) => void) => {
-    listeners[event] = listener;
+    (heard[event] ??= []).push(listener);
+    listeners[event] = (value) => heard[event]!.forEach((each) => each(value));
     return { remove: () => undefined };
   };
   jest.spyOn(Keyboard, 'addListener').mockImplementation(listen as never);
@@ -264,4 +266,78 @@ test('the meal given at the home is gone from the menu too', async () => {
   await act(async () => updatePetHome((h) => ({ ...h, fed: true, treats: 0 })));
   await hold();
   expect(screen.getByTestId('pet-menu-feed').props.accessibilityState.disabled).toBe(true);
+});
+
+test('no target before the dog is drawn, and none after drawing fails', async () => {
+  fakes.loading = true;
+  await show();
+  expect(screen.queryByTestId('pet-walk-target')).toBeNull();
+  await fakes.view!.attach();
+  expect(screen.getByTestId('pet-walk-target')).toBeOnTheScreen();
+  await hold();
+  await fakes.view!.fail();
+  expect(screen.queryByTestId('pet-walk-target')).toBeNull();
+  expect(menu()).toBeNull();
+});
+
+test('a press that became a drag does not pet, and the next tap does', async () => {
+  await show();
+  await finger.down(DOG);
+  await finger.move(DOG, 30);
+  await finger.up(DOG);
+  await wait(200);
+  expect(screen.getByText('the 3D puppy auto')).toBeOnTheScreen();
+  await finger.down(DOG);
+  await finger.up(DOG);
+  await wait(200);
+  expect(screen.getByText('the 3D puppy happy')).toBeOnTheScreen();
+});
+
+test('the menu after midnight gives the new day\'s meal, not a treat', async () => {
+  jest.useFakeTimers({ now: new Date(2027, 0, 1, 23, 59) });
+  await show();
+  jest.setSystemTime(new Date(2027, 0, 1, 23, 59));
+  await hold();
+  await choose('feed');
+  fakes.tosses[0]!.finish();
+  await fakes.view!.frames(0.5);
+  jest.setSystemTime(new Date(2027, 0, 2, 0, 1));
+  await hold();
+  await choose('feed');
+  expect(home()).toMatchObject({ day: '2027-01-02', fed: true, treats: 3 });
+});
+
+test('the app coming to the front on another day clears the checks', async () => {
+  await show();
+  jest.setSystemTime(new Date(2027, 0, 1, 12, 0));
+  await act(async () => updatePetHome((h) => ({ ...h, fed: true, played: true })));
+  jest.setSystemTime(new Date(2027, 0, 2, 9, 0));
+  await act(async () => listeners.change!('active'));
+  expect(home()).toMatchObject({ fed: false, played: false });
+});
+
+test('a screen reader stays out of the tab behind the menu and behind play mode', async () => {
+  await show();
+  const covers = () => appStateStore.getSnapshot().petCovers;
+  await hold();
+  expect(covers()).toBe(true);
+  expect(screen.getByRole('button', { name: '메뉴 닫기' })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('pet-menu-outside'));
+  expect(covers()).toBe(false);
+  await startPlay();
+  expect(covers()).toBe(true);
+  await fireEvent.press(screen.getByTestId('pet-play-close'));
+  expect(covers()).toBe(false);
+});
+
+test('the tab\'s screen is hidden from a screen reader while it is covered', async () => {
+  await renderScreen(
+    <PetScene>
+      <Text>the list</Text>
+    </PetScene>,
+  );
+  expect(screen.getByText('the list')).toBeOnTheScreen();
+  await act(async () => setPetCovers(true));
+  expect(screen.queryByText('the list')).toBeNull();
+  expect(screen.getByText('the list', { includeHiddenElements: true })).toBeOnTheScreen();
 });

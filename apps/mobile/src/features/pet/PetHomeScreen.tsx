@@ -11,6 +11,7 @@ import { Pet3DGLView } from './Pet3DGLView';
 import { menuLeft, PetMenu } from './PetMenu';
 import { PlaySurface } from './PlaySurface';
 import { useDogTouch } from './useDogTouch';
+import { usePetDay } from './usePetDay';
 import { usePetPlay } from './usePetPlay';
 
 /** What the dog does after a tap, in seconds; then it is back on its own. A spin takes 2.9 s to come round. */
@@ -27,11 +28,12 @@ export function PetHomeScreen() {
   const tr = useTr();
   const { height } = useWindowDimensions();
   const { petWalks, petHome: home } = useAppState();
-  const { dog, mode, menu, attach, onEvent, openMenu, closeMenu, toss, startPlay, stopPlay, cancel, interrupt } = usePetPlay();
+  const { dog, drawn, mode, menu, attach, onEvent, openMenu, closeMenu, toss, startPlay, stopPlay, cancel, interrupt } = usePetPlay();
   const [command, setCommand] = useState<Command>('auto');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
+  usePetDay();
 
   // out of sight, nothing keeps being thrown
   const focused = useIsFocused();
@@ -106,7 +108,11 @@ export function PetHomeScreen() {
   };
 
   const pet = () => act(PETTED);
-  const touch = useDogTouch({ onTap: pet, onHold: () => openMenu(across.current * roomWidth), onDrag: cancel });
+  const touch = useDogTouch({ onTap: pet, onDrag: cancel, onHold: () => {
+    // the menu stands at the top of the page, over the room
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    openMenu(across.current * roomWidth);
+  } });
   const roomHeight = Math.round(height * ROOM);
   /** A treat or the meal from the buttons below: play mode is over first. */
   const serve = (choice: 'meal' | 'treat') => {
@@ -119,6 +125,11 @@ export function PetHomeScreen() {
     startPlay();
   };
 
+  const playing = mode !== 'off';
+  /** Hidden from a screen reader, on both platforms. */
+  const behind = (hidden: boolean) =>
+    ({ collapsable: false, accessibilityElementsHidden: hidden, importantForAccessibility: hidden ? 'no-hide-descendants' : 'auto' }) as const;
+
   // three across: the padding is narrowed so that no label wraps
   const button = { paddingHorizontal: t.spacing.xs };
   return (
@@ -128,11 +139,12 @@ export function PetHomeScreen() {
         ref={scroll}
         scrollEnabled={mode === 'off' && menu === null}
         onScrollBeginDrag={cancel}
-        contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.md }}
+        contentContainerStyle={{ padding: t.spacing.lg }}
       >
+        <View {...behind(menu !== null)} style={{ gap: t.spacing.md }}>
         <Card padded={false} style={{ height: roomHeight, overflow: 'hidden' }}>
           <View style={[styles.floor, { backgroundColor: t.colors.surfaceSunken, borderColor: t.colors.border }]} />
-          <Pressable testID="pet-room" accessibilityRole="button" accessibilityLabel={tr('pet.petDog')} onPress={pet} style={StyleSheet.absoluteFill}>
+          <Pressable testID="pet-room" accessibilityRole="button" accessibilityLabel={tr('pet.petDog')} onPress={pet} {...behind(playing)} style={StyleSheet.absoluteFill}>
             {/* the GL view must not take the tap */}
             <View pointerEvents="none" onLayout={({ nativeEvent }) => setRoomWidth(nativeEvent.layout.width)} style={styles.fill}>
               <Pet3DGLView
@@ -145,7 +157,7 @@ export function PetHomeScreen() {
               />
             </View>
           </Pressable>
-          {mode === 'off' ? (
+          {drawn && !playing ? (
             <Animated.View pointerEvents="box-none" style={[styles.target, { top: (roomHeight - DOG) / 2, transform: [{ translateX: left }] }]}>
               <Pressable testID="pet-dog" accessibilityRole="button" accessibilityLabel={tr('pet.puppy')} {...touch.props} style={styles.fill} />
             </Animated.View>
@@ -153,6 +165,7 @@ export function PetHomeScreen() {
           {mode === 'on' ? <PlaySurface dog={dog} onClose={() => stopPlay()} /> : null}
         </Card>
 
+        <View {...behind(menu !== null || playing)} style={{ gap: t.spacing.md }}>
         <Card style={{ gap: t.spacing.md }}>
           {bar('fullness')}
           {bar('mood')}
@@ -171,7 +184,7 @@ export function PetHomeScreen() {
             <Button
               testID="pet-feed"
               label={tr('pet.feed')}
-              disabled={home.fed}
+              disabled={!drawn || home.fed}
               style={button}
               onPress={() => serve('meal')}
             />
@@ -181,7 +194,7 @@ export function PetHomeScreen() {
               testID="pet-treat"
               label={tr('pet.treat')}
               variant="secondary"
-              disabled={home.treats === 0}
+              disabled={!drawn || home.treats === 0}
               style={button}
               onPress={() => serve('treat')}
             />
@@ -191,6 +204,7 @@ export function PetHomeScreen() {
               testID="pet-play"
               label={tr('pet.play')}
               variant="secondary"
+              disabled={!drawn || playing}
               style={button}
               onPress={playHere}
             />
@@ -214,6 +228,8 @@ export function PetHomeScreen() {
         <AppText variant="caption" tone="muted" style={styles.center}>
           {tr('pet.preview')}
         </AppText>
+        </View>
+        </View>
 
         {menu !== null ? (
           // over everything on the page, so that a tap anywhere else closes it

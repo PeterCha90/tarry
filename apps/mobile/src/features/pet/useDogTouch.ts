@@ -10,15 +10,21 @@ const SLOP = 10;
 export function useDogTouch({ onTap, onHold, onDrag }: { onTap: () => void; onHold: () => void; onDrag: () => void }) {
   const tr = useTr();
   const start = useRef<{ x: number; y: number } | null>(null);
+  /** This press became a drag: lifted inside the target, it still is no tap. */
+  const dragged = useRef(false);
   const [touched, setTouched] = useState(false);
   return {
     /** A finger is on the dog: it stands still for it. */
     touched,
     props: {
       delayLongPress: HOLD_MS,
-      onPress: onTap,
+      onPress: () => {
+        if (dragged.current) dragged.current = false;
+        else onTap();
+      },
       onLongPress: onHold,
       onPressIn: ({ nativeEvent }: GestureResponderEvent) => {
+        dragged.current = false;
         start.current = { x: nativeEvent?.pageX ?? 0, y: nativeEvent?.pageY ?? 0 };
         setTouched(true);
       },
@@ -26,6 +32,7 @@ export function useDogTouch({ onTap, onHold, onDrag }: { onTap: () => void; onHo
         const from = start.current;
         if (!from || Math.hypot(nativeEvent.pageX - from.x, nativeEvent.pageY - from.y) <= SLOP) return;
         start.current = null;
+        dragged.current = true;
         onDrag();
       },
       onPressOut: () => setTouched(false),

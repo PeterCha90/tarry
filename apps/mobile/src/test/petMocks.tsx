@@ -23,12 +23,24 @@ export interface FakeSequence {
 export const fakes = {
   tosses: [] as FakeSequence[],
   fetches: [] as FakeSequence[],
+  /** Set before rendering: the dog is still loading, until `view.attach()`. */
+  loading: false,
   /** The drawing on screen. */
-  view: null as null | { play: DogPlay; dog: ReturnType<typeof fakeDog>; move(at: number): void; frames(seconds: number): Promise<void> },
+  view: null as null | {
+    play: DogPlay;
+    dog: ReturnType<typeof fakeDog>;
+    move(at: number): void;
+    frames(seconds: number): Promise<void>;
+    /** The first frame is drawn. */
+    attach(): Promise<void>;
+    /** Drawing failed: the view takes the play actions back. */
+    fail(): Promise<void>;
+  },
   reset() {
     this.tosses.length = 0;
     this.fetches.length = 0;
     this.view = null;
+    this.loading = false;
   },
 };
 
@@ -133,12 +145,18 @@ export function FakePet3DGLView({ model, command, onMove, onPlay, onPlayEvent }:
     fakes.view = {
       ...made,
       move: (at) => moved.current?.(at),
+      attach: () => act(async () => onPlay?.(made.play)),
+      fail: () =>
+        act(async () => {
+          made.play.dispose();
+          onPlay?.(null);
+        }),
       frames: (seconds) =>
         act(async () => {
           for (let i = 0; i < Math.round(seconds * 10); i++) made.play.update(0.1, { width: 400, height: 380 }, wanted.current as never);
         }),
     };
-    onPlay?.(made.play);
+    if (!fakes.loading) onPlay?.(made.play);
     return () => {
       made.play.dispose();
       onPlay?.(null);
@@ -154,7 +172,7 @@ const touch = (pageX: number, pageY: number) => ({
   persist: () => undefined,
 });
 export const finger = {
-  down: (testID: string) => fireEvent(screen.getByTestId(testID), 'responderGrant', touch(100, 100)),
-  move: (testID: string, by: number) => fireEvent(screen.getByTestId(testID), 'responderMove', touch(100 + by, 100)),
-  up: (testID: string) => fireEvent(screen.getByTestId(testID), 'responderRelease', touch(100, 100)),
+  down: (testID: string) => fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'responderGrant', touch(100, 100)),
+  move: (testID: string, by: number) => fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'responderMove', touch(100 + by, 100)),
+  up: (testID: string) => fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'responderRelease', touch(100, 100)),
 };

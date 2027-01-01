@@ -25,6 +25,7 @@ import { LanguageSync } from '@/i18n/LanguageSync';
 import { bootstrapLanguage } from '@/i18n/language';
 import { clearStaleLaunchSnapshot } from '@/native/launchSnapshot';
 import { DevAnnoKit } from '@/dev/AnnoKit';
+import { usePetOwner } from '@/state/app';
 
 // the native splash is only the background colour; LaunchSplash hides it once its own frame is up
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -45,6 +46,7 @@ function RootNavigator() {
   const t = useTheme();
   const { status } = useAuth();
   const signedIn = status === 'signedIn';
+  usePetOwner();
 
   const [splashDone, setSplashDone] = useState(false);
   const finishSplash = useCallback(() => setSplashDone(true), []);
