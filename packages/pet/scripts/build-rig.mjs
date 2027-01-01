@@ -185,10 +185,10 @@ async function main() {
 
     const { unzip, zip } = await import(join(rigby2d, 'src/editor/zip.js'));
     const entries = [...unzip(await readFile(work))].map(([path, bytes]) => ({ path, bytes }));
+    rigby('validate', work);
     await writeFile(workFile, zip(entries, ZIP_DATE));
 
     await mkdir(assets, { recursive: true });
-    rigby('validate', workFile);
     const exported = join(assets, 'puppy.json');
     rigby('export', workFile, '--out', exported, '--force');
     const report = JSON.parse(rigby('validate', exported));

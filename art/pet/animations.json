@@ -35,7 +35,7 @@
     "tracks": [
       {"bone": "grow_hip", "channel": "translate", "keys": [[0, [33, -104]], [1, [0, 0]]]},
       {"bone": "grow_chest", "channel": "translate", "keys": [[0, [-33, -104]], [1, [0, 0]]]},
-      {"bone": "head", "channel": "scale", "keys": [[0, [1.45, 1.45]], [1, [1, 1]]]},
+      {"bone": "head", "channel": "scale", "keys": [[0, [1.15, 1.15]], [1, [1, 1]]]},
       {"bone": "muzzle", "channel": "scale", "keys": [[0, [0.75, 1]], [1, [1, 1]]]},
       {"bone": "thigh_fl", "channel": "scale", "keys": [[0, [0.6, 0.85]], [1, [1, 1]]]},
       {"bone": "shin_fl", "channel": "scale", "keys": [[0, [0.6, 0.85]], [1, [1, 1]]]},

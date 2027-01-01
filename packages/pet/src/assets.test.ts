@@ -71,13 +71,16 @@ describe('exported puppy', () => {
       return {
         bodyLength,
         head: drawnSize(p, 'head').height / bodyLength,
+        headOnScreen: drawnSize(p, 'head').height * p.scale,
         leg: legLength / bodyLength,
       };
     };
     const newborn = proportions(0);
     const adult = proportions(1);
-    expect(newborn.head / adult.head).toBeGreaterThan(1.5);
+    expect(newborn.head / adult.head).toBeGreaterThan(1.3);
     expect(newborn.leg / adult.leg).toBeLessThan(0.85);
+    // On screen, where the whole puppy is drawn smaller, the head must still grow visibly.
+    expect(newborn.headOnScreen / adult.headOnScreen).toBeLessThan(0.75);
     expect(newborn.bodyLength / adult.bodyLength).toBeCloseTo(0.8, 1);
   });
 
@@ -91,9 +94,19 @@ describe('exported puppy', () => {
     for (const leg of LEGS) {
       const xs = path[leg].map((point) => point.x);
       expect(Math.max(...xs) - Math.min(...xs), leg).toBeGreaterThan(80);
-      expect(path[leg].at(-1)!.x, leg).toBeCloseTo(path[leg][0]!.x, 1);
-      expect(path[leg].at(-1)!.y, leg).toBeCloseTo(path[leg][0]!.y, 1);
     }
+
+    // Stop just before the loop wraps: at 0.8 s the player is back at time 0, whatever the last keys say.
+    const p = load(1);
+    p.play('walk', true);
+    p.update(0);
+    const start = LEGS.map((leg) => sole(p, leg));
+    for (let i = 0; i < 7; i++) p.update(0.1); // one update advances at most 0.1 s
+    p.update(0.1 - 1e-4);
+    LEGS.forEach((leg, i) => {
+      const end = sole(p, leg);
+      expect(Math.hypot(end.x - start[i]!.x, end.y - start[i]!.y), leg).toBeLessThan(0.5);
+    });
   });
 
   test.each([0, 1])('walk keeps the feet near the ground at growth %d', (growth) => {
