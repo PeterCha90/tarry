@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { StorageFolder } from '@tarry/shared';
 import { TarryError } from '../../src/errors.js';
 import type { RelayClient } from '../../src/types.js';
+import { createFilesApi } from '../../src/files.js';
 import { STORAGE_MAX_DEPTH, createStorageApi, storageFolderDepth } from '../../src/storage.js';
 import { fakeSupabase, makeCtx, op, type Handler } from '../helpers/fake-supabase.js';
 
@@ -233,3 +234,52 @@ describe('isFileStored', () => {
     await expect(api.isFileStored(T)).rejects.toBeDefined();
   });
 });
+
+describe('lists longer than one server page', () => {
+  /** Serves `total` rows the way PostgREST does: at most 1000 per request, from the asked offset. */
+  const paged = (total: number, failFrom = Infinity) =>
+    fakeSupabase((c) => {
+      const [from, to] = (op(c, 'range') as [number, number] | undefined) ?? [0, 999];
+      if (from >= failFrom) return { error: { message: 'timeout' } };
+      return { data: Array.from({ length: Math.max(0, Math.min(total, to + 1, from + 1000) - from) }, (_, i) => ({ id: `r${from + i}` })) };
+    });
+
+  it.each([
+    ['listFiles', (f: ReturnType<typeof paged>) => createStorageApi(makeCtx(f)).listFiles()],
+    ['listTransfers', (f: ReturnType<typeof paged>) => createFilesApi(makeCtx(f)).listTransfers()],
+  ] as const)('%s reads every page, in one stable order', async (_name, list) => {
+    const fake = paged(2500);
+    const rows = await list(fake);
+    expect(rows).toHaveLength(2500);
+    expect(rows.at(-1)).toEqual({ id: 'r2499' });
+    expect(fake.calls.map((c) => op(c, 'range'))).toEqual([
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+    ]);
+    // newest first, the id deciding between rows of one moment
+    for (const c of fake.calls) {
+      expect(c.ops.filter((o) => o.m === 'order').map((o) => o.a)).toEqual([
+        ['created_at', { ascending: false }],
+        ['id'],
+      ]);
+    }
+  });
+
+  it.each([
+    ['listFiles', (f: ReturnType<typeof paged>) => createStorageApi(makeCtx(f)).listFiles()],
+    ['listTransfers', (f: ReturnType<typeof paged>) => createFilesApi(makeCtx(f)).listTransfers()],
+  ] as const)('%s rejects when a later page fails, rather than hand out part of the list', async (_name, list) => {
+    await expect(list(paged(2500, 1000))).rejects.toBeInstanceOf(TarryError);
+  });
+
+  it('a row that moved to the next page while reading is listed once', async () => {
+    const fake = fakeSupabase((c) => {
+      const from = (op(c, 'range') as [number, number])[0];
+      // something newer arrived between the two requests, so the last row of page one comes again
+      return { data: from === 0 ? Array.from({ length: 1000 }, (_, i) => ({ id: `r${i}` })) : [{ id: 'r999' }, { id: 'r1000' }] };
+    });
+    await expect(createStorageApi(makeCtx(fake)).listFiles()).resolves.toHaveLength(1001);
+  });
+});
+

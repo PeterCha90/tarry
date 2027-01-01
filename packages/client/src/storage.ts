@@ -1,6 +1,7 @@
 import { UuidSchema, type Language, type StorageFile, type StorageFolder } from '@tarry/shared';
 import { TarryError, toTarryError, unwrap, unwrapVoid } from './errors.js';
 import { tr } from './messages.js';
+import { allRows } from './util.js';
 import type { ClientContext, StorageUsage } from './types.js';
 
 export const STORAGE_FOLDER_NAME_MAX = 60;
@@ -143,8 +144,9 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
     },
 
     async listFiles() {
-      const res = await supabase.from('storage_files').select('*').order('created_at', { ascending: false });
-      return unwrap(res) as unknown as StorageFile[];
+      return allRows<StorageFile>((from, to) =>
+        supabase.from('storage_files').select('*').order('created_at', { ascending: false }).order('id').range(from, to),
+      );
     },
 
     async addFile(input) {
