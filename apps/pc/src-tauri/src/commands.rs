@@ -523,6 +523,67 @@ pub fn restart_app(app: AppHandle) {
     app.request_restart();
 }
 
+// ---- puppy window (development only) ------------------------------------------------------
+
+/// The part of a monitor without the menu bar and the Dock or taskbar, in logical pixels.
+#[cfg(debug_assertions)]
+#[derive(serde::Serialize)]
+pub struct WorkArea {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Opens the transparent window in which the puppy walks (once), and returns the main monitor's work area.
+/// The window's own page calls it too, to learn where it may walk.
+// async: making a window in a command on the main thread hangs on Windows
+#[cfg(debug_assertions)]
+#[tauri::command(async)]
+pub fn pet_spike_open(app: AppHandle) -> Result<WorkArea> {
+    open_pet_spike(&app)
+}
+
+/// `TARRY_PET_SPIKE_CYCLE=1` makes the puppy go through its growth stages, 6 seconds each.
+#[cfg(debug_assertions)]
+pub fn open_pet_spike(app: &AppHandle) -> Result<WorkArea> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    const LABEL: &str = "pet-spike";
+    const SIZE: f64 = 170.0;
+
+    let other = |e: tauri::Error| TarryError::Other(e.to_string());
+    let monitor = app
+        .primary_monitor()
+        .map_err(other)?
+        .ok_or_else(|| TarryError::Other("no monitor".into()))?;
+    let scale = monitor.scale_factor();
+    let position = monitor.work_area().position.to_logical::<f64>(scale);
+    let size = monitor.work_area().size.to_logical::<f64>(scale);
+    let area = WorkArea { x: position.x, y: position.y, width: size.width, height: size.height };
+
+    if app.get_webview_window(LABEL).is_none() {
+        let cycle = std::env::var("TARRY_PET_SPIKE_CYCLE").is_ok_and(|v| v == "1");
+        let page = if cycle { "pet-spike.html?cycle=1" } else { "pet-spike.html" };
+        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page.into()))
+            .title("Tarry pet spike")
+            .inner_size(SIZE, SIZE)
+            .position(area.x + (area.width - SIZE) / 2.0, area.y + area.height - SIZE)
+            .transparent(true)
+            .decorations(false)
+            .shadow(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            // The window never gets the keyboard. On macOS a click on it still makes Tarry the active app, though:
+            // only a non-activating NSPanel, which Tauri does not offer, would leave the other app active.
+            .focusable(false)
+            .focused(false)
+            .build()
+            .map_err(other)?;
+    }
+    Ok(area)
+}
+
 // ---- misc -------------------------------------------------------------------------------
 
 #[tauri::command]

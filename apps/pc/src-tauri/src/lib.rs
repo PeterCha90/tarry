@@ -69,6 +69,11 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
+            // Development: TARRY_PET_SPIKE=1 opens the puppy window at startup.
+            #[cfg(debug_assertions)]
+            if std::env::var("TARRY_PET_SPIKE").is_ok_and(|v| v == "1") {
+                commands::open_pet_spike(app.handle())?;
+            }
             Ok(())
         })
         // The app keeps running in the tray when the window is closed (reminders, and the Core when AI is on).
@@ -116,6 +121,8 @@ pub fn run() {
             commands::reset_app_icon,
             tray::set_tray_language,
             tray::set_tray_core_visible,
+            #[cfg(debug_assertions)]
+            commands::pet_spike_open,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tarry")

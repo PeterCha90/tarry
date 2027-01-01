@@ -248,6 +248,9 @@ importers:
       '@tarry/notepad-editor':
         specifier: workspace:*
         version: link:../../packages/notepad-editor
+      '@tarry/pet':
+        specifier: workspace:*
+        version: link:../../packages/pet
       '@tarry/relay':
         specifier: workspace:*
         version: link:../relay
