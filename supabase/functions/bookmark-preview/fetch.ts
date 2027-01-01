@@ -1,12 +1,14 @@
 // Fetches one page for a preview. Every hop is checked, and the socket goes to the address that was checked.
 import { promises as dns } from 'node:dns';
-import { checkedAddress, hostOf } from './ssrf.ts';
+import { checkedAddress, hostOf, MAX_URL_LENGTH } from './ssrf.ts';
 
 export interface PageResponse {
   status: number;
   location: string | null;
   contentType: string;
   body: Uint8Array;
+  /** Everything read from the connection: headers, framing and body. */
+  bytesRead: number;
 }
 /** Connects to `address`, never to a second lookup of the host name. */
 export type PageRequest = (url: URL, address: string, opts: { maxBytes: number; signal: AbortSignal }) => Promise<PageResponse>;
@@ -47,13 +49,17 @@ export async function fetchPage(start: URL, deps: SafeFetchDeps, timeoutMs = PRE
 
 async function follow(start: URL, deps: SafeFetchDeps, signal: AbortSignal): Promise<{ url: URL; page: PageResponse }> {
   let url = start;
+  let bytesLeft = PREVIEW_MAX_BYTES;
   for (let hop = 0; hop <= PREVIEW_MAX_REDIRECTS; hop++) {
     const address = await checkedAddress(url, deps.resolve);
     signal.throwIfAborted();
-    const page = await deps.request(url, address, { maxBytes: PREVIEW_MAX_BYTES, signal });
+    const page = await deps.request(url, address, { maxBytes: bytesLeft, signal });
+    bytesLeft -= page.bytesRead;
     if (isOk(page.status)) return { url, page };
     if (!isRedirect(page.status) || !page.location) throw new Error(`status ${page.status}`);
     url = new URL(page.location, url);
+    if (url.href.length > MAX_URL_LENGTH) throw new Error('redirect address too long');
+    if (bytesLeft <= 0) throw new Error('too much data');
   }
   throw new Error('too many redirects');
 }
@@ -77,40 +83,62 @@ export interface Dialer {
   startTls(wire: Wire, host: string): Promise<Wire>;
 }
 
-const denoDialer: Dialer = {
-  connect: (hostname, port) => Deno.connect({ hostname, port }),
-  startTls: (wire, hostname) => Deno.startTls(wire as Deno.TcpConn, { hostname }),
-};
+export function makeDenoDialer(deno: Pick<typeof Deno, 'connect' | 'startTls'> = Deno): Dialer {
+  return {
+    connect: (hostname, port) => deno.connect({ hostname, port }),
+    startTls: (wire, hostname) => deno.startTls(wire as Deno.TcpConn, { hostname }),
+  };
+}
+
+/**
+ * A connect cannot be aborted, so one to a silent address outlives our answer, by up to about two minutes.
+ * At 30 calls a minute a single account stays just under this many.
+ */
+export const MAX_PENDING_CONNECTS = 64;
 
 const UA = 'Mozilla/5.0 (compatible; TarryBot/1.0; +https://tarry.app)';
 const MAX_HEADER_BYTES = 64 * 1024;
+const MAX_CHUNK_LINE_BYTES = 1024;
 const READ_SIZE = 16 * 1024;
 
-/** Buffered reads. Header lines and chunk sizes share one budget so neither can grow without end. */
+/** Buffered reads, never more than `maxBytes` from the connection: past that it looks like the end. */
 class WireReader {
+  bytesRead = 0;
   #buf = new Uint8Array(0);
-  #lineBudget = MAX_HEADER_BYTES;
-  constructor(private readonly wire: Wire) {}
+  #scratch = new Uint8Array(READ_SIZE);
+  #headerBudget = MAX_HEADER_BYTES;
+  constructor(private readonly wire: Wire, private readonly maxBytes: number) {}
 
   /** Next piece of data, at most `max` bytes. null at the end. */
   async take(max: number): Promise<Uint8Array<ArrayBuffer> | null> {
     if (this.#buf.length === 0 && !(await this.#fill())) return null;
     const out = this.#buf.slice(0, max);
-    this.#buf = this.#buf.slice(out.length);
+    this.#buf = this.#buf.subarray(out.length);
     return out;
   }
 
-  async line(): Promise<string> {
+  /** All header lines of a response share one budget, 1xx answers included. */
+  async headerLine(): Promise<string> {
+    const { line, used } = await this.#line(this.#headerBudget);
+    this.#headerBudget -= used;
+    return line;
+  }
+
+  /** Chunk framing is as long as the body makes it, so each line is limited and `maxBytes` bounds the sum. */
+  async chunkLine(): Promise<string> {
+    return (await this.#line(MAX_CHUNK_LINE_BYTES)).line;
+  }
+
+  async #line(max: number): Promise<{ line: string; used: number }> {
     let from = 0;
     for (;;) {
       const end = this.#buf.indexOf(10, from);
       const used = end === -1 ? this.#buf.length : end + 1;
-      if (used > this.#lineBudget) throw new Error('headers too long');
+      if (used > max) throw new Error('headers too long');
       if (end !== -1) {
-        this.#lineBudget -= used;
         const line = new TextDecoder().decode(this.#buf.subarray(0, end)).replace(/\r$/, '');
-        this.#buf = this.#buf.slice(used);
-        return line;
+        this.#buf = this.#buf.subarray(used);
+        return { line, used };
       }
       from = this.#buf.length;
       if (!(await this.#fill())) throw new Error('connection closed early');
@@ -118,19 +146,21 @@ class WireReader {
   }
 
   async #fill(): Promise<boolean> {
-    const p = new Uint8Array(READ_SIZE);
+    const room = Math.min(READ_SIZE, this.maxBytes - this.bytesRead);
+    if (room <= 0) return false;
     let n: number | null;
     try {
-      n = await this.wire.read(p);
+      n = await this.wire.read(this.#scratch.subarray(0, room));
     } catch (e) {
       // many servers close TLS without saying goodbye
       if (!(e instanceof Deno.errors.UnexpectedEof)) throw e;
       n = null;
     }
     if (n === null) return false;
+    this.bytesRead += n;
     const next = new Uint8Array(this.#buf.length + n);
     next.set(this.#buf);
-    next.set(p.subarray(0, n), this.#buf.length);
+    next.set(this.#scratch.subarray(0, n), this.#buf.length);
     this.#buf = next;
     return true;
   }
@@ -138,16 +168,16 @@ class WireReader {
 
 async function readHead(reader: WireReader): Promise<{ status: number; headers: Map<string, string> }> {
   for (;;) {
-    const m = /^HTTP\/1\.[01] (\d{3})(?: |$)/.exec(await reader.line());
+    const m = /^HTTP\/1\.[01] (\d{3})(?: |$)/.exec(await reader.headerLine());
     if (!m) throw new Error('not HTTP');
     const headers = new Map<string, string>();
-    for (let line = await reader.line(); line !== ''; line = await reader.line()) {
+    for (let line = await reader.headerLine(); line !== ''; line = await reader.headerLine()) {
       const colon = line.indexOf(':');
       const name = line.slice(0, Math.max(colon, 0)).toLowerCase();
       if (name && !headers.has(name)) headers.set(name, line.slice(colon + 1).trim());
     }
     const status = Number(m[1]);
-    // 1xx answers come before the real one; the line budget bounds how many
+    // 1xx answers come before the real one; the header budget bounds how many
     if (status >= 200) return { status, headers };
   }
 }
@@ -156,7 +186,7 @@ async function readHead(reader: WireReader): Promise<{ status: number; headers: 
 async function* rawBody(reader: WireReader, headers: Map<string, string>): AsyncGenerator<Uint8Array<ArrayBuffer>> {
   if (/\bchunked\b/i.test(headers.get('transfer-encoding') ?? '')) {
     for (;;) {
-      const size = /^([0-9a-f]{1,8})\s*(?:;|$)/i.exec(await reader.line());
+      const size = /^([0-9a-f]{1,8})\s*(?:;|$)/i.exec(await reader.chunkLine());
       if (!size) throw new Error('bad chunk');
       let left = parseInt(size[1], 16);
       if (left === 0) return;
@@ -166,7 +196,7 @@ async function* rawBody(reader: WireReader, headers: Map<string, string>): Async
         left -= piece.length;
         yield piece;
       }
-      await reader.line();
+      await reader.chunkLine();
     }
   }
   const length = headers.get('content-length');
@@ -179,16 +209,14 @@ async function* rawBody(reader: WireReader, headers: Map<string, string>): Async
   }
 }
 
-/** At most `maxBytes`, counted on the wire and again after decompression. */
+/** At most `maxBytes` after decompression (the reader already limits the wire). Keeps what came before a break. */
 async function readBody(reader: WireReader, headers: Map<string, string>, maxBytes: number): Promise<Uint8Array> {
-  let wireBytes = 0;
   const source = rawBody(reader, headers);
   let stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull(c) {
-      const { value, done } = await source.next();
-      if (done || wireBytes >= maxBytes) return c.close();
-      wireBytes += value.length;
-      c.enqueue(value);
+      const next = await source.next();
+      if (next.done) return c.close();
+      c.enqueue(next.value);
     },
   }, { highWaterMark: 0 });
   // we ask for identity, but some servers compress anyway
@@ -201,9 +229,13 @@ async function readBody(reader: WireReader, headers: Map<string, string>, maxByt
   let size = 0;
   const body = stream.getReader();
   while (size < maxBytes) {
-    const { value, done } = await body.read();
-    if (done) break;
-    const piece = value.subarray(0, maxBytes - size);
+    const next = await body.read().catch((e) => {
+      // a page that breaks off usually sent its <head> already; a cut gzip stream ends in an error too
+      if (size === 0) throw e;
+      return null;
+    });
+    if (!next || next.done) break;
+    const piece = next.value.subarray(0, maxBytes - size);
     out.set(piece, size);
     size += piece.length;
   }
@@ -211,10 +243,13 @@ async function readBody(reader: WireReader, headers: Map<string, string>, maxByt
   return out.slice(0, size);
 }
 
-export function makePinnedRequest(dialer: Dialer = denoDialer): PageRequest {
+export function makePinnedRequest(dialer: Dialer = makeDenoDialer()): PageRequest {
+  let pending = 0;
   return async (url, address, { maxBytes, signal }) => {
     const secure = url.protocol === 'https:';
-    let wire = await dialer.connect(address, secure ? 443 : 80);
+    if (pending >= MAX_PENDING_CONNECTS) throw new Error('too many pending connects');
+    pending++;
+    let wire = await dialer.connect(address, secure ? 443 : 80).finally(() => pending--);
     const close = () => {
       try {
         wire.close();
@@ -237,16 +272,14 @@ export function makePinnedRequest(dialer: Dialer = denoDialer): PageRequest {
       ].join('\r\n'));
       for (let sent = 0; sent < request.length;) sent += await wire.write(request.subarray(sent));
 
-      const reader = new WireReader(wire);
+      const reader = new WireReader(wire, maxBytes);
       const { status, headers } = await readHead(reader);
       const contentType = headers.get('content-type') ?? '';
       const wanted = isOk(status) && isHtml(contentType);
-      return {
-        status,
-        location: headers.get('location') ?? null,
-        contentType,
-        body: wanted ? await readBody(reader, headers, maxBytes) : new Uint8Array(0),
-      };
+      const body = wanted ? await readBody(reader, headers, maxBytes) : new Uint8Array(0);
+      // a break-off caused by our own deadline is not a page
+      signal.throwIfAborted();
+      return { status, location: headers.get('location') ?? null, contentType, body, bytesRead: reader.bytesRead };
     } finally {
       signal.removeEventListener('abort', close);
       close();

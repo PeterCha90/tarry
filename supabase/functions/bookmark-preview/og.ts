@@ -9,7 +9,8 @@ export interface OgFields {
 }
 
 const ENTITIES = new Map([['amp', '&'], ['lt', '<'], ['gt', '>'], ['quot', '"'], ['apos', "'"], ['nbsp', ' ']]);
-const MAX_IMAGE_URL = 4096;
+/** Zero-width and bidirectional controls: invisible, and able to make a title read as something else. */
+const INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g;
 
 function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{1,8});/gi, (whole, e: string) => {
@@ -43,7 +44,7 @@ function decodeHtml(body: Uint8Array, contentType: string): string {
 
 function clean(s: string | undefined, max: number): string | null {
   // deno-lint-ignore no-control-regex
-  const t = (s ?? '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
+  const t = (s ?? '').replace(INVISIBLE, '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
   // by code point, so an emoji is never cut in half
   return t ? Array.from(t.slice(0, max * 2)).slice(0, max).join('') : null;
 }
@@ -54,7 +55,7 @@ function imageUrl(value: string | undefined, base: string): string | null {
   try {
     const u = parseWebUrl(new URL(value, base).href);
     assertAllowedUrl(u);
-    return u.href.length <= MAX_IMAGE_URL ? u.href : null;
+    return u.href;
   } catch {
     return null;
   }

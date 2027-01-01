@@ -11,7 +11,6 @@ export interface PreviewDeps extends SafeFetchDeps {
   timeoutMs?: number;
 }
 
-const MAX_URL_LENGTH = 8192;
 const EMPTY: OgFields = { title: null, description: null, thumbnail: null };
 
 function refusal(e: unknown): unknown {
@@ -23,7 +22,6 @@ function refusal(e: unknown): unknown {
 function readUrl(value: unknown): URL {
   const raw = str(value)?.trim() ?? '';
   try {
-    if (raw.length > MAX_URL_LENGTH) throw new InvalidUrlError('too long');
     const url = parseWebUrl(raw);
     assertAllowedUrl(url);
     return url;

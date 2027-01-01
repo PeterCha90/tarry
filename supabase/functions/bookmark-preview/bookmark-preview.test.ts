@@ -2,7 +2,9 @@ import { assert, assertEquals, assertRejects, authAs, req, UID } from '../_share
 import { HttpError } from '../_shared/http.ts';
 import {
   type Dialer,
+  makeDenoDialer,
   makePinnedRequest,
+  MAX_PENDING_CONNECTS,
   type PageRequest,
   type PageResponse,
   PREVIEW_MAX_BYTES,
@@ -23,6 +25,7 @@ const page = (html: string, over: Partial<PageResponse> = {}): PageResponse => (
   location: null,
   contentType: 'text/html; charset=utf-8',
   body: enc.encode(html),
+  bytesRead: 0,
   ...over,
 });
 const redirectTo = (location: string, status = 302) => page('', { status, location });
@@ -333,7 +336,7 @@ Deno.test('needs a signed-in caller and POST', async () => {
 // --- the HTTP client on a pinned socket ------------------------------------------------------------------------
 
 /** In-memory server side of a connection: hands out `chunks`, then ends (or hangs). */
-function fakeDialer(chunks: Iterable<Uint8Array | string>, { hang = false, tlsError = null as Error | null } = {}) {
+function fakeDialer(chunks: Iterable<Uint8Array | string>, { hang = false, tlsError = null as Error | null, endError = null as Error | null } = {}) {
   const seen = { connects: [] as [string, number][], tls: [] as string[], sent: '', bytesRead: 0, closed: 0 };
   const it = chunks[Symbol.iterator]();
   let rest = new Uint8Array(0);
@@ -343,6 +346,7 @@ function fakeDialer(chunks: Iterable<Uint8Array | string>, { hang = false, tlsEr
       if (rest.length === 0) {
         const next = it.next();
         if (next.done) {
+          if (endError) throw endError;
           if (!hang) return null;
           await new Promise<void>((r) => wake = r);
           throw new Error('closed');
@@ -375,7 +379,7 @@ function fakeDialer(chunks: Iterable<Uint8Array | string>, { hang = false, tlsEr
       return tlsError ? Promise.reject(tlsError) : Promise.resolve(w);
     },
   };
-  return { seen, request: makePinnedRequest(dialer) };
+  return { seen, dialer, request: makePinnedRequest(dialer) };
 }
 const get = (request: PageRequest, url = 'https://example.com/a?b=1#frag', signal = new AbortController().signal, maxBytes = PREVIEW_MAX_BYTES) =>
   request(new URL(url), PUBLIC, { maxBytes, signal });
@@ -416,9 +420,10 @@ Deno.test('pinned: stops reading at the cap whatever Content-Length says, and ke
   const { call } = setup({ request });
   const res = await call({ url: 'https://example.com/' });
   assertEquals([res.body.title, res.body.reason], ['앞', null]);
-  assert(seen.bytesRead < 1_100_000, String(seen.bytesRead));
+  assertEquals(seen.bytesRead, 1_000_000);
   const direct = await get(fakeDialer(endless()).request);
-  assertEquals(direct.body.length, 1_000_000);
+  assertEquals(direct.bytesRead, 1_000_000);
+  assert(direct.body.length > 990_000 && direct.body.length < 1_000_000, String(direct.body.length));
 });
 
 Deno.test('pinned: a small gzip body cannot expand past the cap', async () => {
@@ -484,4 +489,165 @@ Deno.test('pinned: a connection that opens after the deadline is closed unused',
   ctrl.abort();
   await assertRejects(() => get(request, undefined, ctrl.signal));
   assertEquals([seen.sent, seen.closed > 0], ['', true]);
+});
+
+// --- hardening after the security review -----------------------------------------------------------------------
+
+const gzip = async (data: string) =>
+  new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+const noise = (n: number) => Array.from({ length: n }, (_, i) => ((i * 2654435761) >>> 0).toString(36)).join('');
+
+Deno.test('pinned: a 900 KB page in 60-byte chunks is read whole', async () => {
+  const chunk = '3c\r\n' + 'a'.repeat(60) + '\r\n';
+  const { request } = fakeDialer([HEAD + 'Transfer-Encoding: chunked\r\n\r\n', chunk.repeat(15_000), '0\r\n\r\n']);
+  assertEquals((await get(request)).body.length, 900_000);
+});
+
+Deno.test('pinned: chunk framing stays bounded', async () => {
+  const long = fakeDialer([HEAD + 'Transfer-Encoding: chunked\r\n\r\n', '1;' + 'x'.repeat(5000) + '\r\na\r\n'], { hang: true });
+  await assertRejects(() => get(long.request));
+  function* oneByte() {
+    yield HEAD + 'Transfer-Encoding: chunked\r\n\r\n';
+    while (true) yield '1\r\na\r\n'.repeat(1000);
+  }
+  const tiny = fakeDialer(oneByte());
+  const res = await get(tiny.request);
+  assertEquals(tiny.seen.bytesRead, 1_000_000);
+  assert(res.body.length > 160_000);
+});
+
+Deno.test('pinned: a reset after the title keeps the title', async () => {
+  const reset = new Deno.errors.ConnectionReset('reset');
+  const html = '<title>kept</title>';
+  for (const framing of ['\r\n' + html, 'Content-Length: 5000\r\n\r\n' + html, `Transfer-Encoding: chunked\r\n\r\nfff\r\n${html}`]) {
+    const { request } = fakeDialer([HEAD + framing], { endError: reset });
+    const res = await setup({ request }).call({ url: 'https://example.com/' });
+    assertEquals([res.body.title, res.body.reason], ['kept', null], framing);
+  }
+  const nothing = fakeDialer([HEAD + '\r\n'], { endError: reset });
+  assertEquals((await setup({ request: nothing.request }).call({ url: 'https://example.com/' })).body.reason, 'fetch_failed');
+});
+
+Deno.test('pinned: our own deadline is not a page that broke off', async () => {
+  const { request } = fakeDialer([HEAD + '\r\n<title>part</title>'], { hang: true });
+  const ctrl = new AbortController();
+  setTimeout(() => ctrl.abort(), 20);
+  await assertRejects(() => get(request, undefined, ctrl.signal));
+});
+
+Deno.test('pinned: a truncated gzip body keeps what was decoded', async () => {
+  const gz = await gzip('<title>kept</title>' + noise(20_000));
+  for (const endError of [null, new Deno.errors.ConnectionReset('reset')]) {
+    const { request } = fakeDialer([HEAD + 'Content-Encoding: gzip\r\n\r\n', gz.slice(0, gz.length >> 1)], { endError });
+    const res = await setup({ request }).call({ url: 'https://example.com/' });
+    assertEquals([res.body.title, res.body.reason], ['kept', null]);
+  }
+  const broken = fakeDialer([HEAD + 'Content-Encoding: gzip\r\n\r\nnot gzip']);
+  await assertRejects(() => get(broken.request));
+});
+
+Deno.test('the address limit holds for the input, every redirect, the final address and the image', async () => {
+  const long = 'a'.repeat(8192);
+  const { call, requested } = setup({ pages: { 'https://example.com/': redirectTo(`/${long}`) } });
+  const res = await call({ url: 'https://example.com/' });
+  assertEquals([res.body.url, res.body.reason, requested.length], ['https://example.com/', 'fetch_failed', 1]);
+  // short as typed, long once percent-encoded
+  assertEquals((await call({ url: `https://example.com/${'가'.repeat(2000)}` })).body.error, 'invalid_url');
+  const image = (path: string) => parseOg(enc.encode(`<meta property="og:image" content="/${path}">`), 'text/html', 'https://example.com/').thumbnail;
+  assertEquals(image(long), null);
+  assertEquals(image('가'.repeat(2000)), null);
+  assertEquals(image('a'.repeat(8000))?.length, 8020);
+});
+
+Deno.test('og: controls, bidi and zero-width characters never reach the text', () => {
+  const at = (s: string) => parseOg(enc.encode(`<title>${s}</title><meta name="description" content="${s}">`), 'text/html', 'https://example.com/');
+  const hidden = [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2060, 0xfeff, 0x061c];
+  for (const code of hidden) {
+    for (const form of [`&#x${code.toString(16)};`, String.fromCodePoint(code)]) {
+      assertEquals(at(`ab${form}cd`), { title: 'abcd', description: 'abcd', thumbnail: null }, code.toString(16));
+    }
+  }
+  for (const code of [0x01, 0x1b, 0x7f, 0x80, 0x85, 0x9f]) {
+    assertEquals(at(`ab &#x${code.toString(16)}; cd`).title, 'ab cd', code.toString(16));
+  }
+  assertEquals(at('&#x202e;&#x85;').title, null);
+});
+
+Deno.test('one byte cap covers all hops, headers included', async () => {
+  const filler = `X-A: ${'a'.repeat(1000)}\r\n`.repeat(60);
+  function* body() {
+    yield HEAD + filler + '\r\n<title>end</title>';
+    while (true) yield ' '.repeat(10_000);
+  }
+  const hops = [0, 1, 2, 3, 4].map((i) => fakeDialer([`HTTP/1.1 302 Found\r\nLocation: /${i}\r\n${filler}\r\n`]));
+  hops.push(fakeDialer(body()));
+  let n = 0;
+  const res = await setup({ request: (...a) => hops[n++].request(...a) }).call({ url: 'https://example.com/' });
+  assertEquals([n, res.body.title, res.body.reason], [6, 'end', null]);
+  assertEquals(hops.reduce((sum, h) => sum + h.seen.bytesRead, 0), 1_000_000);
+});
+
+Deno.test('a used-up byte cap stops before the next connection', async () => {
+  const { call, requested } = setup({ pages: { 'https://example.com/': { ...redirectTo('/next'), bytesRead: 1_000_000 } } });
+  assertEquals((await call({ url: 'https://example.com/' })).body.reason, 'fetch_failed');
+  assertEquals(requested.length, 1);
+});
+
+Deno.test('connects that never finish are capped, and the place is given back when they end', async () => {
+  const waiting: ((e: Error) => void)[] = [];
+  const request = makePinnedRequest({
+    connect: () => new Promise((_, reject) => waiting.push(reject)),
+    startTls: (w) => Promise.resolve(w),
+  });
+  const { call } = setup({ request, timeoutMs: 20 });
+  const reason = async () => (await call({ url: 'https://example.com/' })).body.reason;
+  const all = await Promise.all(Array.from({ length: MAX_PENDING_CONNECTS }, reason));
+  assert(all.every((r) => r === 'timeout'));
+  assertEquals([await reason(), waiting.length], ['fetch_failed', MAX_PENDING_CONNECTS]);
+  waiting[0](new Error('ETIMEDOUT'));
+  await new Promise((r) => setTimeout(r, 0));
+  assertEquals([await reason(), waiting.length], ['timeout', MAX_PENDING_CONNECTS + 1]);
+});
+
+Deno.test('the real dialer gives Deno the address to connect to and the host name to verify', async () => {
+  const wire = fakeDialer([HEAD + '\r\n<title>x</title>']);
+  const conn = await wire.dialer.connect('', 0);
+  const calls: unknown[] = [];
+  const dialer = makeDenoDialer({
+    connect: (o: unknown) => (calls.push(['connect', o]), Promise.resolve(conn)),
+    startTls: (c: unknown, o: unknown) => (calls.push(['startTls', c === conn, o]), Promise.resolve(conn)),
+  } as unknown as typeof Deno);
+  await get(makePinnedRequest(dialer), 'https://Example.com./a');
+  assertEquals(calls, [
+    ['connect', { hostname: PUBLIC, port: 443 }],
+    ['startTls', true, { hostname: 'example.com' }],
+  ]);
+});
+
+Deno.test('CR and LF in an address cannot add request lines', async () => {
+  for (const url of ['https://example.com/a\r\nX-Evil: 1\r\n\r\nGET /b', 'https://example.com/?q=%0d%0aX-Evil:%201', 'https://exam\r\nple.com/#\r\nX-Evil: 1']) {
+    const { request, seen } = fakeDialer([HEAD + '\r\n']);
+    await setup({ request }).call({ url });
+    assertEquals(seen.sent.split('\r\n').length, 9, seen.sent);
+    assert(!/^X-Evil/m.test(seen.sent), seen.sent);
+    assert(seen.sent.includes('\r\nHost: example.com\r\n'), seen.sent);
+  }
+  const hop = fakeDialer(['HTTP/1.1 302 Found\r\nLocation: /a\rX-Evil: 1\r\n\r\n']);
+  const next = fakeDialer([HEAD + '\r\n']);
+  let n = 0;
+  await setup({ request: (...a) => [hop, next][n++].request(...a) }).call({ url: 'https://example.com/' });
+  assertEquals(next.seen.sent.split('\r\n')[0], 'GET /aX-Evil:%201 HTTP/1.1');
+});
+
+Deno.test('pinned: 1xx answers are skipped, but not for ever', async () => {
+  const early = 'HTTP/1.1 103 Early Hints\r\nContent-Type: video/mp4\r\nLocation: http://127.0.0.1/\r\n\r\n';
+  const { request } = fakeDialer(['HTTP/1.1 100 Continue\r\n\r\n' + early + HEAD + '\r\nhi']);
+  const res = await get(request);
+  assertEquals([res.status, res.location, res.contentType, text(res)], [200, null, 'text/html', 'hi']);
+  function* forever() {
+    while (true) yield early;
+  }
+  const endless = fakeDialer(forever());
+  await assertRejects(() => get(endless.request), Error, 'headers too long');
+  assert(endless.seen.bytesRead < 100_000);
 });

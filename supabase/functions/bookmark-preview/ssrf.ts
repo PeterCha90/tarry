@@ -67,6 +67,9 @@ export function isPublicAddress(ip: string): boolean {
   return false;
 }
 
+/** For what the user sends, for every redirect, and for every address that is sent back. */
+export const MAX_URL_LENGTH = 8192;
+
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.localdomain'];
 
 /** Host without IPv6 brackets or the root dot. URL has already turned decimal, octal and hex IPs into dotted form. */
@@ -75,8 +78,10 @@ export function hostOf(u: URL): string {
 }
 
 export function parseWebUrl(raw: string): URL {
-  const u = URL.canParse(raw) ? new URL(raw) : null;
+  const u = raw.length <= MAX_URL_LENGTH && URL.canParse(raw) ? new URL(raw) : null;
   if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) throw new InvalidUrlError('not a web address');
+  // percent-encoding makes an address longer than it was typed
+  if (u.href.length > MAX_URL_LENGTH) throw new InvalidUrlError('too long');
   return u;
 }
 
