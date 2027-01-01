@@ -23,6 +23,8 @@ import { dogView, LENS, type DogView } from './dogView';
 /** Side of the square around a place that is looked at, in drawn pixels, and how solid one of them has to be. The shadow is less. */
 const TOUCH = 9;
 const SOLID = 150;
+/** The shadow of a dog that stands. */
+const SHADE = 0.34;
 
 function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   const canvas = document.createElement('canvas');
@@ -32,7 +34,7 @@ function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   for (const [at, alpha] of [[0, 1], [0.35, 0.78], [0.7, 0.24], [1, 0]] as const) gradient.addColorStop(at, `rgba(0,0,0,${alpha})`);
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
-  const material = new MeshBasicMaterial({ map: new CanvasTexture(canvas), color: 0x1c140c, transparent: true, opacity: 0.34, depthWrite: false });
+  const material = new MeshBasicMaterial({ map: new CanvasTexture(canvas), color: 0x1c140c, transparent: true, opacity: SHADE, depthWrite: false });
   const shadow = new Mesh(new PlaneGeometry(0.9, 2).rotateX(-Math.PI / 2), material);
   shadow.position.set(0, 0.002, 0.04);
   return shadow;
@@ -61,7 +63,8 @@ export function Pet3DCanvas({
 }: {
   size: number;
   model: DogModel;
-  onFrame: (dog: Dog3D, dt: number, view: DogView) => void;
+  /** Returns how strong the shadow under the dog is, 0 to 1. */
+  onFrame: (dog: Dog3D, dt: number, view: DogView) => number;
   /** Gets a function that tells whether the dog itself, not its shadow, is drawn at a place, in px from the top left. */
   touches: RefObject<(x: number, y: number) => boolean>;
 }): JSX.Element {
@@ -102,7 +105,8 @@ export function Pet3DCanvas({
         camera.position.set(view.owner.x, view.owner.y, view.owner.z);
         camera.lookAt(new Vector3(0, view.middle, 0));
         const ground = new Group();
-        ground.add(blobShadow());
+        const shadow = blobShadow();
+        ground.add(shadow);
         // The shadow was drawn for a dog 2.6 long.
         ground.scale.setScalar(dog.size.length / 2.6);
         dog.root.add(ground);
@@ -121,7 +125,7 @@ export function Pet3DCanvas({
           frame = requestAnimationFrame(draw!);
           const dt = Number.isNaN(last) ? 0 : (now - last) / 1000;
           last = now;
-          onFrame(dog, dt, view);
+          shadow.material.opacity = SHADE * onFrame(dog, dt, view);
           ground.rotation.y = dog.heading;
           renderer.render(scene, camera);
         };

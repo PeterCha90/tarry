@@ -10,9 +10,11 @@ export interface DogView {
   unit: number;
   /** Height of the middle of the picture. */
   middle: number;
+  /** Where a height above the ground, in the middle of the dog, is seen: px from the top of the canvas. */
+  rowOf(y: number): number;
   /** Where the owner's eyes are, in the dog's axes: where the camera is. */
   owner: { x: number; y: number; z: number };
-  /** The point a little in front of the dog that is seen at this place of the canvas, in px from its top left. */
+  /** A point in front of the dog that is seen at this place of the canvas, in px from its top left. */
   pointAt(x: number, y: number): { x: number; y: number; z: number };
 }
 
@@ -27,6 +29,8 @@ export function dogView(size: number, length: number): DogView {
     unit,
     middle,
     owner: { x: 0, y: middle + distance * Math.sin(DOWN), z: distance * Math.cos(DOWN) },
-    pointAt: (x, y) => ({ x: (x - size / 2) / unit, y: middle - (y - size / 2) / unit, z: 0.6 * length }),
+    rowOf: (y) => size / 2 + (middle - y) * unit * Math.cos(DOWN),
+    // So far in front that a pointer beside the dog turns its head by half of what it can.
+    pointAt: (x, y) => ({ x: (x - size / 2) / unit, y: middle - (y - size / 2) / unit, z: 1.3 * length }),
   };
 }

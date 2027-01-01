@@ -37,8 +37,16 @@ export interface Dog3D {
   readonly walkSpeed: number;
   /** Nose to tail and top of the head, as modelled. `root` is below the middle of that. */
   readonly size: { length: number; height: number };
-  /** In action `held`: how fast the hand that holds the dog moves, in units per second to the right. It dangles after it. */
-  drag(speed: number): void;
+  /**
+   * In action `held`: how fast the hand that holds the dog moves, in units per second to the right, and how high it is
+   * over the ground. The dog dangles after it. Close to the ground its feet touch; higher than `grip` it cannot go,
+   * and the host has to lift `root`.
+   */
+  drag(speed: number, height?: number): void;
+  /** How high above `root` a dog that hangs free is held, and the lowest a hand gets. */
+  readonly grip: { high: number; low: number };
+  /** Where the scruff is drawn, in `root`'s axes: what the hand holds. */
+  readonly scruff: { x: number; y: number; z: number };
   /** For tests and tools: where a foot's contact point is drawn, in the world the dog walks in, and if it is down. */
   footContact(leg: LegName): { x: number; y: number; z: number; down: boolean };
 }
@@ -51,7 +59,7 @@ const CROUCH = 0.72;
 const TURN_SPEED = 3.2;
 /** How fast a turn gets faster or slower, in radians per second squared. */
 const TURN_GAIN = 45;
-const LOOK = { yaw: 1.45, up: -0.55, down: 0.6, chest: 0.16 };
+const LOOK = { yaw: 1.25, up: -0.55, down: 0.6, chest: 0.16 };
 /** How much each tail bone curls, and how much it swings after the body: more to the tip, and each a little later. */
 const TAIL_CURL = [0.44, 0.34, 0.26, 0.22, 0.18, 0.16];
 const TAIL_SWING = [0.3, 0.26, 0.28, 0.32, 0.36, 0.4];
@@ -63,6 +71,8 @@ const TAIL_ON_FLOOR = -0.25;
 const UPRIGHT = new Set<ActionName>(['idle', 'happy', 'bark', 'pant']);
 /** What a dog only does once it stands still. */
 const SETTLED = new Set<ActionName>(['sit', 'lie', 'beg', 'sulk', 'speak']);
+/** In the air. */
+const LOOSE = new Set<ActionName>(['held', 'fall']);
 const STILL = 0.2;
 /** Getting up takes at least this long, whatever comes next. */
 const RISE_SECONDS = 0.55;
@@ -118,7 +128,11 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   const held = { shoulders: 0, hips: 0 };
   const heights = { ...build.stand };
   let hand = 0;
-  const dangle = new Spring(0, 1.2, 0.22);
+  const grip = { high: 0.67 * build.length, low: 0.85 * build.scruff.y };
+  let handHeight = grip.high;
+  const dangle = new Spring(0, 1.2, 0.3);
+  /** The legs swing after the body. */
+  const trail = new Spring(0, 1.5, 0.2);
   /** Landing, the legs give. */
   const squash = new Spring(0, 2.3, 0.5);
   let pose: Pose = ACTIONS.idle.pose(0, build);
@@ -149,13 +163,18 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       // Not begun yet. Once begun, a spin goes all the way round, and sitting down waits for that.
       turns -= spun;
       spun = 0;
+    } else if (spun && LOOSE.has(name)) {
+      // Nobody spins on in the air: it comes round to the front the short way.
+      turns = 2 * Math.PI * Math.round((body.heading - asked) / (2 * Math.PI));
+      spun = 0;
+      wantedHeading = asked + turns;
     }
-    if (currentAction() === 'held') squash.velocity = -1.9 * build.hips.y;
+    if (LOOSE.has(currentAction()) && !LOOSE.has(name)) squash.velocity = -1.9 * build.hips.y;
     layers = layers.filter(({ waits }) => !waits);
     const waits = SETTLED.has(name) && (spun > 0 || feet.effort > STILL);
     const add = (next: ActionName, waiting: boolean) => {
       const { blend, stages } = ACTIONS[next];
-      const rises = SETTLED.has(currentAction()) && !SETTLED.has(next) && next !== 'held';
+      const rises = SETTLED.has(currentAction()) && !SETTLED.has(next) && !LOOSE.has(next);
       layers.push({ name: next, t: 0, share: 0, blend: rises ? Math.max(blend, RISE_SECONDS) : blend, stages: rises ? UP : stages, waits: waiting });
     };
     if (waits && !UPRIGHT.has(currentAction())) add('idle', false);
@@ -280,6 +299,11 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     carry(neck);
     neck.turn.copy(chest.turn).slerp(head.turn, 0.45).multiply(q.setFromAxisAngle(X, pose.neckPitch));
     carry(head);
+    if (pose.grab > 0) {
+      // All of it goes to where the scruff is in the hand.
+      const shift = scruffAt(v).sub(w.set(middle.x, handHeight, middle.z)).multiplyScalar(-pose.grab);
+      for (const bone of [trunk, spine, chest, neck, head]) bone.position.add(shift);
+    }
     if (pose.chin > 0) {
       // The neck goes down until the chin is on the ground.
       const reach = v.subVectors(head.position, neck.position);
@@ -289,6 +313,8 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       carry(head);
     }
   }
+
+  const scruffAt = (out: Vector3) => out.subVectors(build.scruff, rig.chest.restPosition).applyQuaternion(rig.chest.turn).add(rig.chest.position);
 
   function poseLeg(name: LegName) {
     const leg = legs[name];
@@ -321,19 +347,27 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       pitch -= 0.16 * Math.sin(Math.PI * clamp((s - 0.66) / 0.34, 0, 1)) * g;
     }
     const raised = front && side > 0 ? pose.paw : 0;
+    // The whole shoulder comes up with the paw.
+    top.position.y += 0.1 * topRest * raised;
     if (raised > 0) {
-      v.set(middle.x + pose.pawX, pose.pawY, pose.pawZ);
+      v.set(middle.x + pose.pawX, rig.head.position.y + build.headMiddle + pose.pawY, pose.pawZ);
       contact.lerp(v, raised);
+      // Round the front on its way, not close past the shoulder, where the elbow would flip.
+      contact.z += 0.45 * (leg.upper + leg.lower) * Math.sin(Math.PI * raised);
       yaw *= 1 - raised;
       pitch += (pose.pawPitch - pitch) * raised;
     }
 
     if (pose.hang > 0) {
-      const kick = 0.05 * Math.sin(5 * layers.at(-1)!.t + 2.1 * LEGS.indexOf(name));
-      v.set(top.position.x + 0.03 * side, top.position.y - (front ? 0.84 : 0.78) * topRest, top.position.z + (front ? 0.14 : 0.16) * topRest + kick);
+      const kick = 0.02 * Math.sin(2.2 * layers.at(-1)!.t + 2.1 * LEGS.indexOf(name));
+      const late = 0.7 * topRest * Math.sin(clamp(trail.value - dangle.value, -0.7, 0.7));
+      v.set(top.position.x + 0.03 * side, top.position.y - ((front ? 0.58 : 0.74) + (front ? 0.06 : -0.1) * pose.leap) * topRest, top.position.z + ((front ? 0.3 : 0.14) + (front ? 0.22 : -0.62) * pose.leap) * topRest + kick);
+      v.x += late * cos;
+      v.z += late * sin;
+      v.y = Math.max(v.y, 0);
       contact.lerp(v, pose.hang);
       yaw *= 1 - pose.hang;
-      pitch += (0.75 - pitch) * pose.hang;
+      pitch += ((front ? 1.1 : 0.7) * clamp(v.y * 6, 0, 1) - pitch) * pose.hang;
     }
 
     // The shoulder blade glides with the leg, which is where much of a dog's reach comes from.
@@ -344,6 +378,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     }
 
     const most = (leg.upper + leg.lower) * STRETCH;
+    const loose = Math.min(1, 4 * Math.max(pose.hang, raised));
     const lay = leg.flat * (front ? pose.frontFlat * (1 - raised) : pose.hindFlat);
     const ankleAt = (p: number) => {
       const pawTurn = turned((paw ?? ankle).turn, p, yaw, 0);
@@ -359,13 +394,18 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     };
     // Stretched too far, the heel comes off the ground and the foot rolls over its toes.
     if (ankleAt(pitch) > most) {
-      let [down, up] = [pitch, MAX_HEEL];
+      let [down, up] = [pitch, MAX_HEEL + (pitch - MAX_HEEL) * loose];
       for (let i = 0; i < 12; i++) {
         const half = (down + up) / 2;
         if (ankleAt(half) > most) down = half;
         else up = half;
       }
-      ankleAt(up);
+      const far = ankleAt(up);
+      if (loose > 0 && far > most) {
+        // Nothing holds it down there any more: it comes along.
+        contact.addScaledVector(v.subVectors(top.position, ankle.position), 1 - most / far);
+        ankleAt(up);
+      }
     }
 
     // Elbows point back and knees forward, seen along the leg, so this also holds for a leg that lies on the ground.
@@ -449,10 +489,13 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     pose.shoulders += held.shoulders;
     pose.hips += held.hips;
     pose.y += Math.max(-0.3 * build.hips.y, squash.update(dt, 0)) * (1 - pose.hang);
-    const tilt = dangle.update(dt, clamp(-0.14 * hand, -0.6, 0.6) * pose.hang) * pose.hang;
-    // It swings about the hand, above the shoulders.
+    const tilt = dangle.update(dt, clamp(-0.11 * hand, -0.42, 0.42) * pose.grab) * pose.grab;
+    trail.update(dt, tilt);
+    // It swings about the hand.
     hung.rotation.z = tilt;
-    hung.position.set(0.75 * build.height * Math.sin(tilt), 0.75 * build.height * (1 - Math.cos(tilt)), 0);
+    hung.position.set(handHeight * Math.sin(tilt), handHeight * (1 - Math.cos(tilt)), 0);
+    // Close to the ground the rump cannot hang down all the way.
+    pose.hips += pose.grab * 0.75 * (pose.shoulders - pose.hips) * (1 - (handHeight - grip.low) / (grip.high - grip.low));
     walking.share = smooth(clamp(feet.effort, 0, 1));
     moveLook(dt);
     poseTrunk();
@@ -497,8 +540,14 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     get travelDirection() {
       return Math.atan2(body.velocity.x, body.velocity.z);
     },
-    drag(speed) {
+    drag(speed, height = grip.high) {
       hand = speed;
+      handHeight = clamp(height, grip.low, grip.high);
+    },
+    grip,
+    get scruff() {
+      const at = scruffAt(new Vector3()).sub(middle).applyAxisAngle(Y, body.heading).applyAxisAngle(Z, hung.rotation.z).add(hung.position);
+      return { x: at.x, y: at.y, z: at.z };
     },
     walkSpeed: gait.speed,
     size: { length: build.length, height: build.height },

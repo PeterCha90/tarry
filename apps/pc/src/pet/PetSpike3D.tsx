@@ -1,54 +1,37 @@
 /**
- * Development only: the 3D dog in the walking window. `mind` says what it wants, the walker moves it, and
- * `behavior3d` is between them. The owner clicks it, or picks it up and puts it down somewhere else.
+ * Development only: the 3D dog in its small window. `life` says where it is and what it does; here it gets its
+ * senses (the pointer, other apps' windows, the owner's hand), and the window and the model follow.
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { ActionName, Dog3D } from '@tarry/pet/dog3d';
-import { startAttention, stepAttention } from './attention';
-import { directDog, isThere, isWalking, standAt, steer, TIMING } from './behavior3d';
-import { carryTo, fall, isDrag, readPlace, writePlace, type Spot } from './carry';
+import { startAttention, startTurned, stepAttention, stepTurned } from './attention';
+import { isThere, isWalking } from './behavior3d';
+import { readPlace, writePlace, type Point } from './carry';
 import { createClickThrough } from './clickThrough';
 import type { DogModel } from './dogModels';
-import type { DogView } from './dogView';
+import { dogView, type DogView } from './dogView';
 import { growthScale, growthStage } from './growth';
-import { alert, land, letGo, pickUp, poke, startMind, stepMind, type Mood } from './mind';
+import { heightOver, moveHand, notify, placeOf, press, release, seeWindows, show, startLife, stepLife, type Life, type World } from './life';
+import type { Mood } from './mind';
+import { watchWindows } from './otherWindows';
 import { Pet3DCanvas } from './Pet3DCanvas';
 import { onPetNotify } from './petNotify';
 import { createWindowPlacer } from './placeWindow';
 import { watchPointer } from './pointer';
-import { ADULT_WIDTH, MAX_STEP, startWalking, stepWalker } from './walker';
+import { ADULT_WIDTH, MAX_STEP } from './walker';
 import type { WorkArea } from './workArea';
 
 /** The window is a square this wide (see `pet_spike_open`). */
 const SIZE = ADULT_WIDTH;
 const PLACE_KEY = 'tarry.pet.place';
-/** In these it looks at the owner, whatever else goes on. */
-const MINDS_OWNER = new Set<Mood>(['begging', 'sulking', 'alert', 'held', 'falling']);
+/** So many of its widths over the ground its shadow is gone. */
+const SHADOW_HEIGHT = 0.5;
+/** In these it may turn its body to look at something. */
+const TURNS = new Set<Mood>(['resting', 'happy']);
+/** The row of the canvas the paws of a dog that walks by stand on. The same for every model. */
+const FEET = Math.round(dogView(SIZE, 1).rowOf(0)) + 3;
 
-/** The button is down on the dog. Places are on the screen, since the window goes along. */
-interface Press {
-  from: { x: number; y: number };
-  at: { x: number; y: number };
-  start: Spot;
-}
-
-function start(area: WorkArea) {
-  const room = area.width - SIZE;
-  const placed = readPlace(localStorage.getItem(PLACE_KEY), room);
-  const walker = startWalking(placed ?? room / 2, Math.random);
-  return {
-    walker: placed === null ? walker : standAt(walker, placed),
-    mind: startMind(Math.random, placed === null ? 'walking' : 'resting'),
-    attention: startAttention(),
-    lift: 0,
-    fallSpeed: 0,
-    /** Of the hand, in px per second. */
-    handSpeed: 0,
-    press: null as Press | null,
-    action: null as ActionName | null,
-    seconds: 0,
-  };
-}
+const save = (life: Life, world: World, width: number) => localStorage.setItem(PLACE_KEY, writePlace(placeOf(life, world, width)));
 
 export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: boolean; model: DogModel }) {
   const [placer] = useState(createWindowPlacer);
@@ -56,7 +39,20 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
   const [over, setOver] = useState(false);
   const pointer = useRef<ReturnType<typeof watchPointer> | null>(null);
   const touches = useRef<(x: number, y: number) => boolean>(() => false);
-  const [initial] = useState(() => start(area));
+  const [initial] = useState(() => ({
+    // On the floor the window is at the very bottom.
+    world: { area, floorY: area.y + area.height - SIZE + FEET, windows: [] } as World,
+    /** Not before it is known what windows there are: it may have been put on one. */
+    life: null as Life | null,
+    width: SIZE,
+    attention: startAttention(),
+    turned: startTurned(),
+    pointerWas: null as Point | null,
+    action: null as ActionName | null,
+    /** It was put somewhere and has not arrived yet. */
+    put: false,
+    seconds: 0,
+  }));
   const state = useRef(initial);
 
   useEffect(() => {
@@ -64,7 +60,23 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     pointer.current = watch;
     return () => watch.stop();
   }, [placer]);
-  const bark = useCallback(() => (state.current.mind = alert(state.current.mind, Math.random)), []);
+  useEffect(
+    () =>
+      watchWindows(
+        () => state.current.life?.perch != null,
+        (windows, before) => {
+          const s = state.current;
+          s.world = { ...s.world, windows };
+          if (s.life) s.life = seeWindows(s.life, before, s.world, s.width);
+          else s.life = startLife(readPlace(localStorage.getItem(PLACE_KEY)), s.world, s.width, Math.random);
+        },
+      ),
+    [],
+  );
+  const bark = useCallback(() => {
+    const s = state.current;
+    if (s.life) s.life = notify(s.life, Math.random);
+  }, []);
   useEffect(() => onPetNotify(bark), [bark]);
 
   const onFrame = useCallback(
@@ -73,79 +85,86 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
       const dt = Math.min(seconds, MAX_STEP);
       s.seconds += dt;
       const scale = cycle ? growthScale(growthStage(s.seconds)) : 1;
-      if (dog.root.scale.x !== scale) {
-        // It grows around its middle, not from its left edge.
-        s.walker = { ...s.walker, x: s.walker.x + (SIZE * (dog.root.scale.x - scale)) / 2 };
-        dog.root.scale.setScalar(scale);
-      }
-      const width = SIZE * scale;
+      dog.root.scale.setScalar(scale);
+      s.width = SIZE * scale;
       const unit = view.unit * scale;
-      const before = s.walker;
+      const px = (height: number) => (view.rowOf(0) - view.rowOf(height)) * scale;
+      // Half a second without an answer about the windows: then there are none.
+      if (!s.life && s.seconds > 0.5) s.life = startLife(readPlace(localStorage.getItem(PLACE_KEY)), s.world, s.width, Math.random);
+      if (!s.life) {
+        dog.update(dt);
+        return 1;
+      }
 
-      const { press } = s;
-      if (press && s.mind.mood !== 'held' && isDrag(press.from, press.at)) s.mind = pickUp(s.mind, Math.random);
-      s.mind = stepMind(s.mind, dt, isThere(s.walker), Math.random);
-      const carried = s.mind.mood === 'held' || s.mind.mood === 'falling';
-      if (press && s.mind.mood === 'held') {
-        const { x, lift } = carryTo(press.start, { x: press.at.x - press.from.x, y: press.at.y - press.from.y }, area, width);
-        if (dt) s.handSpeed += ((x - before.x) / dt - s.handSpeed) * (1 - Math.exp(-dt * 15));
-        s.walker = standAt(before, x);
-        s.lift = lift;
-      } else if (s.mind.mood === 'falling') {
-        const next = fall(s.lift, s.fallSpeed, dt);
-        [s.lift, s.fallSpeed, s.handSpeed] = [next.lift, next.speed, 0];
-        if (next.landed) {
-          s.mind = land(s.mind, Math.random);
-          localStorage.setItem(PLACE_KEY, writePlace(s.walker.x, area.width - width));
-        }
-      } else s.walker = stepWalker(steer(before, s.mind.mood === 'walking'), dt, area, { width, pace: dog.walkSpeed * unit, timing: TIMING }, Math.random);
+      const life = (s.life = stepLife(
+        s.life,
+        dt,
+        s.world,
+        { width: s.width, pace: dog.walkSpeed * unit, grip: { high: px(dog.grip.high), low: px(dog.grip.low) } },
+        Math.random,
+      ));
+      if (s.put && !life.flight) {
+        s.put = false;
+        save(life, s.world, s.width);
+      }
 
-      const { heading, action } = directDog(s.walker, s.mind);
-      // The very distance the window moves, so that the paws stay where they are.
-      dog.setTravel(dt && !carried ? Math.abs(s.walker.x - before.x) / unit / dt : 0, (s.walker.dir * Math.PI) / 2);
-      dog.drag(s.handSpeed / unit);
+      const { mood } = life.mind;
+      const { action, heading } = show(life);
+      const at = pointer.current?.read() ?? null;
+      const corner = { x: life.at.x + life.lag.x - SIZE / 2, y: life.at.y + life.lag.y - FEET };
+      const inWindow = at && { x: at.x - corner.x, y: at.y - corner.y };
+      const was = s.pointerWas;
+      s.pointerWas = at;
+      s.attention = stepAttention(
+        s.attention,
+        dt,
+        {
+          walking: isWalking(life.walker.phase),
+          pointer: inWindow && { distance: Math.hypot(inWindow.x - SIZE / 2, inWindow.y - SIZE / 2), moved: was !== null && Math.hypot(at!.x - was.x, at!.y - was.y) > 0.5 },
+        },
+        Math.random,
+      );
+      const gaze = mood === 'held' ? 'owner' : mood === 'happy' && at ? 'pointer' : s.attention.gaze;
+      const target = gaze === 'pointer' && inWindow ? view.pointAt(inWindow.x, inWindow.y) : gaze === 'owner' ? view.owner : null;
+      dog.lookAt(target);
+      const turns = TURNS.has(mood) && isThere(life.walker) && action !== 'spin' && gaze === 'pointer' && target;
+      s.turned = stepTurned(s.turned, dt, turns ? Math.atan2(target.x, target.z) : null, heading);
+
+      // The very distance its feet take it, so that the paws stay where they are.
+      dog.setTravel(dt ? life.walked / unit / dt : 0, (life.walker.dir * Math.PI) / 2);
+      dog.drag(life.handSpeed / unit, life.handHeight / px(1));
       // Only when it changes: a spin ends by itself, and asking again would start the next one.
       if (action !== s.action) dog.setAction(action);
+      dog.setHeading(s.turned.heading ?? heading, s.action === null);
       s.action = action;
-      dog.setHeading(heading, s.seconds === dt);
-
-      const at = pointer.current?.read() ?? null;
-      const distance = at && Math.hypot(at.x - SIZE / 2, at.y - SIZE / 2);
-      s.attention = stepAttention(s.attention, dt, { walking: isWalking(s.walker.phase), pointer: distance }, Math.random);
-      const { mood } = s.mind;
-      const gaze = MINDS_OWNER.has(mood) ? 'owner' : mood === 'happy' ? (at ? 'pointer' : 'owner') : s.attention.gaze;
-      dog.lookAt(gaze === 'pointer' && at ? view.pointAt(at.x, at.y) : gaze === 'owner' ? view.owner : null);
       dog.update(dt);
-      placer.place(area.x + s.walker.x - (SIZE - width) / 2, area.y + area.height - SIZE - s.lift);
+      placer.place(corner.x, corner.y);
 
       // Where there is no dog, the window is not there for the pointer. If nobody knows where that is, it takes all clicks.
-      const on = press !== null || (at !== null && touches.current(at.x, at.y));
+      const on = life.hand !== null || (inWindow !== null && touches.current(inWindow.x, inWindow.y));
       clickThrough.set(at !== null && !on);
       setOver(on);
+      // High in the air there is nothing for a shadow to fall on.
+      return Math.max(0, 1 - heightOver(life, s.world, s.width) / (SHADOW_HEIGHT * s.width));
     },
-    [area, cycle, placer, clickThrough],
+    [cycle, placer, clickThrough],
   );
 
   const down = (e: PointerEvent) => {
-    if (e.button !== 0 || !touches.current(e.clientX, e.clientY)) return;
+    const s = state.current;
+    if (!s.life || e.button !== 0 || !touches.current(e.clientX, e.clientY)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const from = { x: e.screenX, y: e.screenY };
-    const { walker, lift } = state.current;
-    state.current.press = { from, at: from, start: { x: walker.x, lift } };
+    s.life = press(s.life, { x: e.screenX, y: e.screenY });
   };
   const move = (e: PointerEvent) => {
-    const { press } = state.current;
-    if (press) press.at = { x: e.screenX, y: e.screenY };
-  };
-  const release = (clicked: boolean) => {
     const s = state.current;
-    if (!s.press) return;
-    const dragged = isDrag(s.press.from, s.press.at);
-    s.press = null;
-    if (s.mind.mood === 'held') {
-      s.mind = letGo(s.mind, Math.random);
-      s.fallSpeed = 0;
-    } else if (clicked && !dragged) s.mind = poke(s.mind, Math.random);
+    if (s.life?.hand) s.life = moveHand(s.life, { x: e.screenX, y: e.screenY });
+  };
+  const up = (clicked: boolean) => {
+    const s = state.current;
+    if (!s.life?.hand) return;
+    s.put = s.life.mind.mood === 'held';
+    s.life = release(s.life, clicked, s.world, s.width, Math.random);
   };
 
   return (
@@ -153,9 +172,9 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
       style={{ width: SIZE, height: SIZE, cursor: over ? 'grab' : 'default', touchAction: 'none', userSelect: 'none' }}
       onPointerDown={down}
       onPointerMove={move}
-      onPointerUp={() => release(true)}
-      onPointerCancel={() => release(false)}
-      onLostPointerCapture={() => release(false)}
+      onPointerUp={() => up(true)}
+      onPointerCancel={() => up(false)}
+      onLostPointerCapture={() => up(false)}
       onContextMenu={(e) => {
         e.preventDefault();
         // Development: stands in for a notification. The window never gets the keyboard, so it is not a key.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionOf, alert, land, letGo, pickUp, poke, startMind, stepMind, TIMES, type Mind, type Mood } from './mind';
+import { actionOf, alert, arrive, letGo, pickUp, poke, startMind, stepMind, TIMES, type Mind, type Mood } from './mind';
 
 const half = () => 0.5;
 /** Steps on for `seconds`, and lists every mood it goes through with the time it began. */
@@ -49,10 +49,24 @@ describe('the owner', () => {
   it('carries it, and it goes on from where it is put', () => {
     const held = pickUp(sulking, half);
     expect(live(held, 100).moods).toHaveLength(1);
-    const falling = letGo(held, half);
-    expect(actionOf(falling)).toBe('held');
-    expect(land(falling, half)).toMatchObject({ mood: 'resting', ignored: 0 });
+    expect(letGo(held, half)).toMatchObject({ mood: 'resting', ignored: 0 });
     expect(letGo(sulking, half)).toBe(sulking);
+  });
+});
+
+describe('on top of a window', () => {
+  it('wants to jump down after a while, and only where it can', () => {
+    let m = startMind(half);
+    for (let t = 0; t < TIMES.begAfter - 1; t += 0.1) m = stepMind(m, 0.1, true, half, false);
+    expect(m.mood).not.toBe('leaving');
+    m = startMind(half);
+    let t = 0;
+    for (; m.mood !== 'leaving' && t < 60; t += 0.1) m = stepMind(m, 0.1, true, half, true);
+    expect(t).toBeGreaterThanOrEqual(TIMES.hopDown.min);
+    expect(t).toBeLessThanOrEqual(TIMES.hopDown.max + 5);
+    // The end it was going to is not free any more.
+    expect(stepMind(m, 0.1, true, half, false).mood).toBe('walking');
+    expect(arrive(m, half)).toMatchObject({ mood: 'walking', hopIn: 30 });
   });
 });
 
@@ -68,6 +82,6 @@ describe('a notification', () => {
   it('waits until the dog is back on the ground', () => {
     const held = alert(pickUp(startMind(half), half), half);
     expect(held.mood).toBe('held');
-    expect(land(letGo(held, half), half)).toMatchObject({ mood: 'alert', called: false, before: 'resting' });
+    expect(letGo(held, half)).toMatchObject({ mood: 'alert', called: false, before: 'resting' });
   });
 });

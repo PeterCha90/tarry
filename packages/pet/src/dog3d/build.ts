@@ -57,8 +57,11 @@ export interface Build {
   lie: Heights;
   /** Lying with the chest all the way down. */
   flat: Heights;
-  /** How far the chin is below the joint of the head. */
+  /** How far the chin is below the joint of the head, and the middle of the head above it. */
   chin: number;
+  headMiddle: number;
+  /** The loose skin between the shoulder blades, on top: what a dog is picked up by. */
+  scruff: Vector3;
   /** Half the distance between the feet of a pair, and where they belong along the body. */
   frontWidth: number;
   hindWidth: number;
@@ -308,6 +311,11 @@ export function measure(scene: Object3D, rig: Rig): Build {
     });
 
   const head = rig.head.restPosition;
+  const chin = head.y - Math.min(...flesh.filter(({ bone, position: p }) => bone === rig.head.object && p.z > head.z).map(({ position: p }) => p.y));
+  const scruff = flesh
+    .filter(({ bone, position: p }) => trunk.has(bone) && Math.abs(p.x - middle.x) < 0.06 * hips.y && Math.abs(p.z - shoulders.z) < 0.1 * hips.y)
+    .reduce((top, { position: p }) => (p.y > top.y ? p : top), shoulders)
+    .clone();
   const nose = flesh.reduce((a, b) => (b.position.z > a.position.z ? b : a)).position;
   const tailStraight: Quaternion[] = [];
   rig.tail.forEach((bone, i) => {
@@ -331,7 +339,9 @@ export function measure(scene: Object3D, rig: Rig): Build {
     sit,
     lie,
     flat,
-    chin: head.y - Math.min(...flesh.filter(({ bone, position: p }) => bone === rig.head.object && p.z > head.z).map(({ position: p }) => p.y)),
+    chin,
+    headMiddle: (height - head.y - chin) / 2,
+    scruff,
     frontWidth: width(pairs.front),
     hindWidth: width(pairs.hind),
     frontZ,

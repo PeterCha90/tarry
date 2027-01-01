@@ -1,39 +1,46 @@
-/** Carrying the dog with the pointer, letting it fall, and where it was put. Lengths in px. No DOM here. */
+/** When a click becomes a drag, how the dog flies, and where it was put. Lengths in px. No DOM here. */
 
 /** The pointer has to go this far with the button down before a click becomes a drag. */
 export const DRAG_AFTER = 5;
-const GRAVITY = 3200;
+export const GRAVITY = 2400;
+/** How it leaves a window: forward, and a little up first. */
+export const HOP = { forward: 320, up: 380 };
 
-export interface Spot {
-  /** Left edge of the dog in the work area. */
+export interface Point {
   x: number;
-  /** How high it is over the ground. */
-  lift: number;
+  y: number;
 }
-export interface Area {
-  width: number;
-  height: number;
-}
-
-export const isDrag = (from: { x: number; y: number }, to: { x: number; y: number }) => Math.hypot(to.x - from.x, to.y - from.y) > DRAG_AFTER;
-
-const within = (value: number, most: number) => Math.min(Math.max(value, 0), Math.max(most, 0));
-
-/** Where the dog goes when the pointer that took it at `start` has moved by `by`. It stays inside the area. */
-export const carryTo = (start: Spot, by: { x: number; y: number }, area: Area, size: number): Spot => ({
-  x: within(start.x + by.x, area.width - size),
-  lift: within(start.lift - by.y, area.height - size),
-});
-
-export function fall(lift: number, speed: number, dt: number): { lift: number; speed: number; landed: boolean } {
-  const next = speed + GRAVITY * dt;
-  const to = lift - ((speed + next) / 2) * dt;
-  return to <= 0 ? { lift: 0, speed: 0, landed: true } : { lift: to, speed: next, landed: false };
+export interface Flight {
+  /** In px per second, y down. */
+  vx: number;
+  vy: number;
 }
 
-/** Kept as a share of the way from left to right, so that it still fits another screen. */
-export const writePlace = (x: number, room: number) => String(room > 0 ? Math.round((x / room) * 1e4) / 1e4 : 0);
-export function readPlace(saved: string | null, room: number): number | null {
-  const share = saved === null || saved.trim() === '' ? NaN : Number(saved);
-  return Number.isFinite(share) && share >= 0 && share <= 1 ? share * Math.max(room, 0) : null;
+export const isDrag = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y) > DRAG_AFTER;
+
+/** One step through the air. */
+export function fly(at: Point, { vx, vy }: Flight, dt: number): { at: Point; flight: Flight } {
+  const next = vy + GRAVITY * dt;
+  return { at: { x: at.x + vx * dt, y: at.y + ((vy + next) / 2) * dt }, flight: { vx, vy: next } };
+}
+
+export interface Place {
+  /** Share of the way from left to right, so that it still fits another screen. */
+  share: number;
+  /** Height of its feet on the screen, if it was put on a window. */
+  feetY: number | null;
+}
+
+export const writePlace = ({ share, feetY }: Place) => JSON.stringify({ share: Math.round(share * 1e4) / 1e4, feetY });
+
+export function readPlace(saved: string | null): Place | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(saved ?? 'null');
+  } catch {
+    return null;
+  }
+  const { share, feetY } = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<keyof Place, unknown>>;
+  if (typeof share !== 'number' || !(share >= 0 && share <= 1)) return null;
+  return { share, feetY: typeof feetY === 'number' ? feetY : null };
 }

@@ -6,7 +6,7 @@
 import { LIE_CHEST, SIT_CHEST, type Build } from './build.js';
 import { clamp, smooth } from './gait.js';
 
-export type ActionName = 'idle' | 'walk' | 'sit' | 'lie' | 'happy' | 'bark' | 'beg' | 'sulk' | 'spin' | 'pant' | 'speak' | 'held';
+export type ActionName = 'idle' | 'walk' | 'sit' | 'lie' | 'happy' | 'bark' | 'beg' | 'sulk' | 'spin' | 'pant' | 'speak' | 'held' | 'fall' | 'crouch' | 'startle';
 
 export interface Pose {
   /** Heights of the hip and shoulder joints. The trunk lies between them. */
@@ -47,7 +47,7 @@ export interface Pose {
   /** 1 lays the foot down up to the hock or the wrist. */
   frontFlat: number;
   hindFlat: number;
-  /** The left front paw in the air: how much, and where. */
+  /** The left front paw in the air: how much, and where. `pawY` is from the middle of the head, which it is held up beside. */
   paw: number;
   pawX: number;
   pawY: number;
@@ -57,8 +57,11 @@ export interface Pose {
   hipSway: number;
   /** 1 lays the chin on the ground. */
   chin: number;
-  /** 1 lets the legs hang in the air. */
+  /** 1 lets the legs hang in the air. `leap` stretches them out to the front and the back. */
   hang: number;
+  leap: number;
+  /** 1 hangs the dog by its scruff. */
+  grab: number;
   /** How much of a look at something the head follows. */
   look: number;
 }
@@ -93,12 +96,14 @@ export function standing(b: Build): Pose {
     hindFlat: 0,
     paw: 0,
     pawX: b.frontWidth,
-    pawY: 0.6 * b.shoulders.y,
+    pawY: -b.headMiddle - b.chin,
     pawZ: b.shoulders.z + 0.3,
     pawPitch: 0,
     hipSway: 0,
     chin: 0,
     hang: 0,
+    leap: 0,
+    grab: 0,
     look: 1,
   };
 }
@@ -291,17 +296,20 @@ export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(
       const stroke = beat < 1.65 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * beat) / 0.55) : 0;
       const reach = b.legs.frontLeft.upper + b.legs.frontLeft.lower;
       pose.x = -0.035;
-      pose.roll = 0.05;
+      pose.roll = 0.07;
       pose.paw = 1;
-      pose.pawX = 1.15 * b.frontWidth;
-      pose.pawY = (0.5 + 0.42 * stroke) * b.shoulders.y;
-      pose.pawZ = b.shoulders.z + (0.5 + 0.18 * stroke) * reach;
-      pose.pawPitch = 0.75 - 0.7 * stroke;
+      // Up beside the face, out far enough to be seen from the front, and the sole turns to the owner.
+      const face = b.headMiddle + b.chin;
+      pose.pawX = (1.75 + 0.2 * stroke) * b.frontWidth;
+      pose.pawY = (-0.45 + 0.9 * stroke) * face;
+      pose.pawZ = b.shoulders.z + (0.52 + 0.04 * stroke) * reach;
+      pose.pawPitch = 0.35 - 1.25 * stroke;
       pose.headPitch = -0.14;
       pose.headRoll = 0.14 + 0.05 * wave(t, 2.4);
       pose.tailWag = 0.4;
       pose.tailRate = 1.7;
       pose.hipSway = 0.03;
+      pose.look = 0.7;
       return pose;
     },
   },
@@ -384,24 +392,80 @@ export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(
       pose.headPitch += 0.16 * gather - 0.4 * shout;
       pose.tailWag = 0.4;
       pose.tailRate = 1.8;
+      pose.look = 0.6;
       return pose;
     },
   },
   held: {
-    blend: 0.22,
+    blend: 0.3,
     pose(t, b) {
       const pose = standing(b);
-      // Carried by the scruff: the rump and the legs hang.
-      pose.hips = 0.42 * b.hips.y;
-      pose.y = 0.42 * b.hips.y;
-      pose.chestPitch = -0.1;
-      pose.headPitch = 0.08 + 0.03 * wave(t, 1.9);
+      // Carried by the scruff: everything hangs from there, and the head drops forward.
+      const trunk = Math.hypot(b.shoulders.y - b.hips.y, b.shoulders.z - b.hips.z);
+      pose.hips = pose.shoulders - 0.93 * trunk;
+      pose.chestPitch = 0.3;
+      pose.neckPitch = 0.75;
+      pose.headPitch = 0.34 + 0.02 * wave(t, 2.6);
+      pose.elbowsOut = 0.15;
+      pose.kneesOut = 0.25;
       pose.hang = 1;
-      pose.tailLift = -0.55;
-      pose.tailCurl = -0.3;
-      pose.tailWag = 0.12;
-      pose.tailRate = 0.8;
-      pose.look = 0.6;
+      pose.grab = 1;
+      pose.tailLift = -0.5;
+      pose.tailCurl = -0.35;
+      pose.tailWag = 0.05;
+      pose.tailRate = 0.7;
+      pose.look = 0.35;
+      return pose;
+    },
+  },
+  fall: {
+    blend: 0.24,
+    pose(t, b) {
+      const pose = standing(b);
+      // Nose up as it leaves the ground, then down to where it will land. What is loose stays behind, above it.
+      const over = smooth(clamp(t / 0.45, 0, 1));
+      pose.pitch = -0.2 + 0.42 * over;
+      pose.chestPitch = -0.06;
+      pose.headPitch = -0.12 + 0.3 * over;
+      pose.hang = 1;
+      pose.leap = 1;
+      pose.tailLift = 0.25 + 0.4 * over;
+      pose.tailCurl = 0.25 * over;
+      pose.tailWag = 0;
+      pose.look = 0.2;
+      return pose;
+    },
+  },
+  crouch: {
+    blend: 0.28,
+    pose(t, b) {
+      const pose = standing(b);
+      // Gathered on bent legs, looking down at where to go.
+      pose.hips = 0.8 * b.hips.y;
+      pose.shoulders = 0.78 * b.shoulders.y;
+      pose.z = -0.06 * b.hips.y;
+      pose.neckPitch = 0.3;
+      pose.headPitch = 0.34;
+      pose.hipSway = 0.05 * smooth(clamp(t / 0.3, 0, 1));
+      pose.tailWag = 0.1;
+      pose.tailRate = 2.4;
+      pose.look = 0;
+      return pose;
+    },
+  },
+  startle: {
+    blend: 0.1,
+    pose(t, b) {
+      const pose = standing(b);
+      // A jolt: stiff legs, the head up, the tail out.
+      pose.y = 0.02 * b.hips.y * Math.exp(-6 * t);
+      pose.shoulders = 1.01 * b.stand.shoulders;
+      pose.neckPitch = -0.25;
+      pose.headPitch = -0.16;
+      pose.pitch = -0.05;
+      pose.tailLift = 0.4;
+      pose.tailWag = 0;
+      pose.look = 0;
       return pose;
     },
   },

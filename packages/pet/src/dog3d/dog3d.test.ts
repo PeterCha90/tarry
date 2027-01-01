@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Quaternion, SkinnedMesh, Vector3, type Group } from 'three';
+import { Quaternion, SkinnedMesh, Vector3, type BufferAttribute, type Group } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { BONES, LEGS, type LegName } from './bones.js';
@@ -144,7 +144,7 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
     let before = places();
     let most = 0;
     let where = '';
-    const actions: ActionName[] = ['sit', 'lie', 'happy', 'sulk', 'bark', 'beg', 'walk', 'sit', 'spin', 'beg', 'idle', 'lie', 'walk', 'speak', 'walk', 'lie', 'sit', 'sulk', 'pant', 'held', 'idle'];
+    const actions: ActionName[] = ['sit', 'lie', 'happy', 'sulk', 'bark', 'beg', 'walk', 'sit', 'spin', 'beg', 'idle', 'lie', 'walk', 'speak', 'walk', 'lie', 'sit', 'sulk', 'pant', 'held', 'fall', 'idle', 'crouch', 'fall', 'walk', 'startle', 'fall', 'sit', 'held', 'beg', 'idle'];
     // Long enough to arrive, and then again so fast that one blend cuts into the last.
     for (const frames of [100, 9]) {
       for (const action of actions) {
@@ -202,19 +202,74 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
     expect(sulking).toBeLessThan(0.75 * lying);
   });
 
-  it('hangs with its feet in the air, swings after the hand, and lands on its feet', async () => {
-    const dog = createDog3D(await loadTestModel(model), () => 0.5);
+  /** How high the skin of a bone reaches, drawn. */
+  function extent(scene: Group, name: string): { low: number; high: number } {
+    let mesh: SkinnedMesh | undefined;
+    scene.traverse((object) => {
+      if (object instanceof SkinnedMesh) mesh = object;
+    });
+    const { position, skinIndex, skinWeight } = mesh!.geometry.attributes as Record<string, BufferAttribute>;
+    const at = new Vector3();
+    const found = { low: Infinity, high: -Infinity };
+    for (let i = 0; i < position!.count; i++) {
+      const own = [0, 1, 2, 3].some((k) => skinWeight!.getComponent(i, k) > 0.5 && mesh!.skeleton.bones[skinIndex!.getComponent(i, k)]!.name === name);
+      if (!own) continue;
+      const { y } = mesh!.getVertexPosition(i, at).applyMatrix4(mesh!.matrixWorld);
+      found.low = Math.min(found.low, y);
+      found.high = Math.max(found.high, y);
+    }
+    return found;
+  }
+
+  it('hangs by its scruff, which stays where the hand is, with its feet off the ground', async () => {
+    const scene = await loadTestModel(model);
+    const dog = createDog3D(scene, () => 0.5);
     dog.setAction('held');
-    for (let i = 0; i < 30; i++) dog.update(FRAME);
+    for (let i = 0; i < 40; i++) dog.update(FRAME);
     dog.drag(4);
-    for (let i = 0; i < 18; i++) dog.update(FRAME);
-    expect(dog.root.children[0]!.rotation.z).toBeLessThan(-0.2);
-    for (const leg of LEGS) expect(dog.footContact(leg).down).toBe(false);
-    dog.drag(0);
+    for (let i = 0; i < 18; i++) {
+      dog.update(FRAME);
+      expect(dog.scruff.x).toBeCloseTo(0, 5);
+      expect(dog.scruff.y).toBeCloseTo(dog.grip.high, 5);
+    }
+    // The body stays behind the hand, and no foot is held to the ground.
+    expect(dog.root.children[0]!.rotation.z).toBeLessThan(-0.15);
+    for (const leg of LEGS) expect(dog.footContact(leg)).toMatchObject({ down: false });
+    // The chest hangs above the hips, and the head is not pulled up.
+    dog.root.updateMatrixWorld(true);
+    const y = (name: string) => scene.getObjectByName(name)!.getWorldPosition(new Vector3()).y;
+    expect(y(BONES.chest) - y(BONES.hindLeft[0])).toBeGreaterThan(0.3);
+
+    dog.drag(0, dog.grip.low);
+    for (let i = 0; i < 60; i++) dog.update(FRAME);
+    expect(dog.scruff.y).toBeCloseTo(dog.grip.low, 5);
+
     dog.setAction('idle');
     for (let i = 0; i < 120; i++) dog.update(FRAME);
-    for (const leg of LEGS) expect(dog.footContact(leg)).toMatchObject({ down: true });
-    for (const leg of LEGS) expect(Math.abs(dog.footContact(leg).y)).toBeLessThan(0.01);
+    for (const leg of LEGS) {
+      expect(dog.footContact(leg)).toMatchObject({ down: true });
+      expect(Math.abs(dog.footContact(leg).y)).toBeLessThan(0.01);
+    }
+  });
+
+  it('waves a paw as high as the middle of its face, beside it, and stays seated', async () => {
+    const scene = await loadTestModel(model);
+    const dog = createDog3D(scene, () => 0.5);
+    dog.setAction('beg');
+    for (let i = 0; i < 145; i++) dog.update(FRAME);
+    let best = { paw: -Infinity, share: 0, x: 0 };
+    for (let i = 0; i < 40; i++) {
+      dog.update(FRAME);
+      dog.root.updateMatrixWorld(true);
+      const contact = dog.footContact('frontLeft');
+      if (contact.y <= best.paw) continue;
+      const head = extent(scene, BONES.head);
+      best = { paw: contact.y, share: (contact.y - head.low) / (head.high - head.low), x: contact.x };
+      for (const leg of ['frontRight', 'hindLeft', 'hindRight'] as const) expect(dog.footContact(leg).down).toBe(true);
+    }
+    expect(best.share).toBeGreaterThan(0.4);
+    expect(best.share).toBeLessThan(0.85);
+    expect(best.x).toBeGreaterThan(0.2);
   });
 
   it('turns through every heading on the way and never mirrors', async () => {
@@ -254,22 +309,51 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
     expect(dog.heading).toBeCloseTo(-0.3 + 2 * Math.PI, 1);
   });
 
+  it('does not finish a spin in the hand', async () => {
+    for (const frames of [35, 75]) {
+      const dog = createDog3D(await loadTestModel(model));
+      dog.setHeading(0.3, true);
+      dog.setAction('spin');
+      for (let i = 0; i < frames; i++) dog.update(FRAME);
+      const from = dog.heading;
+      dog.setAction('held');
+      for (let i = 0; i < 90; i++) {
+        dog.setHeading(0.3);
+        dog.update(FRAME);
+      }
+      expect(Math.cos(dog.heading - 0.3)).toBeGreaterThan(0.99);
+      expect(Math.abs(dog.heading - from)).toBeLessThan(Math.PI + 0.2);
+    }
+  });
+
   it('turns its head to what it looks at, but not farther than a neck goes', async () => {
     const scene = await loadTestModel(model);
-    const dog = createDog3D(scene);
+    const dog = createDog3D(scene, () => 0.9);
     const head = scene.getObjectByName(BONES.head)!;
     const rest = head.getWorldQuaternion(new Quaternion());
+    const look = () => {
+      const nose = new Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new Quaternion()).multiply(rest.clone().invert()));
+      return Math.atan2(nose.x, nose.z);
+    };
     const yawTo = (x: number, z: number) => {
       dog.lookAt({ x, y: 1.3, z });
       for (let i = 0; i < 120; i++) dog.update(FRAME);
       dog.root.updateMatrixWorld(true);
-      const nose = new Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new Quaternion()).multiply(rest.clone().invert()));
-      return Math.atan2(nose.x, nose.z);
+      return look();
     };
     const ahead = yawTo(0, 10);
     expect(yawTo(10, 10) - ahead).toBeCloseTo(Math.PI / 4, 1);
     expect(yawTo(-10, 10) - ahead).toBeCloseTo(-Math.PI / 4, 1);
-    expect(yawTo(10, -6) - ahead).toBeLessThan(1.5);
+    // Behind its back it stays at the limit.
+    expect(yawTo(10, -6) - ahead).toBeCloseTo(1.25, 1);
+    // And it lets go softly when there is nothing to look at any more.
+    dog.lookAt(null);
+    dog.update(FRAME);
+    dog.root.updateMatrixWorld(true);
+    expect(look()).toBeGreaterThan(1.1);
+    for (let i = 0; i < 90; i++) dog.update(FRAME);
+    dog.root.updateMatrixWorld(true);
+    expect(Math.abs(look() - ahead)).toBeLessThan(0.2);
   });
 
   it('says which bone is missing', async () => {

@@ -23,9 +23,11 @@ export const TIMES = {
   happy: 4,
   /** Sitting and barking for a notification, three rounds of two barks. Real: the same. */
   alert: 7,
+  /** On top of a window: from getting there, or staying again, until it wants to jump down. Real: 300 to 900. */
+  hopDown: { min: 22, max: 38 },
 };
 
-export type Mood = 'walking' | 'resting' | 'happy' | 'begging' | 'sulking' | 'alert' | 'held' | 'falling';
+export type Mood = 'walking' | 'resting' | 'happy' | 'begging' | 'sulking' | 'alert' | 'held' | 'leaving';
 
 /** Small things it does in a rest: how long, and how often against the others. */
 const ANTICS: { action: ActionName; seconds: number; weight: number }[] = [
@@ -43,6 +45,8 @@ export interface Mind {
   /** In a rest: what it does, and for how long still. */
   antic: ActionName;
   anticLeft: number;
+  /** Seconds on a window until it wants to jump down. */
+  hopIn: number;
   /** What an alert came in between of. */
   before: Mood;
   /** A notification that came while it was carried. */
@@ -60,7 +64,7 @@ const LENGTH: Record<Mood, (rand: Rand) => number> = {
   alert: () => TIMES.alert,
   sulking: () => Infinity,
   held: () => Infinity,
-  falling: () => Infinity,
+  leaving: () => Infinity,
 };
 
 function enter(m: Mind, mood: Mood, rand: Rand): Mind {
@@ -68,7 +72,7 @@ function enter(m: Mind, mood: Mood, rand: Rand): Mind {
 }
 
 export function startMind(rand: Rand, mood: Mood = 'walking'): Mind {
-  return enter({ mood, left: 0, ignored: 0, antic: 'idle', anticLeft: 0, before: 'walking', called: false }, mood, rand);
+  return enter({ mood, left: 0, ignored: 0, antic: 'idle', anticLeft: 0, hopIn: between(TIMES.hopDown, rand), before: 'walking', called: false }, mood, rand);
 }
 
 function nextAntic(m: Mind, rand: Rand): Pick<Mind, 'antic' | 'anticLeft'> {
@@ -78,11 +82,17 @@ function nextAntic(m: Mind, rand: Rand): Pick<Mind, 'antic' | 'anticLeft'> {
   return { antic: action, anticLeft: seconds };
 }
 
-/** `there` is false while the dog is still on its way to where the mood wants it: stopping and turning to the owner. */
-export function stepMind(m: Mind, dt: number, there: boolean, rand: Rand): Mind {
-  if (m.mood === 'held' || m.mood === 'falling') return m;
+/**
+ * `there` is false while the dog is still on its way to where the mood wants it: stopping and turning to the owner.
+ * `canHop` says that it stands on a window with a free end to jump from.
+ */
+export function stepMind(m: Mind, dt: number, there: boolean, rand: Rand, canHop = false): Mind {
+  if (m.mood === 'held') return m;
   const s = { ...m, ignored: m.ignored + dt };
   if ((s.mood === 'walking' || s.mood === 'resting') && s.ignored >= TIMES.begAfter) return enter(s, 'begging', rand);
+  if (canHop) s.hopIn -= dt;
+  if (s.mood === 'leaving') return canHop ? s : enter(s, 'walking', rand);
+  if (canHop && s.hopIn <= 0 && (s.mood === 'walking' || (s.mood === 'resting' && s.antic === 'idle'))) return enter(s, 'leaving', rand);
   if (!there && s.mood !== 'walking') return s;
   s.left -= dt;
   if (s.left <= 0) {
@@ -110,7 +120,6 @@ export function actionOf({ mood, antic }: Mind): ActionName {
     case 'alert':
       return 'speak';
     case 'held':
-    case 'falling':
       return 'held';
     default:
       return antic;
@@ -120,17 +129,22 @@ export function actionOf({ mood, antic }: Mind): ActionName {
 const touched = (m: Mind): Mind => ({ ...m, ignored: 0 });
 
 /** A click on the dog. It brings it back from anything. */
-export const poke = (m: Mind, rand: Rand): Mind => (m.mood === 'held' || m.mood === 'falling' ? m : enter(touched(m), 'happy', rand));
+export const poke = (m: Mind, rand: Rand): Mind => (m.mood === 'held' ? m : enter(touched(m), 'happy', rand));
 export const pickUp = (m: Mind, rand: Rand): Mind => enter(touched(m), 'held', rand);
-export const letGo = (m: Mind, rand: Rand): Mind => (m.mood === 'held' ? enter(touched(m), 'falling', rand) : m);
-/** Back on the ground it rests where it was put, and goes on from there. */
-export function land(m: Mind, rand: Rand): Mind {
-  const rested = enter({ ...touched(m), called: false }, 'resting', rand);
+/** Let go, it rests where it comes down, and goes on from there. */
+export function letGo(m: Mind, rand: Rand): Mind {
+  if (m.mood !== 'held') return m;
+  const rested = arrive(enter({ ...touched(m), called: false }, 'resting', rand), rand);
   return m.called ? alert(rested, rand) : rested;
 }
+/** It came down somewhere else, by itself or not. */
+export const arrive = (m: Mind, rand: Rand): Mind => ({
+  ...(m.mood === 'leaving' ? enter(m, 'walking', rand) : m),
+  hopIn: between(TIMES.hopDown, rand),
+});
 /** A notification. It is not the owner, so a dog that sulked sulks again afterwards. */
 export function alert(m: Mind, rand: Rand): Mind {
-  if (m.mood === 'held' || m.mood === 'falling') return { ...m, called: true };
-  const before = m.mood === 'alert' ? m.before : m.mood === 'happy' ? 'resting' : m.mood;
+  if (m.mood === 'held') return { ...m, called: true };
+  const before = m.mood === 'alert' ? m.before : m.mood === 'happy' ? 'resting' : m.mood === 'leaving' ? 'walking' : m.mood;
   return { ...enter(m, 'alert', rand), before };
 }
