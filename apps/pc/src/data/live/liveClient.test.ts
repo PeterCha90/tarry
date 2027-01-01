@@ -14,7 +14,7 @@ const row = (over: Partial<Device> = {}) => ({ id: 'pc1', type: 'pc', is_core: f
 let handle: LiveHandle | null = null;
 afterEach(() => handle?.dispose());
 
-function setup() {
+function setup(opts: { relayUrl?: string; fetch?: typeof fetch } = {}) {
   let devices: Device[] = [];
   let session: unknown = { user: { id: 'u1', email: 'a@b.co' }, access_token: 'a', refresh_token: 'r' };
   const listeners: ((event: string, s: unknown) => void)[] = [];
@@ -27,7 +27,7 @@ function setup() {
     return { error: null };
   });
   const sdk = {
-    supabase: { auth: { getSession: async () => ({ data: { session } }), signOut }, from: () => query },
+    supabase: { auth: { getSession: async () => ({ data: { session } }), signOut }, from: () => query, functions: { invoke: async () => ({ data: { token: 't' }, error: null }) } },
     auth: {
       getSession: async () => session,
       onAuthStateChange: (cb: (typeof listeners)[number]) => (listeners.push(cb), () => undefined),
@@ -45,7 +45,8 @@ function setup() {
     live: { getSnapshot: () => ({ runs: {}, order: [], shared: { availableEngines: [], queueLength: 0, engine: null } }), subscribe: () => () => undefined },
     realtime: { addListener: () => () => undefined },
     files: { listTransfers: async () => [] },
-    storage: { listFiles: async () => [] },
+    chat: { removeAttachment: vi.fn(async () => undefined) },
+    storage: { listFiles: vi.fn(async (): Promise<{ transfer_id: string }[]> => []) },
     dispose: async () => undefined,
   };
   const map = new Map<string, string>();
@@ -55,10 +56,13 @@ function setup() {
     ...createBrowserNative(),
     setTrayCoreVisible,
     runtimeStart: vi.fn(async () => undefined),
+    memoryStart: vi.fn(async () => ({ status: 'unavailable' as const, port: null, mcpUrl: null, binary: null, message: null })),
+    memoryStop: vi.fn(async () => ({ status: 'off' as const, port: null, mcpUrl: null, binary: null, message: null })),
     onRuntimeEvent: async (cb: typeof runtimeEvent) => ((runtimeEvent = cb), () => undefined),
   };
   handle = createLiveClient({
-    env: { supabaseUrl: 'http://supabase.test', anonKey: 'k', relayUrl: '' },
+    env: { supabaseUrl: 'http://supabase.test', anonKey: 'k', relayUrl: opts.relayUrl ?? '' },
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
     native,
     storage: { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k) },
     sdk: sdk as never,
@@ -135,5 +139,81 @@ describe('live client without a Core', () => {
     expect(error).toMatchObject({ code: 'core_device_exists' });
     // the message is for the person, not the server's
     expect((error as Error).message).not.toBe('raw server text');
+  });
+
+  /** This PC as the account's device with memory switched on; the wizard is done. */
+  async function withMemory() {
+    const s = setup();
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    s.map.delete('tarry.onboarding.inProgress');
+    s.sdk.devices.setCore.mockImplementation(async (_id: string, on: boolean) => {
+      const next = row({ is_core: on, memory_enabled: true });
+      s.setDevices([next]);
+      return next;
+    });
+    await s.client.core.turnOnAi();
+    await vi.waitFor(() => expect(s.native.runtimeStart).toHaveBeenCalled());
+    return s;
+  }
+
+  it('stops ai-memory when AI is turned off and starts it again when turned on', async () => {
+    const s = await withMemory();
+    expect(s.native.memoryStart).toHaveBeenCalledTimes(1);
+    expect(s.native.memoryStop).not.toHaveBeenCalled();
+
+    await s.client.core.turnOffAi();
+    await vi.waitFor(() => expect(s.native.memoryStop).toHaveBeenCalledTimes(1));
+
+    await s.client.core.turnOnAi();
+    await vi.waitFor(() => expect(s.native.memoryStart).toHaveBeenCalledTimes(2));
+  });
+
+  it('stops ai-memory when the server says this PC is no longer the Core', async () => {
+    const s = await withMemory();
+    s.setDevices([row({ memory_enabled: true })]);
+    await s.qc.invalidateQueries();
+    await vi.waitFor(() => expect(s.native.memoryStop).toHaveBeenCalledTimes(1));
+    expect(s.signOut).not.toHaveBeenCalled();
+  });
+
+  it('leaves ai-memory off at launch when AI is not on for this PC', async () => {
+    const s = setup();
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    s.map.delete('tarry.onboarding.inProgress');
+    await s.qc.invalidateQueries();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(s.native.memoryStart).not.toHaveBeenCalled();
+  });
+
+  it('keeps AI on, the sidecar running and ai-memory up when the server refuses to turn it off', async () => {
+    const s = await withMemory();
+    s.emit({ kind: 'status', status: { type: 'ready', port: 1, controlToken: 'x' } });
+    s.sdk.devices.setCore.mockRejectedValueOnce(new Error('offline'));
+    await expect(s.client.core.turnOffAi()).rejects.toThrow('offline');
+    expect(s.client.core.getSnapshot().aiEnabled).toBe(true);
+    await vi.waitFor(() => expect(s.native.runtimeStart).toHaveBeenCalledTimes(2));
+    expect(s.native.memoryStop).not.toHaveBeenCalled();
+  });
+
+  it('shows AI on with the runtime in error when the sidecar does not start', async () => {
+    const s = setup();
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    s.native.runtimeStart.mockRejectedValue(new Error('no binary'));
+    await s.client.core.turnOnAi();
+    await vi.waitFor(() => expect(s.runtime.getSnapshot()).toMatchObject({ phase: 'error', error: 'no binary' }));
+    expect(s.client.core.getSnapshot()).toMatchObject({ aiEnabled: true, isThisDeviceCore: true });
+  });
+
+  it.each([
+    ['a 저장소 entry still uses the file', [{ transfer_id: 't1' }], 0],
+    ['nothing else uses the file', [], 1],
+  ])('deletes the relay copy of a removed chat attachment only when %s', async (_name, stored, deletes) => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('{}', { status: 200 }));
+    const s = setup({ relayUrl: 'http://relay.test', fetch: fetchImpl as typeof fetch });
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    s.sdk.storage.listFiles.mockResolvedValue(stored);
+    await s.client.chat.deleteAttachment('m1', { id: 't1', name: 'a.pdf', size: 1, mime: null });
+    expect(fetchImpl.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(deletes);
+    expect(s.sdk.chat.removeAttachment).toHaveBeenCalledWith('m1', 't1');
   });
 });

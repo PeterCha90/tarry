@@ -20,13 +20,14 @@ export function createAiSwitch(deps: {
   setCore(id: string, on: boolean): Promise<void>;
   startRuntime(): Promise<void>;
   stopRuntime(): Promise<void>;
+  runtimeRunning(): boolean;
 }) {
   const requireId = (): string => {
     const id = deps.deviceId();
     if (!id) throw new Error(tr('live.pcNotRegistered'));
     return id;
   };
-  // the server says AI is on; a sidecar that did not start is retried by the app, not by undoing that
+  // a sidecar that did not start does not undo AI on: Settings shows the error and offers to start it again
   const start = () => deps.startRuntime().catch(() => undefined);
   return {
     async turnOn(): Promise<void> {
@@ -35,12 +36,13 @@ export function createAiSwitch(deps: {
     },
     async turnOff(): Promise<void> {
       const id = requireId();
+      const wasRunning = deps.runtimeRunning();
       // stopped first: a running sidecar would see the demotion and report it on its own
       await deps.stopRuntime();
       try {
         await deps.setCore(id, false);
       } catch (e) {
-        await start();
+        if (wasRunning) await start();
         throw e;
       }
     },

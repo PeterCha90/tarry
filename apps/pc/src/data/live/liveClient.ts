@@ -631,7 +631,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       }
     },
     async deleteAttachment(messageId, a) {
-      if (relay) {
+      // a 저장소 entry on the same transfer keeps the file; not knowing fails the delete rather than risk it
+      if (relay && !(await sdk.storage.listFiles()).some((f) => f.transfer_id === a.id)) {
         try {
           await relay.deleteFile(a.id);
         } catch (e) {
@@ -1200,6 +1201,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     startRuntime: () => runtimeControllerWithIntent.start(),
     stopRuntime: () => runtimeControllerWithIntent.stop(),
+    runtimeRunning: () => {
+      const phase = runtime.getSnapshot().phase;
+      return phase === 'starting' || phase === 'ready';
+    },
   });
 
   const core: TarryClient['core'] = {
@@ -1348,10 +1353,15 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         trayShown = tray;
         void nativeRaw.setTrayCoreVisible(tray).catch(() => undefined);
       }
-      if (!c.isThisDeviceCore) demoted = false;
       // files skipped before this PC was the Core are fetched as soon as it is
-      else if (!wasCore) void services.sweepIncomingFiles();
+      const becameCore = c.isThisDeviceCore && !wasCore;
+      const leftCore = !c.isThisDeviceCore && wasCore;
+      // before the calls below: they can change a store this reacts to
       wasCore = c.isThisDeviceCore;
+      if (!c.isThisDeviceCore) demoted = false;
+      if (becameCore) void services.sweepIncomingFiles();
+      // only once the server says so: a refused "turn off" keeps ai-memory running
+      if (leftCore) void runtime.stopMemory();
       const rt = runtime.getSnapshot();
       const onboarding = (() => {
         try {

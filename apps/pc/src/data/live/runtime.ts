@@ -74,6 +74,8 @@ export interface RuntimeController extends Store<RuntimeView> {
   start(): Promise<void>;
   stop(): Promise<void>;
   restart(): Promise<void>;
+  /** This PC no longer runs the AI: stop ai-memory too. The next start brings it back when wanted. */
+  stopMemory(): Promise<void>;
   /** `POST /control`. Rejects when the runtime is not running or refuses. */
   control(cmd: Record<string, unknown>): Promise<Record<string, unknown>>;
   switchEngine(engine: Engine): Promise<void>;
@@ -137,7 +139,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
   let memoryBooted = false;
 
   /** Start ai-memory when it is wanted and wait (bounded) until it is ready or has failed.
-   *  Only on the first start of this app session: later the Settings switch owns it, and a
+   *  Only on the first start since this PC runs the AI: later the Settings switch owns it, and a
    *  restart caused by switching memory off must not switch it back on from a stale device row. */
   async function ensureMemory(): Promise<void> {
     if (memoryBooted) return;
@@ -386,6 +388,13 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     async restart() {
       await api.stop();
       await api.start();
+    },
+
+    async stopMemory() {
+      memoryBooted = false;
+      // cleared first: this stop must not make the memory listener restart the runtime
+      runtimeMemoryUrl = null;
+      await native.memoryStop().catch((e) => log(`ai-memory stop failed: ${e instanceof Error ? e.message : String(e)}`));
     },
 
     control: sendControl,

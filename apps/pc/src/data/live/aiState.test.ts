@@ -8,6 +8,7 @@ describe('AI switch', () => {
     setCore: ReturnType<typeof vi.fn<(id: string, on: boolean) => Promise<void>>>;
     startRuntime: ReturnType<typeof vi.fn<() => Promise<void>>>;
     stopRuntime: ReturnType<typeof vi.fn<() => Promise<void>>>;
+    runtimeRunning: () => boolean;
   };
   let sw: ReturnType<typeof createAiSwitch>;
 
@@ -18,6 +19,7 @@ describe('AI switch', () => {
       setCore: vi.fn(async (_id: string, on: boolean) => void log.push(`setCore:${on}`)),
       startRuntime: vi.fn(async () => void log.push('start')),
       stopRuntime: vi.fn(async () => void log.push('stop')),
+      runtimeRunning: () => true,
     };
     sw = createAiSwitch(deps);
   });
@@ -49,6 +51,13 @@ describe('AI switch', () => {
     deps.setCore.mockRejectedValue(new Error('offline'));
     await expect(sw.turnOff()).rejects.toThrow('offline');
     expect(log).toEqual(['stop', 'start']);
+  });
+
+  it('does not start a runtime that was not running when turning off fails', async () => {
+    deps.runtimeRunning = () => false;
+    deps.setCore.mockRejectedValue(new Error('offline'));
+    await expect(sw.turnOff()).rejects.toThrow('offline');
+    expect(log).toEqual(['stop']);
   });
 
   it('asks nothing of a PC that is not registered', async () => {
