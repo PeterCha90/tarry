@@ -115,6 +115,49 @@ describe('device registration', () => {
     expect(s.reg.state.getSnapshot()).toBe('ready');
   });
 
+  describe('a recorded id the list lacks after registration failed', () => {
+    const failed = async (error: Error = new Error('network')) => {
+      const s = setup({ 'tarry.pc.deviceId': 'mine', 'tarry.pc.userId': 'u1' });
+      s.ensureRegistered.mockRejectedValueOnce(error);
+      s.reg.setUser('u1');
+      await s.reg.register();
+      return s;
+    };
+
+    it.each([new Error('network'), new TarryError('device_limit_reached')])('registers again and signs out when the server says so (after %s)', async (error) => {
+      const s = await failed(error);
+      s.ensureRegistered.mockRejectedValueOnce(new TarryError('device_revoked'));
+      await s.reg.verify([row('other')]);
+      expect(s.ensureRegistered).toHaveBeenCalledTimes(2);
+      expect(s.onSignedOut).toHaveBeenCalledTimes(1);
+      expect(s.deviceId.getSnapshot()).toBeNull();
+    });
+
+    it('does not sign out or register when the fresh read cannot be made', async () => {
+      const s = await failed();
+      s.listDevices.mockRejectedValue(new Error('offline'));
+      await s.reg.verify([]);
+      expect(s.ensureRegistered).toHaveBeenCalledTimes(1);
+      expect(s.onSignedOut).not.toHaveBeenCalled();
+      expect(s.deviceId.getSnapshot()).toBe('mine');
+    });
+
+    it('asks the server once per list, however often the failure is reported back', async () => {
+      const s = await failed();
+      s.ensureRegistered.mockRejectedValue(new TarryError('device_limit_reached'));
+      const list = [row('other')];
+      // as the app does: every change of the registration state looks at the same cached list again
+      s.reg.state.subscribe(() => void s.reg.verify(list));
+      await s.reg.verify(list);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(s.ensureRegistered).toHaveBeenCalledTimes(2);
+      expect(s.reg.state.getSnapshot()).toBe('limit');
+      // a list that changed is worth asking about again
+      await s.reg.verify([row('another')]);
+      expect(s.ensureRegistered).toHaveBeenCalledTimes(3);
+    });
+  });
+
   describe('a device list without the recorded id', () => {
     const stored = { 'tarry.pc.deviceId': 'mine', 'tarry.pc.userId': 'u1' };
 

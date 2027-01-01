@@ -137,4 +137,3 @@ describe('live client without a Core', () => {
     expect((error as Error).message).not.toBe('raw server text');
   });
 });
-

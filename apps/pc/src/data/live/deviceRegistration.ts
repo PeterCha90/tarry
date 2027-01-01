@@ -32,6 +32,8 @@ export function createDeviceRegistration(deps: DeviceRegistrationDeps) {
   let attempted = false;
   let inFlight: Promise<void> | null = null;
   let verifying = false;
+  /** The list that already sent a failed registration round again. */
+  let retriedFor: readonly Device[] | null = null;
 
   const persist = (id: string | null) => persistDeviceId(storage, deviceId, id);
 
@@ -94,17 +96,25 @@ export function createDeviceRegistration(deps: DeviceRegistrationDeps) {
       return attempted ? (inFlight ?? Promise.resolve()) : run();
     },
     retry: run,
-    /** Signs out here when the server no longer lists the recorded device. */
+    /** Acts when the server no longer lists the recorded device. */
     async verify(devices: readonly Device[]): Promise<void> {
       const id = deviceId.getSnapshot();
-      // until registration is done the stored id may be a dead one that is about to be replaced
-      if (state.getSnapshot() !== 'ready' || !user || !id || verifying || devices.some((d) => d.id === id)) return;
+      // while registering, the stored id may be a dead one that is about to be replaced
+      const registering = () => inFlight !== null || state.getSnapshot() === 'pending';
+      if (!user || !id || verifying || registering() || devices.some((d) => d.id === id)) return;
       verifying = true;
       const gen = generation;
       try {
         // the cached list may predate the registration: only a fresh read counts
         const fresh = await deps.listDevices();
-        if (gen === generation && deviceId.getSnapshot() === id && !fresh.some((d) => d.id === id)) await signedOut();
+        if (gen !== generation || deviceId.getSnapshot() !== id || registering() || fresh.some((d) => d.id === id)) return;
+        if (state.getSnapshot() === 'ready') await signedOut();
+        // never registered this time: the server decides between "signed out" and a new row.
+        // Once per list, because a failure reports back here with the same one.
+        else if (retriedFor !== devices) {
+          retriedFor = devices;
+          await run();
+        }
       } catch {
         /* not knowing is not a sign-out */
       } finally {
