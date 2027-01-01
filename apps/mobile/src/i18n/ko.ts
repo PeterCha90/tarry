@@ -443,7 +443,7 @@ const ko = {
   },
   storage: {
     notFound: '서버에서 파일을 찾지 못했어요',
-    usage: '{{used}} / {{quota}} 사용 중',
+    usage: '사용 중 {{used}} / {{quota}}',
     quotaExceeded: '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요.',
     receiving: '파일 받는 중 · {{name}}',
     receivingMany: '파일 {{count}}개 받는 중',

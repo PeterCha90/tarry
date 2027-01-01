@@ -38,6 +38,26 @@ describe('composer drafts belong to their conversation', () => {
   });
 });
 
+describe('보관소 is not a chat', () => {
+  it('shows an ordinary chat even when 보관소 is the conversation picked', async () => {
+    const { ports } = await renderScreen(<ChatTab />);
+    const notesId = ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
+    const kept = ports.chat.messages(notesId).getSnapshot();
+    expect(kept.length).toBeGreaterThan(0);
+    await act(async () => setActiveConversation(notesId));
+    // what is typed here goes to a chat, and 보관소 keeps only what it had
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '채팅으로 가는 말');
+    await fireEvent.press(screen.getByTestId('send-button'));
+    expect(await screen.findByText('채팅으로 가는 말')).toBeTruthy();
+    expect(ports.chat.messages(notesId).getSnapshot()).toEqual(kept);
+    expect(screen.getByTestId('chat-title')).not.toHaveTextContent('보관소');
+    expect(screen.queryByTestId('notes-tab-notepad')).toBeNull();
+    expect(screen.queryByTestId('notes-tab-storage')).toBeNull();
+    expect(screen.queryByTestId('notepad-view')).toBeNull();
+    expect(screen.queryByTestId('storage-view')).toBeNull();
+  });
+});
+
 describe('jump to latest', () => {
   it('shows after scrolling up, hides near the bottom, and scrolls to offset 0', async () => {
     const spy = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => undefined);

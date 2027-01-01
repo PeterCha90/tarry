@@ -99,9 +99,14 @@ describe('notification routing', () => {
   const navigate = router.navigate as jest.Mock;
   const last = Notifications.getLastNotificationResponse as jest.Mock;
 
+  const clear = Notifications.clearLastNotificationResponse as jest.Mock;
+
   beforeEach(() => {
     navigate.mockClear();
+    clear.mockClear();
     last.mockReturnValue(null);
+    // like the real module: the last tap stays readable until it is cleared
+    clear.mockImplementation(() => last.mockReturnValue(null));
   });
 
   it('holds a tap until it is known whether AI is on, then routes it once', async () => {
@@ -121,10 +126,12 @@ describe('notification routing', () => {
     await renderHook(() => useNotificationRouting(true, true));
     await act(async () => add.mock.calls[0]![0](response));
     expect(navigate.mock.calls).toEqual([['/']]);
+    // a tap heard live is also kept as the last one: it must not come back at the next sign-in
+    expect(clear).toHaveBeenCalled();
   });
 
   it('drops a held tap when the account signs out', async () => {
-    last.mockReturnValueOnce(response);
+    last.mockReturnValue(response);
     const hook = await renderHook((p: { on: boolean; ai: boolean | null }) => useNotificationRouting(p.on, p.ai), { initialProps: { on: true, ai: null as boolean | null } });
     await hook.rerender({ on: false, ai: null });
     await hook.rerender({ on: true, ai: true });

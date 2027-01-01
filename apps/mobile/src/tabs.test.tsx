@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import TabsLayout from '@/app/(tabs)/_layout';
 import Index from '@/app/(tabs)/index';
+import NotFound from '@/app/+not-found';
 import { createMockPorts, type MockOptions } from '@/data/mock';
 import { TarryDataProvider } from '@/data/hooks';
 import type { TarryPorts } from '@/data/ports';
@@ -25,7 +26,7 @@ let app: Awaited<ReturnType<typeof renderRouter>>;
 /** The router's own view of where it is (added to what `renderRouter` returns). */
 const pathname = () => (app as unknown as { getPathname(): string }).getPathname();
 
-async function renderApp(options: MockOptions = {}, prepare?: (ports: TarryPorts) => void, initialUrl = '/') {
+async function renderApp(options: MockOptions = {}, prepare?: (ports: TarryPorts) => void, initialUrl = '/', routes?: Record<string, () => React.JSX.Element>) {
   resetAppState();
   const mock = createMockPorts({ signedIn: true, streamDelayMs: 0, latencyMs: 0, ...options });
   prepare?.(mock.ports);
@@ -38,8 +39,8 @@ async function renderApp(options: MockOptions = {}, prepare?: (ports: TarryPorts
       '(tabs)/calendar': stub('calendar'),
       '(tabs)/archive': stub('archive'),
       '(tabs)/settings': stub('settings'),
-      // only here to catch a push to the removed screen
-      pair: stub('pair'),
+      '+not-found': NotFound,
+      ...routes,
     },
     {
       initialUrl,
@@ -120,7 +121,8 @@ describe('tabs with AI', () => {
 
 describe('after sign-in', () => {
   it('does not send an unregistered phone to a pairing screen', async () => {
-    await renderApp({ ai: false, paired: false });
+    // a route only so that a push to the removed screen would show
+    await renderApp({ ai: false, paired: false }, undefined, '/', { pair: stub('pair') });
     await act(async () => {});
     expect(pathname()).toBe('/todo');
     expect(screen.queryByTestId('stub-pair')).toBeNull();
@@ -143,8 +145,25 @@ describe('AI known only after launch', () => {
       };
     });
     expect(screen.getByTestId('home-pending')).toBeTruthy();
+    expect(tabIds()).toEqual(WITHOUT_AI);
     await act(async () => publish(on));
+    expect(tabIds()).toEqual(on ? ['tab-index', ...WITHOUT_AI] : WITHOUT_AI);
     expect(pathname()).toBe(path);
     expect(screen.getByTestId(shown)).toBeTruthy();
+  });
+});
+
+describe('a link with no screen', () => {
+  // `/pair?code=…` is what an older PC app still shows as a QR code
+  it.each(['/pair?code=123456', '/nothing-here'])('%s opens the chat with AI on', async (url) => {
+    await renderApp({}, undefined, url);
+    expect(pathname()).toBe('/');
+    expect(screen.getByTestId('chat-screen')).toBeTruthy();
+  });
+
+  it.each(['/pair?code=123456', '/nothing-here'])('%s opens Todo without AI', async (url) => {
+    await renderApp({ ai: false }, undefined, url);
+    expect(pathname()).toBe('/todo');
+    expect(screen.getByTestId('stub-todo')).toBeTruthy();
   });
 });

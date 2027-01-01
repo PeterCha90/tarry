@@ -866,7 +866,7 @@ describe('AI on or off', () => {
 
   it('shows how much of the server space is used, and no line when that cannot be read', async () => {
     await renderScreen(<SettingsTab />, {}, (p) => (p.storage.usage = async () => ({ ok: true, value: { usedBytes: 335544320, quotaBytes: 1073741824 } })));
-    expect(await screen.findByText('320MB / 1GB 사용 중')).toBeTruthy();
+    expect(await screen.findByText('사용 중 320MB / 1GB')).toBeTruthy();
     await screen.unmount();
     await renderScreen(<SettingsTab />, {}, (p) => (p.storage.usage = async () => ({ ok: false, error: 'boom' })));
     await act(async () => {});

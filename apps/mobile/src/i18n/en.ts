@@ -445,7 +445,7 @@ const en: typeof ko = {
   },
   storage: {
     notFound: 'This file is not on the server',
-    usage: '{{used}} of {{quota}} used',
+    usage: 'Used {{used}} of {{quota}}',
     quotaExceeded: 'Your storage is full. Delete some files and try again.',
     receiving: 'Receiving · {{name}}',
     receivingMany: 'Receiving {{count}} files',

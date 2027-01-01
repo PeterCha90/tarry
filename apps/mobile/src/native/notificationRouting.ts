@@ -26,9 +26,15 @@ export function useNotificationRouting(enabled: boolean, aiEnabled: boolean | nu
 
   useEffect(() => {
     if (!enabled) return;
+    // the system keeps handing back the last tap until it is cleared: take each one once, or it is routed again at
+    // the next sign-in, whoever that is
+    const take = (response: Notifications.NotificationResponse) => {
+      Notifications.clearLastNotificationResponse();
+      setTap(response);
+    };
     const last = Notifications.getLastNotificationResponse();
-    if (last) setTap(last);
-    const sub = Notifications.addNotificationResponseReceivedListener(setTap);
+    if (last) take(last);
+    const sub = Notifications.addNotificationResponseReceivedListener(take);
     return () => {
       sub.remove();
       setTap(null);
