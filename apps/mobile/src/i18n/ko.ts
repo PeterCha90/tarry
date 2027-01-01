@@ -749,6 +749,22 @@ const ko = {
     fileReceiveFailed: '파일을 받지 못했어요',
   },
   device: { myAndroid: '내 Android', myIphone: '내 iPhone' },
+  pet: {
+    title: '내 강아지',
+    petDog: '강아지 쓰다듬기',
+    fullness: '배부름',
+    mood: '기분',
+    feed: '밥 주기',
+    play: '놀아 주기',
+    treat: '간식 주기',
+    done: '했어요',
+    notDone: '아직이에요',
+    treats_one: '간식 {{count}}개',
+    treats_other: '간식 {{count}}개',
+    careDays_one: '돌본 날 {{count}}일',
+    careDays_other: '돌본 날 {{count}}일',
+    preview: '미리 보기예요. 아직 저장되지 않아요.',
+  },
 };
 
 export default ko;

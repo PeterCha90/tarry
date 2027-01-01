@@ -110,6 +110,14 @@ export default function SettingsTab() {
           </Card>
         </PressableScale>
 
+        {__DEV__ ? (
+          <View style={{ marginTop: t.spacing.md }}>
+            <Card padded={false}>
+              <ListRow icon="paw-outline" title={tr('pet.title')} onPress={() => router.push('/pet')} testID="open-pet" />
+            </Card>
+          </View>
+        ) : null}
+
         <SectionTitle>{tr('settings.connection')}</SectionTitle>
         <Card padded={false}>
           <ListRow

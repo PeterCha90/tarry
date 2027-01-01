@@ -90,6 +90,8 @@ function RootNavigator() {
           <Stack.Screen name="reminder-settings" />
           {/* drawer over the chat: the chat stays rendered underneath (blurred), the screen animates itself */}
           <Stack.Screen name="conversations" options={{ presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }} />
+          {/* development only for now: it redirects home in a release build */}
+          <Stack.Screen name="pet" />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
         {/* development only: the puppy feasibility screen */}

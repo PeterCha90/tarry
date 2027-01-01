@@ -751,6 +751,22 @@ const en: typeof ko = {
     fileReceiveFailed: "Couldn't receive the file",
   },
   device: { myAndroid: 'My Android', myIphone: 'My iPhone' },
+  pet: {
+    title: 'My puppy',
+    petDog: 'Pet the puppy',
+    fullness: 'Fullness',
+    mood: 'Mood',
+    feed: 'Feed',
+    play: 'Play',
+    treat: 'Give a treat',
+    done: 'Done',
+    notDone: 'Not yet',
+    treats_one: '{{count}} treat',
+    treats_other: '{{count}} treats',
+    careDays_one: '{{count}} care day',
+    careDays_other: '{{count}} care days',
+    preview: 'This is a preview. Nothing is saved yet.',
+  },
 };
 
 export default en;
