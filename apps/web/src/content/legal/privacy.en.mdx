@@ -13,14 +13,14 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 | What we collect | Account details (email), what you put into the Service (chats, to-dos, events, notes, bookmarks, archive files), device details |
 | Why | To run the Service (sync between your phone and PC, notifications) and manage your account |
 | Ads and selling | We do not show ads, track you across apps, or sell personal information |
-| AI work | Runs on your own PC, with your own AI account |
-| Retention | Deleted right away when you delete your account. Files on our servers are deleted automatically after 48 hours |
+| AI work | Optional. Only if you turn it on, it runs on your own PC, with your own AI account |
+| Retention | Deleted right away when you delete your account. Archive files stay on our servers until you delete them. Files attached in a chat are deleted automatically after 48 hours |
 | Contact | me@peters.place |
 
 ## 1. Why we process personal information
 
 1. **Accounts**: verifying who you are, keeping you signed in, preventing abuse, deleting your account
-2. **The Service**: syncing chats, to-dos, events, reminders, notes, bookmarks and the archive between your phone and your PC. Passing requests from your phone to the PC you chose (your "Core PC") and returning the results. Pairing and authenticating devices
+2. **The Service**: syncing chats, to-dos, events, reminders, notes, bookmarks and the archive between your phone and your PC. Bookmark previews (getting the title, description and picture of an address you save). If AI is on, passing requests from your other devices to the PC where you turned it on (your "Core PC") and returning the results. Registering devices (pairing in earlier app versions) and authenticating them
 3. **Google Calendar (optional)**: if you connect it, reading, creating, updating and deleting events and reminding you of them
 4. **Gmail (optional, PC app)**: if you connect it in the PC app, searching and reading mail, writing drafts and replies, and sending mail you approve, when you ask Tarry to
 5. **Notifications**: reminders and task updates
@@ -33,13 +33,14 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 | --- | --- | --- |
 | Required | Email address, account identifiers for Google or Apple sign-in, password (email sign-up only, stored as a one-way hash) | Sign-up, sign-in |
 | Required | Display name, language, the profile picture you picked | Sign-up, settings |
-| Required | Device name, device type and operating system, last seen time, a public key used to authenticate the device | Pairing a device |
+| Required | Device name, device type and operating system, last seen time, a public key used to authenticate the device | Signing in, registering a device |
 | Optional | Push notification token | If you allow notifications |
-| Your content | Chats and Tarry's replies, to-dos, events, reminders, notes, bookmarks, archive file names, sizes and types | When you enter them or ask Tarry |
+| Your content | Chats and Tarry's replies, to-dos, events, reminders, notes, bookmarks, archive files (encrypted) with their names, sizes and types | When you enter them or ask Tarry |
 | Optional | Google email address, calendar list, events, Google access token (stored encrypted) | If you connect Google Calendar |
 | Optional | Mail content in Tarry's replies (summaries or quotes), and the recipients, subject and start of the body shown on a send approval card | If you connect Gmail in the PC app and ask Tarry about mail. Stored as chat history |
 | Optional | Name, date of birth, mobile phone number, carrier, and the security-code text if one appears | If you ask Tarry for a public-agency document in the PC app and fill in the input card. Passes through our servers only as ciphertext (see 3-2) |
 | Automatic | IP address, time of access, request logs | Created in our infrastructure providers' logs when you use our servers |
+| Automatic | The times you asked for bookmark previews (to limit how often) | When you save a bookmark and a preview is fetched |
 
 We do not collect your Gmail access token or your mailbox on our servers (see section 3).
 
@@ -49,7 +50,7 @@ If you write sensitive information (such as health or religion) into a chat or n
 
 ## 3. What stays on your PC
 
-Tarry's AI work runs on the Core PC you chose.
+AI is optional. AI processing happens only if you have turned AI on, and Tarry's AI work runs on the Core PC where you turned it on.
 
 - **Memory (wiki) and AI memory** are stored only on your Core PC and are not uploaded to our servers.
 - **Memory backup**, if you turn it on, stores a copy encrypted on your Core PC. The key is derived from your recovery key and exists only on your devices, so we cannot read your backup.
@@ -66,7 +67,15 @@ If you ask Tarry to get a public-agency document such as a resident registration
 - **Encrypted in transit**: what you type into the input card is encrypted on your device with your account's file key and passes through our servers (Supabase job records) to your PC. On our servers it exists only as ciphertext, and it is erased from the job record as soon as your PC picks it up. If your PC is off, it stays as ciphertext until the PC handles it; deleting that chat or your account before then deletes it with the job record.
 - **Typed values and the AI engine**: the values you type into the input card are not themselves passed to the AI engine. However, after you log in, the 정부24 screens and the issued document may show information such as your name and address, and when Tarry reads the screen to move to the next step, that information may be passed to the engine provider as described under AI engines in section 3.
 - **Entry into 정부24**: your PC's browser types the values into the 정부24 form. What 정부24 and the authentication provider do with them afterwards is governed by their own policies.
-- **The issued document**: the issued document (PDF) contains personal information. It is saved to the "Documents" folder of your archive like any other file (on our servers it is uploaded encrypted and deleted automatically after 48 hours, see section 4), and a copy stays on your PC.
+- **The issued document**: the issued document (PDF) contains personal information. It is saved to the "Documents" folder of your archive like any other file (on our servers it is uploaded encrypted and kept until you delete it, see section 3-3), and a copy stays on your PC.
+
+## 3-3. Files kept on our servers and bookmark previews
+
+- **Archive files**: files in your archive (including notepad pictures and documents Tarry put there) are kept on our servers until you delete them. Deleting one from the archive also deletes it from our servers. A file that a chat or memo still uses stays until you delete that chat or memo. They are deleted when you delete your account. Each account can keep up to 1 GB.
+- **Files you added earlier**: for archive files that were removed from our servers after 48 hours in the past, the updated app uploads the copy still on your device again.
+- **Files attached in a chat**: deleted automatically once 48 hours have passed since upload.
+- **Encryption**: files are encrypted on your device before upload and stay encrypted in storage. The key, however, is kept on the server with your account. So this is not end-to-end encryption, and it does not make the files unreadable to us as the operator.
+- **Bookmark previews**: when you save a bookmark, its address passes through our server (a Supabase server function). The server reads that web page and returns its title, description and picture address to the app. The website may log a visit from our server.
 
 ## 4. How long we keep it
 
@@ -74,11 +83,13 @@ If you ask Tarry to get a public-agency document such as a resident registration
 | --- | --- |
 | Account, profile and your content | You delete your account. Items you delete in the app are deleted right away |
 | Values typed in for a public-agency document (name, date of birth, mobile phone number, carrier, security code) | At most 10 minutes in your PC app's memory, wiped when the task ends. The ciphertext passing through our servers is erased as soon as your PC handles it |
-| Files on our servers (archive, phone and PC transfers) | 48 hours after upload, removed by an hourly cleanup |
+| Archive files | Until you delete them or delete your account |
+| Files attached in a chat | 48 hours after upload, removed by an hourly cleanup |
 | Encrypted memory backups | You delete the backup or your account |
 | Google connection | You disconnect Google or delete your account |
 | Gmail connection (stored on your Core PC) | You disconnect Gmail. Disconnecting revokes the token at Google and deletes the file on your PC |
-| Push token and device details | You unpair the device or delete your account |
+| Push token | You sign that device out or delete your account |
+| Device details | You delete your account |
 | Access logs | Our infrastructure providers' log retention period |
 
 We do not currently keep any personal information for other legal reasons. Payments are handled by the app store.
@@ -101,7 +112,7 @@ We use the providers below to run the Service. Your information may be transferr
 | Provider (country) | What they do for us | Data |
 | --- | --- | --- |
 | Supabase, Inc. (USA) | Sign-in, database, server functions | Account, profile, devices, your content. Stored in the Seoul (South Korea) region, may be accessed from the USA for support |
-| Cloudflare, Inc. (USA) | Relay between your phone and PC, temporary file storage, encrypted memory backups, the website | Transferred files (encrypted), encrypted backups, access logs |
+| Cloudflare, Inc. (USA) | Relay between your phone and PC, file storage, encrypted memory backups, the website | Archive and transferred files (encrypted), encrypted backups, access logs |
 | Google LLC (USA) | Google sign-in, Google Calendar (optional), Android notifications | Google account details, events, push token and notification text |
 | Apple Inc. (USA) | Sign in with Apple, iPhone notifications | Apple account identifier, push token and notification text |
 | 650 Industries, Inc. (Expo, USA) | Delivering notifications | Push token and notification text |
@@ -159,7 +170,7 @@ The Service is not meant for children under 14 (or the higher age of digital con
 ## 13. Security
 
 - **People**: only those who need it to run the Service can access personal information.
-- **Technology**: all traffic is encrypted (HTTPS/TLS). Row-level access control lets you reach only your own data. Passwords are hashed, Google tokens are stored encrypted, Gmail tokens are stored encrypted on your Core PC, memory backups are encrypted on your device, devices are authenticated with public-key signatures, and files on our servers are deleted after 48 hours.
+- **Technology**: all traffic is encrypted (HTTPS/TLS). Row-level access control lets you reach only your own data. Passwords are hashed, Google tokens are stored encrypted, Gmail tokens are stored encrypted on your Core PC, memory backups are encrypted on your device, devices are authenticated with public-key signatures, files on our servers are stored encrypted with the key kept on the server with your account (section 3-3), and files attached in a chat are deleted after 48 hours.
 - **Facilities**: we run no servers of our own. Data is stored in the secured facilities of the providers in section 7.
 
 If we learn of a breach, or that one may have happened, we notify you and the authorities without delay as the law requires.

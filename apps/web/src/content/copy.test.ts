@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +7,9 @@ import { ko } from './copy.ko';
 import { DOG_IDS } from './site';
 import { TITLE_GLYPHS } from './titleGlyphs';
 
-const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public');
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PUBLIC = join(HERE, '..', '..', 'public');
+const LEGAL = join(HERE, 'legal');
 
 /** Every string in a copy object, with the key it sits under. */
 function strings(value: unknown, key = ''): { key: string; text: string }[] {
@@ -40,6 +42,21 @@ describe.each([
     const missing = [...new Set(headings.flatMap((s) => [...s.text]))].filter((c) => c !== '\n' && !TITLE_GLYPHS.includes(c));
     expect(missing).toEqual([]);
   });
+
+  it('does not promise the old 48-hour or pairing behaviour', () => {
+    const bad = strings(copy).filter((s) => /48\s?(시간|hours?)|QR|페어링|pairing/i.test(s.text));
+    expect(bad).toEqual([]);
+  });
+
+  it('introduces AI as something you can turn on', () => {
+    expect(strings(copy).some((s) => /원하면|optional/i.test(s.text))).toBe(true);
+  });
+});
+
+it.each(['ko', 'en'])('the %s privacy page says files stay until deleted and previews pass through the server', (lang) => {
+  const text = readFileSync(join(LEGAL, `privacy.${lang}.mdx`), 'utf8');
+  expect(text).toMatch(lang === 'ko' ? /지울 때까지/ : /until you delete/i);
+  expect(text).toMatch(lang === 'ko' ? /미리보기/ : /preview/i);
 });
 
 it('answers the same questions in both languages', () => {

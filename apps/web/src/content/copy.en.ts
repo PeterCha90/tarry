@@ -4,8 +4,8 @@ import type { Copy } from './types';
 export const en: Copy = {
   locale: 'en',
   meta: {
-    title: 'Tarry. The AI dog assistant app you can watch at work',
-    description: 'Tarry is a free AI dog assistant app for your to-dos, bookmarks, calendar and notes. It works through Claude Code or Codex on your own PC (Ollama coming soon) and shows the work live.',
+    title: 'Tarry. To-dos, calendar, notes and files in one place',
+    description: 'Tarry is a free dog app for your to-dos, calendar, notes, files and bookmarks. AI is optional: turn it on and watch Claude Code or Codex on your own PC work.',
   },
   brand: 'Tarry',
   nav: {
@@ -16,17 +16,17 @@ export const en: Copy = {
     other: { label: '한국어', href: '/', lang: 'ko' },
   },
   hero: {
-    headline: 'One assistant is enough.\nIf you can watch it work.',
-    sub: 'Tarry is a little dog that looks after your to-dos, bookmarks, calendar and notes, and shows you every step as it works. It is cute. It is also free.',
+    headline: 'To-dos, calendar, notes and files,\nall in one place.',
+    sub: 'Tarry is a little dog that keeps your to-dos, calendar, notes, files and bookmarks. Sign in and use them on phone and PC. Cute, and free.',
     secondary: 'Watch it work',
   },
   demo: {
-    label: 'A film of the Tarry app. A dentist visit asked for in the chat is saved in the Calendar tab, and a report to write is saved in the Todo tab. It has no sound.',
-    caption: 'Ask in the chat. It is saved in your Calendar and Todo tabs.',
+    label: 'A film of the Tarry app with AI on. A dentist visit asked for in the chat is saved in the Calendar tab, and a report to write is saved in the Todo tab. It has no sound.',
+    caption: 'With AI on, ask in the chat. It is saved in your Calendar and Todo tabs.',
   },
   problem: {
     title: 'There are plenty of AI assistants. None of them showed what they saved.',
-    body: 'They connect your to-dos, your calendar, your bookmarks. But all you get back is a line saying it was saved. Whether it really went in, and went in right, you only learn by opening that app.',
+    body: 'AI in Tarry is optional. The app works without it. To turn it on, you need Claude Code or Codex on your PC. A typical AI assistant only says it saved something. Tarry shows you what it saved.',
     ask: 'Dentist tomorrow at 3 PM',
     other: {
       label: 'A typical AI assistant',
@@ -42,7 +42,7 @@ export const en: Copy = {
     },
   },
   method: {
-    title: 'How to hand your day to one agent',
+    title: 'With AI on, hand it your day',
     bullets: [
       {
         benefit: 'Honestly, one smart assistant used well is enough.',
@@ -85,19 +85,19 @@ export const en: Copy = {
       },
       {
         head: 'Notepad and storage, in the archive',
-        body: 'Write text and add pictures in the notepad, and keep files in folders in storage. Ask Tarry and it files what it made in storage too.',
+        body: 'Write text and add pictures in the notepad, and keep files in folders in storage. With AI on, ask Tarry and it files what it made in storage too.',
       },
       {
-        head: 'Send files between PC and phone',
-        body: 'Attach a picture or a file in the chat and your other devices can get it. It stays on the server for 48 hours at most.',
+        head: 'The same files on PC and phone',
+        body: 'Files in the archive stay on the server until you delete them, so your other devices can open them. Up to 1 GB per account, 100 MB per file.',
       },
       {
         head: 'Your memory, drawn as a map',
-        body: 'Tarry reads your archive and chats and links people, places and projects into one map. There is a list and a search too, and if you ask it to forget something, it does. What it remembers is stored on your PC.',
+        body: 'With AI on, Tarry reads your archive and chats and links people, places and projects into one map. There is a list and a search too, and if you ask it to forget something, it does. What it remembers is stored on your PC.',
       },
       {
         head: 'Add skills and MCP servers',
-        body: 'Register a skill or an MCP server and Tarry can use it. Press / in the chat and commands and skills come up to pick from.',
+        body: 'With AI on, register a skill or an MCP server and Tarry can use it. Press / in the chat and commands and skills come up to pick from.',
       },
       {
         head: 'The PC app tells you about new versions',
@@ -120,31 +120,31 @@ export const en: Copy = {
     items: [
       {
         q: 'What kind of app is Tarry?',
-        a: 'Tarry (태리) is a free AI assistant app you hand to-dos, bookmarks, calendar events and notes to in a chat. The PC app for macOS and Windows is ready to download, and the phone apps for iPhone and Android are on the way. The work is done by Claude Code or Codex installed on your own PC (Ollama support is coming soon), and Tarry shows it searching, reading and writing, with the saved result sitting in its Todo, Bookmark and Calendar tabs. Notes and files gather in the archive, and what it learns from your chats is arranged as a map on the memory screen. You pick its face from ten dogs and give it a name.',
+        a: 'Tarry (태리) is a free app that keeps your to-dos, calendar, notes, files and bookmarks in one place. Sign in and use it. The PC app for macOS and Windows is ready to download, and the phone apps for iPhone and Android are on the way. AI is optional. Turn it on and Claude Code or Codex on your own PC does the work (Ollama support is coming soon), with a chat and a memory screen added. You pick its face from ten dogs and give it a name.',
       },
       {
         q: 'Is it really free?',
-        a: 'Yes. The Tarry apps are free, with no subscription. Tipping is optional and only when you feel like it (in the app on a phone, through Buy Me a Coffee on the PC), and a tip unlocks nothing. Claude Code and Codex, which do the work, run on your own API key, though, so what they use is paid to those companies. Support for Ollama, which is free, is coming soon.',
+        a: 'Yes. The Tarry apps are free, with no subscription. Tipping is optional and only when you feel like it (in the app on a phone, through Buy Me a Coffee on the PC), and a tip unlocks nothing. If you turn AI on, though, Claude Code or Codex runs on your own API key, so what it uses is paid to that company. Support for Ollama, which is free, is coming soon.',
       },
       {
         q: 'What do I need to use it?',
-        a: 'A PC with Claude Code or Codex installed, and an API key for it. You enter the key once in the Tarry PC app and it is kept only in that PC\'s keychain. Ollama support is coming soon. Install the Tarry PC app, sign in, and that PC becomes the place where Tarry works.',
+        a: 'Just a sign-in for to-dos, calendar, notes, files and bookmarks. To turn AI on, you need a PC with Claude Code or Codex installed and an API key for it. Turn it on in the PC app settings, and that PC becomes where Tarry\'s AI works. The key is kept only in that PC\'s keychain. Ollama support is coming soon.',
       },
       {
         q: 'Is one agent really enough?',
-        a: 'Your to-dos, bookmarks, calendar and notes live in one conversation, so there is no deciding who does what. The AI on your PC does the work, and Tarry takes it on and shows it in one place.',
+        a: 'With AI on, your to-dos, bookmarks, calendar and notes live in one conversation, so there is no deciding who does what. The AI on your PC does the work, and Tarry takes it on and shows it in one place.',
       },
       {
         q: 'Where do my memory and data live?',
-        a: 'What Tarry remembers about you is stored only on your PC. Chats, to-dos, bookmarks and events are kept on a server in Seoul so your devices stay in sync. A file sent between devices is removed from the server once every device has it, and after 48 hours even if one has not.',
+        a: 'To-dos, bookmarks, events, notes and chats are kept on a server in Seoul so your devices stay in sync. Archive files stay on the server until you delete them, and are deleted with your account. Files are encrypted, but the key is kept on the server with your account, so the operator is not shut out. With AI on, what Tarry remembers about you is stored only on your PC.',
       },
       {
         q: 'What if my PC is off?',
-        a: 'Requests wait in line and run in order when the PC is back on. Adding and editing to-dos, bookmarks and events by hand works even while it is off.',
+        a: 'To-dos, bookmarks, events, notes and files work as usual while it is off. If AI is on, what you asked the AI for waits in line and runs in order when the PC is back on.',
       },
       {
         q: 'What are the archive and memory?',
-        a: 'The archive is where the text and pictures you write in the notepad and the files you keep in storage live. Memory is the screen that shows what Tarry has learned from your archive and chats, as a map and a list. You can look things up by name and have it forget what you want forgotten.',
+        a: 'The archive is where the text and pictures you write in the notepad and the files you keep in storage live. Memory, there when AI is on, is the screen that shows what Tarry has learned from your archive and chats, as a map and a list. You can look things up by name and have it forget what you want forgotten.',
       },
       {
         q: 'How do I update the PC app?',
@@ -152,7 +152,7 @@ export const en: Copy = {
       },
       {
         q: 'Does it work on my phone?',
-        a: 'Yes. Ask from your phone, the PC at home does the work, and you watch it on the phone as it happens. The conversation is the same on every device, and due-date and event reminders reach your phone. The iPhone and Android apps are not out yet.',
+        a: 'Yes. Sign in on your phone to use to-dos, calendar, notes, files and bookmarks and to get reminders. AI is turned on from the PC app. After that, ask from your phone, the PC does the work, and you watch it on the phone. The iPhone and Android apps are not out yet.',
       },
     ],
   },

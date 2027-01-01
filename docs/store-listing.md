@@ -2,6 +2,8 @@
 
 카피라이팅 스킬로 쓴 문구다 (`copywriting/tarry/04-copy.md`의 "스토어 1라운드" A안, 2026-12-13 컨펌). 공식 1(문제 / 동요 / 해결), 경고 헤드라인. 두 스토어에 같은 문장을 쓴다. 문구를 바꾸면 04-copy.md에도 기록한다.
 
+2027-01-01: AI를 선택 기능으로 바꾸면서 문구를 새로 썼다. 아직 컨펌 전 초안이다.
+
 지킨 규칙:
 
 - 다른 플랫폼 이름(Android, Google Play)을 App Store 문구에 쓰지 않는다. Play 문구에는 iPhone, App Store를 쓰지 않는다.
@@ -24,13 +26,13 @@
 
 **이름** (30자): 태리 Tarry
 
-**부제** (30자, App Store): 저장한 결과가 바로 보이는 AI 강아지 비서
+**부제** (30자, App Store): 할 일, 일정, 메모, 파일을 한곳에
 
-**짧은 설명** (80자, Google Play): 말로 맡긴 할 일, 일정, 북마크가 탭에 바로 들어가요. 저장됐는지 다시 열어 볼 필요가 없어요.
+**짧은 설명** (80자, Google Play): 할 일, 일정, 메모, 파일, 북마크를 한곳에 모아요. AI는 원하면 켜는 기능이에요.
 
 **프로모션 텍스트** (170자):
 
-'저장했어요' 한마디만 믿고 넘어간 적 있나요? 태리는 할 일은 Todo 탭에, 일정은 Calendar 탭에, 링크는 Bookmark 탭에 넣고 바로 보여 줘요. 틀렸으면 그 자리에서 고치면 돼요.
+할 일, 일정, 메모, 파일을 한곳에 두세요. 로그인만 하면 폰과 PC에서 같이 써요. 원하면 PC에서 AI를 켜고 채팅으로 맡길 수도 있어요.
 
 **키워드** (100자, 쉼표로 구분):
 
@@ -39,50 +41,41 @@ AI비서,할일,투두,북마크,일정,캘린더,강아지,비서,에이전트,
 **설명**:
 
 ```
-AI 비서를 쓴다면 꼭 알아야 할 것. "저장했어요"는 결과가 아니에요.
+할 일, 일정, 메모, 파일을 한곳에.
 
-AI 비서에게 일정을 부탁하면 "저장했어요"라는 답이 돌아와요. 정말 들어갔는지는 캘린더 앱을 따로 열어 봐야 알죠.
+태리(Tarry)는 할 일, 일정, 메모, 파일, 북마크를 한곳에 두는 강아지 앱이에요. 로그인만 하면 써요. 따로 설정할 것이 없어요.
 
-안 들어가 있으면 그때부터는 내 일이 돼요. 약속 당일 아침에 '그거 넣었나?' 하고 다시 확인하게 되고요. 맡긴 게 아니라 확인할 일이 하나 더 생긴 거예요.
+■ 한곳에서 하는 일
+· 할 일을 카테고리로 나누고 마감과 알림을 정해요. 손가락으로 끌어서 순서도 바꿔요.
+· 일정은 Calendar 탭에서 보고, Google 캘린더를 연결해 같이 써요.
+· 메모장에 글과 사진을 적어요.
+· 파일은 보관함에 넣어요. 지울 때까지 남고, 다른 기기에서도 열려요. 계정마다 1GB, 파일 하나는 100MB까지예요.
+· 링크를 저장하면 제목과 미리보기 그림이 붙어요.
 
-태리(Tarry)는 말 대신 결과를 보여 주는 AI 강아지 비서예요. 부탁한 할 일, 일정, 북마크가 Todo, Calendar, Bookmark 탭에 들어가는 걸 그 자리에서 볼 수 있어요.
-
-■ 맡기면 이렇게 달라져요
-· 채팅으로 부탁한 할 일이 Todo 탭에 바로 생겨서 제대로 적혔는지 눈으로 확인할 수 있어요. "저장했어요"라는 말만 믿고 넘어갈 일이 없어요.
-· "금요일까지 보고서 쓰기" 한마디에 마감과 알림이 붙어서 적으려고 앱을 열 필요가 없어요. 마감 전날 밤에 혼자 떠올리고 놀랄 일이 없어요.
-· 말로 잡은 일정이 Calendar 탭과 연결한 Google 캘린더에 같이 들어가서 쓰던 캘린더를 그대로 쓸 수 있어요. 옮겨 적는 수고도, 넣었는지 헷갈리는 불안도 없어요.
-· 링크에 "저장해 줘"만 붙이면 제목, 썸네일, 분류까지 정리돼서 나중에 읽을 글을 다시 찾을 수 있어요. '나에게 보내기'에 쌓아 두고 잊어버리는 일이 끝나요.
-· 일하는 동안 찾는 중, 읽는 중, 쓰는 중이 그대로 보여서 기다리는 시간이 답답하지 않아요. 맡긴 일은 마음 놓고 잊어도 돼요.
-
-■ 생각난 그 자리에서
-폰으로 말해 두면 PC가 꺼져 있어도 요청이 쌓였다가, PC가 켜지면 차례대로 처리돼요. 할 일, 북마크, 일정을 직접 추가하고 고치는 건 PC가 꺼져 있어도 돼요.
+■ 원하면 켜는 AI
+AI는 선택 기능이에요. 켜려면 Claude Code나 Codex가 설치된 PC, 내 API 키, 태리 PC 앱이 필요해요. Ollama 지원은 준비 중이에요. PC 앱 설정에서 켜면 폰에도 채팅이 생겨요. 채팅으로 부탁한 할 일, 일정, 링크가 Todo, Calendar, Bookmark 탭에 들어가는 걸 바로 볼 수 있어요. PC가 꺼져 있으면 부탁은 쌓였다가 PC가 켜지면 처리돼요.
 
 ■ 얼굴도 이름도 직접 골라요
 시바부터 닥스훈트까지 강아지 열 마리가 기다려요. 이름은 마음대로 지어 주세요. 태리라는 이름은 비서를 뜻하는 영어 단어 secretary의 마지막 네 글자 tary에서 왔어요.
 
-■ 쓰려면 필요한 것
-태리가 AI로 일하려면 Claude Code나 Codex가 설치된 PC와 태리 PC 앱이 필요해요. Ollama 지원은 준비 중이에요. PC 앱에 같은 계정으로 로그인하면 그 PC가 태리가 일하는 곳이 되고, 폰에서 부탁하면 PC가 일하는 모습이 폰에도 그대로 보여요.
-
 ■ 내 데이터가 있는 곳
-태리가 나에 대해 기억하는 내용은 내 PC에만 저장돼요. 채팅, 할 일, 북마크, 일정은 기기끼리 맞추려고 서울에 있는 서버에 저장돼요. 기기 사이로 보낸 파일은 서버에 길어도 48시간만 머물러요.
+할 일, 북마크, 일정, 메모, 채팅은 기기끼리 맞추려고 서울에 있는 서버에 저장돼요. 보관소 파일은 지울 때까지 서버에 있고, 계정을 지우면 함께 지워요. 파일은 암호화하지만 키가 계정 정보와 함께 서버에 있어서, 운영자도 못 보는 방식은 아니에요. AI를 켰을 때 태리가 기억하는 내용은 내 PC에만 저장돼요.
 
 ■ 가격
-태리 앱은 무료예요.
-
-첫 부탁을 해 보세요. 결과가 어디에 들어가는지 바로 보여요.
+태리 앱은 무료예요. AI를 켜면 AI 사용량은 AI 회사에 내요.
 ```
 
 ## English
 
 **Name** (30): Tarry
 
-**Subtitle** (30, App Store): See what your AI really saved
+**Subtitle** (30, App Store): To-dos, notes & files together
 
-**Short description** (80, Google Play): To-dos, events and bookmarks you ask for land in their tabs. No double-checking.
+**Short description** (80, Google Play): To-dos, calendar, notes, files and bookmarks in one place. AI is optional.
 
 **Promotional text** (170):
 
-Ever taken "Saved" at its word? Tarry puts the to-do in the Todo tab, the event in the Calendar tab, the link in the Bookmark tab, and shows you. Wrong? Fix it there.
+Keep to-dos, calendar, notes and files in one place. Just sign in, on phone and PC. Optional: turn on AI from your PC and ask in chat.
 
 **Keywords** (100, comma separated):
 
@@ -91,43 +84,34 @@ AI assistant,to-do,todo,bookmark,calendar,schedule,dog,agent,reminder,productivi
 **Description**:
 
 ```
-If you use an AI assistant, know this: "Saved" is not a result.
+To-dos, calendar, notes and files, all in one place.
 
-Ask an AI assistant to add an event and it answers "Saved." Whether it is really there, you only find out by opening your calendar app.
+Tarry is a dog app that keeps your to-dos, calendar, notes, files and bookmarks together. Just sign in. There is nothing to set up.
 
-If it isn't, it's on you again. On the morning of the meeting you find yourself checking: did that go in? You didn't hand off a task. You got one more thing to check.
+■ What you do in one place
+· Sort to-dos into categories, set due dates and reminders, and drag them into your own order.
+· See events in the Calendar tab, and connect your Google Calendar.
+· Write text and add pictures in the notepad.
+· Put files in the archive. They stay until you delete them and open on your other devices. Up to 1 GB per account, 100 MB per file.
+· Save a link and it gets a title and a preview picture.
 
-Tarry is an AI dog assistant that shows you the result instead of telling you about it. Watch the to-dos, events and bookmarks you ask for land in the Todo, Calendar and Bookmark tabs.
-
-■ What changes when you hand it off
-· A to-do you ask for in chat shows up in the Todo tab right away, so you can see it was written down correctly. No more taking "Saved" on faith.
-· "Write the report by Friday" gets a due date and a reminder, so you never open an app just to write it down. No sudden panic the night before it's due.
-· An event you ask for goes into the Calendar tab and the Google Calendar you connected, so you keep the calendar you already use. No copying it over, no wondering whether it went in.
-· Add "save this" to a link and it gets a title, a thumbnail and a category, so you can find that article again later. No more links sent to yourself and forgotten.
-· While it works you see it searching, reading and writing, so the wait never feels blind. Once you hand something off, you can let it go.
-
-■ Say it when you think of it
-Ask from your phone even when your PC is off. Requests wait and are handled in order once the PC is on. Adding and editing to-dos, bookmarks and events yourself works with the PC off.
+■ AI, only if you want it
+AI is optional. To turn it on you need a PC with Claude Code or Codex installed, your own API key, and the Tarry PC app. Ollama support is coming soon. Turn it on in the PC app settings and chat appears on your phone too. Watch the to-dos, events and links you ask for land in the Todo, Calendar and Bookmark tabs. If your PC is off, requests wait and are handled once it is on.
 
 ■ Pick the face and the name
 Ten dogs are waiting, from a Shiba to a Dachshund. Name yours whatever you like. The name Tarry comes from the last four letters of "secretary": tary.
 
-■ What you need
-For the AI work, Tarry needs a PC with Claude Code or Codex installed, and the Tarry PC app. Ollama support is coming soon. Sign in to the PC app with the same account and that PC becomes where Tarry works. Ask from your phone and you see the PC's work on the phone too.
-
 ■ Where your data lives
-What Tarry remembers about you stays on your PC only. Chats, to-dos, bookmarks and events are stored on a server in Seoul so your devices stay in sync. Files sent between devices stay on the server for 48 hours at most.
+To-dos, bookmarks, events, notes and chats are stored on a server in Seoul so your devices stay in sync. Archive files stay on the server until you delete them, and are deleted with your account. Files are encrypted, but the key is kept on the server with your account, so the operator is not shut out. With AI on, what Tarry remembers about you stays on your PC only.
 
 ■ Price
-Tarry is free.
-
-Make your first request. You'll see exactly where the result lands.
+Tarry is free. If you turn AI on, what the AI uses is paid to the AI company.
 ```
 
 ## 심사 메모에 넣을 것 (App Review notes / Play 테스트 안내)
 
 - 로그인은 이메일로 받는 6자리 코드 방식이다. 심사자가 쓸 계정과 코드 받는 방법을 적는다.
-- AI 기능은 PC 앱과 짝을 이뤄야 돈다. PC 없이 볼 수 있는 것(할 일, 북마크, 일정 직접 추가)과 PC와 함께 도는 모습(영상)을 같이 준다.
+- 할 일, 일정, 메모, 파일, 북마크는 PC 없이 로그인만으로 확인할 수 있다. AI는 선택 기능이고 PC 앱에서 켠다. 심사자가 켤 수 없으므로 도는 모습은 영상으로 준다.
 - 후원 상품 3개는 소모성이고 열리는 기능이 없다.
 
 ## 출시 방식: 심사를 통과하면 바로 공개 (2026-12-20 결정)

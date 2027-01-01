@@ -8,7 +8,7 @@ repo layout and the cross-component contracts so each part can be built in paral
 ```
 packages/shared     @tarry/shared   TS types + zod schemas shared by every app
 packages/a2ui       @tarry/a2ui     platform-agnostic A2UI v0.9 message processor + Tarry catalog validation
-apps/runtime        @tarry/runtime  Node/TS Agent Runtime (Tauri sidecar on the Core PC)
+apps/runtime        @tarry/runtime  Node/TS Agent Runtime (Tauri sidecar on the Core PC, only when AI is on)
 apps/pc             @tarry/pc       Tauri 2 + React 19 + Vite desktop app
 apps/mobile         @tarry/mobile   Expo (React Native) app
 apps/relay          @tarry/relay    Cloudflare Worker: file relay (R2 + Durable Object) + memory backup
@@ -17,6 +17,33 @@ supabase/           migrations, RLS, edge functions, seed
 
 Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
 `jest-expo` (mobile), `cargo test` (Tauri Rust side).
+
+## AI is optional
+
+By default Tarry is an organizer (to-do, calendar, notepad, storage, bookmarks) that needs sign-in only.
+AI is on when the account has a non-revoked device with `is_core` (`aiEnabled`). A sleeping Core PC still counts.
+Turning AI on happens in the PC app only: engine, key, recovery key, then `set_core(on)` and the runtime starts.
+Turning it off stops the runtime and calls `set_core(off)`; keys, chats and memory are kept. Chat, memory, wiki,
+skills, Gmail, work folders and 정부24 exist only with AI on.
+
+## Devices
+
+- `register_this_device(type, name, platform, public_key)`: called after sign-in by both PC and phone. Never makes
+  a Core. The same auth session gets the same row. 10 active devices per account (`device_limit_reached`); a
+  signed-out session cannot register again (`device_revoked`).
+- `set_core(device_id, on)`: PC devices only, one Core per account (`core_device_exists`).
+- `sign_out_device(device_id)`: revokes the device, clears `is_core` and `push_token`, ends its auth session
+  (kept if another active device shares it).
+- Kept on the server for older apps, not used by new code: `register_device`, `create_pairing_code`,
+  `claim_pairing_code`, `revoke_device`, edge functions `pair-device` and `force-release-core`, `is_core`
+  semantics for them, `restore_requested_at` and `restored_at`.
+
+## Bookmark preview
+
+Edge function `bookmark-preview`: `{ url }` in, title, description and picture address out. It refuses private and
+loopback addresses (also after redirects), connects to the address it checked, stops after 5 s or 1,000,000 bytes,
+and allows 30 calls per account per minute (`consume_bookmark_preview`). With AI on, the runtime still sorts links
+dropped into chat; links added by hand are not sorted.
 
 ## Backend: Supabase
 
@@ -31,7 +58,8 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
   - `agent_jobs`: `conversation_id`, `requested_by_device_id`, `signature text`,
     `kind text` (chat/memory_list/memory_search/memory_delete/handoff/wiki_graph/wiki_page/wiki_search/wiki_delete), `payload jsonb`,
     `result jsonb`, `error text`, `started_at`, `finished_at`.
-  - `pairing_codes`: code (6 digits), user_id, core_device_id, expires_at (5 min), used_at.
+  - `pairing_codes`: code (6 digits), user_id, core_device_id, expires_at (5 min), used_at (older apps only).
+  - `bookmark_preview_calls`: user_id, calls (recent call times), server only.
 - Realtime: private broadcast channel `user:{user_id}` (RLS on `realtime.messages`
   so only that user can join). Broadcast event name `agui`, payload = one AG-UI event
   wrapped as `{ runId, seq, event }`. `seq` increases per run so clients reorder.
@@ -39,7 +67,7 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
   `{ runId, seq, ref: { table, id } }`.
 - Postgres changes (`postgres_changes`) are used for todos, bookmarks, calendar_events,
   messages, devices, agent_jobs.
-- Edge functions (Deno): `pair-device`, `force-release-core`, `google-oauth`,
+- Edge functions (Deno): `bookmark-preview`, `pair-device` and `force-release-core` (older apps only), `google-oauth`,
   `calendar-sync`, `send-reminders` (pg_cron every minute), `relay-token`
   (mints short-lived HMAC token for the Cloudflare relay), `delete-account`.
 
@@ -119,29 +147,42 @@ Node 24, pnpm 11, TypeScript strict, ESM. Tests: Vitest (TS packages), Jest via
 ## File relay (Cloudflare)
 
 - Worker routes: `POST /files` (multipart or stream, max 100 MB, client-encrypted
-  AES-GCM blob), `GET /files/:id`, `POST /files/:id/ack`, `POST /backups`,
-  `GET /backups`, `GET /backups/:id`, `DELETE /backups/:id`.
+  AES-GCM blob), `GET /files/:id`, `POST /files/:id/ack`, `DELETE /files/:id`,
+  `POST /files/exists` (which of these ids are missing), `POST /files/:id` (upload a
+  missing file again under the same id), `GET /usage`, `POST /backups`, `GET /backups`,
+  `GET /backups/:id`, `DELETE /backups/:id`.
+- The file key is `file_key` in the account's `auth.users` metadata, so this is not
+  end-to-end encryption against the operator.
 - Auth: `Authorization: Bearer <relay token>` minted by Supabase edge fn `relay-token`
   (HMAC-SHA256 with shared secret `RELAY_HMAC_SECRET`, claims: user_id, device_id, exp).
 - Buckets: `tarry-relay` (file transfers) and `tarry-memory-backups` (never auto-deleted
   by relay rules; keep last 7 per user).
 - Durable Object per transfer tracks target device ids captured at upload time and
-  acked ids; deletes object when all acked; Cron Trigger hourly deletes > 48 h.
+  acked ids. A transfer without `retain` (chat attachment) is deleted when all acked,
+  and after 48 h at the latest.
+- A `retain` transfer (보관소 file) has no expiry: `expires_at` is `9999-12-31`.
+- Quota: 1 GB per account, counted from the sizes of the R2 objects under the user's
+  prefix (`quota_exceeded`), not from `storage_files.size`.
+- Hourly cleanup deletes non-retained transfers older than 48 h, and retained ones that
+  nothing references for over 24 h (`unreferenced_transfers`: `storage_files.transfer_id`
+  and `messages.attachment_transfer_ids`). If that lookup fails, nothing retained is deleted.
+- Deleting a 보관소 file also deletes its blob, unless a message still uses it.
+- After updating, each app re-uploads files the server no longer has from its local copy
+  (`/files/exists`, `POST /files/:id`). Only transfers older than `BACKFILL_BEFORE` skip the quota.
 - Worker mirrors state to Supabase `file_transfers` via service role key.
 
 ## Clients
 
 - Shared screens on both PC and mobile: sign up / sign in (email+password, email OTP),
-  chat (streaming, A2UI surfaces, engine picker, Core online badge, offline queue
-  notice, file attach), Todo (category tabs incl. "전체", due date, reminders),
+  chat (AI on only: streaming, A2UI surfaces, engine picker, Core online badge, offline
+  queue notice, file attach), notepad, storage (with usage), Todo (category tabs incl. "전체", due date, reminders),
   Bookmark (category list, search, read/unread), Calendar (Google connect on first
-  entry, month/week/day), Memory (list/search/delete via jobs), Settings (devices,
-  force release with re-auth, profile 10 dog presets + upload, agent name,
+  entry, month/week/day), Memory (AI on only: list/search/delete via jobs), Settings (devices
+  and sign-out, profile 10 dog presets + upload, agent name,
   reminder defaults, subscription status).
-- PC only: Core Device onboarding wizard (register core, detect engines, API keys
-  into keychain, start ai-memory, show recovery key once, profile, QR pairing code),
-  runtime sidecar lifecycle.
-- Mobile only: QR scan pairing, push registration (the phone's own APNs / FCM token, as `apns:<token>` / `fcm:<token>` -> devices.push_token; `send-reminders` sends straight to Apple and Firebase).
+- PC only: first run is welcome and profile. Turning AI on (Settings) detects engines,
+  puts API keys into the keychain and shows the recovery key once. Runtime sidecar lifecycle.
+- Mobile only: cannot turn AI on; the chat tab appears when AI is on. Push registration (the phone's own APNs / FCM token, as `apns:<token>` / `fcm:<token>` -> devices.push_token; `send-reminders` sends straight to Apple and Firebase).
 - UI language: Korean.
 
 ## Environment

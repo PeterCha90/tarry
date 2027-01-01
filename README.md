@@ -10,15 +10,15 @@
 </p>
 
 <h1 align="center">🐶 Tarry</h1>
-<h3 align="center">태리, a one-person assistant that lives on your own PC</h3>
+<h3 align="center">태리, to-dos, calendar, notes and files in one place</h3>
 
 <p align="center">
-  Chat from your phone or any PC, and Tarry runs the AI already installed on your main PC,<br/>
-  <b>Claude Code, Codex, or Ollama</b>, and saves the result as <b>todos, bookmarks, calendar events and notes</b> you can see.
+  Sign in and keep your <b>todos, calendar, notes, files and bookmarks</b> on your phone and PC.<br/>
+  AI is optional: turn it on in the PC app and chat with <b>Claude Code, Codex, or Ollama</b> installed on your own PC.
 </p>
 
 <p align="center">
-  One user. One core PC. The saved result is on screen.
+  One account. Works without AI. With AI on, the saved result is on screen.
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 ---
 
 <p align="center">
-  <img src="docs/readme/overview-ko.png" alt="Tarry on the phone: pick a dog, connect the Core PC, ask in chat, and the result lands in the Todo, Calendar and Bookmark tabs" />
+  <img src="docs/readme/overview-ko.png" alt="Tarry on the phone: pick a dog, ask in chat with AI on, and the result lands in the Todo, Calendar and Bookmark tabs" />
 </p>
 
 <p align="center">
@@ -52,23 +52,27 @@
 
 ## Features
 
+Rows marked **(AI)** appear only when AI is on.
+
 | Feature            | Description                                                                    |
 | ------------------ | ------------------------------------------------------------------------------ |
-| `💬 Chat`          | One chat history across the core PC, other PCs and the phone                    |
-| `🤖 AI engines`    | Runs Claude Code, Codex or Ollama installed on the core PC, with model and thinking level per engine |
+| `💬 Chat`          | **(AI)** One chat history across the core PC, other PCs and the phone           |
+| `🤖 AI engines`    | **(AI)** Runs Claude Code, Codex or Ollama installed on the core PC, with model and thinking level per engine |
 | `✍️ Todo`          | Categories as tabs, due dates, reminders, drag to reorder                       |
-| `🔖 Bookmark`      | A link dropped into chat is saved with a title and sorted into a category       |
+| `🔖 Bookmark`      | Saved links get a title and picture. With AI on, a link dropped into chat is also sorted into a category |
 | `🗓️ Calendar`      | Two-way Google Calendar sync, including shared and work calendars               |
-| `✉️ Gmail`         | Finds and reads mail, writes drafts, and sends only after you approve a card    |
-| `📝 Notes`         | A notepad Tarry can read and edit, with photos                                  |
+| `✉️ Gmail`         | **(AI)** Finds and reads mail, writes drafts, and sends only after you approve a card    |
+| `📝 Notes`         | A notepad with photos. With AI on, Tarry can read and edit it                   |
 | `🔔 Reminders`     | Push notifications before a todo is due or an event starts                      |
-| `📁 Files`         | Sent between devices through a relay and deleted from it once delivered         |
-| `🧠 Memory`        | What Tarry learns from your chats, kept on the core PC and shown as a map       |
-| `🎨 Generative UI` | Tarry draws cards, forms and simple charts in chat (AG-UI + A2UI)               |
-| `💸 Usage`         | Tokens and estimated cost per engine in settings                                |
+| `📁 Files`         | Kept on the server until you delete them, 1 GB per account, 100 MB per file     |
+| `🧠 Memory`        | **(AI)** What Tarry learns from your chats, kept on the core PC and shown as a map       |
+| `🎨 Generative UI` | **(AI)** Tarry draws cards, forms and simple charts in chat (AG-UI + A2UI)               |
+| `💸 Usage`         | **(AI)** Tokens and estimated cost per engine in settings                                |
 | `🐶 Profile`       | Ten painted dogs to choose from, or your own picture and name                   |
 
-The **core PC** is the one machine that runs the AI engines and keeps the memory. Other devices sign in to the same account and send requests to it. While the core PC is off, AI requests wait in a queue; todos, bookmarks and the calendar keep working.
+Without AI, signing in is all it takes. The **core PC** is the one machine where you turn AI on: it runs the AI engines and keeps the memory. Other devices sign in to the same account and send requests to it. While the core PC is off, AI requests wait in a queue; todos, bookmarks, the calendar, notes and files keep working.
+
+Files are encrypted, but the key is kept on the server with your account, so this is not end-to-end encryption against the operator.
 
 Gmail is limited to test accounts until Google finishes verifying the app.
 
@@ -78,7 +82,7 @@ Gmail is limited to test accounts until Google finishes verifying the app.
 
 Download the PC app for macOS (Apple silicon or Intel) or Windows from **[tarry.here](https://tarry.here)**. The phone apps are on the **[App Store](https://apps.apple.com/app/id6846407416)** (iPhone) and **[Google Play](https://play.google.com/store/apps/details?id=app.tarry.mobile)** (Android).
 
-The core PC needs at least one engine installed:
+Only AI needs more: the core PC must have at least one engine installed.
 
 | Engine        | Install                                             | Key                                  |
 | ------------- | --------------------------------------------------- | ------------------------------------ |
@@ -92,9 +96,9 @@ Ollama is in the app but is the least tested of the three.
 
 ## Usage
 
-1. Install the PC app on the PC that has Claude Code or Codex, and sign up with your email.
-2. That PC becomes the **core PC**. Open Settings, then **Engine API keys**, and paste your key. It is stored in this PC's keychain only and is never sent to a server.
-3. On the phone, sign in with the same account and connect to the core PC by QR code or pairing code.
+1. Install the phone app or the PC app and sign in. Todos, calendar, notes, files and bookmarks work right away, on every device signed in to the same account.
+2. To use AI, install the PC app on a PC that has Claude Code or Codex, open Settings, then **AI assistant**, and turn it on. Your API key is stored in this PC's keychain only and is never sent to a server.
+3. That PC becomes the **core PC**, and chat appears on your PC and phone.
 4. Ask in chat. The result is saved in the matching tab, where you can check it.
 
 | You say                                  | Where it lands                              |
@@ -110,7 +114,7 @@ To connect Google, open Settings and press **Connect Google**. Google asks twice
 
 ## What the AI costs
 
-Tarry is free and has no subscription. The engines run on **your own API key**, so what they use is billed by Anthropic or OpenAI, not by Tarry.
+Tarry is free and has no subscription. AI is optional. If you turn it on, the engines run on **your own API key**, so what they use is billed by Anthropic or OpenAI, not by Tarry.
 
 | Engine        | Plan credit that applies                                                                 |
 | ------------- | ---------------------------------------------------------------------------------------- |
@@ -164,7 +168,7 @@ tarry/
 ├── apps/
 │   ├── pc/               # Desktop app (Tauri + React)
 │   ├── mobile/           # Phone app (Expo + React Native)
-│   ├── runtime/          # Runs on the core PC: engines, tools, memory, Gmail
+│   ├── runtime/          # Runs on the core PC when AI is on: engines, tools, memory, Gmail
 │   ├── relay/            # File relay (Cloudflare Worker)
 │   └── web/              # tarry.here (Next.js)
 ├── packages/
