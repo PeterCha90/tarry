@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, FlatList, StyleSheet, View } from 'react-native';
 import { noteHeadLines } from '@tarry/client';
 import { useTr } from '@/i18n';
-import { useNotepad } from '@/data/hooks';
+import { useCoreStatus, useNotepad } from '@/data/hooks';
 import type { NotepadHead, NotepadNote } from '@/data/ports';
 import { formatDateShort } from '@/lib/format';
 import { useTheme } from '@/theme';
@@ -28,7 +28,10 @@ import { useNoteSession } from './useNoteSession';
 export function NotepadView({ onEditingChange }: { onEditingChange?: (editing: boolean) => void } = {}) {
   const [open, setOpen] = useState<NotepadNote | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const editing = open !== null || chatOpen;
+  const ai = useCoreStatus().aiEnabled === true;
+  // turned off with the chat open: it must not come back by itself when AI is on again
+  if (!ai && chatOpen) setChatOpen(false);
+  const editing = open !== null || (ai && chatOpen);
   const report = useRef(onEditingChange);
   report.current = onEditingChange;
   useEffect(() => {
@@ -39,7 +42,7 @@ export function NotepadView({ onEditingChange }: { onEditingChange?: (editing: b
   return (
     <View style={{ flex: 1 }}>
       {open ? <NoteScreen key={open.id} note={open} onClose={() => setOpen(null)} /> : <NoteList onOpen={setOpen} />}
-      <NoteChat noteId={open?.id ?? null} open={chatOpen} onOpenChange={setChatOpen} />
+      {ai ? <NoteChat noteId={open?.id ?? null} open={chatOpen} onOpenChange={setChatOpen} /> : null}
     </View>
   );
 }

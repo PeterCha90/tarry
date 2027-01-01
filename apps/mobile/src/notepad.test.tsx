@@ -1,19 +1,16 @@
 import { Alert, AppState } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import ChatTab from '@/app/(tabs)/index';
-import TabsLayout from '@/app/(tabs)/_layout';
-import { appStateStore, setActiveConversation } from '@/state/app';
-import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
+import ArchiveTab from '@/app/(tabs)/archive';
+import { appStateStore } from '@/state/app';
 import { setThemePref } from '@/theme';
 import { AUTOSAVE_MS } from '@/features/notepad/useNoteSession';
-import { renderScreen, webViewMock } from '@/test/utils';
+import { getMockRouter, renderScreen, webViewMock } from '@/test/utils';
 import { sharePdf, shareTextFile } from '@/native/noteFiles';
 import type { NotepadHead, NotepadNote, TarryPorts } from '@/data/ports';
 
 jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined), sharePdf: jest.fn(async () => undefined), PRINT_ZOOM: 0.9375 }));
 
-const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
 const list = (ports: TarryPorts): NotepadHead[] => ports.notepad.state.getSnapshot().notes;
 const noteWith = (ports: TarryPorts, text: string) => list(ports).find((n) => n.head.includes(text))!;
 const stored = async (ports: TarryPorts, id: string): Promise<NotepadNote> => {
@@ -22,10 +19,9 @@ const stored = async (ports: TarryPorts, id: string): Promise<NotepadNote> => {
   return res.value;
 };
 
-/** The notes conversation with the 메모장 tab open (it is the default one). */
-async function openNotepad(prepare?: (ports: TarryPorts) => void) {
-  const view = await renderScreen(<ChatTab />, {}, prepare);
-  await act(async () => setActiveConversation(notesIdOf(view.ports)));
+/** 보관함, which opens on the 메모장 tab. */
+async function openNotepad(prepare?: (ports: TarryPorts) => void, options: Parameters<typeof renderScreen>[1] = {}) {
+  const view = await renderScreen(<ArchiveTab />, options, prepare);
   await screen.findByTestId('notepad-view');
   return view;
 }
@@ -54,30 +50,12 @@ afterEach(() => {
 });
 
 describe('the notepad tab', () => {
-  it('is the first and default tab of 보관소, which has no memo tab', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    expect(await screen.findByTestId('composer-input')).toBeTruthy();
-    expect(screen.queryByTestId('notes-tab-notepad')).toBeNull();
-
-    await act(async () => setActiveConversation(notesIdOf(ports)));
-    const tab = await screen.findByTestId('notes-tab-notepad');
+  it('is the first and default tab of 보관함', async () => {
+    await openNotepad();
+    const tab = screen.getByTestId('archive-tab-notepad');
     expect(tab.props.accessibilityRole).toBe('tab');
-    // the tabs render in the order of their items
-    const order = screen.getAllByRole('tab').map((n) => n.props.testID);
-    expect(order).toEqual(['notes-tab-notepad', 'notes-tab-storage']);
-    expect(screen.getByText('메모장')).toBeTruthy();
-
-    // selected without a tap
-    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
-    expect(screen.queryByTestId('composer-input')).toBeNull();
-    expect(screen.queryByTestId('message-list')).toBeNull();
     expect(tab.props.accessibilityState).toEqual({ selected: true });
-
-    await fireEvent.press(screen.getByTestId('notes-tab-storage'));
-    expect(await screen.findByTestId('storage-view')).toBeTruthy();
-    expect(screen.queryByTestId('notepad-view')).toBeNull();
-    await fireEvent.press(screen.getByTestId('notes-tab-notepad'));
-    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
+    expect(screen.getAllByRole('tab').map((n) => n.props.testID)).toEqual(['archive-tab-notepad', 'archive-tab-storage']);
   });
 });
 
@@ -224,7 +202,7 @@ describe('saving', () => {
     const { ports } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('탭 바꾸기 전에 쓴 글');
-    await fireEvent.press(screen.getByTestId('notes-tab-storage'));
+    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
     await waitFor(async () => expect((await stored(ports, note.id)).content).toBe('탭 바꾸기 전에 쓴 글'));
   });
 
@@ -348,7 +326,7 @@ describe('leaving and deleting', () => {
     const { ports } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('');
-    await fireEvent.press(screen.getByTestId('notes-tab-storage'));
+    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
     await waitFor(() => expect(list(ports).some((n) => n.id === note.id)).toBe(false));
   });
 
@@ -493,93 +471,6 @@ describe('pictures and export', () => {
   });
 });
 
-describe('swiping right in 메모장', () => {
-  /** A finished sideways drag on the chat screen, the way the gesture handler reports it. */
-  const swipeRight = () =>
-    act(async () => {
-      fireGestureHandler(getByGestureTestId('chat-swipe'), [
-        { translationX: 0, velocityX: 0 },
-        { translationX: 60, velocityX: 300 },
-        { translationX: 140, velocityX: 900 },
-      ]);
-      await new Promise((r) => setTimeout(r, 300));
-    });
-
-  it('goes back to the latest chat from the list of notes, like in 저장소', async () => {
-    const { ports } = await openNotepad();
-    const notesId = notesIdOf(ports);
-    expect(getByGestureTestId('chat-swipe').config.enabled).not.toBe(false);
-    await swipeRight();
-    await waitFor(() => expect(appStateStore.getSnapshot().activeConversationId).not.toBe(notesId));
-  });
-
-  it('is off while a note is open in the editor, and on again after leaving it', async () => {
-    const { ports } = await openNotepad();
-    await openNote(ports, '장보기');
-    await waitFor(() => expect(getByGestureTestId('chat-swipe').config.enabled).toBe(false));
-    await fireEvent.press(screen.getByTestId('notepad-back'));
-    await screen.findByTestId('notepad-view');
-    await waitFor(() => expect(getByGestureTestId('chat-swipe').config.enabled).not.toBe(false));
-  });
-});
-
-describe('the chat tab in the tab bar', () => {
-  // the mocked Tabs.Screen draws nothing; this one keeps each tab's listeners so a test can press the tab
-  const { Tabs } = jest.requireMock('expo-router') as { Tabs: { Screen: unknown } };
-  const realScreen = Tabs.Screen;
-  let listeners: Record<string, { tabPress?: () => void } | undefined> = {};
-  beforeEach(() => {
-    listeners = {};
-    Tabs.Screen = (p: { name: string; listeners?: { tabPress?: () => void } }) => {
-      listeners[p.name] = p.listeners;
-      return null;
-    };
-  });
-  afterEach(() => {
-    Tabs.Screen = realScreen;
-  });
-  const pressChatTab = () => act(async () => listeners.index?.tabPress?.());
-
-  const openWithTabs = async () => {
-    const view = await renderScreen(
-      <>
-        <TabsLayout />
-        <ChatTab />
-      </>,
-    );
-    await act(async () => setActiveConversation(notesIdOf(view.ports)));
-    await screen.findByTestId('notepad-view');
-    return view;
-  };
-
-  it('brings back the latest chat even while a note is open, and saves the note first', async () => {
-    const { ports } = await openWithTabs();
-    const notesId = notesIdOf(ports);
-    const note = await openNote(ports, '장보기');
-    await type('장보기\n\n우유');
-    await pressChatTab();
-    await waitFor(() => expect(appStateStore.getSnapshot().activeConversationId).not.toBe(notesId));
-    expect(ports.chat.conversations.getSnapshot().find((c) => c.id === appStateStore.getSnapshot().activeConversationId)?.kind).not.toBe('notes');
-    await waitFor(async () => {
-      const saved = await ports.notepad.get(note.id);
-      expect(saved.ok && saved.value?.content).toBe('장보기\n\n우유');
-    });
-  });
-
-  it('leaves a chat that is already open alone', async () => {
-    const { ports } = await renderScreen(
-      <>
-        <TabsLayout />
-        <ChatTab />
-      </>,
-    );
-    const chat = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
-    await act(async () => setActiveConversation(chat.id));
-    await pressChatTab();
-    expect(appStateStore.getSnapshot().activeConversationId).toBe(chat.id);
-  });
-});
-
 describe('the toolbar of an open note', () => {
   it('shows only with a note open and passes the tool on to the page', async () => {
     const { ports } = await openNotepad();
@@ -652,6 +543,25 @@ describe('the toolbar of an open note', () => {
 });
 
 describe('the small chat next to a note', () => {
+  it('is not there while AI is off', async () => {
+    const { ports } = await openNotepad(undefined, { ai: false });
+    expect(screen.queryByTestId('note-chat-open')).toBeNull();
+    await openNote(ports, '제주');
+    expect(screen.queryByTestId('note-chat-open')).toBeNull();
+  });
+
+  it('comes and goes with the AI switch, closing an open chat', async () => {
+    const { controls } = await openNotepad(undefined, { ai: true });
+    await fireEvent.press(screen.getByTestId('note-chat-open'));
+    expect(await screen.findByTestId('note-chat')).toBeTruthy();
+    await act(async () => controls.setAiEnabled(false));
+    expect(screen.queryByTestId('note-chat')).toBeNull();
+    expect(screen.queryByTestId('note-chat-open')).toBeNull();
+    await act(async () => controls.setAiEnabled(true));
+    expect(screen.getByTestId('note-chat-open')).toBeTruthy();
+    expect(screen.queryByTestId('note-chat')).toBeNull();
+  });
+
   it('opens over the note, sends with the open note to the latest chat, and closes', async () => {
     const sent: unknown[] = [];
     const { ports } = await openNotepad((p) => {
@@ -684,6 +594,9 @@ describe('the small chat next to a note', () => {
     await fireEvent.press(screen.getByTestId('note-chat-expand'));
     const latest = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
     expect(appStateStore.getSnapshot().activeConversationId).toBe(latest.id);
+    // the chat is another tab
+    expect(getMockRouter().navigate).toHaveBeenCalledWith('/');
+    expect(screen.queryByTestId('note-chat')).toBeNull();
   });
 
   it('새 대화 goes on in a chat of its own', async () => {

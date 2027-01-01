@@ -1,11 +1,11 @@
 import { Alert } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import ChatTab from '@/app/(tabs)/index';
-import { setActiveConversation } from '@/state/app';
+import ArchiveTab from '@/app/(tabs)/archive';
 import { MEMO_FILES_ID } from '@/features/storage/storageTree';
 import * as Sharing from 'expo-sharing';
 import { renderScreen, webViewMock } from '@/test/utils';
-import type { TarryPorts } from '@/data/ports';
+import type { MutableStore } from '@/data/store';
+import type { StorageState, TarryPorts } from '@/data/ports';
 
 const mockOpen = jest.fn();
 // where a file is on this phone; null is a phone that cannot fetch files (sample data), so nothing previews
@@ -38,12 +38,12 @@ const snap = (ports: TarryPorts) => ports.storage.state.getSnapshot();
 const folderNamed = (ports: TarryPorts, name: string) => snap(ports).folders.find((f) => f.name === name)!;
 const fileNamed = (ports: TarryPorts, name: string) => snap(ports).files.find((f) => f.file_name === name)!;
 const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
+const updateStorage = (ports: TarryPorts, fn: (v: StorageState) => StorageState) => act(async () => (ports.storage.state as MutableStore<StorageState>).update(fn));
 
-/** The notes conversation with the 저장소 tab open. */
-async function openStorage(prepare?: (ports: TarryPorts) => void) {
-  const view = await renderScreen(<ChatTab />, {}, prepare);
-  await act(async () => setActiveConversation(notesIdOf(view.ports)));
-  await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+/** 보관함 with the 저장소 tab open. */
+async function openStorage(prepare?: (ports: TarryPorts) => void, options: Parameters<typeof renderScreen>[1] = {}) {
+  const view = await renderScreen(<ArchiveTab />, options, prepare);
+  await fireEvent.press(screen.getByTestId('archive-tab-storage'));
   await screen.findByTestId('storage-view');
   return view;
 }
@@ -60,41 +60,16 @@ function confirmDestructive(spy: jest.SpyInstance) {
   return act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
 }
 
-describe('tabs of the notes screen', () => {
-  it('shows them only in 보관소, notepad first, and switches the views', async () => {
-    const { ports } = await renderScreen(<ChatTab />);
-    // the default conversation is a normal chat: no tabs, no storage
-    expect(await screen.findByTestId('composer-input')).toBeTruthy();
-    expect(screen.queryByTestId('notes-tab-notepad')).toBeNull();
-    expect(screen.queryByTestId('notes-tab-storage')).toBeNull();
-
-    await act(async () => setActiveConversation(notesIdOf(ports)));
-    const notepad = await screen.findByTestId('notes-tab-notepad');
-    const storageTab = screen.getByTestId('notes-tab-storage');
-    expect(screen.queryByTestId('notes-tab-memo')).toBeNull();
-    expect(notepad.props.accessibilityRole).toBe('tab');
-    expect(notepad.props.accessibilityState).toEqual({ selected: true });
-    expect(storageTab.props.accessibilityState).toEqual({ selected: false });
-    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
-    expect(screen.queryByTestId('composer-input')).toBeNull();
-    expect(screen.queryByTestId('storage-view')).toBeNull();
-
-    await fireEvent.press(storageTab);
+describe('보관함 tabs', () => {
+  it.each([true, false])('go back and forth between 메모장 and 저장소 (ai: %s)', async (ai) => {
+    await renderScreen(<ArchiveTab />, { ai });
+    expect(screen.getByTestId('notepad-view')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
     expect(await screen.findByTestId('storage-view')).toBeTruthy();
     expect(screen.queryByTestId('notepad-view')).toBeNull();
-    expect(screen.queryByTestId('message-list')).toBeNull();
-    expect(screen.getByTestId('notes-tab-storage').props.accessibilityState).toEqual({ selected: true });
-
-    await fireEvent.press(screen.getByTestId('notes-tab-notepad'));
-    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
-    expect(screen.queryByTestId('storage-view')).toBeNull();
-  });
-
-  it('starts on the notepad tab again when the notes conversation is reopened', async () => {
-    const { ports } = await openStorage();
-    const chatId = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!.id;
-    await act(async () => setActiveConversation(chatId));
-    await act(async () => setActiveConversation(notesIdOf(ports)));
+    // files of old memos stay in the drawer
+    expect(screen.getByTestId('storage-memo-folder')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('archive-tab-notepad'));
     expect(await screen.findByTestId('notepad-view')).toBeTruthy();
     expect(screen.queryByTestId('storage-view')).toBeNull();
   });
@@ -160,9 +135,7 @@ describe('storage view: browsing', () => {
   });
 
   it('shows the empty states', async () => {
-    const { ports } = await renderScreen(<ChatTab />, { seed: false });
-    await act(async () => setActiveConversation(notesIdOf(ports)));
-    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+    const { ports } = await openStorage(undefined, { seed: false });
     expect(await screen.findByText('아직 저장한 파일이 없어요')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('storage-add'));
     await fireEvent.press(screen.getByTestId('storage-add-folder'));
@@ -219,12 +192,10 @@ describe('storage view: adding', () => {
   });
 
   it('uploads into the current folder with a pending row, then lists the file', async () => {
-    const { ports } = await renderScreen(<ChatTab />, {}, (p) => {
+    const { ports } = await openStorage((p) => {
       const upload = p.storage.upload;
       p.storage.upload = jest.fn(upload);
     });
-    await act(async () => setActiveConversation(notesIdOf(ports)));
-    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
     const travel = folderNamed(ports, '여행');
     await fireEvent.press(await screen.findByTestId(`storage-folder-${travel.id}`));
     mockPickImage.mockResolvedValue({ ok: true, value: { name: 'new.jpg', uri: 'file:///new.jpg', mimeType: 'image/jpeg', size: 1234, kind: 'image' } });
@@ -240,11 +211,9 @@ describe('storage view: adding', () => {
 
   it('shows a pending row while uploading and a danger toast when it fails', async () => {
     let release: (v: { ok: false; error: string }) => void = () => undefined;
-    const { ports } = await renderScreen(<ChatTab />, {}, (p) => {
+    await openStorage((p) => {
       p.storage.upload = jest.fn(() => new Promise((r) => (release = r as typeof release)));
     });
-    await act(async () => setActiveConversation(notesIdOf(ports)));
-    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
     mockPickImage.mockResolvedValue({ ok: true, value: { name: 'slow.jpg', uri: 'file:///slow.jpg', mimeType: 'image/jpeg', size: 10, kind: 'image' } });
     await fireEvent.press(screen.getByTestId('storage-add'));
     await fireEvent.press(screen.getByTestId('storage-add-photo'));
@@ -257,19 +226,34 @@ describe('storage view: adding', () => {
   });
 });
 
+describe('storage view: a full drawer', () => {
+  it('says so and files nothing', async () => {
+    const full = '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요.';
+    const { ports } = await openStorage((p) => {
+      p.storage.upload = jest.fn(async () => ({ ok: false as const, error: full }));
+    });
+    const before = snap(ports).files.length;
+    mockPickImage.mockResolvedValue({ ok: true, value: { name: 'big.jpg', uri: 'file:///big.jpg', mimeType: 'image/jpeg', size: 10, kind: 'image' } });
+    await fireEvent.press(screen.getByTestId('storage-add'));
+    await fireEvent.press(screen.getByTestId('storage-add-photo'));
+    expect(await screen.findByText(full)).toBeTruthy();
+    expect(screen.queryByTestId('storage-pending')).toBeNull();
+    expect(snap(ports).files).toHaveLength(before);
+    expect(screen.queryByText('big.jpg')).toBeNull();
+  });
+});
+
 describe('storage view: cancelling an upload', () => {
   it('the x aborts the upload, drops the pending row at once and shows no toast; nothing is filed', async () => {
     let signal: AbortSignal | undefined;
     let release: (v: { ok: false; error: string }) => void = () => undefined;
-    const { ports } = await renderScreen(<ChatTab />, {}, (p) => {
+    const { ports } = await openStorage((p) => {
       p.storage.upload = jest.fn((_file, _folder, opts) => {
         signal = opts?.signal;
         return new Promise((r) => (release = r as typeof release));
       });
     });
     const before = snap(ports).files.length;
-    await act(async () => setActiveConversation(notesIdOf(ports)));
-    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
     mockPickImage.mockResolvedValue({ ok: true, value: { name: 'slow.jpg', uri: 'file:///slow.jpg', mimeType: 'image/jpeg', size: 10, kind: 'image' } });
     await fireEvent.press(screen.getByTestId('storage-add'));
     await fireEvent.press(screen.getByTestId('storage-add-photo'));
@@ -289,7 +273,7 @@ describe('storage view: cancelling an upload', () => {
   });
 
   it('the mock port files nothing when its upload is aborted', async () => {
-    const { ports } = await renderScreen(<ChatTab />, { latencyMs: 5 });
+    const { ports } = await renderScreen(<ArchiveTab />, { latencyMs: 5 });
     const before = snap(ports).files.length;
     const c = new AbortController();
     const res = ports.storage.upload({ name: 'x.jpg', uri: 'file:///x.jpg', mimeType: 'image/jpeg', size: 1, kind: 'image' }, null, { signal: c.signal });
@@ -357,51 +341,51 @@ describe('storage view: file actions', () => {
     expect(await screen.findByTestId('file-preview-error')).toBeTruthy();
   });
 
-  it('asks the Core PC for an expired file once, then opens it when the row gets a new transfer', async () => {
-    // the phone reads where files are when the screen renders, so this is set first: the old transfer is gone, the new one is there
-    mockLocate.fn = jest.fn(async (a: { id: string; name: string }, opts?: { onExpired?: () => void }) => {
-      if (a.id !== 'new-transfer-id') {
-        opts?.onExpired?.();
-        return null;
-      }
-      return `file:///doc/Tarry/abcd1234-${a.name}`;
-    });
+  it('fetches a three day old file at once, with no restore request', async () => {
+    mockLocate.fn = jest.fn(async (a: { name: string }) => `file:///doc/Tarry/abcd1234-${a.name}`);
     let requestRestore!: jest.SpyInstance;
     const { ports } = await openStorage((p) => {
       requestRestore = jest.spyOn(p.storage, 'requestRestore');
     });
     const file = fileNamed(ports, '여행 일정.pdf');
-    const row = `storage-file-${file.id}`;
-    await fireEvent.press(screen.getByTestId(row));
-    expect(await screen.findByText('Core PC에서 파일을 다시 가져오고 있어요')).toBeTruthy();
-    await waitFor(() => expect(requestRestore).toHaveBeenCalledWith(file.id));
-    // a second tap while waiting does not ask again
-    await fireEvent.press(screen.getByTestId(row));
-    expect(requestRestore).toHaveBeenCalledTimes(1);
-    expect(mockLocate.fn).toHaveBeenCalledTimes(1);
-
-    // the Core PC answers: the row points at a new transfer
-    await act(async () => {
-      const s = ports.storage.state;
-      (s as unknown as { update: (fn: (v: ReturnType<typeof s.getSnapshot>) => ReturnType<typeof s.getSnapshot>) => void }).update((v) => ({ ...v, files: v.files.map((f) => (f.id === file.id ? { ...f, transfer_id: 'new-transfer-id' } : f)) }));
-    });
-    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledTimes(2));
-    expect(mockLocate.fn).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'new-transfer-id' }), expect.anything());
+    await updateStorage(ports, (v) => ({ ...v, files: v.files.map((f) => (f.id === file.id ? { ...f, created_at: new Date(Date.now() - 3 * 86_400_000).toISOString() } : f)) }));
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
     expect(await screen.findByTestId('file-preview')).toBeTruthy();
+    expect(mockLocate.fn).toHaveBeenCalledTimes(1);
+    expect(requestRestore).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Core PC/)).toBeNull();
   });
 
-  it('shows the error when the restore request fails', async () => {
+  it('says a file the server no longer has is not found, and asks nobody for it', async () => {
     mockLocate.fn = jest.fn(async (_a: unknown, opts?: { onExpired?: () => void }) => {
       opts?.onExpired?.();
       return null;
     });
+    let requestRestore!: jest.SpyInstance;
     const { ports } = await openStorage((p) => {
-      jest.spyOn(p.storage, 'requestRestore').mockResolvedValue({ ok: false, error: '요청에 실패했어요' });
+      requestRestore = jest.spyOn(p.storage, 'requestRestore');
     });
-    const file = fileNamed(ports, '여행 일정.pdf');
-    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
-    expect(await screen.findByText('요청에 실패했어요')).toBeTruthy();
-    expect(screen.queryByText('Core PC에서 파일을 다시 가져오고 있어요')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`storage-file-${fileNamed(ports, '여행 일정.pdf').id}`));
+    expect(await screen.findByText('서버에서 파일을 찾지 못했어요')).toBeTruthy();
+    expect(requestRestore).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Core PC/)).toBeNull();
+    expect(screen.queryByTestId('file-preview')).toBeNull();
+  });
+
+  it('marks a file in notFound, and it can still be deleted', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await openStorage();
+    const file = fileNamed(ports, 'IMG_0412.jpg');
+    const row = `storage-file-${file.id}`;
+    expect(within(screen.getByTestId(row)).queryByText('서버에서 파일을 찾지 못했어요')).toBeNull();
+    await updateStorage(ports, (v) => ({ ...v, notFound: [file.transfer_id] }));
+    expect(within(screen.getByTestId(row)).getByText('서버에서 파일을 찾지 못했어요')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId(`${row}-menu`));
+    await fireEvent.press(screen.getByTestId('storage-file-delete'));
+    await confirmDestructive(alert);
+    await waitFor(() => expect(screen.queryByTestId(row)).toBeNull());
+    alert.mockRestore();
   });
 
   it('asks before fetching a file it cannot show, and opens nothing for a file that is not available', async () => {
@@ -665,7 +649,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     expect(screen.queryByTestId('storage-file-rename')).toBeNull();
     expect(screen.queryByTestId('storage-file-delete')).toBeNull();
     await fireEvent.press(screen.getByTestId('storage-memo-open'));
-    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: att.id })));
+    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: att.id }), expect.anything()));
 
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${att.id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-memo-move'));
@@ -729,7 +713,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     // the PDF is fetched for its preview; the spreadsheet asks first, and 취소 fetches nothing
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${memoFiles[0]!.id}`));
-    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: memoFiles[0]!.id })));
+    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: memoFiles[0]!.id }), expect.anything()));
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${memoFiles[1]!.id}`));
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     await pressAlertButton(alert, '취소');
@@ -741,9 +725,7 @@ describe('built-in folder 메모에 올린 파일', () => {
   });
 
   it('is hidden when no memo has an attachment', async () => {
-    const { ports } = await renderScreen(<ChatTab />, { seed: false });
-    await act(async () => setActiveConversation(notesIdOf(ports)));
-    await fireEvent.press(await screen.findByTestId('notes-tab-storage'));
+    const { ports } = await openStorage(undefined, { seed: false });
     expect(await screen.findByTestId('storage-view')).toBeTruthy();
     expect(screen.queryByTestId('storage-memo-folder')).toBeNull();
   });

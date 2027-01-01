@@ -20,7 +20,6 @@ export function useNoteImageResolver(): NoteImageResolver {
       get store() {
         return latest.current.storage.state;
       },
-      requestRestore: (id) => latest.current.storage.requestRestore(id),
       get locate() {
         return latest.current.locate;
       },
