@@ -7,7 +7,7 @@ export const NOTEPAD_MAX_CHARS = 200000;
 
 /**
  * A picture in a note is written `![name](tarry-file:<storage file id>)`: the note holds the reference, the bytes
- * are a 저장소 file (48 hours on the relay, a copy on the device that added it and on the Core PC).
+ * are a 저장소 file (on the relay until deleted, a copy on the device that added it and on the Core PC).
  */
 export const NOTE_IMAGE_PREFIX = 'tarry-file:';
 const NOTE_IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

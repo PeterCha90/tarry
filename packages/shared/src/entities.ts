@@ -246,7 +246,7 @@ export const StorageFileSchema = z.object({
   size: z.number(),
   /** A device asked for the file again after the relay dropped it; a PC with a copy answers and clears this. */
   restore_requested_at: TimestampSchema.nullable().optional(),
-  /** When a PC last uploaded its copy again: the relay keeps that upload for its 48 hours from here. */
+  /** When a PC last uploaded its copy again to answer such a request. */
   restored_at: TimestampSchema.nullable().optional(),
   ...timestamps,
 });

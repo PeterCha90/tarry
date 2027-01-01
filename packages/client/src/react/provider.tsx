@@ -68,7 +68,7 @@ function RealtimeBridge({ client, enabled }: { client: TarryClient; enabled: boo
   }, [client, qc, enabled]);
 
   useEffect(() => {
-    // tell the server which auth session this device uses (needed for force release); best effort
+    // tell the server which auth session this device uses, so signing the device out ends it; best effort
     if (userId) void client.devices.bindSession().catch(() => undefined);
   }, [client, userId]);
 

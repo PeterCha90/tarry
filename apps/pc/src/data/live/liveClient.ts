@@ -691,8 +691,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         throw e;
       }
       // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
-      // stays on the relay for that entry. Cleanup is best effort: the note is already deleted and the relay's TTL
-      // removes anything left over.
+      // stays on the relay for that entry. Cleanup is best effort: the note is already deleted and the relay's
+      // hourly cleanup of unreferenced files removes anything left over.
       try {
         if (relay && fileIds.length > 0) {
           for (const fileId of fileIds) {

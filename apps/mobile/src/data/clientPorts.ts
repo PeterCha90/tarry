@@ -156,7 +156,7 @@ export function attachmentFromTransfer(id: string, transfers: ReadonlyMap<string
 export function createClientPorts({ client, queryClient: qc, initialDeviceId, deleteRelayFile }: ClientPortsDeps): TarryPorts {
   const supabase = client.supabase;
 
-  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay's TTL removes what is left. */
+  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay's hourly cleanup of unreferenced files takes the rest. */
   const dropRelayFile = async (transferId: string): Promise<void> => {
     if (!deleteRelayFile) return;
     try {
@@ -990,7 +990,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           return fail(describeError(e));
         }
         // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
-        // stays on the relay for that entry. Best effort: the relay's TTL removes anything left over.
+        // stays on the relay for that entry. Best effort: the relay's hourly cleanup of unreferenced files takes the rest.
         try {
           if (deleteRelayFile && fileIds.length > 0) {
             // every answer before any delete: one that cannot be had means nothing is deleted
