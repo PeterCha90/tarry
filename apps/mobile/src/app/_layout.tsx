@@ -92,6 +92,10 @@ function RootNavigator() {
           <Stack.Screen name="conversations" options={{ presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }} />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
+        {/* development only: the puppy feasibility screen */}
+        <Stack.Protected guard={__DEV__}>
+          <Stack.Screen name="pet-spike" />
+        </Stack.Protected>
       </Stack>
       <NotificationRouting enabled={signedIn} />
       {splash}

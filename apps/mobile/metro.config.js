@@ -5,5 +5,7 @@ const { getDefaultConfig } = require('expo/metro-config');
 
 const config = getDefaultConfig(__dirname);
 config.resolver.unstable_enablePackageExports = true;
+// the puppy's atlas and skeleton are read as files, not as source
+config.resolver.assetExts.push('atlas', 'skel');
 
 module.exports = config;
