@@ -11,7 +11,7 @@ import { bentTrunk, GLIDE, measure, mendLegs, STRETCH, trunkPitch } from './buil
 import { Feet, type Body } from './feet.js';
 import { bodySway, clamp, smooth } from './gait.js';
 import { frameAlong, middleJoint } from './ik.js';
-import { ACTIONS, blendInto, SPIN_SECONDS, standing, type ActionName, type Pose } from './pose.js';
+import { ACTIONS, blendInto, SPIN_SECONDS, standing, UP, type ActionName, type Pose, type Stages } from './pose.js';
 import { Spring } from './spring.js';
 
 export interface Dog3D {
@@ -37,6 +37,8 @@ export interface Dog3D {
   readonly walkSpeed: number;
   /** Nose to tail and top of the head, as modelled. `root` is below the middle of that. */
   readonly size: { length: number; height: number };
+  /** In action `held`: how fast the hand that holds the dog moves, in units per second to the right. It dangles after it. */
+  drag(speed: number): void;
   /** For tests and tools: where a foot's contact point is drawn, in the world the dog walks in, and if it is down. */
   footContact(leg: LegName): { x: number; y: number; z: number; down: boolean };
 }
@@ -48,10 +50,20 @@ const LIFT = { front: 0.19, hind: 0.135 };
 const CROUCH = 0.72;
 const TURN_SPEED = 3.2;
 const LOOK = { yaw: 1.45, up: -0.55, down: 0.6, chest: 0.16 };
-const TAIL_SHARE = [0.34, 0.24, 0.16, 0.12, 0.08, 0.06];
+/** How much each tail bone curls, and how much it swings after the body: more to the tip, and each a little later. */
+const TAIL_CURL = [0.44, 0.34, 0.26, 0.22, 0.18, 0.16];
+const TAIL_SWING = [0.3, 0.26, 0.28, 0.32, 0.36, 0.4];
+const TAIL_LAG_SECONDS = 0.05;
+/** How much later each tail bone wags than the one before, in radians of the wag. */
+const TAIL_WAG_LAG = 0.55;
 /** Angle at which the tail of a dog that sits or lies leaves the body. */
 const TAIL_ON_FLOOR = -0.25;
-const UPRIGHT = new Set<ActionName>(['idle', 'happy', 'bark']);
+const UPRIGHT = new Set<ActionName>(['idle', 'happy', 'bark', 'pant']);
+/** What a dog only does once it stands still. */
+const SETTLED = new Set<ActionName>(['sit', 'lie', 'beg', 'sulk', 'speak']);
+const STILL = 0.2;
+/** Getting up takes at least this long, whatever comes next. */
+const RISE_SECONDS = 0.55;
 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
@@ -72,10 +84,12 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   const build = measure(scene, rig);
   const { legs, gait, middle } = build;
   const root = new Group();
+  const hung = new Group();
   const facing = new Group();
   scene.position.sub(middle);
   facing.add(scene);
-  root.add(facing);
+  hung.add(facing);
+  root.add(hung);
 
   const bones = [rig.trunk, rig.spine, rig.chest, rig.neck, rig.head, ...LEGS.flatMap((leg) => rig.legs[leg]), ...rig.tail];
   const locals = new Map(bones.map((bone) => [bone, { turn: bone.object.quaternion.clone() }]));
@@ -93,9 +107,15 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   const lean = new Spring(0, 1.3, 0.75);
   let speedBefore = 0;
 
-  let layers: { name: ActionName; t: number; share: number }[] = [{ name: 'idle', t: 0, share: 1 }];
+  /** The last is what it does, over what it did before. A layer that waits comes in once the dog has stopped. */
+  let layers: { name: ActionName; t: number; share: number; blend: number; stages?: Stages; waits: boolean }[] = [{ name: 'idle', t: 0, share: 1, blend: 1, waits: false }];
   const walking = { share: 0 };
-  const held = { shoulders: new Spring(0, 2.4, 1), hips: new Spring(0, 2.4, 1) };
+  const held = { shoulders: 0, hips: 0 };
+  const heights = { ...build.stand };
+  let hand = 0;
+  const dangle = new Spring(0, 1.2, 0.22);
+  /** Landing, the legs give. */
+  const squash = new Spring(0, 2.3, 0.5);
   let pose: Pose = ACTIONS.idle.pose(0, build);
   const home = (leg: LegName) => {
     const front = isFront(leg);
@@ -106,7 +126,9 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
   let target: { x: number; y: number; z: number } | null = null;
   const look = { yaw: new Spring(0, 1.5, 0.9), pitch: new Spring(0, 1.5, 0.95), roll: new Spring(0, 1.3, 0.9) };
   const wander = { yaw: 0, pitch: 0, roll: 0, left: 2 + 2 * random(), away: false };
-  const tail = TAIL_SHARE.map((_, i) => ({ yaw: new Spring(0, 2.6 - 0.22 * i, 0.32), lift: new Spring(0, 2.8 - 0.25 * i, 0.38) }));
+  /** How the tail swings after the body, at its root, and how that was a moment ago: the tip is that far behind. */
+  const swing = { yaw: new Spring(0, 1.7, 0.3), lift: new Spring(0, 2, 0.3) };
+  let swung: { ago: number; yaw: number; lift: number }[] = [];
   let wagPhase = 0;
   let carried = { yaw: 0, height: 0, rate: 0, climb: 0 };
   let first = true;
@@ -121,25 +143,40 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       spun = 0;
       wantedHeading = nearest(wantedHeading, heading.value);
     }
-    layers.push({ name, t: 0, share: 0 });
+    if (currentAction() === 'held') squash.velocity = -1.9 * build.hips.y;
+    layers = layers.filter(({ waits }) => !waits);
+    const waits = SETTLED.has(name) && feet.effort > STILL;
+    const add = (next: ActionName, waiting: boolean) => {
+      const { blend, stages } = ACTIONS[next];
+      const rises = SETTLED.has(currentAction()) && !SETTLED.has(next) && next !== 'held';
+      layers.push({ name: next, t: 0, share: 0, blend: rises ? Math.max(blend, RISE_SECONDS) : blend, stages: rises ? UP : stages, waits: waiting });
+    };
+    if (waits && !UPRIGHT.has(currentAction())) add('idle', false);
+    add(name, waits);
   }
 
   function blendLayers(dt: number) {
-    for (const layer of layers) layer.t += dt;
-    const top = layers.at(-1)!;
-    top.share = Math.min(1, top.share + dt / ACTIONS[top.name].blend);
-    if (top.share === 1) layers = [top];
+    const last = layers.at(-1)!;
+    if (last.waits && feet.effort < STILL && feet.allDown) last.waits = false;
+    for (const layer of layers) {
+      if (layer.waits) continue;
+      layer.t += dt;
+      layer.share = Math.min(1, layer.share + dt / layer.blend);
+    }
+    layers = layers.slice(Math.max(0, layers.map(({ share }) => share).lastIndexOf(1)));
     pose = standing(build);
-    layers.forEach(({ name, t, share }, i) => {
+    layers.forEach(({ name, t, share, stages, waits }, i) => {
+      if (waits) return;
       const next = ACTIONS[name].pose(t, build);
       // A dog that is moved or turned walks, whatever it was told.
-      if (UPRIGHT.has(name)) blendInto(next, ACTIONS.walk.pose(0, build), 0.8 * smooth(clamp(feet.effort, 0, 1)));
-      blendInto(pose, next, i ? smooth(share) : 1);
+      if (UPRIGHT.has(name)) blendInto(next, ACTIONS.walk.pose(0, build), 0.8 * clamp(feet.effort, 0, 1));
+      blendInto(pose, next, i ? share : 1, stages);
     });
   }
 
   function moveBody(dt: number) {
-    if (spun) {
+    // It gets up before it turns.
+    if (spun && layers.at(-1)!.share > 0.7) {
       const turn = Math.min(spun, (2 * Math.PI * dt) / SPIN_SECONDS);
       spun -= turn;
       wantedHeading += turn;
@@ -207,7 +244,8 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const hips = v.set(0, hipsY + pose.y, build.shoulders.z - bent.z + pose.z + 0.05 * lean.value * build.hips.y);
     const turnAbout = bent.multiplyScalar(0.5).add(hips);
     // Turned about its middle, and the root bone goes wherever that puts it.
-    const yaw = pose.yaw + g * sway.hipYaw;
+    const wiggle = pose.hipSway * Math.sin(2 * Math.PI * wagPhase + 0.5);
+    const yaw = pose.yaw + g * sway.hipYaw + wiggle;
     const roll = pose.roll + g * sway.hipRoll;
     q.setFromAxisAngle(Y, yaw).multiply(q2.setFromAxisAngle(Z, roll)).multiply(q2.setFromAxisAngle(X, pose.pitch + 0.05 * lean.value));
     hips.sub(turnAbout).applyQuaternion(q).add(turnAbout);
@@ -217,7 +255,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     leaning = pitch + pose.pitch;
 
     // The front half turns against the back half, in two bones.
-    const chestYaw = (pose.chestYaw + g * (sway.shoulderYaw - sway.hipYaw) + look.yaw.value * LOOK.chest) / 2;
+    const chestYaw = (pose.chestYaw - 1.5 * wiggle + g * (sway.shoulderYaw - sway.hipYaw) + look.yaw.value * LOOK.chest) / 2;
     const chestRoll = (g * (sway.shoulderRoll - sway.hipRoll)) / 2;
     for (const bone of [spine, chest]) {
       carry(bone);
@@ -230,6 +268,14 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     carry(neck);
     neck.turn.copy(chest.turn).slerp(head.turn, 0.45).multiply(q.setFromAxisAngle(X, pose.neckPitch));
     carry(head);
+    if (pose.chin > 0) {
+      // The neck goes down until the chin is on the ground.
+      const reach = v.subVectors(head.position, neck.position);
+      const length = Math.hypot(reach.y, reach.z);
+      const down = Math.atan2(reach.y, reach.z) - Math.asin(clamp((build.chin - neck.position.y) / length, -1, 1));
+      neck.turn.premultiply(q.setFromAxisAngle(X, down * pose.chin));
+      carry(head);
+    }
   }
 
   function poseLeg(name: LegName) {
@@ -268,6 +314,14 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       contact.lerp(v, raised);
       yaw *= 1 - raised;
       pitch += (pose.pawPitch - pitch) * raised;
+    }
+
+    if (pose.hang > 0) {
+      const kick = 0.05 * Math.sin(5 * layers.at(-1)!.t + 2.1 * LEGS.indexOf(name));
+      v.set(top.position.x + 0.03 * side, top.position.y - (front ? 0.84 : 0.78) * topRest, top.position.z + (front ? 0.14 : 0.16) * topRest + kick);
+      contact.lerp(v, pose.hang);
+      yaw *= 1 - pose.hang;
+      pitch += (0.75 - pitch) * pose.hang;
     }
 
     // The shoulder blade glides with the leg, which is where much of a dog's reach comes from.
@@ -328,31 +382,45 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     const height = pose.y + pose.hips + walking.share * sway.hips * build.hips.y;
     const rate = first || !dt ? 0 : (yaw - carried.yaw) / dt;
     const climb = first || !dt ? 0 : (height - carried.height) / dt;
-    const [pushYaw, pushLift] = first ? [0, 0] : [rate - carried.rate, climb - carried.climb];
+    if (!first && dt) {
+      swing.yaw.velocity -= 0.5 * (rate - carried.rate);
+      swing.lift.velocity -= (1.5 / build.hips.y) * (climb - carried.climb);
+    }
     carried = { yaw, height, rate, climb };
+    // In a turn it trails behind all the way.
+    swing.yaw.update(dt, clamp(-0.14 * body.turnRate, -0.4, 0.4));
+    swing.lift.update(dt, 0);
+    for (const was of swung) was.ago += dt;
+    swung.unshift({ ago: 0, yaw: swing.yaw.value, lift: swing.lift.value });
+    swung = swung.filter(({ ago }, i) => i < 2 || ago < 0.1 + TAIL_LAG_SECONDS * rig.tail.length);
+
     // Without the straightening, which each bone gets on its own.
     const bend = new Quaternion().copy(rig.trunk.turn);
     rig.tail.forEach((bone, i) => {
-      const share = TAIL_SHARE[i]!;
-      const spring = tail[i]!;
-      spring.yaw.velocity -= 0.3 * pushYaw * share;
-      spring.lift.velocity -= 1.2 * pushLift * share;
-      const wag = pose.tailWag * Math.sin(2 * Math.PI * wagPhase - 0.55 * i) * (i ? 0.55 : 1);
-      const lift = i === 0 ? pose.tailLift + pose.tailFloor * (TAIL_ON_FLOOR - build.tailAngle - leaning) : pose.tailCurl * (share + 0.1);
-      if (first) [spring.yaw.value, spring.lift.value] = [wag, lift];
-      spring.yaw.update(dt, wag);
-      spring.lift.update(dt, lift);
+      const before = swungAt(i * TAIL_LAG_SECONDS);
+      const share = TAIL_SWING[i]!;
+      const wag = pose.tailWag * Math.sin(2 * Math.PI * wagPhase - TAIL_WAG_LAG * i) * (i ? 0.55 : 1);
+      const lift = i === 0 ? pose.tailLift + pose.tailFloor * (TAIL_ON_FLOOR - build.tailAngle - leaning) : pose.tailCurl * TAIL_CURL[i]!;
       carry(bone);
-      bend.multiply(turned(q, spring.lift.value, spring.yaw.value, 0));
+      bend.multiply(turned(q, lift + clamp(before.lift, -0.5, 0.5) * share, wag + clamp(before.yaw, -0.8, 0.8) * share, 0));
       bone.turn.copy(bend).multiply(build.tailStraight[i]!);
     });
+  }
+
+  function swungAt(ago: number): { yaw: number; lift: number } {
+    const after = swung.findIndex((was) => was.ago >= ago);
+    if (after < 1) return swung[after < 0 ? swung.length - 1 : 0]!;
+    const [a, b] = [swung[after - 1]!, swung[after]!];
+    const u = (ago - a.ago) / (b.ago - a.ago || 1);
+    return { yaw: a.yaw + (b.yaw - a.yaw) * u, lift: a.lift + (b.lift - a.lift) * u };
   }
 
   function update(dtSeconds: number) {
     const dt = clamp(dtSeconds, 0, 0.1);
     blendLayers(dt);
     moveBody(dt);
-    feet.update(dt, body, home);
+    if (pose.hang > 0.5) feet.reset(body, home);
+    else feet.update(dt, body, home);
     // Going down it waits for the feet to get there: a body that lands on legs still under it would fold them double.
     const waiting = (front: boolean) => {
       const [height, rest] = front ? [pose.shoulders, build.shoulders.y] : [pose.hips, build.hips.y];
@@ -360,8 +428,19 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       return Math.max(0, CROUCH * rest - height) * smooth(clamp((away / gait.stride - 0.05) / 0.18, 0, 1));
     };
     const [front, hind] = [waiting(true), waiting(false)];
-    pose.shoulders += held.shoulders.update(dt, front);
-    pose.hips += held.hips.update(dt, hind);
+    // It keeps the body where it is but never lifts it, and lets go as the feet arrive.
+    const hold = (now: number, wanted: number, fallen: number) => now + clamp(wanted - now, -2.5 * dt, Math.max(0, fallen));
+    held.shoulders = hold(held.shoulders, front, heights.shoulders - pose.shoulders);
+    held.hips = hold(held.hips, hind, heights.hips - pose.hips);
+    heights.shoulders = pose.shoulders;
+    heights.hips = pose.hips;
+    pose.shoulders += held.shoulders;
+    pose.hips += held.hips;
+    pose.y += Math.max(-0.3 * build.hips.y, squash.update(dt, 0)) * (1 - pose.hang);
+    const tilt = dangle.update(dt, clamp(-0.14 * hand, -0.6, 0.6) * pose.hang) * pose.hang;
+    // It swings about the hand, above the shoulders.
+    hung.rotation.z = tilt;
+    hung.position.set(0.75 * build.height * Math.sin(tilt), 0.75 * build.height * (1 - Math.cos(tilt)), 0);
     walking.share = smooth(clamp(feet.effort, 0, 1));
     moveLook(dt);
     poseTrunk();
@@ -403,6 +482,9 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
     get travelDirection() {
       return Math.atan2(body.velocity.x, body.velocity.z);
     },
+    drag(speed) {
+      hand = speed;
+    },
     walkSpeed: gait.speed,
     size: { length: build.length, height: build.height },
     footContact(name) {
@@ -413,7 +495,7 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       facing.worldToLocal(bone.object.getWorldPosition(v));
       v.sub(w.copy(toPaw).applyQuaternion(bone.turn));
       const [sin, cos] = [Math.sin(body.heading), Math.cos(body.heading)];
-      return { x: body.x + v.x * cos + v.z * sin, y: v.y, z: body.z - v.x * sin + v.z * cos, down: feet.feet[name].swing === null };
+      return { x: body.x + v.x * cos + v.z * sin, y: v.y, z: body.z - v.x * sin + v.z * cos, down: feet.feet[name].swing === null && pose.hang === 0 };
     },
   };
 }

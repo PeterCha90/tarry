@@ -55,6 +55,10 @@ export interface Build {
   walk: Heights;
   sit: Heights;
   lie: Heights;
+  /** Lying with the chest all the way down. */
+  flat: Heights;
+  /** How far the chin is below the joint of the head. */
+  chin: number;
   /** Half the distance between the feet of a pair, and where they belong along the body. */
   frontWidth: number;
   hindWidth: number;
@@ -292,6 +296,7 @@ export function measure(scene: Object3D, rig: Rig): Build {
     const near = flesh.filter(({ bone, position: p }) => (bone === leg.top.object || bone === leg.middle.object) && Math.abs(p.y - at.y) < 0.08 * hips.y);
     return 0.85 * near.reduce((most, { position: p }) => Math.max(most, at.z - p.z), 0);
   });
+  const flat = { ...lie };
   // They hold the chest up a little, more so where the upper arm is long.
   lie.shoulders += 0.5 * Math.max(0, elbow + 0.7 * mean(pairs.front, (leg) => leg.upper) - lie.shoulders);
   const lieFrontZ =
@@ -325,6 +330,8 @@ export function measure(scene: Object3D, rig: Rig): Build {
     walk,
     sit,
     lie,
+    flat,
+    chin: head.y - Math.min(...flesh.filter(({ bone, position: p }) => bone === rig.head.object && p.z > head.z).map(({ position: p }) => p.y)),
     frontWidth: width(pairs.front),
     hindWidth: width(pairs.hind),
     frontZ,

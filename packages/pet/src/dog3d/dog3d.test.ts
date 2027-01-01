@@ -119,7 +119,7 @@ describe.each(['dog', 'dog-v2'])('planted paws of %s', (model) => {
     expect(most).toBeLessThan(0.01);
   });
 
-  it.each<ActionName>(['idle', 'sit', 'lie', 'happy', 'bark', 'beg', 'sulk', 'spin'])('stay where they are into and out of "%s"', async (action) => {
+  it.each<ActionName>(['idle', 'sit', 'lie', 'happy', 'bark', 'beg', 'sulk', 'spin', 'pant', 'speak'])('stay where they are into and out of "%s"', async (action) => {
     const { most } = await slide(
       model,
       7,
@@ -144,7 +144,7 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
     let before = places();
     let most = 0;
     let where = '';
-    const actions: ActionName[] = ['sit', 'lie', 'happy', 'sulk', 'bark', 'beg', 'walk', 'sit', 'spin', 'beg', 'idle', 'lie', 'walk', 'idle'];
+    const actions: ActionName[] = ['sit', 'lie', 'happy', 'sulk', 'bark', 'beg', 'walk', 'sit', 'spin', 'beg', 'idle', 'lie', 'walk', 'speak', 'walk', 'lie', 'sit', 'sulk', 'pant', 'held', 'idle'];
     // Long enough to arrive, and then again so fast that one blend cuts into the last.
     for (const frames of [100, 9]) {
       for (const action of actions) {
@@ -161,9 +161,60 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
         }
       }
     }
-    if (process.env.SLIDE) console.log('fastest', most.toFixed(3), where);
+    if (process.env.SLIDE) console.log('fastest', model, most.toFixed(3), where);
     // The tail is left out: its tip covers 0.2 in a frame when it wags fast. A walking paw covers about 0.07.
     expect(most, where).toBeLessThan(0.15);
+  });
+
+  /** Plays an action and records the height of a bone in every frame. */
+  async function heights(action: ActionName, bone: string, frames: number, warm?: ActionName) {
+    const scene = await loadTestModel(model);
+    const dog = createDog3D(scene, () => 0.5);
+    if (warm) dog.setAction(warm);
+    for (let i = 0; i < 150; i++) dog.update(FRAME);
+    dog.setAction(action);
+    const at = new Vector3();
+    return Array.from({ length: frames }, () => {
+      dog.update(FRAME);
+      dog.root.updateMatrixWorld(true);
+      return scene.getObjectByName(bone)!.getWorldPosition(at).y;
+    });
+  }
+  const rise = (ys: number[]) => Math.max(...ys.map((y, i) => y - Math.min(...ys.slice(0, i + 1))));
+  const halfWay = (ys: number[]) => ys.findIndex((y) => y < (ys[0]! + ys.at(-1)!) / 2);
+
+  it.each<ActionName>(['lie', 'sulk'])('goes down to "%s" in one movement, the chest before the hips', async (action) => {
+    const [chest, hips] = [await heights(action, BONES.chest, 110), await heights(action, BONES.hindLeft[0], 110)];
+    expect(rise(chest)).toBeLessThan(0.03);
+    expect(rise(hips)).toBeLessThan(0.03);
+    expect(halfWay(hips) - halfWay(chest)).toBeGreaterThan(12);
+  });
+
+  it('comes to a stop before it sits down out of a walk', async () => {
+    const hips = await heights('sit', BONES.hindLeft[0], 200, 'walk');
+    const standing = Math.min(...hips.slice(0, 20));
+    expect(standing).toBeGreaterThan(0.85 * hips[0]!);
+    expect(hips.at(-1)!).toBeLessThan(0.6 * hips[0]!);
+  });
+
+  it('holds its head much lower when it sulks than when it lies', async () => {
+    const [lying, sulking] = [(await heights('lie', BONES.head, 200)).at(-1)!, (await heights('sulk', BONES.head, 200)).at(-1)!];
+    expect(sulking).toBeLessThan(0.75 * lying);
+  });
+
+  it('hangs with its feet in the air, swings after the hand, and lands on its feet', async () => {
+    const dog = createDog3D(await loadTestModel(model), () => 0.5);
+    dog.setAction('held');
+    for (let i = 0; i < 30; i++) dog.update(FRAME);
+    dog.drag(4);
+    for (let i = 0; i < 18; i++) dog.update(FRAME);
+    expect(dog.root.children[0]!.rotation.z).toBeLessThan(-0.2);
+    for (const leg of LEGS) expect(dog.footContact(leg).down).toBe(false);
+    dog.drag(0);
+    dog.setAction('idle');
+    for (let i = 0; i < 120; i++) dog.update(FRAME);
+    for (const leg of LEGS) expect(dog.footContact(leg)).toMatchObject({ down: true });
+    for (const leg of LEGS) expect(Math.abs(dog.footContact(leg).y)).toBeLessThan(0.01);
   });
 
   it('turns through every heading on the way and never mirrors', async () => {

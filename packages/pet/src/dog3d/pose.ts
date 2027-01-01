@@ -6,7 +6,7 @@
 import { LIE_CHEST, SIT_CHEST, type Build } from './build.js';
 import { clamp, smooth } from './gait.js';
 
-export type ActionName = 'idle' | 'walk' | 'sit' | 'lie' | 'happy' | 'bark' | 'beg' | 'sulk' | 'spin';
+export type ActionName = 'idle' | 'walk' | 'sit' | 'lie' | 'happy' | 'bark' | 'beg' | 'sulk' | 'spin' | 'pant' | 'speak' | 'held';
 
 export interface Pose {
   /** Heights of the hip and shoulder joints. The trunk lies between them. */
@@ -53,6 +53,12 @@ export interface Pose {
   pawY: number;
   pawZ: number;
   pawPitch: number;
+  /** The hips swing against the tail with every wag, in radians. */
+  hipSway: number;
+  /** 1 lays the chin on the ground. */
+  chin: number;
+  /** 1 lets the legs hang in the air. */
+  hang: number;
   /** How much of a look at something the head follows. */
   look: number;
 }
@@ -90,12 +96,39 @@ export function standing(b: Build): Pose {
     pawY: 0.6 * b.shoulders.y,
     pawZ: b.shoulders.z + 0.3,
     pawPitch: 0,
+    hipSway: 0,
+    chin: 0,
+    hang: 0,
     look: 1,
   };
 }
 
-export function blendInto(pose: Pose, other: Pose, share: number): void {
-  for (const key of Object.keys(pose) as (keyof Pose)[]) pose[key] += (other[key] - pose[key]) * share;
+/** When, as shares of a blend, the front end, the hind end and the rest of the dog go from one pose to the next. */
+export interface Stages {
+  front?: readonly [number, number];
+  hind?: readonly [number, number];
+  rest?: readonly [number, number];
+  /** How long after the front end begins to move the front feet step to their new places. */
+  step?: number;
+}
+/** Getting up, the chest rises before the front feet go back under it. */
+export const UP: Stages = { step: 0.4 };
+type Key = keyof Pose;
+const FRONT = new Set<Key>(['shoulders', 'chestPitch', 'neckPitch', 'chin', 'elbowsOut', 'frontFlat']);
+const HIND = new Set<Key>(['hips', 'kneesOut', 'hindFlat', 'tailFloor']);
+const FRONT_HOME = new Set<Key>(['frontWidth', 'frontZ']);
+const HIND_HOME = new Set<Key>(['hindWidth', 'hindZ']);
+
+/**
+ * The feet get their new places at once, when the turn of their end comes: each then goes there in one step, and
+ * does not run after a place that is still moving.
+ */
+export function blendInto(pose: Pose, other: Pose, share: number, { front = [0, 1], hind = [0, 1], rest = [0, 1], step = 0 }: Stages = {}): void {
+  for (const key of Object.keys(pose) as Key[]) {
+    const [from, to] = FRONT.has(key) || FRONT_HOME.has(key) ? front : HIND.has(key) || HIND_HOME.has(key) ? hind : rest;
+    const u = FRONT_HOME.has(key) || HIND_HOME.has(key) ? Number(share > from + (FRONT_HOME.has(key) ? step : 0) || share === 1) : smooth(clamp((share - from) / (to - from), 0, 1));
+    pose[key] += (other[key] - pose[key]) * u;
+  }
 }
 
 const wave = (t: number, seconds: number, shift = 0) => Math.sin(2 * Math.PI * (t / seconds + shift));
@@ -114,7 +147,9 @@ const sitting = (b: Build): Pose => ({
   ...standing(b),
   ...b.sit,
   chestPitch: SIT_CHEST,
-  neckPitch: 0.22,
+  // Chin up and forward, or the collar is hidden from the front.
+  neckPitch: 0.65,
+  headPitch: -0.3,
   tailLift: 0,
   tailFloor: 1,
   tailWag: 0.22,
@@ -145,11 +180,19 @@ const lying = (b: Build): Pose => ({
   elbowsOut: 0.3,
 });
 
+/** A dog lies down with its front end first, and the hips follow. */
+const DOWN: Stages = { front: [0.04, 0.62], hind: [0.42, 1], rest: [0, 0.7] };
+
+/** The hind feet step under the hips before these come down on them. */
+const SIT: Stages = { hind: [0.08, 1] };
+
 /** Seconds one round of a repeating action takes. */
 export const BARK_SECONDS = 1.5;
 export const SPIN_SECONDS = 2.9;
+/** From one sigh of a sulking dog to the next. */
+const SIGH_SECONDS = 8;
 
-export const ACTIONS: Record<ActionName, { blend: number; pose(t: number, b: Build): Pose }> = {
+export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(t: number, b: Build): Pose }> = {
   idle: {
     blend: 0.35,
     pose(t, b) {
@@ -181,7 +224,8 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number, b: Bui
     },
   },
   sit: {
-    blend: 0.4,
+    blend: 0.65,
+    stages: SIT,
     pose(t, b) {
       const pose = sitting(b);
       breathe(pose, t);
@@ -190,7 +234,8 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number, b: Bui
     },
   },
   lie: {
-    blend: 0.4,
+    blend: 1.15,
+    stages: DOWN,
     pose(t, b) {
       const pose = lying(b);
       breathe(pose, t, 1.3);
@@ -206,13 +251,12 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number, b: Bui
       const bounce = bump(beat, 0, 0.42) + bump(beat, 0.42, 0.84);
       pose.y = 0.01 - 0.11 * b.hips.y * bounce;
       pose.pitch = 0.05 * bump(beat, 0, 0.84) - 0.03;
-      pose.yaw = 0.07 * wave(t, 0.36);
-      pose.chestYaw = -0.09 * wave(t, 0.36);
+      pose.hipSway = 0.15;
       pose.headPitch = -0.1 - 0.08 * bounce;
       pose.headRoll = 0.12 * wave(t, 2.3);
-      pose.tailWag = 0.62;
-      pose.tailRate = 2.8;
-      pose.tailLift = 0.08;
+      pose.tailWag = 0.7;
+      pose.tailRate = 2.6;
+      pose.tailLift = 0.12;
       return pose;
     },
   },
@@ -237,7 +281,8 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number, b: Bui
     },
   },
   beg: {
-    blend: 0.4,
+    blend: 0.65,
+    stages: SIT,
     pose(t, b) {
       const pose = sitting(b);
       breathe(pose, t);
@@ -256,24 +301,32 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number, b: Bui
       pose.headRoll = 0.14 + 0.05 * wave(t, 2.4);
       pose.tailWag = 0.4;
       pose.tailRate = 1.7;
+      pose.hipSway = 0.03;
       return pose;
     },
   },
   sulk: {
-    blend: 0.4,
+    blend: 1.3,
+    stages: DOWN,
     pose(t, b) {
       const pose = lying(b);
-      // A deep breath in, and a sigh.
-      const beat = t % 6;
-      const sigh = beat < 2 ? smooth(beat / 2) : 1 - smooth(clamp((beat - 2) / 0.9, 0, 1));
-      pose.y = 0.018 * sigh;
-      pose.chestPitch = 0.02 - 0.03 * sigh;
-      pose.neckPitch = 0.8 - 0.05 * sigh;
-      pose.headPitch = 0.1 - 0.05 * sigh;
-      pose.headRoll = 0.06;
-      pose.tailCurl = -0.45;
-      pose.tailWag = 0.02;
-      pose.look = 0.25;
+      const reach = b.legs.frontLeft.upper + b.legs.frontLeft.lower;
+      // Flat on the floor, the chin between the paws. Slow breaths, and now and then a deep one and a sigh.
+      const beat = (t + 4) % SIGH_SECONDS;
+      const sigh = beat < 1.8 ? smooth(beat / 1.8) : 1 - smooth(clamp((beat - 1.8) / 0.8, 0, 1));
+      pose.shoulders = b.flat.shoulders + 0.05 * b.hips.y * sigh;
+      pose.y = 0.006 * wave(t, 5.5) + 0.012 * sigh;
+      pose.chestPitch = 0.04 - 0.05 * sigh;
+      pose.chin = 1 - 0.16 * sigh;
+      pose.headPitch = 0.02 - 0.08 * sigh;
+      pose.headRoll = 0.1;
+      pose.frontWidth = 1.35 * b.frontWidth;
+      pose.frontZ = b.lieFrontZ + 0.14 * reach;
+      pose.elbowsOut = 1;
+      pose.tailLift = -0.12;
+      pose.tailCurl = -0.9;
+      pose.tailWag = 0.015;
+      pose.look = 0.7;
       return pose;
     },
   },
@@ -293,6 +346,59 @@ export const ACTIONS: Record<ActionName, { blend: number; pose(t: number, b: Bui
         tailRate: 2.2,
         look: 0,
       };
+    },
+  },
+  pant: {
+    blend: 0.4,
+    pose(t, b) {
+      const pose = standing(b);
+      // Short, shallow breaths after a walk. The mouth has no bones, so it is all in the chest and the head.
+      const breath = wave(t, 0.34);
+      pose.y = 0.008 * breath;
+      pose.chestPitch = -0.022 * breath;
+      pose.headPitch = -0.1 + 0.035 * wave(t, 0.34, -0.15);
+      pose.tailWag = 0.42;
+      pose.tailRate = 1.7;
+      pose.tailLift = 0.05;
+      pose.hipSway = 0.06;
+      return pose;
+    },
+  },
+  speak: {
+    blend: 0.65,
+    stages: SIT,
+    pose(t, b) {
+      const pose = sitting(b);
+      breathe(pose, t);
+      // It sits first, then barks twice in each round.
+      const beat = t < 0.8 ? 0 : (t - 0.8) % BARK_SECONDS;
+      const gather = bump(beat, 0, 0.2) + bump(beat, 0.38, 0.56);
+      const shout = bump(beat, 0.12, 0.36) + bump(beat, 0.5, 0.76);
+      pose.chestPitch += 0.03 * gather - 0.07 * shout;
+      pose.shoulders += 0.03 * b.hips.y * (shout - gather);
+      pose.neckPitch += 0.2 * gather - 0.12 * shout;
+      pose.headPitch += 0.16 * gather - 0.4 * shout;
+      pose.tailWag = 0.4;
+      pose.tailRate = 1.8;
+      return pose;
+    },
+  },
+  held: {
+    blend: 0.22,
+    pose(t, b) {
+      const pose = standing(b);
+      // Carried by the scruff: the rump and the legs hang.
+      pose.hips = 0.42 * b.hips.y;
+      pose.y = 0.42 * b.hips.y;
+      pose.chestPitch = -0.1;
+      pose.headPitch = 0.08 + 0.03 * wave(t, 1.9);
+      pose.hang = 1;
+      pose.tailLift = -0.55;
+      pose.tailCurl = -0.3;
+      pose.tailWag = 0.12;
+      pose.tailRate = 0.8;
+      pose.look = 0.6;
+      return pose;
     },
   },
 };

@@ -20,6 +20,8 @@ export interface Foot extends Ground {
   seconds: number;
 }
 interface FootState extends Foot {
+  /** Where its step goes, in the body's axes. Follows its home, without a jump when that changes on the way. */
+  goal: Ground;
   from: Ground & { yaw: number };
 }
 export interface Body extends Ground {
@@ -38,6 +40,8 @@ const SETTLE_SECONDS = 0.25;
 const HURRY = 0.45;
 /** A foot this far from its home, as a share of the stride, does not wait for its turn. */
 const FAR = 0.38;
+/** How fast a foot in the air takes up a new home, per second. */
+const FOLLOW = 14;
 
 export class Feet {
   readonly feet: Record<LegName, Foot>;
@@ -62,7 +66,7 @@ export class Feet {
   reset(body: Body, home: (leg: LegName) => Ground): void {
     for (const leg of LEGS) {
       const at = place(body, home(leg));
-      const foot: FootState = { ...at, lift: 0, swing: null, from: at, seconds: SETTLE_SECONDS };
+      const foot: FootState = { ...at, lift: 0, swing: null, from: at, goal: home(leg), seconds: SETTLE_SECONDS };
       this.feet[leg] = foot;
     }
   }
@@ -93,10 +97,13 @@ export class Feet {
       const u = legPhase(leg, this.phase);
       if (foot.swing === null) {
         const due = u >= DUTY && legPhase(leg, before) < DUTY;
-        if (this.moving && (due || this.leftBehind(foot, body, home(leg)))) this.leave(foot, (1 - DUTY) / rate);
+        if (this.moving && (due || this.leftBehind(foot, body, home(leg)))) this.leave(foot, home(leg), (1 - DUTY) / rate);
       }
       if (foot.swing === null) continue;
       foot.swing += dt / (this.moving ? Math.min((1 - DUTY) / rate, foot.seconds * 1.3) : foot.seconds);
+      const wanted = home(leg);
+      const near = 1 - Math.exp(-dt * FOLLOW);
+      foot.goal = { x: foot.goal.x + (wanted.x - foot.goal.x) * near, z: foot.goal.z + (wanted.z - foot.goal.z) * near };
       const left = Math.max(0, 1 - foot.swing) * foot.seconds;
       // It lands ahead of its home by half of what the body will cover while it is down.
       const ahead = left + stanceSeconds / 2;
@@ -106,7 +113,7 @@ export class Feet {
           z: body.z + body.velocity.z * ahead,
           heading: body.heading + body.turnRate * ahead,
         },
-        home(leg),
+        foot.goal,
       );
       const share = swingTravel(foot.swing);
       foot.x = foot.from.x + (target.x - foot.from.x) * share;
@@ -121,8 +128,9 @@ export class Feet {
     if (!this.moving) this.settle(body, home);
   }
 
-  private leave(foot: FootState, seconds: number) {
+  private leave(foot: FootState, goal: Ground, seconds: number) {
     foot.swing = 0;
+    foot.goal = goal;
     foot.seconds = seconds;
     foot.from = { x: foot.x, z: foot.z, yaw: foot.yaw };
   }
@@ -131,16 +139,20 @@ export class Feet {
   private settle(body: Body, home: (leg: LegName) => Ground) {
     const feet = this.feet as Record<LegName, FootState>;
     if (LEGS.some((leg) => feet[leg].swing !== null && feet[leg].swing! < 0.55)) return;
-    let worst: FootState | null = null;
+    let worst: LegName | null = null;
     let most = 1;
     for (const leg of LEGS) {
       const foot = feet[leg];
       if (foot.swing !== null) continue;
       const want = place(body, home(leg));
       const off = Math.max(gap(foot, want) / (OFF * this.gait.stride), Math.abs(want.yaw - foot.yaw) / OFF_YAW);
-      if (off > most) [worst, most] = [foot, off];
+      if (off > most) [worst, most] = [leg, off];
     }
-    if (worst) this.leave(worst, SETTLE_SECONDS);
+    if (worst) this.leave(feet[worst], home(worst), SETTLE_SECONDS);
+  }
+
+  get allDown(): boolean {
+    return LEGS.every((leg) => this.feet[leg].swing === null);
   }
 
   private leftBehind(foot: Foot, body: Body, home: Ground): boolean {
