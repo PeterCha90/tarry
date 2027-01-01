@@ -113,23 +113,39 @@ function readFlesh(mesh: SkinnedMesh): Flesh[] {
 
 const ease = (u: number) => u * u * (3 - 2 * u);
 
+/** How far to each side of the middle the skin of the breast is not the legs', as a share of how far the paws are. */
+const BREAST = 0.95;
+/** How far down between the legs that goes on, as a share of its height. */
+const BREAST_FADE = 0.35;
+
 /**
- * Repairs what an automatic rig gets wrong in the legs, below the middle of them where they are apart:
+ * Repairs what an automatic rig gets wrong in the legs:
+ * - skin of the breast that hangs on the front legs, on the left one right beside the right one, and so is drawn out
+ *   to a web between them when they part.
+ * And below the middle of them, where they are apart:
  * - a leg that is partly carried by its neighbour, and so drags along when that one steps;
  * - a paw bone that moves nothing, with the paw hanging on the bone above, so that it tips over with the leg;
  * - a sole that is partly carried by the foot above the paw, and so creeps when the heel goes down or up.
  * The curls of `applyDogLook` are mended along. What has none of these faults stays as it is.
  */
 export function mendLegs(scene: Object3D, rig: Rig): void {
-  const moved = new Set(readFlesh(furMesh(scene)).map(({ bone }) => bone));
+  const flesh = readFlesh(furMesh(scene));
+  const moved = new Set(flesh.map(({ bone }) => bone));
+  const [left, right] = [rig.legs.frontLeft[3].restPosition.x, rig.legs.frontRight[3].restPosition.x];
+  const breast = { x: (left + right) / 2, width: (BREAST * Math.abs(left - right)) / 2, low: Infinity };
+  // Its lowest point in the middle is where the front legs part.
+  const { z: shoulderZ } = rig.legs.frontLeft[1].restPosition;
+  for (const { position: p } of flesh) if (Math.abs(p.x - breast.x) < 0.1 * breast.width && Math.abs(p.z - shoulderZ) < breast.width) breast.low = Math.min(breast.low, p.y);
   scene.traverse((object) => {
     if (!(object instanceof SkinnedMesh)) return;
     const { position, skinIndex, skinWeight } = object.geometry.attributes as Record<string, BufferAttribute>;
     const { bones } = object.skeleton;
+    const chest = bones.indexOf(rig.chest.object as never);
     const legs = LEGS.map((name) => {
       const own = rig.legs[name].map((bone) => bones.indexOf(bone.object as never));
       const last = rig.legs[name][3];
-      return { own, below: 0.55 * rig.legs[name][0].restPosition.y, paw: last.restPosition, idle: !moved.has(last.object) };
+      const below = 0.55 * rig.legs[name][0].restPosition.y;
+      return { own, front: isFront(name), below: isFront(name) ? Math.min(below, breast.low) : below, paw: last.restPosition, idle: !moved.has(last.object) };
     });
     const owner = new Map(legs.flatMap((leg) => leg.own.map((bone, at) => [bone, { leg, at }] as const)));
     for (let i = 0; i < position!.count; i++) {
@@ -139,9 +155,6 @@ export function mendLegs(scene: Object3D, rig: Rig): void {
         const bone = skinIndex!.getComponent(i, k);
         weights.set(bone, (weights.get(bone) ?? 0) + skinWeight!.getComponent(i, k));
       }
-      const main = owner.get([...weights].reduce((a, b) => (b[1] > a[1] ? b : a))[0]);
-      if (!main || y > main.leg.below) continue;
-      const { leg } = main;
       let changed = false;
       const give = (from: number, to: number, amount: number) => {
         if (amount <= 0 || from === to) return;
@@ -149,16 +162,22 @@ export function mendLegs(scene: Object3D, rig: Rig): void {
         weights.set(to, (weights.get(to) ?? 0) + amount);
         changed = true;
       };
-      for (const [bone, weight] of [...weights]) {
-        const other = owner.get(bone);
-        if (other && other.leg !== leg) give(bone, leg.own[other.at]!, weight);
+      const inBreast = (1 - ease(clamp(Math.abs(position!.getX(i) - breast.x) / breast.width, 0, 1))) * ease(clamp(1 + (y - breast.low) / (BREAST_FADE * breast.low), 0, 1));
+      for (const [bone, weight] of [...weights]) if (owner.get(bone)?.leg.front) give(bone, chest, weight * inBreast);
+      const main = owner.get([...weights].reduce((a, b) => (b[1] > a[1] ? b : a))[0]);
+      if (main && y <= main.leg.below) {
+        const { leg } = main;
+        for (const [bone, weight] of [...weights]) {
+          const other = owner.get(bone);
+          if (other && other.leg !== leg) give(bone, leg.own[other.at]!, weight);
+        }
+        const { y: pawY, z: pawZ } = leg.paw;
+        const share = leg.idle
+          ? ease(clamp((2.4 * pawY - y) / (1.8 * pawY), 0, 1))
+          : // Only ahead of the joint: what is behind it has to go down with the heel.
+            ease(clamp((1.3 * pawY - y) / (0.8 * pawY), 0, 1)) * ease(clamp((position!.getZ(i) - pawZ) / (0.5 * pawY) + 0.5, 0, 1));
+        give(leg.own[2]!, leg.own[3]!, (weights.get(leg.own[2]!) ?? 0) * share);
       }
-      const { y: pawY, z: pawZ } = leg.paw;
-      const share = leg.idle
-        ? ease(clamp((2.4 * pawY - y) / (1.8 * pawY), 0, 1))
-        : // Only ahead of the joint: what is behind it has to go down with the heel.
-          ease(clamp((1.3 * pawY - y) / (0.8 * pawY), 0, 1)) * ease(clamp((position!.getZ(i) - pawZ) / (0.5 * pawY) + 0.5, 0, 1));
-      give(leg.own[2]!, leg.own[3]!, (weights.get(leg.own[2]!) ?? 0) * share);
       if (!changed) continue;
       const kept = [...weights].filter(([, weight]) => weight > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
       const total = kept.reduce((sum, [, weight]) => sum + weight, 0);

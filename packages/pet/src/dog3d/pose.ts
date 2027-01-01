@@ -47,12 +47,15 @@ export interface Pose {
   /** 1 lays the foot down up to the hock or the wrist. */
   frontFlat: number;
   hindFlat: number;
-  /** The left front paw in the air: how much, and where. `pawY` is from the middle of the head, which it is held up beside. */
+  /** The front paws in the air: how much, how far to their sides, and where the left and the right one are. Heights are from the middle of the head. */
   paw: number;
   pawX: number;
-  pawY: number;
-  pawZ: number;
-  pawPitch: number;
+  pawLeftY: number;
+  pawLeftZ: number;
+  pawLeftPitch: number;
+  pawRightY: number;
+  pawRightZ: number;
+  pawRightPitch: number;
   /** The hips swing against the tail with every wag, in radians. */
   hipSway: number;
   /** 1 lays the chin on the ground. */
@@ -96,9 +99,12 @@ export function standing(b: Build): Pose {
     hindFlat: 0,
     paw: 0,
     pawX: b.frontWidth,
-    pawY: -b.headMiddle - b.chin,
-    pawZ: b.shoulders.z + 0.3,
-    pawPitch: 0,
+    pawLeftY: -b.headMiddle - b.chin,
+    pawLeftZ: b.shoulders.z + 0.3,
+    pawLeftPitch: 0,
+    pawRightY: -b.headMiddle - b.chin,
+    pawRightZ: b.shoulders.z + 0.3,
+    pawRightPitch: 0,
     hipSway: 0,
     chin: 0,
     hang: 0,
@@ -194,6 +200,21 @@ const SIT: Stages = { hind: [0.08, 1] };
 /** Seconds one round of a repeating action takes. */
 export const BARK_SECONDS = 1.5;
 export const SPIN_SECONDS = 2.9;
+/**
+ * Begging: how high a paw goes at the top and the bottom of a stroke, from the middle of the face as shares of half its
+ * height (1 is the top of the head, -1 the chin), and how many strokes the two paws make together.
+ */
+export const BEG = {
+  high: 0.85,
+  low: -1.05,
+  strokesPerSecond: 2.4,
+  /** How steep the trunk is, as the sine of its angle. */
+  upright: 0.93,
+  /** To the sides in widths of the stance, and ahead of the chest and the scoop in lengths of the leg. */
+  apart: 1.8,
+  ahead: 0.46,
+  scoop: 0.16,
+};
 /** From one sigh of a sulking dog to the next. */
 const SIGH_SECONDS = 8;
 
@@ -286,29 +307,43 @@ export const ACTIONS: Record<ActionName, { blend: number; stages?: Stages; pose(
     },
   },
   beg: {
-    blend: 0.65,
+    blend: 0.8,
     stages: SIT,
     pose(t, b) {
       const pose = sitting(b);
       breathe(pose, t);
-      // Three strokes of the paw, then it hangs a moment.
-      const beat = t % 2.4;
-      const stroke = beat < 1.65 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * beat) / 0.55) : 0;
+      // Up on its seat with the chest free. The seat stays where it is, so the chest comes back over it.
+      const { y, z } = b.shoulders;
+      const trunk = Math.hypot(y - b.hips.y, z - b.hips.z);
+      const along = (shoulders: number) => Math.sqrt(Math.max(0, trunk ** 2 - (shoulders - b.sit.hips) ** 2));
+      pose.shoulders = b.sit.hips + BEG.upright * trunk;
+      pose.z = along(pose.shoulders) - along(b.sit.shoulders);
+
+      // Both paws scoop at the air by turns: up close to the body, then forward and down.
       const reach = b.legs.frontLeft.upper + b.legs.frontLeft.lower;
-      pose.x = -0.035;
-      pose.roll = 0.07;
-      pose.paw = 1;
-      // Up beside the face, out far enough to be seen from the front, and the sole turns to the owner.
       const face = b.headMiddle + b.chin;
-      pose.pawX = (1.75 + 0.2 * stroke) * b.frontWidth;
-      pose.pawY = (-0.45 + 0.9 * stroke) * face;
-      pose.pawZ = b.shoulders.z + (0.52 + 0.04 * stroke) * reach;
-      pose.pawPitch = 0.35 - 1.25 * stroke;
-      pose.headPitch = -0.14;
-      pose.headRoll = 0.14 + 0.05 * wave(t, 2.4);
-      pose.tailWag = 0.4;
-      pose.tailRate = 1.7;
-      pose.hipSway = 0.03;
+      const paw = (shift: number) => {
+        const turn = (BEG.strokesPerSecond / 2) * t + shift;
+        const up = 0.5 - 0.5 * Math.cos(2 * Math.PI * turn);
+        return {
+          y: (BEG.low + (BEG.high - BEG.low) * up) * face,
+          z: z + pose.z + (BEG.ahead - BEG.scoop * Math.sin(2 * Math.PI * turn)) * reach,
+          pitch: 0.75 - 0.95 * up,
+        };
+      };
+      const [left, right] = [paw(0), paw(0.5)];
+      pose.paw = 1;
+      pose.pawX = BEG.apart * b.frontWidth;
+      [pose.pawLeftY, pose.pawLeftZ, pose.pawLeftPitch] = [left.y, left.z, left.pitch];
+      [pose.pawRightY, pose.pawRightZ, pose.pawRightPitch] = [right.y, right.z, right.pitch];
+      pose.elbowsOut = 0.35;
+      // The body goes a little with the paws.
+      pose.roll = 0.025 * wave(t, 2 / BEG.strokesPerSecond, 0.25);
+      pose.headPitch = -0.1;
+      pose.headRoll = 0.13 + 0.04 * wave(t, 2.9);
+      pose.tailWag = 0.45;
+      pose.tailRate = 1.8;
+      pose.hipSway = 0.02;
       pose.look = 0.7;
       return pose;
     },

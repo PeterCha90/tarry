@@ -346,16 +346,17 @@ export function createDog3D(scene: Object3D, random: () => number = Math.random)
       pitch += (front ? 0.95 : 0.7) * Math.sin(Math.PI * clamp(s / 0.72, 0, 1)) ** 1.3 * clamp(foot.seconds * 4, 0.4, 1) * (0.35 + 0.65 * g) * low;
       pitch -= 0.16 * Math.sin(Math.PI * clamp((s - 0.66) / 0.34, 0, 1)) * g;
     }
-    const raised = front && side > 0 ? pose.paw : 0;
+    const raised = front ? pose.paw : 0;
+    const [pawY, pawZ, pawPitch] = side > 0 ? [pose.pawLeftY, pose.pawLeftZ, pose.pawLeftPitch] : [pose.pawRightY, pose.pawRightZ, pose.pawRightPitch];
     // The whole shoulder comes up with the paw.
     top.position.y += 0.1 * topRest * raised;
     if (raised > 0) {
-      v.set(middle.x + pose.pawX, rig.head.position.y + build.headMiddle + pose.pawY, pose.pawZ);
+      v.set(middle.x + side * pose.pawX, rig.head.position.y + build.headMiddle + pawY, pawZ);
       contact.lerp(v, raised);
       // Round the front on its way, not close past the shoulder, where the elbow would flip.
       contact.z += 0.45 * (leg.upper + leg.lower) * Math.sin(Math.PI * raised);
       yaw *= 1 - raised;
-      pitch += (pose.pawPitch - pitch) * raised;
+      pitch += (pawPitch - pitch) * raised;
     }
 
     if (pose.hang > 0) {

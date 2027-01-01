@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { BONES, LEGS, type LegName } from './bones.js';
 import { createDog3D, type Dog3D } from './dog3d.js';
 import { smooth } from './gait.js';
-import type { ActionName } from './pose.js';
+import { BEG, type ActionName } from './pose.js';
 
 const FRAME = 1 / 60;
 /** From the nose to the root of the tail, in units of the model. Less than its whole length, so this is strict. */
@@ -58,7 +58,7 @@ function soles(scene: Group, dog: Dog3D): Record<LegName, () => Vector3> {
  * Plays `seconds` of something and returns how far a planted paw moved at most, over the ground the host moves
  * past it, as a share of the body's length.
  */
-async function slide(model: string, seconds: number, drive: (dog: Dog3D, frame: number) => void, skip?: LegName) {
+async function slide(model: string, seconds: number, drive: (dog: Dog3D, frame: number) => void, skip: LegName[] = []) {
   const scene = await loadTestModel(model);
   const dog = createDog3D(scene, () => 0.5);
   const sole = soles(scene, dog);
@@ -76,7 +76,7 @@ async function slide(model: string, seconds: number, drive: (dog: Dog3D, frame: 
     travelled += dog.groundSpeed * FRAME;
     scene.parent!.updateMatrixWorld(true);
     for (const leg of LEGS) {
-      if (leg === skip) continue;
+      if (skip.includes(leg)) continue;
       if (!dog.footContact(leg).down) {
         from.delete(leg);
         continue;
@@ -127,7 +127,7 @@ describe.each(['dog', 'dog-v2'])('planted paws of %s', (model) => {
         if (frame === 60) dog.setAction(action);
         if (frame === 270) dog.setAction('idle');
       },
-      action === 'beg' ? 'frontLeft' : undefined,
+      action === 'beg' ? ['frontLeft', 'frontRight'] : [],
     );
     expect(most).toBeLessThan(0.01);
   });
@@ -252,25 +252,74 @@ describe.each(['dog', 'dog-v2'])('%s', (model) => {
     }
   });
 
-  it('waves a paw as high as the middle of its face, beside it, and stays seated', async () => {
+  it('sits up and waves both paws by turns, up to its eyes and down to its chin, and stays on its seat', async () => {
     const scene = await loadTestModel(model);
     const dog = createDog3D(scene, () => 0.5);
     dog.setAction('beg');
     for (let i = 0; i < 145; i++) dog.update(FRAME);
-    let best = { paw: -Infinity, share: 0, x: 0 };
-    for (let i = 0; i < 40; i++) {
+    const rump = () => scene.getObjectByName(BONES.trunk)!.getWorldPosition(new Vector3());
+    dog.root.updateMatrixWorld(true);
+    const seat = rump();
+    const hind = ['hindLeft', 'hindRight'] as const;
+    const stood = hind.map((leg) => dog.footContact(leg));
+    const paws = { frontLeft: [] as number[], frontRight: [] as number[] };
+    let apart = Infinity;
+    for (let i = 0; i < (2 / BEG.strokesPerSecond) * 60; i++) {
       dog.update(FRAME);
       dog.root.updateMatrixWorld(true);
-      const contact = dog.footContact('frontLeft');
-      if (contact.y <= best.paw) continue;
       const head = extent(scene, BONES.head);
-      best = { paw: contact.y, share: (contact.y - head.low) / (head.high - head.low), x: contact.x };
-      for (const leg of ['frontRight', 'hindLeft', 'hindRight'] as const) expect(dog.footContact(leg).down).toBe(true);
+      for (const leg of ['frontLeft', 'frontRight'] as const) paws[leg].push((extent(scene, BONES[leg][3]).high - head.low) / (head.high - head.low));
+      apart = Math.min(apart, dog.footContact('frontLeft').x - dog.footContact('frontRight').x);
+      expect(rump().distanceTo(seat)).toBeLessThan(0.03 * dog.size.length);
+      hind.forEach((leg, k) => {
+        const now = dog.footContact(leg);
+        expect(now.down).toBe(true);
+        expect(Math.hypot(now.x - stood[k]!.x, now.z - stood[k]!.z)).toBeLessThan(0.01 * dog.size.length);
+      });
     }
-    expect(best.share).toBeGreaterThan(0.4);
-    expect(best.share).toBeLessThan(0.85);
-    expect(best.x).toBeGreaterThan(0.2);
+    if (process.env.SLIDE) console.log('beg', model, Object.values(paws).map((h) => [Math.min(...h).toFixed(2), Math.max(...h).toFixed(2)]), apart.toFixed(2));
+    for (const heights of Object.values(paws)) {
+      // The eyes are a little above the middle of the head.
+      expect(Math.max(...heights)).toBeGreaterThan(0.6);
+      expect(Math.max(...heights)).toBeLessThan(1.25);
+      expect(Math.min(...heights)).toBeLessThan(0.4);
+    }
+    // One is up while the other is down, and they do not meet.
+    const top = (heights: number[]) => heights.indexOf(Math.max(...heights));
+    expect(Math.abs(top(paws.frontLeft) - top(paws.frontRight)) / paws.frontLeft.length).toBeCloseTo(0.5, 1);
+    expect(apart).toBeGreaterThan(0.2);
   });
+
+  it('has no web of skin between its legs when they part', async () => {
+    const scene = await loadTestModel(model);
+    let mesh: SkinnedMesh | undefined;
+    scene.traverse((object) => {
+      if (object instanceof SkinnedMesh) mesh = object;
+    });
+    const { position } = mesh!.geometry.attributes;
+    const index = mesh!.geometry.index!;
+    // Every edge of the skin once, with its length as modelled.
+    const edges = new Map<number, { a: number; b: number; rest: number }>();
+    const at = Array.from({ length: position!.count }, (_, i) => new Vector3().fromBufferAttribute(position!, i));
+    for (let i = 0; i < index.count; i++) {
+      const [a, b] = [index.getX(i), index.getX(i % 3 === 2 ? i - 2 : i + 1)];
+      edges.set(Math.min(a, b) * at.length + Math.max(a, b), { a, b, rest: at[a]!.distanceTo(at[b]!) });
+    }
+    const dog = createDog3D(scene, () => 0.5);
+    // The web was drawn out by 0.35 in a walk and by 0.71 with both paws up.
+    for (const [action, limit] of [['walk', 0.14], ['beg', 0.32]] as const) {
+      dog.setAction(action);
+      for (let i = 0; i < 180; i++) dog.update(FRAME);
+      let most = 0;
+      for (let i = 0; i < 20; i++) {
+        for (let k = 0; k < 3; k++) dog.update(FRAME);
+        dog.root.updateMatrixWorld(true);
+        at.forEach((v, k) => mesh!.getVertexPosition(k, v));
+        for (const { a, b, rest } of edges.values()) most = Math.max(most, at[a]!.distanceTo(at[b]!) - rest);
+      }
+      expect(most, action).toBeLessThan(limit);
+    }
+  }, 20000);
 
   it('turns through every heading on the way and never mirrors', async () => {
     const dog = createDog3D(await loadTestModel(model));
