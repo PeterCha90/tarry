@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import SignIn from '@/app/(auth)/sign-in';
@@ -933,14 +933,16 @@ describe('settings & profile', () => {
     await waitFor(() => expect(ports.profile.state.getSnapshot().agent.name).toBe('초코'));
   });
 
+  // English breed names are longer: a fifth of the row splits "Goldendoodle" in two, so there are four to a row
   it.each([
-    ['ko', '골든두들', '골든두들 프로필'],
-    ['en', 'Goldendoodle', 'Goldendoodle avatar'],
-  ])('names the dog presets in the app language (%s)', async (lang, name, picture) => {
+    ['ko', '골든두들', '골든두들 프로필', '20%'],
+    ['en', 'Goldendoodle', 'Goldendoodle avatar', '25%'],
+  ])('names the dog presets in the app language (%s)', async (lang, name, picture, column) => {
     await act(() => i18n.changeLanguage(lang));
     await renderScreen(<ProfileScreen />);
     const tile = within(screen.getByTestId('preset-dog-03'));
-    expect(tile.getByText(name)).toBeTruthy();
+    expect(StyleSheet.flatten(tile.getByText(name).props.style)).toMatchObject({ textAlign: 'center' });
+    expect(StyleSheet.flatten(screen.getByTestId('preset-column-dog-03').props.style).width).toBe(column);
     expect(screen.getByTestId('preset-dog-03').props.accessibilityLabel).toBe(name);
     expect(tile.getByLabelText(picture, { includeHiddenElements: true })).toBeTruthy();
   });
