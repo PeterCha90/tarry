@@ -62,6 +62,7 @@
 `set_core`
 - 내 활성 기기만. 아니면 `device_not_found` (P0002). 폰이면 `core_device_must_be_pc` (23514). 다른 활성 Core가 있으면 `core_device_exists` (23505). 로그인이 없으면 `not_authenticated` (28000).
 - 같은 값으로 다시 불러도 성공한다. `false`는 `is_core`만 바꾼다. 다른 것은 지우지 않는다.
+- `p_on`이 null이면 `invalid_core_value` (22023).
 
 `sign_out_device`
 - `revoked_at = now()`, `is_core = false`, `push_token = null`. 그 기기의 auth 세션을 지운다. 같은 세션에 묶인 다른 활성 기기가 있으면 세션은 둔다. 오류는 `not_authenticated`, `device_not_found`.
@@ -80,7 +81,7 @@
 |---|---|---|---|
 | `POST /files` | 지금과 같음 | 201 `TransferInfo` | 507 `quota_exceeded`, 그 밖은 지금과 같음 |
 | `POST /files/exists` | JSON `{ ids: string[] }`, uuid 1개에서 1000개 | 200 `{ missing: string[] }` | 400 `bad_request` |
-| `POST /files/:id` | 본문과 헤더는 `POST /files`와 같음 | 200 `TransferInfo` | 404 `not_found`, 409 `already_exists`, 409 `size_mismatch`, 507 `quota_exceeded` |
+| `POST /files/:id` | 본문과 헤더는 `POST /files`와 같음 | 200 `TransferInfo` | 404 `not_found`, 409 `already_exists`, 409 `size_mismatch`, 507 `quota_exceeded`, 503 `upstream_unavailable` (서버 확인이 실패했을 때, 다시 시도해도 됨) |
 | `GET /usage` | 없음 | 200 `{ used_bytes: number, quota_bytes: number }` | 없음 |
 | `DELETE /files/:id` | 지금과 같음 | 204 | 404 `not_found` |
 
