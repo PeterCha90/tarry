@@ -178,7 +178,7 @@ dropped into chat; links added by hand are not sorted.
   queue notice, file attach), notepad, storage (with usage), Todo (category tabs incl. "전체", due date, reminders),
   Bookmark (category list, search, read/unread), Calendar (Google connect on first
   entry, month/week/day), Memory (AI on only: list/search/delete via jobs), Settings (devices
-  and sign-out, profile 10 dog presets + upload, agent name,
+  and sign-out, profile 11 dog presets, agent name,
   reminder defaults, subscription status).
 - PC only: first run is welcome and profile. Turning AI on (Settings) detects engines,
   puts API keys into the keychain and shows the recovery key once. Runtime sidecar lifecycle.

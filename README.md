@@ -68,7 +68,7 @@ Rows marked **(AI)** appear only when AI is on.
 | `🧠 Memory`        | **(AI)** What Tarry learns from your chats, kept on the core PC and shown as a map       |
 | `🎨 Generative UI` | **(AI)** Tarry draws cards, forms and simple charts in chat (AG-UI + A2UI)               |
 | `💸 Usage`         | **(AI)** Tokens and estimated cost per engine in settings                                |
-| `🐶 Profile`       | Ten painted dogs to choose from, or your own picture and name                   |
+| `🐶 Profile`       | Eleven painted dogs to choose from, under a name of your own                    |
 
 Without AI, signing in is all it takes. The **core PC** is the one machine where you turn AI on: it runs the AI engines and keeps the memory. Other devices sign in to the same account and send requests to it. While the core PC is off, AI requests wait in a queue; todos, bookmarks, the calendar, notes and files keep working.
 
