@@ -941,7 +941,7 @@ export const en: Messages = {
     emptyFiltered: 'No to-dos to show',
     emptyHidden: 'Completed items are hidden.',
     emptyHint: 'Add one with the box above or in chat.',
-    emptyHintNoAi: 'Type a to-do in the box above and press Enter to add it.',
+    emptyHintNoAi: 'Type a to-do in the box above and press Enter to add\u00a0it.',
     emptyNone: 'No to-dos yet',
     hideDone: 'Hide completed',
     memo: 'Notes',

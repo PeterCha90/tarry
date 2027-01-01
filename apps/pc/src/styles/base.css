@@ -116,7 +116,7 @@ a { color: var(--c-primary); }
 .banner-danger { background: var(--tone-danger-bg); color: var(--tone-danger-fg); border-color: var(--tone-danger-border); }
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 48px 24px; color: var(--c-text-muted); }
 .empty h3 { color: var(--c-text); }
-.empty p { max-width: 360px; }
+.empty p { max-width: 360px; text-wrap: balance; }
 .empty-icon { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--c-primary-subtle); color: var(--c-primary); margin-bottom: 4px; }
 .avatar { border-radius: 50%; object-fit: cover; background: var(--c-surface-sunken); flex: none; }
 
