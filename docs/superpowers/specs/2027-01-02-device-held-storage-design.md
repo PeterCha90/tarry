@@ -12,7 +12,7 @@
 
 1. 저장소는 원래 하던 방식대로 쓴다. 서버는 48시간만 보관한다.
 2. 폰의 보관 탭은 메모장만 연다. 글과 사진만 다루고, 폰 앱이 쥐고 있다가 다른 기기가 로그인하면 이어 준다.
-3. PC의 저장소는 폴더를 트리로 보여 주고, 왼쪽에 "나와의 채팅"을 되살린다.
+3. PC의 저장소는 폴더를 트리로 보여 주고, 왼쪽에 "나와의 채팅"을 되살린다. (superseded by Amendment C: the chat is no longer on the left; it opens in the content pane.)
 
 ## 그대로 두는 것
 
@@ -63,10 +63,10 @@
 
 - 옆 메뉴: "저장소" 하나만 둔다 (지금 "보관소"라고 적힌 항목의 이름을 바꾼다, 영어 "Storage"). "메모장" 항목은 뺀다.
 - **저장소 화면 위에 탭이 두 개 있다** (소유자 결정, 2027-01-02): 왼쪽 "개인 메모" / "Personal notes", 오른쪽 "메모장" / "Notepad". 저장소를 누르면 "개인 메모" 탭이 먼저 열린다. "메모장" 탭은 지금의 메모장 화면이다. 주소는 `/storage`와 `/storage?tab=notepad`이고, 예전 `/notepad`는 메모장 탭으로 보낸다.
-- **"개인 메모" 탭은 세 칸이다.** 열면 "개인 메모" 폴더가 골라져 있다. 폴더가 없으면 이때 만든다.
-  1. **나와의 채팅 (왼쪽, 320px)**: 나에게 남기는 메모. `conversations.kind = 'notes'` 대화를 그대로 쓴다 (`getOrCreateNotesConversation`, `sendNote`가 남아 있다). `MessageList`와 `Composer`를 다시 쓴다. AI 답은 없다. 입력 칸 안내는 "나에게 메모 남기기", 빈 화면은 "나에게 남기는 메모". 파일을 붙이거나 끌어다 놓을 수 있다. 메시지를 지울 수 있다. AI가 꺼져 있어도 된다. 칸 머리의 버튼으로 접을 수 있고, 창 너비가 1000px보다 좁으면 접힌 채로 시작한다.
-  2. **폴더 트리 (가운데, 220px)**: 맨 위에 "전체", 그 아래 "개인 메모" 폴더, 그 아래 나머지 폴더들. 들여쓰기로 깊이를 보이고 접고 펼 수 있다 (`folderTree()`가 이미 순서와 깊이를 준다, 최대 3단계). 폴더를 누르면 오른쪽에 그 안의 파일이 나온다.
-  3. **파일 (오른쪽)**: 지금의 타일과 동작(올리기, 새 폴더, 이름 바꾸기, 옮기기, 지우기, 미리보기)을 그대로 둔다. 위쪽 경로 표시는 남긴다.
+- **"개인 메모" 탭은 세 칸이다.** 열면 "개인 메모" 폴더가 골라져 있다. 폴더가 없으면 이때 만든다. (superseded by Amendment C: two columns.)
+  1. **나와의 채팅 (왼쪽, 320px)**: 나에게 남기는 메모. `conversations.kind = 'notes'` 대화를 그대로 쓴다 (`getOrCreateNotesConversation`, `sendNote`가 남아 있다). `MessageList`와 `Composer`를 다시 쓴다. AI 답은 없다. 입력 칸 안내는 "나에게 메모 남기기", 빈 화면은 "나에게 남기는 메모". 파일을 붙이거나 끌어다 놓을 수 있다. 메시지를 지울 수 있다. AI가 꺼져 있어도 된다. 칸 머리의 버튼으로 접을 수 있고, 창 너비가 1000px보다 좁으면 접힌 채로 시작한다. (superseded by Amendment C: the place, the width and the collapse rule.)
+  2. **폴더 트리 (가운데, 220px)**: 맨 위에 "전체", 그 아래 "개인 메모" 폴더, 그 아래 나머지 폴더들. 들여쓰기로 깊이를 보이고 접고 펼 수 있다 (`folderTree()`가 이미 순서와 깊이를 준다, 최대 3단계). 폴더를 누르면 오른쪽에 그 안의 파일이 나온다. (superseded by Amendment C: the tree is the right column.)
+  3. **파일 (오른쪽)**: 지금의 타일과 동작(올리기, 새 폴더, 이름 바꾸기, 옮기기, 지우기, 미리보기)을 그대로 둔다. 위쪽 경로 표시는 남긴다. (superseded by Amendment C: files use the content pane on the left.)
 - **나와의 채팅에 붙인 파일은 저장소의 "개인 메모" 폴더에 원본으로 들어간다** (소유자 결정, 2027-01-02). 영어 화면에서는 "Personal notes".
   - 폴더가 없으면 맨 위 단계에 만든다. 보통 폴더라서 이름을 바꾸거나 파일을 다른 폴더로 옮길 수 있다.
   - 파일마다 `storage_files` 행이 생기므로 48시간이 지나도 다른 기기가 다시 보내 달라고 할 수 있다. 채팅에서 그 파일을 열 때도 같은 길로 가져온다.
@@ -97,5 +97,18 @@
 - 한꺼번에 요청: 사본 있는 것과 살아 있는 전송은 건너뛴다, 200개 상한, 이미 요청 중인 것 건너뛰기.
 - PC 30일 정리가 보관소 파일과 메모 사진을 남긴다.
 - 폰: 보관 탭에 메모장만, 설정에 사용량 줄 없음, 사진 자리 표시 문구.
-- PC: 나와의 채팅 보내기·지우기·파일 붙이기, AI 꺼진 상태, 접기, 트리 접고 펴기와 폴더 고르기, 채팅에 붙인 파일이 "개인 메모" 폴더에 생기는지, 양쪽에서 지우기, 다른 PC가 48시간 뒤에 다시 받는지.
+- PC: 나와의 채팅 보내기·지우기·파일 붙이기, AI 꺼진 상태, 접기, 트리 접고 펴기와 폴더 고르기, 채팅에 붙인 파일이 "개인 메모" 폴더에 생기는지, 양쪽에서 지우기, 다른 PC가 48시간 뒤에 다시 받는지. ("접기" is superseded by Amendment C: there is nothing to collapse.)
 - 옛 앱(출시된 0.1.21, 폰 0.1.2)은 서버가 그대로이므로 영향이 없다.
+
+## Amendment C (2027-01-02): two columns
+
+This replaces the three-column layout and the collapse rule of section 6.
+
+- The "개인 메모" tab has two columns: one wide content pane on the left and the folder tree on the right. Neither column collapses, and the screen does not measure its width.
+- Choosing "개인 메모" in the tree shows the chat with myself in the content pane. Choosing any other folder, or "전체", shows that folder's files in the same pane.
+- The tab opens on the chat, without waiting for the "개인 메모" folder. The tree always has a "개인 메모" row right after "전체", also before the folder exists. A choice the user has made is not overridden when the folder is found later.
+- The chat header has a button, "파일 목록 보기" / "Show files", that shows the files of the "개인 메모" folder, so a file without a chat message stays reachable. That file list has a button, "나와의 채팅 보기" / "Show chat", to go back. The first button is disabled while the folder does not exist.
+- Going to the "개인 메모" folder by a folder tile or the breadcrumb shows the chat, as the tree does. Its subfolders behave like any other folder.
+- Focus stays on the tree item after choosing a folder there. The two buttons above hand the focus to each other, and a tile or breadcrumb that leads to the chat puts it on "파일 목록 보기".
+- A file dropped on the chat is attached to the message. A file dropped on a file list is uploaded to that folder.
+- An upload started in a file list keeps its progress and cancel button while the chat is shown, and they are there again on return.
