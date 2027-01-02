@@ -10,6 +10,7 @@ pub mod rects;
 mod platform;
 
 use crate::error::{Result, TarryError};
+use crate::note_pdf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -32,8 +33,12 @@ static DESTROYING: AtomicBool = AtomicBool::new(false);
 static CHANGING: Mutex<()> = Mutex::new(());
 
 /// Tauri holds the app's own commands to no capability while the app has no ACL manifest (`build.rs`), so this is
-/// where the dog's window is held to its own. Plugin commands do not come here: `capabilities/pet.json` rules them.
+/// where the dog's window is held to its own, and the window that prints a note to none at all. Plugin commands do
+/// not come here: the files in `capabilities` rule them.
 pub fn may_invoke(label: &str, command: &str) -> bool {
+    if label.starts_with(note_pdf::LABEL_PREFIX) {
+        return false;
+    }
     label != LABEL || DOG_COMMANDS.contains(&command)
 }
 
@@ -322,5 +327,20 @@ mod tests {
         ] {
             assert!(allowed.iter().any(|p| p == permission), "{permission}");
         }
+    }
+
+    /// The page that is printed to PDF has no script (print.ts); the app's commands are none of its business.
+    #[test]
+    fn the_print_window_may_call_nothing() {
+        for command in ["save_note_pdf", "device_secret_key", "attachment_read", "runtime_send", "pet_open", "pet_area"] {
+            assert!(!may_invoke("note-print-1", command), "{command}");
+            assert!(!may_invoke("note-print-42", command), "{command}");
+        }
+    }
+
+    #[test]
+    fn only_the_print_windows_are_held_as_print_windows() {
+        assert!(may_invoke("main", "save_note_pdf"));
+        assert!(may_invoke("note-print", "save_note_pdf"));
     }
 }
