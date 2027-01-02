@@ -249,10 +249,19 @@ describe('when something goes wrong', () => {
 
   it('a treat that cannot be made leaves nothing going on', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The error goes on up out of the click handler: it is expected here, and must not fail the run.
+    const raised: unknown[] = [];
+    const expected = (event: ErrorEvent) => {
+      raised.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener('error', expected);
     fake.failTreat = true;
     await openMenu();
     fireEvent.click(screen.getByText('밥 주기'));
     await settle();
+    window.removeEventListener('error', expected);
+    expect(raised).toEqual([new Error('no treat')]);
     expect(lastFrame()!.width).toBe(170);
     await openMenu();
     expect(menu()).not.toBeNull();
