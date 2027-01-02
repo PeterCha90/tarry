@@ -842,6 +842,17 @@ describe('the puppy on the live client', () => {
     expect(s.from).not.toHaveBeenCalledWith('pets');
   });
 
+  it('a record that cannot be read is told apart from one still loading', async () => {
+    const s = setup();
+    const read = s.map.get.bind(s.map);
+    vi.spyOn(s.map, 'get').mockImplementation((key) => {
+      if (key === 'tarry.pet.record.u1') throw new Error('the disk says no');
+      return read(key);
+    });
+    s.client.pet.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.pet.getSnapshot()).toEqual({ record: null, online: false }), { timeout: 10_000 });
+  }, 15_000);
+
   it('shows nothing of the puppy after sign-out', async () => {
     const s = setup();
     s.client.pet.subscribe(() => undefined);

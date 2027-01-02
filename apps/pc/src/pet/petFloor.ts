@@ -8,7 +8,7 @@ import { petView } from '@tarry/shared';
 import { useStore } from '../data/hooks';
 import { useNative, useTarryClient } from '../data/provider';
 import type { PetPort, Store } from '../data/ports';
-import { petSwitch } from './petSwitch';
+import { petOut } from './petOut';
 import { watchArea } from './watchArea';
 
 export interface Box {
@@ -20,6 +20,8 @@ export interface Box {
 
 /** The height of the grown dog on the screen, in px. A puppy's is as much smaller as the puppy. */
 export const DOG_HEIGHT = 160;
+/** The most of the window's height that is left free, whatever hangs below the screen. */
+const MOST_OF_WINDOW = 0.4;
 /** At most one look at the window in this long, in ms. */
 const EVERY_MS = 100;
 
@@ -29,7 +31,8 @@ export function floorOverlap(window: Box, area: Box, dogHeight: number): number 
   const shared = window.x < area.x + area.width && window.x + window.width > area.x;
   // a window wholly under the floor is on a monitor below
   if (!shared || window.y >= floor) return 0;
-  return Math.min(dogHeight, Math.max(0, window.y + window.height - (floor - dogHeight)));
+  // a window that hangs under the floor has the whole dog above its own lower edge, and that far up stays free
+  return Math.min(window.height * MOST_OF_WINDOW, Math.max(0, window.y + window.height - (floor - dogHeight)));
 }
 
 /** The floor as it is set now, in px of the page. */
@@ -37,11 +40,11 @@ export const currentPetFloor = (): number => parseFloat(document.documentElement
 
 const NO_DOG: Store<ReturnType<PetPort['getSnapshot']> | null> = { getSnapshot: () => null, subscribe: () => () => {} };
 
-/** Keeps `--pet-floor`, and returns it. 0 while the switch is off, in full screen, and in the browser. */
+/** Keeps `--pet-floor`, and returns it. 0 while the dog's window is not out, in full screen, and in the browser. */
 export function usePetFloor(): number {
   const native = useNative();
   const client = useTarryClient();
-  const on = useStore(petSwitch) && native.kind === 'tauri';
+  const on = useStore(petOut(native)) && native.kind === 'tauri';
   // the record is only read while the dog is out: reading it makes one
   const record = useStore(on ? client.pet : NO_DOG)?.record;
   // until the record is known the dog counts as grown: too much room is better than a covered button

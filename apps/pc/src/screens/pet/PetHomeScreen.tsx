@@ -8,6 +8,7 @@ import { Button, Card, PageHeader, Switch, useToast } from '../../components/ui'
 import { usePet, useStore } from '../../data/hooks';
 import { currentLanguage } from '../../i18n';
 import { petSwitch } from '../../pet/petSwitch';
+import { Boundary } from './Boundary';
 import { RoomCanvas } from './RoomCanvas';
 import type { RoomPlay } from './roomPlay';
 import './pet.css';
@@ -37,22 +38,27 @@ export default function PetHomeScreen() {
   const onFail = useCallback((error: unknown) => {
     console.error('the puppy cannot be shown', error);
     setFailed(true);
+    // what was on its way is given up
+    setBusy(false);
   }, []);
   const onEvent = useCallback((event: 'fed' | 'fetched') => {
     setBusy(false);
     count.current(event === 'fed' ? given.current : 'play');
   }, []);
 
+  // without a picture of the dog there is nothing to wait for: the care is counted at once
   const give = (what: 'feed' | 'treat') => {
+    if (failed) return count.current(what);
     if (!play.current?.toss()) return;
     given.current = what;
     setBusy(true);
   };
   const throwIt = () => {
+    if (failed) return count.current('play');
     if (play.current?.throwBoomerang()) setBusy(true);
   };
 
-  const can = ready && !failed && !busy && online && view !== null;
+  const can = (ready || failed) && !busy && online && view !== null;
 
   const bar = (name: 'fullness' | 'mood', value: number) => (
     <div className="pet-bar">
@@ -90,7 +96,10 @@ export default function PetHomeScreen() {
               </div>
             ) : (
               <div role="img" aria-label={t('pet.room')}>
-                <RoomCanvas scale={view?.scale ?? growthScale(0)} play={play} onReady={onReady} onFail={onFail} onEvent={onEvent} />
+                {/* where there is no WebGL at all, making the picture throws */}
+                <Boundary fallback={null} onError={onFail}>
+                  <RoomCanvas scale={view?.scale ?? growthScale(0)} play={play} onReady={onReady} onFail={onFail} onEvent={onEvent} />
+                </Boundary>
               </div>
             )}
             <div className="pet-buttons">
@@ -98,7 +107,7 @@ export default function PetHomeScreen() {
               <Button variant="secondary" disabled={!can || view.treats === 0} onClick={() => give('treat')}>{t('pet.treat')}</Button>
               <Button variant="secondary" disabled={!can} onClick={throwIt}>{t('pet.play')}</Button>
             </div>
-            {!online && <p className="muted small">{t('pet.offline')}</p>}
+            {!online && <p className="muted small">{view ? t('pet.offline') : t('pet.loadFailed')}</p>}
           </div>
           <div className="pet-home-column">
             {view && (

@@ -406,11 +406,15 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return userId ? { userId, ...(await petKeeper.load(userId)) } : null;
   });
   const NO_PET: PetState = { record: null, online: true };
+  /** Its record could not be read: not the same as still loading. */
+  const UNREAD: PetState = { record: null, online: false };
   const pet: TarryClient['pet'] = {
     // what another account left in the cache is never shown
-    ...derived([petQ, authStore], ({ data }, a): PetState =>
-      data && a.status === 'signedIn' && data.userId === a.user.id ? { record: data.record, online: data.online } : NO_PET,
-    ),
+    ...derived([petQ, authStore], ({ data, error }, a): PetState => {
+      if (a.status !== 'signedIn') return NO_PET;
+      if (data && data.userId === a.user.id) return { record: data.record, online: data.online };
+      return error ? UNREAD : NO_PET;
+    }),
     async care(action) {
       const userId = petUser();
       if (!userId) return;

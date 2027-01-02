@@ -2,6 +2,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type RefObject } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { petVaultKey } from '@tarry/client';
+import { MOCK_USER_ID } from '../../data/mock/seed';
 import { PET_SWITCH_KEY } from '../../pet/petSwitch';
 import { renderApp } from '../../test/render';
 import type { RoomPlay } from './roomPlay';
@@ -95,12 +97,27 @@ describe('the puppy’s home', () => {
     expect(await screen.findByRole('switch', { name: SHOW })).not.toBeChecked();
   });
 
-  it('says so when the dog cannot be drawn, and counts nothing', async () => {
+  it('says so when the dog cannot be drawn, and still takes care of it', async () => {
     room.fails = true;
+    const { user } = renderApp({ route: '/pet' });
+    expect(await screen.findByText('강아지를 불러오지 못했어요')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: '놀아 주기' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: '밥 주기' }));
+    await waitFor(() => expect(check('feed')).toHaveTextContent('했어요'));
+  });
+
+  it('says so when the record cannot be read', async () => {
+    const read = Storage.prototype.getItem;
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
+      if (key === petVaultKey(MOCK_USER_ID)) throw new Error('the disk says no');
+      return read.call(this, key);
+    });
     renderApp({ route: '/pet' });
     expect(await screen.findByText('강아지를 불러오지 못했어요')).toBeInTheDocument();
+    expect(screen.queryByText('연결되면 돌볼 수 있어요')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '밥 주기' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: '놀아 주기' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: SHOW })).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it('opens when an assistant asks for the screen', async () => {

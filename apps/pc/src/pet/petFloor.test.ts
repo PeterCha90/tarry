@@ -17,8 +17,12 @@ describe('how much of the window lies where the dog walks', () => {
     expect(floorOverlap({ x: -900, y: 25, width: 900, height: 800 }, area, 160)).toBe(0);
     expect(floorOverlap({ x: 0, y: 900, width: 1440, height: 800 }, area, 160)).toBe(0);
   });
-  it('is never more than the dog', () => {
-    expect(floorOverlap({ x: 0, y: 25, width: 1440, height: 900 }, area, 160)).toBe(160);
+  it('goes on below the dog for a window that hangs under the floor', () => {
+    // the window's bottom is 100 px under the floor: the dog walks from 260 to 100 px above it
+    expect(floorOverlap({ x: 0, y: 25, width: 1440, height: 900 }, area, 160)).toBe(260);
+  });
+  it('is never more than 40 % of the window', () => {
+    expect(floorOverlap({ x: 0, y: 500, width: 900, height: 600 }, area, 160)).toBe(240);
   });
   it('is 160 px for a grown dog', () => {
     expect(DOG_HEIGHT).toBe(160);

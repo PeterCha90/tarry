@@ -15,6 +15,7 @@ import { createStore } from '../data/store';
 import { currentLanguage } from '../i18n';
 import type { NativeApi } from '../native/bridge';
 import { FIRST_LOOK, readDid, type PetDid, type PetLook } from './petMessages';
+import { petOut } from './petOut';
 import { PET_DEFAULT_ON, petSwitch, setPetDefault } from './petSwitch';
 
 interface Want {
@@ -42,15 +43,20 @@ function createDogWindow(native: NativeApi) {
   let want: Want = {};
   let chain: Promise<void> = Promise.resolve();
   const trouble = createStore<PetTrouble>(null);
+  const out = petOut(native);
   /** The dog cannot be had: stored as off, so that nothing tries again until the person does. */
   const giveUp = () => {
     petSwitch.set(false);
+    out.set(false);
     trouble.set('failed');
   };
   const settle = async () => {
     if (wanted) await want.listening?.catch(() => undefined);
     if (wanted === open) {
-      if (open) want.opened?.();
+      if (open) {
+        out.set(true);
+        want.opened?.();
+      }
       return;
     }
     if (!wanted) {
@@ -69,7 +75,9 @@ function createDogWindow(native: NativeApi) {
       return;
     }
     open = true;
-    if (wanted) want.opened?.();
+    if (!wanted) return;
+    out.set(true);
+    want.opened?.();
   };
   return {
     trouble,
@@ -77,6 +85,8 @@ function createDogWindow(native: NativeApi) {
     want(on: boolean, next: Want = {}) {
       wanted = on;
       want = next;
+      // on its way out, it counts as gone already
+      if (!on) out.set(false);
       chain = chain.then(settle).catch((e: unknown) => console.error('the dog’s window', e));
     },
   };

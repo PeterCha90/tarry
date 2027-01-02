@@ -16,6 +16,7 @@ import { FoundScreen } from '../screens/settings/FoundScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { StorageScreen } from '../screens/storage/StorageScreen';
 import { TodoScreen } from '../screens/todo/TodoScreen';
+import { Boundary, LoadFailed } from '../screens/pet/Boundary';
 import { AppShell } from './AppShell';
 import { Loading, RequireAi } from './RequireAi';
 import { TitlebarDrag } from './TitlebarDrag';
@@ -111,7 +112,7 @@ export function App() {
             {/* `/pet` is what opens the home. It is not where it stays: pet.html is the dog's own page, and a reload
                 at `/pet` would put that into Tarry's window */}
             <Route path="/pet" element={<Navigate to="/puppy" replace />} />
-            <Route path="/puppy" element={<Suspense fallback={<Loading />}><PetHomeScreen /></Suspense>} />
+            <Route path="/puppy" element={<Boundary fallback={<LoadFailed />}><Suspense fallback={<Loading />}><PetHomeScreen /></Suspense></Boundary>} />
             <Route element={<RequireAi />}>
               <Route path="/chat/:conversationId?" element={<ChatScreen />} />
               <Route path="/memory" element={<MemoryScreen />} />

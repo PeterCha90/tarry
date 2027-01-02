@@ -830,7 +830,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const loadPet = () => {
     const id = petUser();
     if (!id) return petStore.set(NO_PET);
-    void petKeeper.load(id).then((s) => showPet(id, s), () => undefined);
+    void petKeeper.load(id).then(
+      (s) => showPet(id, s),
+      () => void (petUser() === id && petStore.set({ record: null, online: false })),
+    );
   };
   const pet: PetPort = {
     getSnapshot: () => (petUser() ? petStore.getSnapshot() : NO_PET),

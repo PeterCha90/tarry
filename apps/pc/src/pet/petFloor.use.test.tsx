@@ -125,6 +125,47 @@ describe('the floor in Tarry’s window', () => {
   });
 });
 
+describe('the floor without a dog out', () => {
+  it('is not kept while the window is still being opened, and is once it is', async () => {
+    let opened!: () => void;
+    const dogs = { ...native(), petOpen: vi.fn(() => new Promise<undefined>((resolve) => (opened = () => resolve(undefined)))) };
+    start(true, { native: dogs });
+    await waitFor(() => expect(dogs.petOpen).toHaveBeenCalled());
+    await wait(150);
+    expect(floor()).toBe('');
+    await act(async () => opened());
+    await waitFor(() => expect(floor()).toBe('160px'));
+  });
+
+  it('is not kept when the window cannot be opened', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dogs = { ...native(), petOpen: vi.fn(async () => Promise.reject(new Error('no window'))) };
+    start(true, { native: dogs });
+    await waitFor(() => expect(localStorage.getItem(PET_SWITCH_KEY)).toBe('0'));
+    await wait(150);
+    expect(floor()).toBe('');
+    quiet.mockRestore();
+  });
+
+  it('goes when the dog gives up, even if its window cannot be closed', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let report!: (did: string) => void;
+    const dogs: NativeApi = {
+      ...native(),
+      onPetDid: async (listener) => {
+        report = listener as (did: string) => void;
+        return () => {};
+      },
+      petClose: () => Promise.reject(new Error('stuck')),
+    };
+    start(true, { native: dogs });
+    await waitFor(() => expect(floor()).toBe('160px'));
+    await act(async () => report('failed'));
+    await waitFor(() => expect(floor()).toBe(''));
+    quiet.mockRestore();
+  });
+});
+
 describe('first-run steps', () => {
   it('the dog comes out only after them', async () => {
     const dogs = { ...native(), platform: async () => 'macos' as const };

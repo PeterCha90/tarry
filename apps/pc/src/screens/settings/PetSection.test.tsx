@@ -17,8 +17,10 @@ describe('Settings, puppy', () => {
     expect(screen.getByRole('switch', { name: SHOW })).toBeChecked();
     expect(localStorage.getItem(PET_SWITCH_KEY)).toBe('1');
     await user.click(screen.getByRole('button', { name: '강아지 집 열기' }));
-    // until the home has its screen, the way there ends on the first screen
-    await waitFor(() => expect(screen.queryByRole('switch', { name: SHOW })).not.toBeInTheDocument());
+    // the home has loaded, and shows the same switch
+    expect(await screen.findByRole('heading', { name: '내 강아지' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '강아지' })).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: SHOW })).toBeChecked();
   });
 
   it('deleting the account removes the record of this PC', async () => {
