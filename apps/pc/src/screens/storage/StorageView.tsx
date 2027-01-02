@@ -40,10 +40,22 @@ interface Upload {
 const percentOf = (u: Upload): number => (u.total > 0 ? Math.min(100, Math.floor((u.sent / u.total) * 100)) : 0);
 
 /**
- * The files column of 저장소. Folders and files of one level as tiles, a breadcrumb to go back up, upload by button
- * or by dropping files on the column. Bytes follow the chat attachment rules (see storageLogic).
+ * The files pane of 저장소. Folders and files of one level as tiles, a breadcrumb to go back up, upload by button
+ * or by dropping files on the pane. Bytes follow the chat attachment rules (see storageLogic).
  */
-export function StorageView({ location, onLocation }: { /** A folder id that exists, or null for the top level. */ location: StorageLocation; onLocation: (to: StorageLocation) => void }) {
+export function StorageView({
+  location,
+  onLocation,
+  onShowChat,
+  hidden = false,
+}: {
+  /** A folder id that exists, or null for the top level. */
+  location: StorageLocation;
+  onLocation: (to: StorageLocation) => void;
+  /** Set on the personal folder's file list: the way back to its chat. */
+  onShowChat?: () => void;
+  hidden?: boolean;
+}) {
   const { t } = useTranslation();
   const toast = useToast();
   const store = useStorage();
@@ -88,8 +100,8 @@ export function StorageView({ location, onLocation }: { /** A folder id that exi
       return next;
     });
   const pickOf = (key: string): TilePick | undefined => (picking ? { selected: pickable.some((p) => p.key === key) ? picked.has(key) : undefined, onToggle: () => togglePick(key) } : undefined);
-  // a selection belongs to the level it was made in
-  useEffect(() => stopPicking(), [folderId, stopPicking]);
+  // a selection belongs to the level it was made in, and ends when the pane is put away
+  useEffect(() => stopPicking(), [folderId, hidden, stopPicking]);
   // nothing left to pick (the level emptied): the mode has no use any more
   useEffect(() => {
     if (picking && pickable.length === 0) stopPicking();
@@ -217,8 +229,11 @@ export function StorageView({ location, onLocation }: { /** A folder id that exi
 
   const d = dialog;
   return (
-    <div className="storage" ref={rootRef}>
+    <div className="storage" ref={rootRef} hidden={hidden}>
       <div className="storage-bar">
+        {onShowChat && (
+          <Button size="sm" icon="chat" className="storage-to-chat" data-focus="show-chat" onClick={onShowChat}>{t('storage.selfBack')}</Button>
+        )}
         <nav className="storage-crumbs" aria-label={t('storage.breadcrumb')}>
           {/* at the top the page header already says where this is */}
           {crumbs.length > 1 && <ol>

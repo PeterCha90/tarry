@@ -4,18 +4,6 @@ import type { AttachmentRef } from '../../data/ports';
 /** Where the user is: the top level (null) or a folder id. */
 export type StorageLocation = string | null;
 
-/** The narrowest board that fits chat (240), tree (160) and files (260): the CSS track minimums. */
-const THREE_COLUMNS_W = 660;
-
-/**
- * Which side columns show. A narrow board collapses the chat whatever was saved; expanding it by hand there
- * takes the tree's place.
- */
-export function storageColumns(width: number, savedCollapsed: boolean, expandedByHand: boolean): { chat: boolean; tree: boolean } {
-  if (width >= THREE_COLUMNS_W) return { chat: !savedCollapsed, tree: true };
-  return { chat: expandedByHand, tree: !expandedByHand };
-}
-
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
 export function childFolders(folders: readonly StorageFolder[], parentId: string | null): StorageFolder[] {
