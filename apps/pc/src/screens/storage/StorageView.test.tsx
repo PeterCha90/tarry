@@ -26,14 +26,22 @@ async function openStorage(opts: Omit<RenderAppOptions, 'route'> = {}) {
   return r;
 }
 
-/** The page itself is where files are dropped. */
-const page = () => document.querySelector('.page') as HTMLElement;
+/** The board is where files are dropped. */
+const page = () => document.querySelector('.storage') as HTMLElement;
 
 async function enter(user: ReturnType<typeof renderWithProviders>['user'], ...names: string[]) {
   for (const n of names) await user.click(screen.getByRole('button', { name: `${n} 폴더 열기` }));
 }
 
 const notesId = (c: TarryClient) => c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!.id;
+
+/** A note whose files have no storage row, as notes from before the personal folder have. */
+async function sendUnfiled(client: TarryClient, conversationId: string, input: Parameters<TarryClient['chat']['send']>[1]) {
+  const { files, folders } = client.storage.getSnapshot();
+  await client.chat.send(conversationId, input);
+  for (const f of client.storage.getSnapshot().files) if (!files.some((x) => x.id === f.id)) await client.storage.deleteFile(f.id);
+  for (const f of client.storage.getSnapshot().folders) if (!folders.some((x) => x.id === f.id)) await client.storage.deleteFolder(f.id);
+}
 
 describe('저장소 content', () => {
   it('lists subfolders first (by name), then files newest first', async () => {
@@ -490,7 +498,7 @@ describe('저장소 selection mode', () => {
 
   it('the built-in memo folder cannot be picked, and going to another folder ends the mode', async () => {
     const { user, client } = await openStorage();
-    await client.chat.send(notesId(client), { text: '첨부', engine: null, attachments: [new File(['x'], '메모첨부.txt', { type: 'text/plain' })] });
+    await sendUnfiled(client, notesId(client), { text: '첨부', engine: null, attachments: [new File(['x'], '메모첨부.txt', { type: 'text/plain' })] });
     await screen.findByRole('button', { name: '메모에 올린 파일 폴더 열기' });
     await user.click(screen.getByRole('button', { name: '선택' }));
     expect(pickButton('메모에 올린 파일')).toBeDisabled();
@@ -511,9 +519,9 @@ describe('메모에 올린 파일', () => {
   it('lists every memo attachment newest first, without rename, and is not a move target', async () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const id = notesId(client);
-    await client.chat.send(id, { text: '', engine: null, attachments: [new File(['1'], 'old.pdf')] });
+    await sendUnfiled(client, id, { text: '', engine: null, attachments: [new File(['1'], 'old.pdf')] });
     await new Promise((r) => setTimeout(r, 5));
-    await client.chat.send(id, { text: 'hi', engine: null, attachments: [new File(['2'], 'new.pdf')] });
+    await sendUnfiled(client, id, { text: 'hi', engine: null, attachments: [new File(['2'], 'new.pdf')] });
     const { user } = await openStorage({ client });
     // it sits at the top level, first
     expect(screen.getAllByRole('listitem').find((li) => li.classList.contains('storage-tile'))).toContainElement(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
@@ -549,7 +557,7 @@ const dt = () => ({ types: [DRAG], setData: vi.fn(), getData: vi.fn(), effectAll
 
 async function clientWithMemoFiles() {
   const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
-  await client.chat.send(notesId(client), { text: '', engine: null, attachments: [new File(['1'], 'old.pdf')] });
+  await sendUnfiled(client, notesId(client), { text: '', engine: null, attachments: [new File(['1'], 'old.pdf')] });
   return client;
 }
 

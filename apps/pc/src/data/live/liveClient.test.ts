@@ -542,3 +542,157 @@ describe('live client, filing an attachment that already has a row', () => {
     expect(row.folder_id).toBe('docs');
   });
 });
+
+describe('live client, files of the note-to-self chat', () => {
+  type Row = { id: string; transfer_id: string; origin_transfer_id: string | null; folder_id: string | null; file_name: string; size: number; mime_type: string | null };
+  const folderRow = (id: string, name: string) => ({ id, name, parent_id: null, created_at: '2027-01-01T00:00:00Z' });
+  const row = (over: Partial<Row> = {}): Row => ({ id: 'f1', transfer_id: 't1', origin_transfer_id: 't1', folder_id: 'd1', file_name: 'a.pdf', size: 1, mime_type: null, ...over });
+  const note = (id: string, ids: string[], at = '2027-01-01T00:00:00Z') => ({ id, role: 'user', content: '', status: 'complete', surface_ids: [], attachment_transfer_ids: ids, created_at: at });
+  const ref = { id: 't1', name: 'a.pdf', size: 1, mime: null };
+
+  /** A live client over an in-memory account: folders, storage rows, and the notes conversation `n1` in pages. */
+  async function account(init: { folders?: ReturnType<typeof folderRow>[]; files?: Row[]; pages?: ReturnType<typeof note>[][]; held?: Record<string, number>; notesFailOnce?: boolean } = {}) {
+    const folders = [...(init.folders ?? [])];
+    let files = [...(init.files ?? [])];
+    const pages = init.pages ?? [[]];
+    const s = setup();
+    for (const [id, size] of Object.entries(init.held ?? {})) await s.native.saveAttachment(id, `${id}.png`, new Uint8Array(size));
+    const storage = {
+      listFolders: vi.fn(async () => [...folders]),
+      createFolder: vi.fn(async (name: string) => (folders.push(folderRow('d1', name)), folders.at(-1)!)),
+      listFiles: vi.fn(async () => [...files]),
+      addFile: vi.fn(async (input: { transferId: string; fileName: string; folderId: string; size: number; mimeType: string | null }) => {
+        const added = row({ id: `row-${input.transferId}`, transfer_id: input.transferId, origin_transfer_id: input.transferId, folder_id: input.folderId, file_name: input.fileName, size: input.size, mime_type: input.mimeType });
+        files.push(added);
+        return added;
+      }),
+      deleteFile: vi.fn(async (id: string) => void (files = files.filter((f) => f.id !== id))),
+      isFileStored: vi.fn(async (id: string) => files.some((f) => f.transfer_id === id)),
+    };
+    Object.assign(s.sdk.storage, storage);
+    const chat = {
+      listConversations: async () => [{ id: 'n1', kind: 'notes' }, { id: 'c1', kind: 'chat' }],
+      // newest page first; `nextCursor` is the index of the next older one
+      listMessages: vi.fn(async (_id: string, o: { before?: string | null } = {}) => {
+        const i = o.before ? Number(o.before) : 0;
+        return { messages: pages[i] ?? [], nextCursor: i + 1 < pages.length ? String(i + 1) : null };
+      }),
+      listSurfaces: async () => [],
+      sendNote: vi.fn(async () => ({ job: null })),
+      removeAttachment: s.sdk.chat.removeAttachment,
+      deleteMessage: s.sdk.chat.deleteMessage,
+    };
+    if (init.notesFailOnce) chat.listMessages.mockRejectedValueOnce(new Error('offline'));
+    Object.assign(s.sdk.chat, chat);
+    let sent = 0;
+    Object.assign(s.sdk.files, { send: async () => ({ transferId: `up${++sent}` }) });
+    const listeners: { onSubscribed?: () => void }[] = [];
+    Object.assign(s.sdk.realtime, { addListener: (l: (typeof listeners)[number]) => (listeners.push(l), () => undefined) });
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    s.client.chat.conversations.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.chat.conversations.getSnapshot()).toHaveLength(2));
+    const reconnect = () => listeners.forEach((l) => l.onSubscribed?.());
+    return { ...s, storage, noteChat: chat, reconnect, rows: () => files, folders };
+  }
+
+  it('files the attachments of a sent note in the personal folder, marked to keep', async () => {
+    const s = await account();
+    const keep = vi.spyOn(s.native, 'keepAttachment');
+    await s.client.chat.send('n1', { text: '', engine: null, attachments: [new File(['abc'], 'b.txt', { type: 'text/plain' })], uploaded: [ref] });
+    await vi.waitFor(() => expect(s.rows()).toHaveLength(2));
+    expect(s.storage.createFolder).toHaveBeenCalledWith('개인 메모', null);
+    expect(s.rows().map((f) => [f.transfer_id, f.file_name, f.folder_id])).toEqual([['t1', 'a.pdf', 'd1'], ['up1', 'b.txt', 'd1']]);
+    await vi.waitFor(() => expect(keep).toHaveBeenCalledWith('up1'));
+    expect(s.map.get('tarry.pc.personalFolder.u1')).toBe('d1');
+  });
+
+  it('sends the note even when it cannot be filed', async () => {
+    const s = await account();
+    s.storage.addFile.mockRejectedValue(new Error('offline'));
+    await expect(s.client.chat.send('n1', { text: 'hi', engine: null, uploaded: [ref] })).resolves.toBeUndefined();
+    expect(s.noteChat.sendNote).toHaveBeenCalled();
+  });
+
+  it('catches up with every page of the notes, filing only what this PC holds, with its real name and size', async () => {
+    const s = await account({ pages: [[note('m2', ['gone'])], [note('m1', ['held'])]], held: { held: 5 } });
+    await vi.waitFor(() => expect(s.rows()).toHaveLength(1));
+    expect(s.storage.addFile).toHaveBeenCalledWith({ transferId: 'held', fileName: 'held.png', mimeType: 'image/png', size: 5, folderId: 'd1' });
+    expect(s.noteChat.listMessages.mock.calls.every(([id]) => id === 'n1')).toBe(true);
+  });
+
+  it('catches up on a later connection when the notes could not be read', async () => {
+    const s = await account({ pages: [[note('m1', ['held'])]], held: { held: 1 }, notesFailOnce: true });
+    await vi.waitFor(() => expect(s.noteChat.listMessages).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.rows()).toEqual([]);
+    s.reconnect();
+    await vi.waitFor(() => expect(s.rows()).toHaveLength(1));
+  });
+
+  it('catches up again after the account changed', async () => {
+    const s = await account({ pages: [[note('m1', ['held'])]], held: { held: 1 } });
+    await vi.waitFor(() => expect(s.rows()).toHaveLength(1));
+    s.rows().length = 0;
+    // the same account is still caught up
+    s.reconnect();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.rows()).toEqual([]);
+    await s.client.auth.signOut();
+    s.signInAgain();
+    await vi.waitFor(() => expect(s.rows()).toHaveLength(1));
+  });
+
+  it.each([
+    ['attachment', (s: Awaited<ReturnType<typeof account>>) => s.client.chat.deleteAttachment('m1', ref)],
+    ['message', (s: Awaited<ReturnType<typeof account>>) => s.client.chat.deleteMessage('m1')],
+  ])('deleting a note %s deletes its row in the personal folder, after the note', async (_what, remove) => {
+    const s = await account({ folders: [folderRow('d1', '개인 메모')], files: [row()] });
+    s.qc.setQueryData(['tarry', 'chat', 'pc', 'n1'], { messages: [note('m1', ['t1'])], surfaces: [], transfers: new Map() });
+    await remove(s);
+    expect(s.storage.deleteFile).toHaveBeenCalledWith('f1');
+    const noteGone = [...s.sdk.chat.removeAttachment.mock.invocationCallOrder, ...s.sdk.chat.deleteMessage.mock.invocationCallOrder];
+    expect(noteGone[0]!).toBeLessThan(s.storage.deleteFile.mock.invocationCallOrder[0]!);
+  });
+
+  it('leaves the row of a file the user moved to another folder, and rows when another chat loses a message', async () => {
+    const moved = await account({ folders: [folderRow('d1', '개인 메모')], files: [row({ folder_id: 'other' })] });
+    await moved.client.chat.deleteAttachment('m1', ref);
+    expect(moved.storage.deleteFile).not.toHaveBeenCalled();
+    const other = await account({ folders: [folderRow('d1', '개인 메모')], files: [row()] });
+    other.qc.setQueryData(['tarry', 'chat', 'pc', 'c1'], { messages: [note('m1', ['t1'])], surfaces: [], transfers: new Map() });
+    await other.client.chat.deleteMessage('m1');
+    expect(other.storage.deleteFile).not.toHaveBeenCalled();
+  });
+
+  it('deleting a storage file takes it off its note, on whatever page', async () => {
+    const s = await account({ files: [row({ transfer_id: 't9' })], pages: [[note('m2', ['x'])], [note('m1', ['t1'])]] });
+    await s.client.storage.deleteFile('f1');
+    expect(s.storage.deleteFile).toHaveBeenCalledWith('f1');
+    expect(s.sdk.chat.removeAttachment.mock.calls).toEqual([['m1', 't1']]);
+  });
+
+  it('deletes the storage file even when the notes cannot be read', async () => {
+    const s = await account({ files: [row()] });
+    s.noteChat.listMessages.mockRejectedValue(new Error('offline'));
+    await expect(s.client.storage.deleteFile('f1')).resolves.toBeUndefined();
+    expect(s.rows()).toEqual([]);
+  });
+
+  it('tells the screen which folder is the personal one, creating it only when asked', async () => {
+    const s = await account();
+    const off = s.client.storage.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.storage.getSnapshot().loading).toBe(false));
+    expect(s.client.storage.getSnapshot().personalFolderId).toBeNull();
+    await expect(s.client.storage.ensurePersonalFolder()).resolves.toMatchObject({ id: 'd1', name: '개인 메모' });
+    await vi.waitFor(() => expect(s.client.storage.getSnapshot().personalFolderId).toBe('d1'));
+    off();
+  });
+
+  it('finds a folder named in the other language, and answers null when it cannot', async () => {
+    const s = await account({ folders: [folderRow('en', 'Personal notes')] });
+    await expect(s.client.storage.ensurePersonalFolder()).resolves.toMatchObject({ id: 'en' });
+    s.storage.listFolders.mockRejectedValue(new Error('offline'));
+    await expect(s.client.storage.ensurePersonalFolder()).resolves.toBeNull();
+    expect(s.storage.createFolder).not.toHaveBeenCalled();
+  });
+});

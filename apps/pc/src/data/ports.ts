@@ -340,6 +340,8 @@ export interface StorageState {
   files: StorageFile[];
   /** ids of storage files with a pending request to the other devices */
   fetching: readonly string[];
+  /** The folder of the note-to-self chat's files; null when there is none (yet). */
+  personalFolderId: string | null;
   loading: boolean;
 }
 
@@ -361,8 +363,10 @@ export interface StoragePort extends Store<StorageState> {
   addExisting(file: { transferId: string; name: string; mime: string | null; size: number }, folderId: string | null): Promise<StorageFile>;
   moveFile(id: string, folderId: string | null): Promise<void>;
   renameFile(id: string, name: string): Promise<void>;
-  /** Removes the entry and the server's copy; copies already on devices stay. */
+  /** Removes the entry and the server's copy, and takes the file off its note-to-self message; copies already on devices stay. */
   deleteFile(id: string): Promise<void>;
+  /** Finds or creates the folder of the note-to-self chat's files; null when that fails. */
+  ensurePersonalFolder(): Promise<StorageFolder | null>;
 }
 
 // ---- 메모장 (notepad) -------------------------------------------------------------------

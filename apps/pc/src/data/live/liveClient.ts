@@ -34,7 +34,8 @@ import { buildChatItems, deriveQueueState, describeError, TarryError, type ChatI
 import { withReorder } from '../../screens/todo/todoLogic';
 import { parseAgentCatalog } from './agentCatalog';
 import { OAuthTimeoutError, createProviderSignIn } from './oauthCallback';
-import { currentLanguage, defaultAgentName, t as tr } from '../../i18n';
+import { LANGS, currentLanguage, defaultAgentName, t as tr } from '../../i18n';
+import { imageMime } from '../../lib/attachmentLocal';
 import type { NativeApi } from '../../native/bridge';
 import type {
   AttachmentRef,
@@ -77,6 +78,7 @@ import { createRuntimeController, type RuntimeController, type RuntimeView } fro
 import { createServices, type Services } from './services';
 import { createAiMemory, createAiSwitch } from './aiState';
 import { createCopies } from './copies';
+import { createPersonalNotes, personalFolderOf, type PersonalNotes } from './personalNotes';
 import { createDeviceRegistration } from './deviceRegistration';
 import { clockStore, createStore, derived, queryStore as queryStoreBase } from './stores';
 import { installWindowFocus } from '../appFocus';
@@ -90,6 +92,11 @@ export interface LiveEnv {
   googleDesktopClientId?: string;
   googleDesktopClientSecret?: string;
 }
+
+/** The folder id of the note-to-self chat's files, per user. */
+const PERSONAL_FOLDER_KEY = 'tarry.pc.personalFolder.';
+/** Messages read per request when every note-to-self message is wanted. */
+const NOTE_PAGE = 500;
 
 /** How often the row of a file asked for from another device is read while the user waits for it. */
 const RESTORE_POLL_MS = 2_000;
@@ -345,7 +352,12 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const authStore = createStore<AuthState>({ status: 'loading' });
   /** Whose data the query cache may hold: survives a sign-out in between. */
   let cachedUserId: string | null = null;
+  let personal: PersonalNotes | null = null;
+  let sessionUser: string | null = null;
   const applySession = (session: { user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } } | null) => {
+    const next = session?.user.id ?? null;
+    if (next !== sessionUser) personal?.reset();
+    sessionUser = next;
     if (!session) {
       registration.setUser(null);
       authStore.set({ status: 'signedOut' });
@@ -551,6 +563,115 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     }
   }
 
+  // ---- the note-to-self chat's files (amendment A) ---------------------------------------
+  const userIdNow = (): string | null => {
+    const a = authStore.getSnapshot();
+    return a.status === 'signedIn' ? a.user.id : null;
+  };
+  const savedFolder = {
+    get: () => {
+      const user = userIdNow();
+      return user ? storage.getItem(PERSONAL_FOLDER_KEY + user) : null;
+    },
+    set: (id: string) => {
+      const user = userIdNow();
+      if (user) storage.setItem(PERSONAL_FOLDER_KEY + user, id);
+    },
+  };
+  const folderNames = {
+    get current() {
+      return tr('storage.personalFolder');
+    },
+    all: LANGS.map((lng) => tr('storage.personalFolder', { lng })),
+  };
+  const personalNotes = createPersonalNotes({
+    names: folderNames,
+    saved: savedFolder,
+    listFolders: () => sdk.storage.listFolders(),
+    async createFolder(name) {
+      const folder = await sdk.storage.createFolder(name, null);
+      await invalidate(qk.storage);
+      return folder;
+    },
+    listFiles: () => sdk.storage.listFiles(),
+    async addFile(input) {
+      const row = await sdk.storage.addFile(input);
+      await copies.hold(row.id, input.transferId);
+      await invalidate(qk.storage);
+      return row;
+    },
+    async deleteFile(id) {
+      await sdk.storage.deleteFile(id);
+      await invalidate(qk.storage);
+    },
+    hasCopy: (id) => copies.has(id),
+    async removeAttachment(messageId, transferId) {
+      await sdk.chat.removeAttachment(messageId, transferId);
+      await invalidate([...qk.chat, 'pc']);
+    },
+  });
+  personal = personalNotes;
+
+  /** Every message of the note-to-self chat, all pages. Rejects when they cannot be read. */
+  async function noteMessages(): Promise<Message[]> {
+    const list = await qc.fetchQuery({ queryKey: qk.conversations, queryFn: loadConversations });
+    const notes = list.find((c) => c.kind === 'notes');
+    if (!notes) throw new Error('no notes conversation');
+    const all: Message[] = [];
+    let before: string | null = null;
+    do {
+      const page: { messages: Message[]; nextCursor: string | null } = await sdk.chat.listMessages(notes.id, { limit: NOTE_PAGE, ...(before ? { before } : {}) });
+      all.push(...page.messages);
+      before = page.nextCursor;
+    } while (before);
+    return all;
+  }
+  const asChatMessages = (messages: readonly Message[], ref: (id: string) => AttachmentRef): ChatMessage[] =>
+    messages.map((m) => ({ id: m.id, attachments: (m.attachment_transfer_ids ?? []).map(ref) }) as ChatMessage);
+  const bareRef = (id: string): AttachmentRef => ({ id, name: tr('chat.attachment'), size: 0, mime: null });
+
+  let catchingUp = false;
+  /** Files the note attachments this PC holds that have no row. The module does it once per account; a failed run is tried again. */
+  async function catchUpPersonalNotes(): Promise<void> {
+    if (catchingUp) return;
+    catchingUp = true;
+    const user = userIdNow();
+    try {
+      const messages = await noteMessages();
+      const rows = await sdk.storage.listFiles();
+      // the relay may have forgotten the file: its name and size are those of the copy here
+      const held = new Map<string, AttachmentRef>();
+      for (const id of messages.flatMap((m) => m.attachment_transfer_ids ?? [])) {
+        if (storageFileOf(id, rows) || !(await copies.has(id))) continue;
+        const copy = await nativeRaw.readAttachment(id);
+        if (!copy) continue;
+        const mime = imageMime(copy.name, null);
+        held.set(id, { id, name: copy.name, size: copy.bytes.length, mime: mime === 'application/octet-stream' ? null : mime });
+      }
+      if (userIdNow() !== user) return;
+      await personalNotes.catchUp(asChatMessages(messages, (id) => held.get(id) ?? bareRef(id)));
+    } catch {
+      /* tried again on the next connection */
+    } finally {
+      catchingUp = false;
+    }
+  }
+
+  /** Whether the message is known to be in an agent chat, whose files are not the note-to-self chat's. */
+  const inAgentChat = (messageId: string): boolean =>
+    qc.getQueriesData<{ messages: Message[] }>({ queryKey: [...qk.chat, 'pc'] }).some(([key, page]) => {
+      if (!page?.messages.some((m) => m.id === messageId)) return false;
+      const kind = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === key[key.length - 1])?.kind;
+      return kind !== undefined && kind !== 'notes';
+    });
+
+  /** The note lost these files: their rows in the personal folder go too. */
+  async function noteFilesDeleted(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await personalNotes.chatDeleted(ids.map(bareRef));
+    await invalidate(qk.storage);
+  }
+
   function messagesStore(conversationId: string): Store<ChatState> {
     const hit = chatStores.get(conversationId);
     if (hit) return hit;
@@ -656,10 +777,18 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
       // 보관소 files stay on the relay until deleted; every upload also stays on this PC, for the agent
-      const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...(await attachmentIds(input.attachments, input.onUploadProgress, isNotes, true))];
+      const uploaded = await attachmentIds(input.attachments, input.onUploadProgress, isNotes, true);
+      const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...uploaded];
       if (isNotes) {
         // 보관소: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
+        // not awaited: the note is sent whether or not its files can be filed
+        void personalNotes
+          .fileAttachments([
+            ...(input.uploaded ?? []),
+            ...(input.attachments ?? []).map((file, i) => ({ id: uploaded[i]!, name: file.name, size: file.size, mime: file.type || null })),
+          ])
+          .then(() => invalidate(qk.storage));
         await invalidate([...qk.chat, 'pc', conversationId], qk.conversations);
         return;
       }
@@ -726,7 +855,9 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
           if (status !== 404 && status !== 410) throw e;
         }
       }
+      const agentChat = inAgentChat(messageId);
       await sdk.chat.removeAttachment(messageId, a.id);
+      if (!agentChat) await noteFilesDeleted([a.id]);
       await invalidate([...qk.chat, 'pc']);
     },
     async hideAttachment(messageId, a) {
@@ -774,6 +905,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       type Page = { messages: Message[] };
       const snapshots = qc.getQueriesData<Page>({ queryKey: key });
       const fileIds = snapshots.flatMap(([, d]) => d?.messages.find((m) => m.id === id)?.attachment_transfer_ids ?? []);
+      const agentChat = inAgentChat(id);
       qc.setQueriesData<Page>({ queryKey: key }, (old) => (old ? { ...old, messages: old.messages.filter((m) => m.id !== id) } : old));
       try {
         await sdk.chat.deleteMessage(id);
@@ -781,6 +913,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         for (const [k, data] of snapshots) qc.setQueryData(k, data);
         throw e;
       }
+      // before the relay cleanup below, which keeps what still has a row
+      if (!agentChat) await noteFilesDeleted(fileIds);
       // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
       // stays on the relay for that entry. Cleanup is best effort: the note is already deleted and the relay's
       // hourly cleanup of unreferenced files removes anything left over.
@@ -949,9 +1083,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   // ---- 저장소 (storage) ---------------------------------------------------------------
   const storageFoldersQ = queryStore(qk.storageFolders, () => sdk.storage.listFolders());
   const storageFilesQ = queryStore(qk.storageFiles, () => sdk.storage.listFiles());
-  const storageState = derived([storageFoldersQ, storageFilesQ], (f, l): StorageState => {
+  const storageState = derived([storageFoldersQ, storageFilesQ, authStore], (f, l): StorageState => {
     const files = l.data ?? [];
-    return { folders: f.data ?? [], files, fetching: files.filter((x) => x.restore_requested_at).map((x) => x.id), loading: f.loading || l.loading };
+    const personalFolderId = personalFolderOf(f.data ?? [], folderNames.all, savedFolder.get())?.id ?? null;
+    return { folders: f.data ?? [], files, personalFolderId, fetching: files.filter((x) => x.restore_requested_at).map((x) => x.id), loading: f.loading || l.loading };
   });
   const storageApi: TarryClient['storage'] = {
     ...storageState,
@@ -1004,9 +1139,19 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate(qk.storage);
     },
     async deleteFile(id) {
+      // looked up before it goes: its ids say which note held it
+      const row = (await storageRows()).find((f) => f.id === id);
       await sdk.storage.deleteFile(id);
       await invalidate(qk.storage);
+      if (!row) return;
+      try {
+        await personalNotes.storageDeleted(row, asChatMessages(await noteMessages(), bareRef));
+        await invalidate([...qk.chat, 'pc']);
+      } catch {
+        /* the file is deleted; its note keeps a dead file */
+      }
     },
+    ensurePersonalFolder: () => personalNotes.folder().catch(() => null),
   };
 
   // ---- 메모장 (notepad) ---------------------------------------------------------------
@@ -1345,6 +1490,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     anonKey: env.anonKey,
     getDeviceId: () => deviceId.getSnapshot(),
     copies,
+    onConnected: () => void catchUpPersonalNotes(),
     relay,
     onRestored: () => void invalidate(qk.storage),
   });

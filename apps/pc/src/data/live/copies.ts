@@ -52,6 +52,7 @@ export function createCopies(native: NativeApi, storage: KeyValueStorage) {
   const heldId = (file: StorageFile) => heldTransferId(file, has, index);
 
   return {
+    has,
     keep,
     hold,
     heldId,

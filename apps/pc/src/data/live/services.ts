@@ -95,6 +95,8 @@ export interface ServicesDeps {
   relay: EncryptedRelay | null;
   /** Shared with the live client, so that both know which copies this PC holds. */
   copies?: Copies;
+  /** Called on start and on every reconnect, for work that waits for the server. */
+  onConnected?: () => void;
   /** Called after this PC uploaded a 저장소 file again, so the file list can be read anew. */
   onRestored?: () => void;
   /** Tests inject a fake client for the notification channel. */
@@ -300,12 +302,14 @@ export function createServices(deps: ServicesDeps): Services {
           responder.retry();
           void answerRestoreRequests();
           void requestMissingPictures();
+          deps.onConnected?.();
         },
       });
       void catchUpNotifications();
       void sweepIncomingFiles();
       void answerRestoreRequests();
       void requestMissingPictures();
+      deps.onConnected?.();
     },
 
     async stop() {

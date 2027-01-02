@@ -3,7 +3,7 @@
  * Phase 2 replaces `createTarryClient()` with `@tarry/client`; nothing outside `src/data`
  * should import from this folder.
  */
-import { defaultAgentName, t as tr } from '../../i18n';
+import { LANGS, defaultAgentName, t as tr } from '../../i18n';
 import {
   DEFAULT_REMINDER_OFFSETS_MIN,
   MAX_REMINDERS_PER_ITEM,
@@ -27,6 +27,7 @@ import {
   type TodoCategory,
 } from '@tarry/shared';
 import { deriveAiEnabled, NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { createPersonalNotes, personalFolderOf } from '../live/personalNotes';
 import { solidPng } from './png';
 import { createMockWiki } from './wiki';
 import { cleanMemo, withReorder } from '../../screens/todo/todoLogic';
@@ -234,6 +235,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     folders: demo ? seedStorageFolders(now()) : [],
     files: demo ? seedStorageFiles(now()) : [],
     fetching: [],
+    personalFolderId: null,
     loading: false,
   });
   const byName = (a: StorageFolder, b: StorageFolder) => a.name.localeCompare(b.name);
@@ -249,8 +251,47 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const checkFolderName = (name: string, parentId: string | null, selfId: string | null) => {
     if (storageStore.getSnapshot().folders.some((f) => f.parent_id === parentId && f.id !== selfId && f.name === name)) throw new Error(tr('mock.storage.nameTaken'));
   };
+  /** The same module as the live client, over the in-memory rows. */
+  const folderNames = LANGS.map((lng) => tr('storage.personalFolder', { lng }));
+  let savedFolderId: string | null = null;
+  const personalNotes = createPersonalNotes({
+    names: {
+      get current() {
+        return tr('storage.personalFolder');
+      },
+      all: folderNames,
+    },
+    saved: { get: () => savedFolderId, set: (id) => void (savedFolderId = id) },
+    listFolders: async () => storageStore.getSnapshot().folders,
+    createFolder: (name) => storageApi.createFolder(name, null),
+    listFiles: async () => storageStore.getSnapshot().files,
+    async addFile(input) {
+      const t = ts();
+      const row: StorageFile = {
+        id: uid(), user_id: MOCK_USER_ID, folder_id: input.folderId, transfer_id: input.transferId, origin_transfer_id: input.transferId,
+        file_name: input.fileName, mime_type: input.mimeType, size: input.size, created_at: t, updated_at: t,
+      };
+      storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+      return row;
+    },
+    deleteFile: (id) => storageApi.deleteFile(id),
+    hasCopy: async (id) => uploadedFiles.has(id),
+    removeAttachment: async () => undefined,
+  });
+  const syncPersonalFolder = () => {
+    const s = storageStore.getSnapshot();
+    const personalFolderId = personalFolderOf(s.folders, folderNames, savedFolderId)?.id ?? null;
+    if (personalFolderId !== s.personalFolderId) storageStore.update((x) => ({ ...x, personalFolderId }));
+  };
+  storageStore.subscribe(syncPersonalFolder);
+  syncPersonalFolder();
   const storageApi: TarryClient['storage'] = {
     ...storageStore,
+    async ensurePersonalFolder() {
+      const folder = await personalNotes.folder().catch(() => null);
+      syncPersonalFolder();
+      return folder;
+    },
     async createFolder(name, parentId) {
       await wait();
       const clean = cleanName(name, STORAGE_FOLDER_NAME_MAX, tr('mock.storage.nameLength'));
@@ -901,7 +942,11 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         const first = st.getSnapshot().messages.length === 0;
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
         // 보관소: only store the note, the agent never answers
-        if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') return;
+        if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') {
+          (input.attachments ?? []).forEach((f, i) => uploadedFiles.set(um.attachments[(input.uploaded?.length ?? 0) + i]!.id, f));
+          await personalNotes.fileAttachments(um.attachments);
+          return;
+        }
         if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || tr('chat.newConversation') } : c)));
         if (!coreStore.getSnapshot().coreOnline) {
           pendingReplies.push({ conversationId, text, engine: input.engine });

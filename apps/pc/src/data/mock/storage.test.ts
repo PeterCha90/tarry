@@ -126,3 +126,26 @@ describe('mock storage rows', () => {
     expect(c.storage.getSnapshot().fetching).toEqual([]);
   });
 });
+
+describe('mock personal notes folder', () => {
+  const make = () => createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', demo: false });
+  const notes = (c: ReturnType<typeof make>) => c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!.id;
+
+  it('is created when asked for', async () => {
+    const c = make();
+    expect(c.storage.getSnapshot().personalFolderId).toBeNull();
+    const folder = await c.storage.ensurePersonalFolder();
+    expect(folder).toMatchObject({ name: '개인 메모', parent_id: null });
+    expect(c.storage.getSnapshot().personalFolderId).toBe(folder!.id);
+    expect((await c.storage.ensurePersonalFolder())!.id).toBe(folder!.id);
+  });
+
+  it('gets the files sent in the note-to-self chat', async () => {
+    const c = make();
+    await c.chat.send(notes(c), { text: '', engine: null, attachments: [new File(['x'], 'a.txt')] });
+    const { files, personalFolderId } = c.storage.getSnapshot();
+    const id = c.chat.messages(notes(c)).getSnapshot().messages[0]!.attachments[0]!.id;
+    expect(personalFolderId).not.toBeNull();
+    expect(files).toMatchObject([{ file_name: 'a.txt', folder_id: personalFolderId, transfer_id: id, origin_transfer_id: id }]);
+  });
+});
