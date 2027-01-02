@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "pretest": "pnpm build:packages",
     "test": "pnpm -r test",
+    "test:scripts": "node --test scripts/check-pet-bundle.test.mjs",
     "pretypecheck": "pnpm build:packages",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r --if-present lint",

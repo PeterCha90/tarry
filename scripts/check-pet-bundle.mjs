@@ -20,7 +20,7 @@ const FLAT_MARK = 'dog-03/ear_l';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const isModelName = (path) => /\.(glb|gltf)$/i.test(path);
-const isFlatName = (path) => /(^|\/)puppy\.(atlas|json|png)$/i.test(path);
+const isFlatName = (path) => /(^|\/)puppy\.(atlas|json|png)$/i.test(path) || /\.(atlas|skel)$/i.test(path);
 
 /**
  * @param files { path, size, sha256, isModel?, isFlat? }[] : `isModel` and `isFlat` carry what the bytes said

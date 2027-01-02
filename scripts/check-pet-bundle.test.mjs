@@ -19,6 +19,13 @@ test('one model that is not dog-v2 is a problem', () => {
   assert.equal(checkPetBundle([{ path: 'a.glb', size: 4396096, sha256: 'old' }], model).length, 1);
 });
 
+test('any atlas or skeleton file is the 2D dog, hashed or not', () => {
+  const dog = { path: 'x.glb', size: 4031364, sha256: 'm' };
+  assert.equal(checkPetBundle([dog, { path: 'assets/x.skel', size: 5, sha256: 'z' }], model).length, 1);
+  assert.equal(checkPetBundle([dog, { path: 'assets/x-1a2b.atlas', size: 5, sha256: 'z' }], model).length, 1);
+  assert.equal(checkPetBundle([dog, { path: 'assets/X.SKEL', size: 5, sha256: 'z' }], model).length, 1);
+});
+
 test('what the reader saw in the bytes counts, whatever the file is called', () => {
   const dog = { path: 'x.glb', size: 4031364, sha256: 'm' };
   assert.equal(checkPetBundle([dog, { path: 'assets/0f3a', size: 5, sha256: 'z', isModel: true }], model).length, 1);
