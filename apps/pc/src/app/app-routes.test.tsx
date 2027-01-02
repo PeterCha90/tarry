@@ -193,7 +193,7 @@ describe('보관소 is not a conversation any more', () => {
     const { user } = renderApp({ route: '/chat', client });
     await chatRegion();
     const list = screen.getByRole('complementary', { name: '대화 목록' });
-    expect(within(list).queryByRole('button', { name: /보관소/ })).toBeNull();
+    expect(within(list).queryByRole('button', { name: /저장소|보관소/ })).toBeNull();
     await user.click(menu().getByRole('link', { name: 'Todo' }));
     act(() => void window.dispatchEvent(new CustomEvent(OPEN_SCREEN_EVENT, { detail: { screen: 'chat' } })));
     await chatRegion();
@@ -205,6 +205,7 @@ describe('보관소 is not a conversation any more', () => {
     const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
     renderApp({ route: `/chat/${notes.id}`, client });
     expect(await heading(i18n.t('nav.storage'))).toBeInTheDocument();
-    expect(screen.queryByLabelText('메시지 입력')).not.toBeInTheDocument();
+    // the chat with myself is there, on the storage screen
+    expect(await screen.findByPlaceholderText(i18n.t('storage.selfPlaceholder'))).toBeInTheDocument();
   });
 });

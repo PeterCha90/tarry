@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import type { StorageFolder } from '@tarry/shared';
@@ -7,13 +7,12 @@ import type { MenuItem } from '../../components/Menu';
 import { OverlayScrollbar } from '../../components/OverlayScrollbar';
 import { Button, ConfirmDialog, EmptyState, IconButton, Modal, errMessage, useToast } from '../../components/ui';
 import { useStorage } from '../../data/hooks';
-import type { ChatMessage } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
 import { INTERNAL_DRAG_TYPE, useFileDrop } from '../../lib/useFileDrop';
 import { MAX_ATTACHMENT_BYTES } from '../chat/Composer';
 import { MoveDialog, NameDialog } from './StorageDialogs';
 import { FileTile, FolderTile, type DropHandlers, type TilePick } from './StorageTiles';
-import { MEMOS, childFolders, filesIn, folderPath, itemCount, memoFileItems, storageFileItem, type FileItem, type StorageLocation } from './storageLogic';
+import { childFolders, filesIn, folderPath, itemCount, storageFileItem, type FileItem, type StorageLocation } from './storageLogic';
 
 type Dialog =
   | { kind: 'help' }
@@ -23,11 +22,10 @@ type Dialog =
   | { kind: 'renameFile'; item: FileItem }
   | { kind: 'moveFile'; item: FileItem }
   | { kind: 'deleteFile'; item: FileItem }
-  | { kind: 'deleteMemoFile'; item: FileItem }
   | { kind: 'deleteSelected'; items: Picked[] };
 
 /** One thing picked in selection mode, and how it is deleted. */
-type Picked = { key: string; name: string; kind: 'folder' | 'file' | 'memo'; remove: () => Promise<void> };
+type Picked = { key: string; name: string; kind: 'folder' | 'file'; remove: () => Promise<void> };
 
 interface Upload {
   id: number;
@@ -42,63 +40,39 @@ interface Upload {
 const percentOf = (u: Upload): number => (u.total > 0 ? Math.min(100, Math.floor((u.sent / u.total) * 100)) : 0);
 
 /**
- * 저장소: the file drawer of the 보관소 pane. Folders and files of one level as tiles, a breadcrumb to go back up,
- * upload by button or by dropping files on `dropTarget`. Bytes follow the chat attachment rules (see storageLogic).
+ * The files column of 저장소. Folders and files of one level as tiles, a breadcrumb to go back up, upload by button
+ * or by dropping files on the column. Bytes follow the chat attachment rules (see storageLogic).
  */
-export function StorageView({
-  messages,
-  dropTarget,
-  onDeleteMemoFile,
-  onTakeOffMemo,
-}: {
-  messages: ChatMessage[];
-  dropTarget: RefObject<HTMLElement | null>;
-  /** Deletes one file of a note (the note loses it too). Without it, memo files can only be opened or moved. */
-  onDeleteMemoFile?: (messageId: string, file: FileItem['ref']) => Promise<void>;
-  /** Takes a moved memo file off its note: left there, deleting the drawer entry would keep the server copy. */
-  onTakeOffMemo: (messageId: string, file: FileItem['ref']) => Promise<void>;
-}) {
+export function StorageView({ location, onLocation }: { /** A folder id that exists, or null for the top level. */ location: StorageLocation; onLocation: (to: StorageLocation) => void }) {
   const { t } = useTranslation();
   const toast = useToast();
   const store = useStorage();
   const { folders, files, fetching } = store;
-  const [loc, setLoc] = useState<StorageLocation>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
+  const rootRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const uploadId = useRef(0);
   const closeDialog = useCallback(() => setDialog(null), []);
-  // an attachment with a storage entry lives in a folder now, so it leaves the built-in folder
-  const memoItems = useMemo(() => memoFileItems(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
-  // the built-in folder disappears once it is empty (everything moved out): fall back to the top level
-  const inMemos = loc === MEMOS && memoItems.length > 0;
-  // another device may delete the folder we are in: fall back to the top level
-  const folderId = loc !== null && !inMemos && folders.some((f) => f.id === loc) ? loc : null;
-  const here = inMemos ? MEMOS : folderId;
+  const folderId = location;
   const path = useMemo(() => folderPath(folders, folderId), [folders, folderId]);
-  const tooDeep = !inMemos && storageFolderDepth(folders, folderId) >= STORAGE_MAX_DEPTH;
+  const tooDeep = storageFolderDepth(folders, folderId) >= STORAGE_MAX_DEPTH;
 
-  const subfolders = useMemo(() => (inMemos ? [] : childFolders(folders, folderId)), [inMemos, folders, folderId]);
-  const items = useMemo(() => (inMemos ? memoItems : filesIn(files, folderId).map(storageFileItem)), [inMemos, memoItems, files, folderId]);
-  const showMemoFolder = here === null && memoItems.length > 0;
-  const empty = subfolders.length === 0 && items.length === 0 && !showMemoFolder;
+  const subfolders = useMemo(() => childFolders(folders, folderId), [folders, folderId]);
+  const items = useMemo(() => filesIn(files, folderId).map(storageFileItem), [files, folderId]);
+  const empty = subfolders.length === 0 && items.length === 0;
 
   // Selection mode: tiles are picked instead of opened, and what is picked is deleted in one go. Everything that
-  // has a 삭제 of its own can be picked: folders, files, and memo files this screen is allowed to delete.
+  // has a 삭제 of its own can be picked: folders and files.
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const pickable = useMemo<Picked[]>(
     () => [
       ...subfolders.map((f): Picked => ({ key: `d:${f.id}`, name: f.name, kind: 'folder', remove: () => store.deleteFolder(f.id) })),
-      ...items.flatMap((it): Picked[] => {
-        const { entry, messageId } = it;
-        if (entry) return [{ key: it.key, name: it.name, kind: 'file', remove: () => store.deleteFile(entry.id) }];
-        if (messageId && onDeleteMemoFile) return [{ key: it.key, name: it.name, kind: 'memo', remove: () => onDeleteMemoFile(messageId, it.ref) }];
-        return [];
-      }),
+      ...items.map((it): Picked => ({ key: it.key, name: it.name, kind: 'file', remove: () => store.deleteFile(it.entry.id) })),
     ],
-    [subfolders, items, store, onDeleteMemoFile],
+    [subfolders, items, store],
   );
   // what is picked and still here (another device may have deleted some of it meanwhile)
   const chosen = useMemo(() => pickable.filter((p) => picked.has(p.key)), [pickable, picked]);
@@ -115,10 +89,7 @@ export function StorageView({
     });
   const pickOf = (key: string): TilePick | undefined => (picking ? { selected: pickable.some((p) => p.key === key) ? picked.has(key) : undefined, onToggle: () => togglePick(key) } : undefined);
   // a selection belongs to the level it was made in
-  const goTo = (to: StorageLocation) => {
-    stopPicking();
-    setLoc(to);
-  };
+  useEffect(() => stopPicking(), [folderId, stopPicking]);
   // nothing left to pick (the level emptied): the mode has no use any more
   useEffect(() => {
     if (picking && pickable.length === 0) stopPicking();
@@ -153,7 +124,6 @@ export function StorageView({
   }
 
   async function uploadFiles(list: File[]) {
-    if (inMemos) return;
     const target = folderId;
     for (const f of list) {
       if (f.size > MAX_ATTACHMENT_BYTES) {
@@ -177,7 +147,7 @@ export function StorageView({
     if (fileInput.current) fileInput.current.value = '';
   }
 
-  const dragging = useFileDrop(dropTarget, (fs) => void uploadFiles(fs), !inMemos && !picking);
+  const dragging = useFileDrop(rootRef, (fs) => void uploadFiles(fs), !picking);
 
   // Internal drag and drop. The dragged item is kept in a ref because dragover cannot read dataTransfer data.
   const [drag, setDrag] = useState<FileItem | null>(null);
@@ -189,15 +159,10 @@ export function StorageView({
     setDrag(null);
     setOverKey(null);
   };
-  const canDropOn = (item: FileItem, target: string | null) => !(item.entry && item.entry.folder_id === target);
+  const canDropOn = (item: FileItem, target: string | null) => item.entry.folder_id !== target;
 
   async function moveItem(item: FileItem, to: string | null) {
-    if (item.entry) await store.moveFile(item.entry.id, to);
-    else {
-      // the entry first: if the second step fails, the file is in both places, never in neither
-      await store.addExisting({ transferId: item.ref.id, name: item.name, mime: item.mime, size: item.size }, to);
-      if (item.messageId) await onTakeOffMemo(item.messageId, item.ref);
-    }
+    await store.moveFile(item.entry.id, to);
     toast.show(t('storage.moved', { name: item.name }));
   }
 
@@ -237,13 +202,8 @@ export function StorageView({
     { id: 'open', label: t('storage.menuOpen'), icon: 'external', onSelect: open },
     { id: 'download', label: t('storage.menuDownload'), icon: 'download', onSelect: download },
     { id: 'move', label: t('storage.menuMove'), icon: 'folder', onSelect: () => setDialog({ kind: 'moveFile', item }) },
-    // a memo attachment has no name of its own to change; deleting it takes it out of its note as well
-    ...(!item.entry
-      ? item.messageId && onDeleteMemoFile
-        ? [{ id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteMemoFile', item }) } as MenuItem]
-        : []
-      : [{ id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFile', item }) } as MenuItem,
-    { id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteFile', item }) } as MenuItem]),
+    { id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFile', item }) },
+    { id: 'delete', label: t('storage.menuDelete'), icon: 'trash', tone: 'danger', onSelect: () => setDialog({ kind: 'deleteFile', item }) },
   ];
   const folderMenu = (folder: StorageFolder): MenuItem[] => [
     { id: 'rename', label: t('storage.menuRename'), icon: 'edit', onSelect: () => setDialog({ kind: 'renameFolder', folder }) },
@@ -252,12 +212,12 @@ export function StorageView({
 
   const crumbs: { key: string; label: string; to: StorageLocation }[] = [
     { key: 'root', label: t('nav.storage'), to: null },
-    ...(inMemos ? [{ key: MEMOS, label: t('storage.fromMemos'), to: MEMOS }] : path.map((f) => ({ key: f.id, label: f.name, to: f.id }))),
+    ...path.map((f) => ({ key: f.id, label: f.name, to: f.id })),
   ];
 
   const d = dialog;
   return (
-    <div className="storage">
+    <div className="storage" ref={rootRef}>
       <div className="storage-bar">
         <nav className="storage-crumbs" aria-label={t('storage.breadcrumb')}>
           {/* at the top the page header already says where this is */}
@@ -267,11 +227,11 @@ export function StorageView({
               return (
                 <Fragment key={c.key}>
                   {i > 0 && <li className="crumb-sep" aria-hidden="true"><Icon name="chevron-right" size={13} /></li>}
-                  <li className={overKey === `crumb:${c.key}` ? 'crumb-drop-over' : undefined} {...(c.to === MEMOS ? {} : dropHandlers(`crumb:${c.key}`, c.to))}>
+                  <li className={overKey === `crumb:${c.key}` ? 'crumb-drop-over' : undefined} {...dropHandlers(`crumb:${c.key}`, c.to)}>
                     {last ? (
                       <span className="crumb crumb-current" aria-current="page">{c.label}</span>
                     ) : (
-                      <button type="button" className="crumb" onClick={() => goTo(c.to)}>{c.label}</button>
+                      <button type="button" className="crumb" onClick={() => onLocation(c.to)}>{c.label}</button>
                     )}
                   </li>
                 </Fragment>
@@ -290,15 +250,11 @@ export function StorageView({
         <div className="storage-actions">
           <IconButton icon="help" size={16} className="storage-help" label={t('storage.help')} onClick={() => setDialog({ kind: 'help' })} />
           {pickable.length > 0 && <Button size="sm" icon="check" onClick={() => setPicking(true)}>{t('storage.select')}</Button>}
-          {!inMemos && (
-            <>
-              <span title={tooDeep ? t('storage.folderTooDeep') : undefined}>
-                <Button size="sm" icon="folder-plus" disabled={tooDeep} onClick={() => setDialog({ kind: 'newFolder' })}>{t('storage.newFolder')}</Button>
-              </span>
-              <Button size="sm" variant="primary" icon="upload" onClick={() => fileInput.current?.click()}>{t('storage.upload')}</Button>
-              <input ref={fileInput} type="file" multiple hidden data-testid="storage-input" onChange={(e) => void uploadFiles(e.target.files ? Array.from(e.target.files) : [])} />
-            </>
-          )}
+          <span title={tooDeep ? t('storage.folderTooDeep') : undefined}>
+            <Button size="sm" icon="folder-plus" disabled={tooDeep} onClick={() => setDialog({ kind: 'newFolder' })}>{t('storage.newFolder')}</Button>
+          </span>
+          <Button size="sm" variant="primary" icon="upload" onClick={() => fileInput.current?.click()}>{t('storage.upload')}</Button>
+          <input ref={fileInput} type="file" multiple hidden data-testid="storage-input" onChange={(e) => void uploadFiles(e.target.files ? Array.from(e.target.files) : [])} />
         </div>
         )}
       </div>
@@ -322,21 +278,19 @@ export function StorageView({
 
       <div className="storage-body">
         <div ref={scrollRef} className="storage-scroll">
-          {inMemos && <p className="storage-note muted small">{t('storage.fromMemosHint')}</p>}
           {empty ? (
             <EmptyState
               icon="folder"
-              title={here === null ? t('storage.emptyTitle') : t('storage.emptyFolderTitle')}
-              hint={here === null ? t('storage.emptyHint') : t('storage.emptyFolderHint')}
+              title={folderId === null ? t('storage.emptyTitle') : t('storage.emptyFolderTitle')}
+              hint={folderId === null ? t('storage.emptyHint') : t('storage.emptyFolderHint')}
             />
           ) : (
             <ul className="storage-grid" aria-label={t('storage.list')}>
-              {showMemoFolder && <FolderTile folder={{ id: MEMOS, name: t('storage.fromMemos') }} count={memoItems.length} onOpen={() => goTo(MEMOS)} pick={pickOf(MEMOS)} />}
               {subfolders.map((f) => (
-                <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => goTo(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} pick={pickOf(`d:${f.id}`)} />
+                <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => onLocation(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} pick={pickOf(`d:${f.id}`)} />
               ))}
               {items.map((it) => (
-                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} fetching={!!it.entry && fetching.includes(it.entry.id)} pick={pickOf(it.key)} />
+                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} fetching={fetching.includes(it.entry.id)} pick={pickOf(it.key)} />
               ))}
             </ul>
           )}
@@ -372,20 +326,20 @@ export function StorageView({
           onClose={closeDialog}
         />
       )}
-      {d?.kind === 'renameFile' && d.item.entry && (
+      {d?.kind === 'renameFile' && (
         <NameDialog
           title={t('storage.renameFileTitle')}
           label={t('storage.fileNameLabel')}
           initial={d.item.name}
           confirmLabel={t('storage.rename')}
-          onSubmit={(name) => store.renameFile(d.item.entry!.id, name)}
+          onSubmit={(name) => store.renameFile(d.item.entry.id, name)}
           onClose={closeDialog}
         />
       )}
       {d?.kind === 'moveFile' && (
         <MoveDialog
           fileName={d.item.name}
-          currentFolderId={d.item.entry ? d.item.entry.folder_id : undefined}
+          currentFolderId={d.item.entry.folder_id}
           folders={folders}
           onPick={(to) => moveItem(d.item, to)}
           onClose={closeDialog}
@@ -411,26 +365,8 @@ export function StorageView({
         confirmLabel={t('common.delete')}
         onClose={closeDialog}
         onConfirm={async () => {
-          if (d?.kind !== 'deleteFile' || !d.item.entry) return;
+          if (d?.kind !== 'deleteFile') return;
           await store.deleteFile(d.item.entry.id);
-          toast.show(t('storage.deleted', { name: d.item.name }));
-        }}
-      />
-      <ConfirmDialog
-        open={d?.kind === 'deleteMemoFile'}
-        title={t('storage.deleteFileTitle')}
-        message={
-          <>
-            <strong>{d?.kind === 'deleteMemoFile' ? d.item.name : ''}</strong>
-            <br />
-            {t('storage.deleteMemoFileBody')}
-          </>
-        }
-        confirmLabel={t('common.delete')}
-        onClose={closeDialog}
-        onConfirm={async () => {
-          if (d?.kind !== 'deleteMemoFile' || !d.item.messageId || !onDeleteMemoFile) return;
-          await onDeleteMemoFile(d.item.messageId, d.item.ref);
           toast.show(t('storage.deleted', { name: d.item.name }));
         }}
       />
@@ -442,7 +378,6 @@ export function StorageView({
             <>
               {d.items.some((p) => p.kind === 'file') && <span className="storage-confirm-line">{t('storage.selectDeleteFiles')}</span>}
               {d.items.some((p) => p.kind === 'folder') && <span className="storage-confirm-line">{t('storage.selectDeleteFolders')}</span>}
-              {d.items.some((p) => p.kind === 'memo') && <span className="storage-confirm-line">{t('storage.selectDeleteMemo')}</span>}
             </>
           ) : null
         }

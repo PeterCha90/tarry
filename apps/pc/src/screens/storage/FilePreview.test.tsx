@@ -18,7 +18,10 @@ const mockClient = () => createMockClient({ streamDelayMs: 0, signedIn: true, co
 
 async function openStorage(opts: Omit<RenderAppOptions, 'route'> = {}) {
   localStorage.clear();
-  const r = renderWithProviders(<StorageScreen />, opts);
+  // these files are at the top level: open on 전체, not on the personal folder
+  const client = opts.client ?? mockClient();
+  client.storage.ensurePersonalFolder = async () => null;
+  const r = renderWithProviders(<StorageScreen />, { ...opts, client });
   await screen.findByRole('navigation', { name: '폴더 경로' });
   return r;
 }

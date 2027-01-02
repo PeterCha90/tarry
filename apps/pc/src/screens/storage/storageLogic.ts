@@ -1,8 +1,7 @@
 import type { StorageFile, StorageFolder } from '@tarry/shared';
-import type { AttachmentRef, ChatMessage } from '../../data/ports';
+import type { AttachmentRef } from '../../data/ports';
 
-/** Where the user is: the top level, a real folder (its id) or the built-in read-only memo folder. */
-export const MEMOS = '@memos';
+/** Where the user is: the top level (null) or a folder id. */
 export type StorageLocation = string | null;
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -44,7 +43,7 @@ export function itemCount(folders: readonly StorageFolder[], files: readonly Sto
   return folders.filter((f) => f.parent_id === id).length + files.filter((f) => f.folder_id === id).length;
 }
 
-/** One file as the tiles show it, whether it is a storage entry or a memo attachment. */
+/** One stored file as the tiles show it. */
 export interface FileItem {
   key: string;
   name: string;
@@ -53,10 +52,7 @@ export interface FileItem {
   createdAt: string;
   /** What the chat attachment code (local copy, relay, download) works with. */
   ref: AttachmentRef;
-  /** Present for storage entries; memo attachments have none. */
-  entry?: StorageFile;
-  /** Present for memo attachments: the note the file belongs to (deleting the file edits that note). */
-  messageId?: string;
+  entry: StorageFile;
 }
 
 export function storageFileItem(f: StorageFile): FileItem {
@@ -69,14 +65,4 @@ export function storageFileItem(f: StorageFile): FileItem {
     ref: { id: f.transfer_id, name: f.file_name, size: f.size, mime: f.mime_type },
     entry: f,
   };
-}
-
-/**
- * Every attachment of the memo conversation, newest message first. Attachments that already have a storage entry
- * (`stored` = their transfer ids) are left out: they live in a folder now, and show up here again if the entry is deleted.
- */
-export function memoFileItems(messages: readonly ChatMessage[], stored: ReadonlySet<string> = new Set()): FileItem[] {
-  return [...messages]
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    .flatMap((m) => m.attachments.filter((a) => !stored.has(a.id)).map((a): FileItem => ({ key: `${m.id}:${a.id}`, name: a.name, size: a.size, mime: a.mime, createdAt: m.created_at, ref: a, messageId: m.id })));
 }

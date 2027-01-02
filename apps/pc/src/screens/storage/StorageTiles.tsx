@@ -24,7 +24,7 @@ export interface DragHandlers {
 
 /**
  * Selection mode for one tile: a click picks the tile instead of opening it. `selected` undefined means the tile
- * cannot be picked (the built-in folder, a memo file that cannot be deleted): it is shown dimmed and does nothing.
+ * cannot be picked: it is shown dimmed and does nothing.
  */
 export interface TilePick {
   selected: boolean | undefined;

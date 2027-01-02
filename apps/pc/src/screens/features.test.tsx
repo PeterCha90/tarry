@@ -78,11 +78,12 @@ describe('보관소 and 메모장 screens', () => {
     const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     const list = screen.getByRole('complementary', { name: '대화 목록' });
-    expect(within(list).queryByRole('button', { name: /보관소/ })).not.toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: /저장소|보관소/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: i18n.t('nav.storage') }));
     expect(await screen.findByRole('heading', { name: i18n.t('nav.storage') })).toBeInTheDocument();
-    expect(screen.queryByLabelText('메시지 입력')).not.toBeInTheDocument();
+    // the only message box there is the chat with myself
+    expect(await screen.findByLabelText('메시지 입력')).toHaveAttribute('placeholder', i18n.t('storage.selfPlaceholder'));
     expect(screen.queryByText('무엇을 도와드릴까요?')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: '메모장' }));

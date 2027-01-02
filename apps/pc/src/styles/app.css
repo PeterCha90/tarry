@@ -992,8 +992,7 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .storage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 32px 24px; scrollbar-width: none; }
 .storage-scroll::-webkit-scrollbar { display: none; }
-.storage-note { margin: 0 0 10px 2px; }
-.storage-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
+.storage-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr)); gap: 12px; }
 .storage-tile { position: relative; min-width: 0; }
 .storage-main { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; transition: border-color var(--motion-fast, 120ms), background var(--motion-fast, 120ms); }
 .storage-main:hover { border-color: var(--c-primary); background: var(--c-surface-sunken); }
@@ -1010,6 +1009,39 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-tile > .storage-more .icon-btn { width: 28px; height: 28px; background: var(--c-surface); border: 1px solid var(--c-border); box-shadow: var(--shadow-sm); }
 .storage-tile:hover > .storage-more, .storage-tile:focus-within > .storage-more, .storage-tile > .storage-more[data-open] { opacity: 1; }
 @media (hover: none) { .storage-tile > .storage-more { opacity: 1; } }
+/* the personal tab: chat with myself, folder tree, files; each column scrolls on its own */
+.storage-board { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: 320px 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--c-border); }
+.storage-board[data-chat='closed'] { grid-template-columns: 220px minmax(0, 1fr); }
+.self-chat, .folder-tree { min-width: 0; min-height: 0; border-right: 1px solid var(--c-border); }
+.self-chat { position: relative; display: flex; flex-direction: column; }
+.self-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--c-border); }
+.self-chat-head h2 { margin: 0; font-size: var(--fs-label, 13px); line-height: var(--lh-label, 18px); font-weight: 600; }
+.self-chat .center-fill { flex: 1; min-height: 0; padding: 16px; text-align: center; }
+.self-chat .messages { padding: 10px 14px 8px; }
+.self-chat .msg-col { max-width: 90%; }
+.self-chat .jump-latest { right: 14px; }
+.self-chat .composer { padding: 6px 10px 10px; }
+.self-chat .composer-hint { display: none; }
+.folder-tree { overflow: auto; padding: 8px; }
+.folder-tree-head { display: flex; padding: 0 0 6px 2px; }
+.tree-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tree-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.tree-gap, .tree-toggle { width: 22px; height: 28px; flex: none; }
+.tree-toggle { display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--c-text-muted); cursor: pointer; }
+.tree-toggle:hover { background: var(--c-surface-sunken); color: var(--c-text); }
+.tree-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tree-item > svg { flex: none; color: var(--c-text-muted); }
+.tree-item:hover { background: var(--c-surface-sunken); }
+.tree-item[aria-current='true'] { background: var(--c-primary-subtle); font-weight: 600; }
+.tree-item[aria-current='true'] > svg { color: var(--c-primary); }
+.storage-board > .storage { position: relative; }
+.storage-board .storage-bar { padding: 8px 20px 10px; }
+.storage-board .storage-actions { flex-wrap: wrap; }
+.storage-board .storage-uploads { padding: 0 20px 8px; }
+.storage-board .storage-scroll { padding: 4px 20px 24px; }
+/* a drop overlay covers only the column that takes the file */
+.storage-board .drop-overlay { position: absolute; }
+.storage-board .drop-card { max-width: calc(100% - 16px); }
 /* file preview (FilePreview.tsx): one scrolling stage inside the dialog, so its title and Download stay put */
 .preview-stage, .preview-pdf { flex: 1 1 auto; min-height: 0; overflow: auto; border-radius: 12px; background: var(--c-surface-sunken); }
 /* text sits on the plain surface so code blocks and quotes inside it still stand out */
