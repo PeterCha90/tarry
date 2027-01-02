@@ -1,0 +1,5 @@
+tiny.png
+size: 16, 16
+filter: Linear, Linear
+head
+bounds: 0, 0, 10, 8

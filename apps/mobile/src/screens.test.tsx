@@ -902,6 +902,13 @@ describe('settings & profile', () => {
     expect(getMockRouter().push).toHaveBeenCalledWith('/memory');
   });
 
+  it('opens the puppy home from the row under the profile (development builds)', async () => {
+    await renderScreen(<SettingsTab />);
+    expect(screen.getByText('내 강아지')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('open-pet'));
+    expect(getMockRouter().push).toHaveBeenCalledWith('/pet');
+  });
+
   it('deletes the account only with a valid password', async () => {
     const { ports } = await renderScreen(<SettingsTab />);
     await fireEvent.press(screen.getByTestId('delete-account'));

@@ -200,6 +200,8 @@ tarry/
 
 [MIT](LICENSE)
 
+The dog artwork and 3D models under `packages/pet/assets` and `art/pet` are not under MIT: see the notices in [packages/pet/assets](packages/pet/assets/NOTICE.md) and [art/pet](art/pet/NOTICE.md).
+
 ---
 
 <p align="center">

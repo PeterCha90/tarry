@@ -8,6 +8,7 @@ import type { Bookmark } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useBookmarks, useCoreStatus } from '@/data/hooks';
 import { useTheme } from '@/theme';
+import { useDogClearance } from '@/state/app';
 import { AppText, Badge, Button, Chip, EmptyState, Icon, IconButton, ListRow, PressableScale, Screen, ScreenHeader, Separator, TextField } from '@/ui/primitives';
 import { Dropdown } from '@/ui/Dropdown';
 import { CategoryManagerSheet } from '@/ui/CategoryManagerSheet';
@@ -20,6 +21,7 @@ import { haptic } from '@/native/haptics';
 
 export default function BookmarkTab() {
   const t = useTheme();
+  const dogClearance = useDogClearance();
   const tr = useTr();
   const toast = useToast();
   const bm = useBookmarks();
@@ -105,7 +107,7 @@ export default function BookmarkTab() {
         testID="bookmark-list"
         data={list}
         keyExtractor={(b) => b.id}
-        contentContainerStyle={{ gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xxxl }}
+        contentContainerStyle={{ gap: t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xxxl + dogClearance }}
         keyboardDismissMode="on-drag"
         ListEmptyComponent={
           <EmptyState

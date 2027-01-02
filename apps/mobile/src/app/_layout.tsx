@@ -25,6 +25,7 @@ import { LanguageSync } from '@/i18n/LanguageSync';
 import { bootstrapLanguage } from '@/i18n/language';
 import { clearStaleLaunchSnapshot } from '@/native/launchSnapshot';
 import { DevAnnoKit } from '@/dev/AnnoKit';
+import { usePetOwner } from '@/state/app';
 
 // the native splash is only the background colour; LaunchSplash hides it once its own frame is up
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -45,6 +46,7 @@ function RootNavigator() {
   const t = useTheme();
   const { status } = useAuth();
   const signedIn = status === 'signedIn';
+  usePetOwner();
 
   const [splashDone, setSplashDone] = useState(false);
   const finishSplash = useCallback(() => setSplashDone(true), []);
@@ -90,8 +92,14 @@ function RootNavigator() {
           <Stack.Screen name="reminder-settings" />
           {/* drawer over the chat: the chat stays rendered underneath (blurred), the screen animates itself */}
           <Stack.Screen name="conversations" options={{ presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }} />
+          {/* development only for now: it redirects home in a release build */}
+          <Stack.Screen name="pet" />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
+        {/* development only: the puppy feasibility screen */}
+        <Stack.Protected guard={__DEV__}>
+          <Stack.Screen name="pet-spike" />
+        </Stack.Protected>
       </Stack>
       <NotificationRouting enabled={signedIn} />
       {splash}

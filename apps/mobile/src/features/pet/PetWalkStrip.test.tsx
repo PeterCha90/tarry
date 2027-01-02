@@ -1,0 +1,130 @@
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { AppState, Keyboard, StyleSheet, type AppStateStatus } from 'react-native';
+import { setPetWalks } from '@/state/app';
+import { renderScreen } from '@/test/utils';
+import { createStripStage, STRIP } from './dogStage';
+import { PetWalkStrip, TARGET } from './PetWalkStrip';
+import * as THREE from 'three';
+
+let mockOnMove: ((at: number) => void) | undefined;
+jest.mock('./Pet3DGLView', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+  return {
+    Pet3DGLView: ({ command, onMove, onPlay }: { command: string; onMove: (at: number) => void; onPlay: (play: unknown) => void }) => {
+      mockOnMove = onMove;
+      // a drawn dog says so
+      React.useEffect(() => {
+        onPlay({ cancel: () => undefined, leavePlay: () => undefined });
+        return () => onPlay(null);
+      }, [onPlay]);
+      return React.createElement(Text, null, `the 3D puppy ${command}`);
+    },
+  };
+});
+
+const WIDTH = require('react-native').Dimensions.get('window').width as number;
+/** The listeners the strip put on the keyboard and the app's state, by event. */
+let listeners: Record<string, (value?: unknown) => void>;
+
+beforeEach(() => {
+  mockOnMove = undefined;
+  listeners = {};
+  AppState.currentState = 'active';
+  const heard: Record<string, ((value?: unknown) => void)[]> = {};
+  const listen = (event: string, listener: (value?: unknown) => void) => {
+    (heard[event] ??= []).push(listener);
+    listeners[event] = (value) => heard[event]!.forEach((each) => each(value));
+    return { remove: () => undefined };
+  };
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(listen as never);
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(listen as never);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+const show = (tab = 'todo', focused = true) => renderScreen(<PetWalkStrip tab={tab} focused={focused} />);
+const dog = () => screen.queryByText(/the 3D puppy/);
+const targetAt = () =>
+  (StyleSheet.flatten(screen.getByTestId('pet-walk-target').props.style) as unknown as { transform: { translateX: number }[] }).transform[0]!
+    .translateX;
+const appState = (state: AppStateStatus) =>
+  act(async () => {
+    AppState.currentState = state;
+    listeners.change!(state);
+  });
+
+test.each(['todo', 'bookmark', 'calendar', 'archive'])('the dog walks on the %s tab', async (tab) => {
+  await show(tab);
+  expect(dog()).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '강아지' })).toBeOnTheScreen();
+});
+
+test.each(['index', 'settings'])('no dog, and so no drawing, on the %s tab', async (tab) => {
+  await show(tab);
+  expect(dog()).toBeNull();
+});
+
+test('no dog, and so no drawing, under another screen', async () => {
+  await show('todo', false);
+  expect(dog()).toBeNull();
+});
+
+test('hidden while the keyboard is open', async () => {
+  await show();
+  await act(async () => listeners.keyboardWillShow!());
+  expect(dog()).toBeNull();
+  await act(async () => listeners.keyboardWillHide!());
+  expect(dog()).toBeOnTheScreen();
+});
+
+test('hidden while the app is in the background', async () => {
+  await show();
+  await appState('background');
+  expect(dog()).toBeNull();
+  await appState('active');
+  expect(dog()).toBeOnTheScreen();
+});
+
+test('the switch turns the walking dog off and on', async () => {
+  await show();
+  await act(async () => setPetWalks(false));
+  expect(dog()).toBeNull();
+  await act(async () => setPetWalks(true));
+  expect(dog()).toBeOnTheScreen();
+});
+
+test('the touch target follows the dog across the screen', async () => {
+  await show();
+  for (const at of [0.1, 0.9]) {
+    await act(async () => mockOnMove!(at));
+    expect(targetAt()).toBeCloseTo(at * WIDTH - TARGET / 2);
+  }
+});
+
+test('a tap pets the dog, then it goes back to its round', async () => {
+  await show();
+  jest.useFakeTimers();
+  await fireEvent.press(screen.getByRole('button', { name: '강아지' }));
+  expect(screen.getByText('the 3D puppy happy')).toBeOnTheScreen();
+  await act(async () => void jest.advanceTimersByTime(2500));
+  expect(screen.getByText('the 3D puppy auto')).toBeOnTheScreen();
+});
+
+test('the walk range comes from the width: the dog stays its size and walks further on a wider screen', () => {
+  const size = { length: 2.4, height: 1.8 };
+  const edge = (width: number) => {
+    const { camera, reach } = createStripStage(new THREE.Group(), size, width / STRIP.height);
+    camera.updateMatrixWorld(true);
+    const x = (units: number) => ((new THREE.Vector3(units, 0, 0).project(camera).x + 1) / 2) * width;
+    return { turn: width - x(reach), high: x(size.height) - x(0) };
+  };
+  for (const width of [375, 440, 900]) {
+    // it turns back with its middle under a dog's width from the edge, and more than half of itself
+    expect(edge(width).turn).toBeGreaterThan(((size.length / size.height) * STRIP.dog) / 2);
+    expect(edge(width).turn).toBeLessThan((size.length / size.height) * STRIP.dog);
+    expect(edge(width).high).toBeCloseTo(STRIP.dog, 0);
+  }
+});

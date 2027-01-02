@@ -472,6 +472,11 @@ export const en: Messages = {
     title: 'Delete by period',
     y1: 'Older than 1 year',
   },
+  pet: {
+    feed: 'Feed',
+    menu: 'Puppy menu',
+    play: 'Play',
+  },
   profile: {
     image: 'Profile image',
   },

@@ -1,0 +1,16 @@
+{
+  "skeleton": { "spine": "4.2.00" },
+  "bones": [{ "name": "root" }, { "name": "head", "parent": "root", "y": 10, "length": 5 }],
+  "slots": [{ "name": "head", "bone": "head", "attachment": "head" }],
+  "skins": [{ "name": "dog-03", "attachments": { "head": { "head": { "width": 10, "height": 8 } } } }],
+  "animations": {
+    "walk": {
+      "bones": {
+        "head": { "rotate": [{ "value": 0 }, { "time": 0.5, "value": 30 }, { "time": 1, "value": 0 }] }
+      }
+    },
+    "age": {
+      "bones": { "head": { "scale": [{ "x": 1.6, "y": 1.6 }, { "time": 1, "x": 1, "y": 1 }] } }
+    }
+  }
+}
