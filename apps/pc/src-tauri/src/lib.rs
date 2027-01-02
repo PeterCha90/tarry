@@ -29,6 +29,53 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
 
+    // Which window may call which of these is decided in front of them, in `invoke_handler`.
+    let commands: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
+        commands::secret_set,
+        commands::secret_exists,
+        commands::secret_delete,
+        commands::device_public_key,
+        commands::device_has_key,
+        commands::device_sign,
+        commands::device_secret_key,
+        commands::device_import_key,
+        commands::recovery_generate,
+        commands::recovery_verify,
+        commands::recovery_commit,
+        commands::recovery_discard,
+        commands::recovery_restore,
+        commands::engines_detect,
+        commands::runtime_start,
+        commands::runtime_stop,
+        commands::runtime_restart,
+        commands::runtime_status,
+        commands::runtime_send,
+        commands::memory_start,
+        commands::memory_stop,
+        commands::memory_status,
+        commands::platform_info,
+        commands::save_download,
+        commands::reveal_download,
+        note_pdf::save_note_pdf,
+        commands::attachment_save,
+        commands::attachment_name,
+        commands::attachment_read,
+        commands::attachment_keep,
+        commands::open_external,
+        commands::restart_app,
+        commands::set_app_icon_preset,
+        commands::set_app_icon_image,
+        commands::reset_app_icon,
+        tray::set_tray_language,
+        tray::set_tray_core_visible,
+        pet::pet_open,
+        pet::pet_close,
+        pet::pet_area,
+        pet::pet_frame,
+        pet::pet_hidden_by_app,
+        pet::rects::pet_window_rects,
+    ]);
+
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
@@ -82,54 +129,23 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::secret_set,
-            commands::secret_exists,
-            commands::secret_delete,
-            commands::device_public_key,
-            commands::device_has_key,
-            commands::device_sign,
-            commands::device_secret_key,
-            commands::device_import_key,
-            commands::recovery_generate,
-            commands::recovery_verify,
-            commands::recovery_commit,
-            commands::recovery_discard,
-            commands::recovery_restore,
-            commands::engines_detect,
-            commands::runtime_start,
-            commands::runtime_stop,
-            commands::runtime_restart,
-            commands::runtime_status,
-            commands::runtime_send,
-            commands::memory_start,
-            commands::memory_stop,
-            commands::memory_status,
-            commands::platform_info,
-            commands::save_download,
-            commands::reveal_download,
-            note_pdf::save_note_pdf,
-            commands::attachment_save,
-            commands::attachment_name,
-            commands::attachment_read,
-            commands::attachment_keep,
-            commands::open_external,
-            commands::restart_app,
-            commands::set_app_icon_preset,
-            commands::set_app_icon_image,
-            commands::reset_app_icon,
-            tray::set_tray_language,
-            tray::set_tray_core_visible,
-            pet::pet_open,
-            pet::pet_close,
-            pet::pet_area,
-            pet::pet_frame,
-            pet::pet_hidden_by_app,
-            pet::rects::pet_window_rects,
-        ])
+        .invoke_handler(move |invoke| {
+            let (label, command) = (invoke.message.webview_ref().label(), invoke.message.command());
+            if !pet::may_invoke(label, command) {
+                let refusal = format!("Command {command} not allowed in this window");
+                invoke.resolver.reject(refusal);
+                return true;
+            }
+            pet::note_request(command);
+            commands(invoke)
+        })
         .build(tauri::generate_context!())
         .expect("error while building Tarry")
         .run(|app, event| match event {
+            // Tauri has forgotten the window by now, so the label is free again.
+            tauri::RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == pet::LABEL => {
+                pet::destroyed(app);
+            }
             // Managed state is not dropped on exit, so child processes started with
             // std::process would outlive the app and hold ai-memory's data-dir lock.
             tauri::RunEvent::Exit => {
