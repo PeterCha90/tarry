@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { StorageFolder } from '@tarry/shared';
+import type { StorageFile, StorageFolder } from '@tarry/shared';
 import { TarryError } from '../../src/errors.js';
 import type { RelayClient } from '../../src/types.js';
 import { createFilesApi } from '../../src/files.js';
-import { STORAGE_MAX_DEPTH, createStorageApi, storageFolderDepth } from '../../src/storage.js';
+import { STORAGE_MAX_DEPTH, createStorageApi, storageFileOf, storageFolderDepth } from '../../src/storage.js';
 import { fakeSupabase, makeCtx, op, type Handler } from '../helpers/fake-supabase.js';
 
 const T = '11111111-1111-4111-8111-111111111111';
@@ -68,6 +68,7 @@ describe('storage api (저장소)', () => {
       user_id: 'user-1',
       folder_id: 'f1',
       transfer_id: T,
+      origin_transfer_id: T,
       file_name: 'a.pdf',
       mime_type: 'application/pdf',
       size: 10,
@@ -211,6 +212,18 @@ describe('storage delete', () => {
     const api = createStorageApi(makeCtx(fakeSupabase(() => ({ error: { message: 'nope' } })), { relay: relay(remove) }));
     await expect(api.deleteFile('f1')).rejects.toBeDefined();
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('storageFileOf', () => {
+  const f = (id: string, transfer_id: string, origin_transfer_id: string | null) => ({ id, transfer_id, origin_transfer_id }) as StorageFile;
+  const files = [f('moved', 't2', 't1'), f('now', 't1', null), f('old', 't4', 't3')];
+
+  it('finds a row by its current id first, then by the id it was created with', () => {
+    expect(storageFileOf('t1', files)?.id).toBe('now');
+    expect(storageFileOf('t2', files)?.id).toBe('moved');
+    expect(storageFileOf('t3', files)?.id).toBe('old');
+    expect(storageFileOf('t9', files)).toBeUndefined();
   });
 });
 

@@ -4,6 +4,8 @@ import type { FileTransfer, StorageFile } from '@tarry/shared';
 export const RESTORE_BULK_LIMIT = 200;
 /** How long opening a file waits for another device to send it before saying it will arrive later. */
 export const RESTORE_WAIT_MS = 20_000;
+/** How long after a request was answered another upload of that file still counts as an answer to it. */
+export const RESTORE_MATCH_WINDOW_MS = 10 * 60_000;
 
 /** Device-local memory of the transfer id each file's copy is kept under. */
 export interface HeldIndex {
@@ -13,19 +15,21 @@ export interface HeldIndex {
 
 /**
  * The transfer id this device keeps a copy of the file under, or null. A file sent again gets a new transfer id, so a
- * copy made before that is only found through `index`.
+ * copy made before that is found by the id the file was created with, or through `index`.
  */
 export async function heldTransferId(
   file: StorageFile,
   has: (transferId: string, file: StorageFile) => boolean | Promise<boolean>,
   index: HeldIndex,
 ): Promise<string | null> {
-  if (await has(file.transfer_id, file)) {
-    index.set(file.id, file.transfer_id);
-    return file.transfer_id;
+  for (const id of new Set([file.transfer_id, file.origin_transfer_id])) {
+    if (id && (await has(id, file))) {
+      index.set(file.id, id);
+      return id;
+    }
   }
   const before = index.get(file.id);
-  return before && before !== file.transfer_id && (await has(before, file)) ? before : null;
+  return before && before !== file.transfer_id && before !== file.origin_transfer_id && (await has(before, file)) ? before : null;
 }
 
 /** The note pictures worth asking for: no copy here, not on the relay, not already asked for. Keeps the order given. */
@@ -60,10 +64,12 @@ export interface RestoreResponderDeps {
   listFiles(): Promise<StorageFile[]>;
   /** This device's copy, or null. */
   readCopy(file: StorageFile): Promise<Uint8Array | null>;
-  /** Returns the new transfer id. */
-  upload(file: StorageFile, bytes: Uint8Array): Promise<string>;
+  /** Returns the new transfer id. `signal` aborts when the account changes. */
+  upload(file: StorageFile, bytes: Uint8Array, signal: AbortSignal): Promise<string>;
   keepCopy(transferId: string, file: StorageFile, bytes: Uint8Array): Promise<void>;
   complete(id: string, transferId: string): Promise<StorageFile | null>;
+  /** Deletes an upload from the relay. */
+  remove(transferId: string): Promise<void>;
   /** Length a plain file has once sealed (`sealedSize` of `@tarry/relay`). */
   sealedSize(plainBytes: number): number;
 }
@@ -84,6 +90,15 @@ export function createRestoreResponder(deps: RestoreResponderDeps): { run(): Pro
   const whole = (file: StorageFile, length: number): boolean =>
     length > 0 && (file.size === 0 || length === file.size || deps.sealedSize(length) === file.size);
 
+  // an upload no row will point at would reach the other devices as a new file; best effort, it expires anyway
+  const drop = async (transferId: string): Promise<void> => {
+    try {
+      await deps.remove(transferId);
+    } catch {
+      /* ignored */
+    }
+  };
+
   // one file at a time, so that it does not crowd out what the user is doing
   async function pass(signal: AbortSignal): Promise<number> {
     let sent = 0;
@@ -97,11 +112,19 @@ export function createRestoreResponder(deps: RestoreResponderDeps): { run(): Pro
         const bytes = await deps.readCopy(file);
         if (signal.aborted) break;
         if (!bytes || !whole(file, bytes.length)) continue;
-        const transferId = await deps.upload(file, bytes);
+        // the list may be many uploads old: another device may have answered since
+        const now = (await deps.listFiles()).find((f) => f.id === file.id);
         if (signal.aborted) break;
-        await deps.keepCopy(transferId, file, bytes);
+        if (now?.restore_requested_at !== file.restore_requested_at) continue;
+        const transferId = await deps.upload(now, bytes, signal);
+        if (signal.aborted) {
+          await drop(transferId);
+          break;
+        }
+        await deps.keepCopy(transferId, now, bytes);
         if (signal.aborted) break;
         const row = await deps.complete(file.id, transferId);
+        if (!row) await drop(transferId);
         if (signal.aborted) break;
         answered.add(key);
         if (row) sent += 1;
@@ -146,8 +169,20 @@ export function createRestoreResponder(deps: RestoreResponderDeps): { run(): Pro
   };
 }
 
+// `sealedSize` of `@tarry/relay` with its default chunk, which every app uses; this package does not depend on it
+const sealedLength = (plain: number): number => 16 + plain + Math.max(1, Math.ceil(plain / (1024 * 1024))) * 16;
+
 /** Whether an upload is a file sent again, which devices should not announce or save as a new one. */
-export function isRestoreTransfer(t: Pick<FileTransfer, 'id' | 'file_name'>, files: readonly StorageFile[]): boolean {
-  // the upload shows up before its row is completed: an open request for that name stands in for it
-  return files.some((f) => (f.transfer_id === t.id && !!f.restored_at) || (!!f.restore_requested_at && f.file_name === t.file_name));
+export function isRestoreTransfer(t: Pick<FileTransfer, 'id' | 'file_name' | 'size' | 'created_at'>, files: readonly StorageFile[]): boolean {
+  const owners = files.filter((f) => f.transfer_id === t.id);
+  if (owners.length > 0) return owners.some((f) => !!f.restored_at);
+  // the upload shows up before its row is completed, and one that lost to another device never gets a row:
+  // an open or just answered request for such a file stands in. Names like image.jpg repeat, hence the size.
+  return files.some(
+    (f) =>
+      f.file_name === t.file_name &&
+      (f.size === 0 || t.size === f.size || t.size === sealedLength(f.size)) &&
+      (!!f.restore_requested_at ||
+        (!!f.restored_at && Math.abs(Date.parse(t.created_at) - Date.parse(f.restored_at)) <= RESTORE_MATCH_WINDOW_MS)),
+  );
 }

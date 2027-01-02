@@ -241,6 +241,8 @@ export const StorageFileSchema = z.object({
   user_id: UuidSchema,
   folder_id: UuidSchema.nullable(),
   transfer_id: UuidSchema,
+  /** The transfer id the row was created with; `transfer_id` moves each time the file is sent again. */
+  origin_transfer_id: UuidSchema.nullable(),
   file_name: z.string(),
   mime_type: z.string().nullable(),
   size: z.number(),

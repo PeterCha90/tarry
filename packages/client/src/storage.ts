@@ -11,6 +11,11 @@ export const STORAGE_MAX_DEPTH = 3;
 /** Ids per bulk update, so that the request address stays short enough. */
 const RESTORE_QUERY_IDS = 100;
 
+/** The entry of a transfer id, which is the current one of a row or the one it was created with. */
+export function storageFileOf(transferId: string, files: readonly StorageFile[]): StorageFile | undefined {
+  return files.find((f) => f.transfer_id === transferId) ?? files.find((f) => f.origin_transfer_id === transferId);
+}
+
 /** 1 for a top-level folder; 0 for null (the top level itself) or an unknown id. */
 export function storageFolderDepth(folders: readonly StorageFolder[], folderId: string | null): number {
   const byId = new Map(folders.map((f) => [f.id, f]));
@@ -169,6 +174,7 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
           user_id: userId,
           folder_id: input.folderId ?? null,
           transfer_id: input.transferId,
+          origin_transfer_id: input.transferId,
           file_name: fileName,
           mime_type: input.mimeType ?? null,
           size: input.size,
