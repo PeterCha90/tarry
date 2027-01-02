@@ -51,8 +51,14 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
   const [view] = useState(() => ({ settled: false }));
   useEffect(() => {
     let gone = false;
-    void petDrawStarts(view).then(() => {
-      if (!gone) setRecorded(true);
+    void petDrawStarts(view).then((written) => {
+      if (gone) return;
+      if (written) return setRecorded(true);
+      // a crash could not be seen at the next launch, so it is not risked: as a dog that cannot be drawn
+      view.settled = true;
+      void petDrawSurvived(view);
+      setFailed(true);
+      setPetFailed(true);
     });
     // an app that is put away, and perhaps ended there, has not crashed
     const subscription = AppState.addEventListener('change', (state) => {

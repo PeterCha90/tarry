@@ -166,9 +166,9 @@ export function createDogPlay({ dog, scene, camera, reach, base, onStep, onEvent
   const ready = () => mode === 'play' && !!lying && (!fetch || fetch.finished);
 
   return {
-    /** Tosses a treat to the dog. False when it cannot now. */
+    /** Tosses a treat to the dog. False when it cannot now: not while one is still in the air. */
     toss(): boolean {
-      if (mode !== 'home') return false;
+      if (mode !== 'home' || toss) return false;
       cancel();
       const { position } = dog.root;
       // from the side the picture has more room on

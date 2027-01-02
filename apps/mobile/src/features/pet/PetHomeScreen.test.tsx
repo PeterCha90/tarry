@@ -67,14 +67,33 @@ test('feeding tosses a treat, and the button is done for today', async () => {
   expect(disabled('pet-feed')).toBe(true);
 });
 
+/** The dog catches and eats what is in the air. */
+const eaten = async () => {
+  fakes.tosses.at(-1)!.finish();
+  await fakes.view!.frames(0.5);
+};
+
+test('two quick taps on Treat are one treat; once it is eaten the next tap counts', async () => {
+  await show();
+  await press('pet-treat');
+  await press('pet-treat');
+  expect(fakes.tosses).toHaveLength(1);
+  expect(fakes.tosses[0]!.cancel).not.toHaveBeenCalled();
+  expect(screen.getByText('간식 2개')).toBeOnTheScreen();
+  await eaten();
+  await press('pet-treat');
+  expect(fakes.tosses).toHaveLength(2);
+  expect(screen.getByText('간식 1개')).toBeOnTheScreen();
+});
+
 test('treats: each one is tossed and used up, and none are left to give', async () => {
   await show();
   await press('pet-treat');
   expect([bar('fullness'), bar('mood')]).toEqual([70, 65]);
   expect(screen.getByText('간식 2개')).toBeOnTheScreen();
+  await eaten();
   await press('pet-treat');
-  // a new toss takes the place of the one under way
-  expect(fakes.tosses[0]!.cancel).toHaveBeenCalled();
+  await eaten();
   await press('pet-treat');
   expect(fakes.tosses).toHaveLength(3);
   expect(screen.getByText('간식 0개')).toBeOnTheScreen();

@@ -2,6 +2,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { AppState, type AppStateStatus } from 'react-native';
+import { appStateStore } from '@/state/app';
 import { renderScreen } from '@/test/utils';
 import { Pet3DGLView } from './Pet3DGLView';
 import { PetHomeScreen } from './PetHomeScreen';
@@ -79,6 +80,15 @@ test('the start is on record before the GL view is there, until the first frame 
   expect(mockContexts).toHaveLength(1);
 });
 
+test('a start that cannot be put on record is not risked: no GL view, the switch as it was', async () => {
+  jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('locked'));
+  await show(<PetHomeScreen />);
+  expect(mockContexts).toHaveLength(0);
+  expect(screen.getByText('강아지를 불러오지 못했어요')).toBeOnTheScreen();
+  expect(appStateStore.getSnapshot().petFailed).toBe(true);
+  expect(screen.getByTestId('pet-walk-switch').props.value).toBe(true);
+});
+
 test('the first frame clears the record', async () => {
   await show();
   expect(await marker()).toBe('1');
@@ -101,6 +111,7 @@ test('to the background before the first frame is no crash; back in front it is 
 
 test('a view taken away before its first frame leaves no record', async () => {
   const utils = await show();
+  expect(await marker()).toBe('1');
   await utils.unmount();
   await act(async () => {});
   expect(await marker()).toBeNull();

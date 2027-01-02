@@ -85,6 +85,15 @@ test('a launch after a crash while drawing: off, stored, and the record cleared'
   expect(await bootstrapPetPrefs()).toEqual({ shown: false, stopped: 'new' });
 });
 
+test('off could not be stored: the record stays, so the next launch does not draw either', async () => {
+  await petDrawStarts({});
+  jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('locked'));
+  expect(await bootstrapPetPrefs()).toEqual({ shown: false, stopped: 'new' });
+  expect(await SecureStore.getItemAsync(PET_START_KEY)).toBe('1');
+  expect(await bootstrapPetPrefs()).toEqual({ shown: false, stopped: 'new' });
+  expect(await SecureStore.getItemAsync(PET_START_KEY)).toBeNull();
+});
+
 test('a normal start is put on record and cleared; with two views, by the last', async () => {
   const [one, two] = [{}, {}];
   await petDrawStarts(one);

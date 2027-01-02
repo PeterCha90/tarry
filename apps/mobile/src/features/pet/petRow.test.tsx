@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import SettingsTab from '@/app/(tabs)/settings';
-import { setPetFailed } from '@/state/app';
+import { appStateStore, setPetFailed } from '@/state/app';
 import { getMockRouter, renderScreen } from '@/test/utils';
 import { PET_PREFS_KEY, resetPetPrefs } from './petPrefs';
 
@@ -31,6 +31,10 @@ test('the switch on the row works when the dog could not be drawn', async () => 
   expect(value()).toBe(false);
   await act(async () => {});
   expect(await SecureStore.getItemAsync(PET_PREFS_KEY)).toBe('{"shown":false}');
+  // and on again: the dog gets another try
+  expect(appStateStore.getSnapshot().petFailed).toBe(true);
+  await fireEvent(screen.getByTestId('pet-row-switch'), 'valueChange', true);
+  expect(appStateStore.getSnapshot().petFailed).toBe(false);
 });
 
 test('after a crash it says so once, and the switch tries again', async () => {

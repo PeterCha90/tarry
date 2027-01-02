@@ -1,4 +1,6 @@
 import { createPetKeeper, TarryError, type PetVault, type TarryClient } from '@tarry/client';
+import { AppState } from 'react-native';
+import { i18n } from '@/i18n';
 import { petView, SHIPPED_FLAGS } from '@tarry/shared';
 import { createMockPorts } from './mock';
 import { createPetPort, petKeeperFor } from './petPort';
@@ -75,13 +77,18 @@ test('an answer that comes after the account changed is dropped', async () => {
   const real = createPetKeeper({ vault: memory().vault, server: null });
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
-  const keeper = { ...real, load: async (id: string) => (id === 'one' ? held.then(() => real.load(id)) : new Promise<never>(() => undefined)) };
+  const keeper = { ...real, load: async (id: string) => (id === 'one' ? held.then(() => real.load(id)) : real.load(id)) };
+  // two is told apart by a treat already given
+  await real.care('two', 'treat');
   const port = createPetPort({ keeper, userId });
   offs.push(port.state.subscribe(() => undefined));
   userId.set('two');
+  await flush();
+  expect(port.state.getSnapshot().record?.treats).toBe(2);
+  // one's answer comes late
   release();
   await flush();
-  expect(port.state.getSnapshot().record).toBeNull();
+  expect(port.state.getSnapshot().record?.treats).toBe(2);
 });
 
 test('a lost connection turns care off and says so; it is asked again until it answers', async () => {
@@ -114,6 +121,43 @@ test('a refused date shows the message for it', async () => {
   const keeper = { ...createPetKeeper({ vault: memory().vault, server: null }), care: async () => Promise.reject(new TarryError('invalid_day')) };
   const port = createPetPort({ keeper, userId });
   expect(await port.care('feed')).toEqual({ ok: false, error: '기기의 날짜가 맞지 않아요. 날짜를 확인해 주세요' });
+});
+
+test('the messages are in the language of the app', async () => {
+  await i18n.changeLanguage('en');
+  const userId = createStore<string | null>('one');
+  const keeper = { ...createPetKeeper({ vault: memory().vault, server: null }), care: async () => Promise.reject(new TarryError('invalid_day')) };
+  const port = createPetPort({ keeper, userId });
+  expect(await port.care('feed')).toEqual({ ok: false, error: "This device's date looks wrong. Please check the date and time" });
+});
+
+test('a record that could not be read is read again on the timer, and on coming to the front', async () => {
+  jest.useFakeTimers();
+  const heard: ((state: string) => void)[] = [];
+  const remove = jest.fn();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+    heard.push(listener);
+    return { remove };
+  }) as never);
+  const real = createPetKeeper({ vault: memory().vault, server: null });
+  let broken = true;
+  const load = jest.fn(async (id: string) => (broken ? Promise.reject(new Error('keychain locked')) : real.load(id)));
+  const port = createPetPort({ keeper: { ...real, load }, userId: createStore<string | null>('one') });
+  const off = port.state.subscribe(() => undefined);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(port.state.getSnapshot().record).toBeNull();
+  await jest.advanceTimersByTimeAsync(15_000);
+  expect(load).toHaveBeenCalledTimes(2);
+  broken = false;
+  heard.forEach((each) => each('active'));
+  await jest.advanceTimersByTimeAsync(0);
+  expect(port.state.getSnapshot().record).not.toBeNull();
+  // read: the timer has nothing left to do, and nobody looking means nobody listening
+  await jest.advanceTimersByTimeAsync(60_000);
+  expect(load).toHaveBeenCalledTimes(3);
+  off();
+  expect(remove).toHaveBeenCalled();
+  jest.restoreAllMocks();
 });
 
 test('with petSync off nothing is asked of the server', async () => {
