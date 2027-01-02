@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(11);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'so-a@example.com'),
@@ -22,12 +22,24 @@ insert into public.storage_files (id, user_id, transfer_id, file_name)
   values ('00000000-0000-0000-0000-00000000f202', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000aa02', 'b.txt');
 select is((select count(*)::int from public.storage_files where id = '00000000-0000-0000-0000-00000000f202' and origin_transfer_id is null), 1,
   'owner can insert a row without it');
+select lives_ok(
+  $$insert into public.storage_files (user_id, transfer_id, file_name)
+    values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000aa03', 'c.txt')$$,
+  'a second row without it is accepted too');
+select throws_ok(
+  $$insert into public.storage_files (user_id, transfer_id, origin_transfer_id, file_name)
+    values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000aa04', '00000000-0000-0000-0000-00000000aa01', 'dup.pdf')$$,
+  '23505', null, 'one row per original, even after transfer_id moved on');
 
 -- as user B
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b2","role":"authenticated"}', true);
 
 select is((select count(*)::int from public.storage_files where origin_transfer_id = '00000000-0000-0000-0000-00000000aa01'), 0,
   'B cannot read A row by its origin');
+select lives_ok(
+  $$insert into public.storage_files (user_id, transfer_id, origin_transfer_id, file_name)
+    values ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-00000000aa05', '00000000-0000-0000-0000-00000000aa01', 'mine.pdf')$$,
+  'another user can use the same origin');
 update public.storage_files set origin_transfer_id = '00000000-0000-0000-0000-00000000bb01' where id = '00000000-0000-0000-0000-00000000f201';
 
 -- back to A
