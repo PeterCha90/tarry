@@ -1,12 +1,18 @@
 /** Tarry's side of the dog: its window, what it is told and what it reports. */
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { petVaultKey, TarryError } from '@tarry/client';
+import { AppProviders } from '../app/AppProviders';
 import { createMockClient } from '../data/mock/client';
+import type { PetState } from '../data/ports';
+import { createStore } from '../data/store';
 import { MOCK_USER_ID } from '../data/mock/seed';
 import { createBrowserNative, type NativeApi } from '../native/bridge';
 import { renderApp, type RenderAppOptions } from '../test/render';
-import type { PetDid } from './petMessages';
+import { FIRST_LOOK, type PetDid } from './petMessages';
+import { PetDesktop } from './PetDesktop';
 import { PET_SWITCH_KEY } from './petSwitch';
 
 const SHOW = '바탕화면에 강아지 보이기';
@@ -152,7 +158,7 @@ describe('the switch and the window', () => {
     });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const first = start(dog.native);
-    expect(await screen.findByText(FAILED)).toBeInTheDocument();
+    expect((await screen.findAllByText(FAILED)).length).toBeGreaterThan(0);
     await waitFor(() => expect(switchOf()).not.toBeChecked());
     expect(stored()).toBe('0');
     expect(screen.queryByText(/no window for you/)).not.toBeInTheDocument();
@@ -168,7 +174,7 @@ describe('the switch and the window', () => {
     const { native, did } = startOn();
     await waitFor(() => expect(native.petOpen).toHaveBeenCalledTimes(1));
     await did('failed');
-    expect(await screen.findByText(FAILED)).toBeInTheDocument();
+    expect((await screen.findAllByText(FAILED)).length).toBeGreaterThan(0);
     await waitFor(() => expect(native.petClose).toHaveBeenCalled());
     expect(stored()).toBe('0');
     expect(switchOf()).not.toBeChecked();
@@ -232,6 +238,7 @@ describe('what the two windows say', () => {
     const care = vi.spyOn(client.pet, 'care');
     start(dog.native, { client, keepStorage: true });
     await waitFor(() => expect(looks(dog.native).at(-1)).toMatchObject({ feed: null }));
+    await settled();
     dog.native.petLook.mockClear();
     await dog.did('treat');
     await waitFor(() => expect(dog.native.petLook).toHaveBeenCalled());
@@ -254,7 +261,7 @@ describe('what the two windows say', () => {
     start(dog.native, { client, keepStorage: true });
     await waitFor(() => expect(dog.native.petLook).toHaveBeenCalled());
     await dog.did('feed');
-    expect(await screen.findByText('연결되면 돌볼 수 있어요')).toBeInTheDocument();
+    expect((await screen.findAllByText('연결되면 돌볼 수 있어요')).length).toBeGreaterThan(0);
     expect(screen.queryByText(/ECONNRESET/)).not.toBeInTheDocument();
   });
 
@@ -277,5 +284,121 @@ describe('what the two windows say', () => {
     expect(stored()).toBe('0');
     await waitFor(() => expect(native.petClose).toHaveBeenCalledTimes(1));
     cleanup();
+  });
+});
+
+/** An open that the test answers when it likes. */
+function pendingOpen() {
+  let answer = { resolve: () => {}, reject: (_e: Error) => {} };
+  const petOpen = vi.fn<NativeApi['petOpen']>(() => new Promise<void>((resolve, reject) => (answer = { resolve, reject })));
+  return { petOpen, resolve: () => act(async () => answer.resolve()), reject: () => act(async () => answer.reject(new Error('no window'))) };
+}
+
+function startPending() {
+  const dog = dogNative();
+  const open = pendingOpen();
+  dog.native.petOpen = open.petOpen;
+  localStorage.clear();
+  localStorage.setItem(PET_SWITCH_KEY, '1');
+  return { ...start(dog.native, { keepStorage: true }), ...dog, open };
+}
+
+describe('sign-out while the window is still opening', () => {
+  it('closes the window once it is there', async () => {
+    const { native, client, open } = startPending();
+    await waitFor(() => expect(native.petOpen).toHaveBeenCalledTimes(1));
+    await act(() => client.auth.signOut());
+    expect(native.petClose).not.toHaveBeenCalled();
+    await open.resolve();
+    await waitFor(() => expect(native.petClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('a failure then still stores off, and the next sign-in does not try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { native, client, open } = startPending();
+    await waitFor(() => expect(native.petOpen).toHaveBeenCalledTimes(1));
+    await act(() => client.auth.signOut());
+    await open.reject();
+    await waitFor(() => expect(stored()).toBe('0'));
+    await act(() => client.auth.signInWithPassword('peter@example.com', 'long enough'));
+    await settled();
+    expect(native.petOpen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what went wrong stays in Settings', () => {
+  const line = () => screen.queryByTestId('pet-trouble');
+
+  it('a window that could not be opened, until the switch is turned on again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const dog = dogNative('macos');
+    dog.native.petOpen.mockRejectedValueOnce(new Error('no window'));
+    const { user } = start(dog.native);
+    await waitFor(() => expect(line()).toHaveTextContent(FAILED));
+    await user.click(switchOf());
+    await waitFor(() => expect(line()).not.toBeInTheDocument());
+  });
+
+  it('a care that could not be counted, until one is', async () => {
+    const dog = dogNative();
+    localStorage.clear();
+    localStorage.setItem(PET_SWITCH_KEY, '1');
+    const client = createMockClient({ signedIn: true });
+    const care = vi.spyOn(client.pet, 'care').mockRejectedValueOnce(new TarryError('pet_offline'));
+    start(dog.native, { client, keepStorage: true });
+    await waitFor(() => expect(dog.native.petLook).toHaveBeenCalled());
+    expect(line()).not.toBeInTheDocument();
+    await dog.did('play');
+    await waitFor(() => expect(line()).toHaveTextContent('연결되면 돌볼 수 있어요'));
+    await dog.did('play');
+    await waitFor(() => expect(line()).not.toBeInTheDocument());
+    expect(care).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('another account without a sign-out', () => {
+  it('the dog gets the first look until the new record is there', async () => {
+    const dog = dogNative();
+    localStorage.clear();
+    localStorage.setItem(PET_SWITCH_KEY, '1');
+    const client = createMockClient({ signedIn: true, pet: { careDays: 400 } });
+    const held = createStore<PetState>({ record: null, online: true });
+    await new Promise<void>((done) => {
+      const off = client.pet.subscribe(() => {
+        const state = client.pet.getSnapshot();
+        if (!state.record) return;
+        held.set(state);
+        off();
+        done();
+      });
+    });
+    start(dog.native, { client: { ...client, pet: { ...client.pet, ...held } }, keepStorage: true });
+    await waitFor(() => expect(looks(dog.native).at(-1)?.scale).toBe(1));
+    // the port shows nothing of the old account, and the new one's record does not arrive
+    act(() => held.set({ record: null, online: true }));
+    await waitFor(() => expect(looks(dog.native).at(-1)).toEqual(FIRST_LOOK));
+  });
+});
+
+describe('effects mounted twice', () => {
+  it('leave one listener and one window', async () => {
+    const dog = dogNative();
+    localStorage.clear();
+    localStorage.setItem(PET_SWITCH_KEY, '1');
+    const client = createMockClient({ signedIn: true });
+    render(
+      <StrictMode>
+        <AppProviders client={client} native={dog.native}>
+          <MemoryRouter>
+            <PetDesktop />
+          </MemoryRouter>
+        </AppProviders>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(dog.native.petOpen).toHaveBeenCalled());
+    await settled();
+    expect(dog.listening()).toBe(1);
+    expect(dog.native.petOpen).toHaveBeenCalledTimes(1);
+    expect(dog.native.petClose).not.toHaveBeenCalled();
   });
 });
