@@ -529,13 +529,13 @@ describe('files this phone sends back to other devices', () => {
     expect(s.spies.completeRestore).toHaveBeenCalledWith(T1, 'cccccccc-3');
   });
 
-  it('remembers no copy of an upload that could not be written', async () => {
-    mockReceived.splice(0, mockReceived.length);
+  it('fails an upload whose own copy cannot be written, and takes the relay blob back', async () => {
     jest.mocked(writeReceivedFile).mockRejectedValueOnce(new Error('disk full'));
-    const s = setup();
-    expect(await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null)).toMatchObject({ ok: true });
-    mockReceived.push(received('cccccccc-3', 3));
-    expect(await s.ports.storage.heldCopyUri(file(T2, { id: 'cccccccc-3' }) as never)).toBeNull();
+    const dropped = jest.fn(async (_id: string) => undefined);
+    const s = setup({ deleteRelayFile: dropped });
+    expect(await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null)).toMatchObject({ ok: false });
+    expect(s.spies.addFile).not.toHaveBeenCalled();
+    expect(dropped).toHaveBeenCalledWith('cccccccc-3');
   });
 
   it('asks for missing note pictures once per launch, after registration', async () => {
@@ -556,6 +556,21 @@ describe('files this phone sends back to other devices', () => {
     await flush();
     expect(s.spies.ensureRegistered).toHaveBeenCalledTimes(2);
     expect(s.spies.requestRestores).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for note pictures again after a failed ask', async () => {
+    const s = setup();
+    s.spies.listFiles.mockResolvedValue([file('p1')]);
+    s.spies.pictureFileIds.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(['p1']);
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.spies.requestRestores).not.toHaveBeenCalled();
+    s.authChange(null);
+    s.authChange({ user: { id: 'u1', email: 'a@b.co' } });
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.spies.requestRestores).toHaveBeenCalledWith(['p1']);
   });
 
   it('a copy under an older id is still a copy', async () => {

@@ -385,7 +385,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       const ids = await pickBulkRestore({ noteFileIds, files, transfers, isHeld: async (f) => (await localCopy(f, received)) !== null, now: Date.now() });
       if (ids.length > 0 && signedInUser() === userId) await client.storage.requestRestores(ids);
     } catch {
-      // offline: the next app launch asks again
+      // offline: forgotten, so that the next registration asks again
+      askedForPictures.delete(userId);
     }
   };
 
@@ -1321,12 +1322,12 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             throw new Error('aborted');
           }
           // the relay never sends a device its own upload back: keep a copy where openers and thumbnails look
-          let saved = false;
           try {
             await writeReceivedFile(transferId, file.name, bytes);
-            saved = true;
-          } catch {
-            // the upload itself worked; opening it here just downloads it again
+          } catch (e) {
+            // without this copy the file is gone once the relay's 48 hours are over: the upload has failed
+            await dropRelayFile(transferId);
+            throw e;
           }
           const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
           if (signal?.aborted) {
@@ -1341,7 +1342,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             await qc.invalidateQueries({ queryKey: qk.storage });
             throw new Error('aborted');
           }
-          if (saved) held.set(row.id, transferId);
+          held.set(row.id, transferId);
           await qc.invalidateQueries({ queryKey: qk.storage });
           return row;
         }),
