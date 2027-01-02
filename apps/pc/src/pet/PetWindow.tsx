@@ -30,12 +30,12 @@ export function PetWindow() {
   const [look, setLook] = useState(FIRST_LOOK);
   const [area, setArea] = useState<PetArea | null>(null);
   const [failed, setFailed] = useState(false);
-  const [clickThrough] = useState(createClickThrough);
-
+  /** Whatever fails, and however often, the dog is taken away once and Tarry is told once. */
   const fail = useCallback((error: unknown) => {
     console.error('the pet cannot be shown', error);
     setFailed(true);
   }, []);
+  const [clickThrough] = useState(() => createClickThrough(fail));
   // The window is always on top: from the start, and whenever there is no dog, it must not be in the way.
   useEffect(() => clickThrough.set(true), [clickThrough]);
   useEffect(() => {

@@ -30,6 +30,8 @@ const SOLID = 150;
 const SHADE = 0.34;
 /** Between two pictures of a dog that does nothing, in ms: 30 a second. The slack is for a frame that comes early. */
 const SLOW_MS = 1000 / 30 - 4;
+/** How long a lost WebGL context is waited for, in ms, before the dog counts as gone. */
+export const CONTEXT_WAIT_MS = 3000;
 
 function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   const canvas = document.createElement('canvas');
@@ -75,7 +77,7 @@ export interface DogRig {
 /**
  * The 3D dog on a transparent canvas. It asks `onFrame` what the dog does, moves it and draws it, once per frame
  * and only while the window can be seen, at 30 a second while `slow` says so. `onFrame` has to stay the same
- * function, as `onFail`, which is told when the model cannot be shown. The canvas hangs from the lower left of the
+ * function, as `onFail`, which is told when the model cannot be shown, or the picture is lost for good. The canvas hangs from the lower left of the
  * window; `className` places it.
  */
 export function Pet3DCanvas({
@@ -107,6 +109,18 @@ export function Pet3DCanvas({
     let last = NaN;
     let stopped = false;
     let draw: ((now: number) => void) | null = null;
+
+    const element = ref.current!;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const lost = (event: Event) => {
+      // Without this the context is never restored.
+      event.preventDefault();
+      clearTimeout(waiting);
+      waiting = setTimeout(() => onFail(new Error('the WebGL context is lost')), CONTEXT_WAIT_MS);
+    };
+    const restored = () => clearTimeout(waiting);
+    element.addEventListener('webglcontextlost', lost);
+    element.addEventListener('webglcontextrestored', restored);
 
     const run = () => {
       cancelAnimationFrame(frame);
@@ -179,6 +193,8 @@ export function Pet3DCanvas({
             return { x: p.x, y: p.y, z: p.z };
           },
           touches(x, y) {
+            // Reading a lost context gives back what was read before.
+            if (gl.isContextLost()) return false;
             if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
             // On a wide canvas, not worth drawing for a place far from the dog.
             const middle = project({ x: dog.root.position.x, y: view.middle, z: dog.root.position.z });
@@ -210,6 +226,10 @@ export function Pet3DCanvas({
     return () => {
       stopped = true;
       rig.current = null;
+      // Before the renderer is taken apart, which may lose the context by itself.
+      element.removeEventListener('webglcontextlost', lost);
+      element.removeEventListener('webglcontextrestored', restored);
+      clearTimeout(waiting);
       cancelAnimationFrame(frame);
       document.removeEventListener('visibilitychange', run);
       disposeAll(scene);

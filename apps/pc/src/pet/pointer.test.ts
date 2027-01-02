@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { watchPointer } from './pointer';
+import { LOST_AFTER, watchPointer } from './pointer';
 
 const fake = vi.hoisted(() => ({
   scale: async () => 2,
@@ -57,6 +57,30 @@ describe('where the pointer is', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(watch.read()).toEqual({ x: 100, y: 50 });
     expect(log).toHaveBeenCalledTimes(1);
+    watch.stop();
+  });
+
+  it('fails when it cannot be asked many times in a row, not for fewer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let asked = 0;
+    let works: (n: number) => boolean = (n) => n === LOST_AFTER;
+    fake.position = async () => {
+      if (!works(++asked)) throw new Error('no cursor');
+      return { x: 0, y: 0 };
+    };
+    const failed = vi.fn();
+    const watch = watchPointer(failed);
+    const until = async (n: number) => {
+      while (asked < n) await vi.advanceTimersToNextTimerAsync();
+    };
+    // One short of it, then an answer, then one short of it again.
+    await until(2 * LOST_AFTER - 1);
+    expect(failed).not.toHaveBeenCalled();
+    await until(2 * LOST_AFTER);
+    expect(failed).toHaveBeenCalledTimes(1);
+    works = () => false;
+    await until(3 * LOST_AFTER);
+    expect(failed).toHaveBeenCalledTimes(1);
     watch.stop();
   });
 });

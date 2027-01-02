@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RETRIES, RETRY_MS } from './clickThrough';
 import { PetWindow } from './PetWindow';
 
 const fake = vi.hoisted(() => ({
@@ -11,6 +12,8 @@ const fake = vi.hoisted(() => ({
   areaFails: 0,
   breaks: null as null | 'load' | 'webgl' | 'render',
   dogs: 0,
+  rejects: 0,
+  fail: null as null | ((e: unknown) => void),
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async () => {
@@ -23,11 +26,17 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: async () => () => {},
 }));
 vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow: () => ({ setIgnoreCursorEvents: async (on: boolean) => void fake.sent.push(on) }),
+  getCurrentWindow: () => ({
+    setIgnoreCursorEvents: async (on: boolean) => {
+      fake.sent.push(on);
+      if (fake.rejects-- > 0) throw new Error('refused');
+    },
+  }),
 }));
 vi.mock('./PetDog', () => ({
   PetDog: ({ onFail, clickThrough }: { onFail: (e: unknown) => void; clickThrough: { set(on: boolean): void } }) => {
     fake.dogs++;
+    fake.fail = onFail;
     if (fake.breaks === 'render') throw new Error('render');
     useEffect(() => {
       // The dog was taking clicks when it went wrong.
@@ -40,7 +49,7 @@ vi.mock('./PetDog', () => ({
 }));
 
 beforeEach(() => {
-  Object.assign(fake, { said: [], sent: [], areaAsked: 0, areaFails: 0, breaks: null, dogs: 0 });
+  Object.assign(fake, { said: [], sent: [], areaAsked: 0, areaFails: 0, breaks: null, dogs: 0, rejects: 0, fail: null });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -89,5 +98,24 @@ describe('the dog’s page', () => {
     expect(await askedAfter(22_000)).toBe(5);
     expect(await askedAfter(30_000)).toBe(6);
     expect(fake.dogs).toBeGreaterThan(0);
+  });
+
+  it('says it failed when the window goes on refusing to let clicks through', async () => {
+    vi.useFakeTimers();
+    fake.rejects = RETRIES + 1;
+    render(<PetWindow />);
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS * 10));
+    expect(failures()).toEqual([['main', 'pet-did', 'failed']]);
+    expect(fake.sent.at(-1)).toBe(true);
+  });
+
+  it('says it only once, whatever fails after the first', async () => {
+    const view = render(<PetWindow />);
+    await act(async () => {});
+    const fail = fake.fail!;
+    await act(async () => fail(new Error('context')));
+    await act(async () => fail(new Error('pointer')));
+    expect(failures()).toHaveLength(1);
+    expect(view.container.querySelector('canvas')).toBeNull();
   });
 });

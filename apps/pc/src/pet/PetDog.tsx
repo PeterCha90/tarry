@@ -389,10 +389,10 @@ export function PetDog({
   }, [contained, clickThrough, petWindow, abandon, shrink]);
 
   useEffect(() => {
-    const watch = watchPointer();
+    const watch = watchPointer(onFail);
     pointer.current = watch;
     return () => watch.stop();
-  }, []);
+  }, [onFail]);
   useEffect(() => {
     const s = state.current;
     s.perches = area.perches;

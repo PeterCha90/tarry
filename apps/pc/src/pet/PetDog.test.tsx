@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => ({
   ignores: [] as boolean[],
   onFrame: null as null | ((dog: unknown, dt: number) => number),
   notify: null as null | (() => void),
+  pointerFail: null as unknown,
   pointer: { x: 0, y: 0 } as { x: number; y: number } | null,
   fetches: [] as { finished: boolean }[],
   treats: [] as { finished: boolean }[],
@@ -47,7 +48,12 @@ vi.mock('@tauri-apps/api/window', () => ({
     setPosition: async (at: { x: number; y: number }) => void fake.places.push({ x: at.x, y: at.y }),
   }),
 }));
-vi.mock('./pointer', () => ({ watchPointer: () => ({ read: () => fake.pointer, stop: () => {} }) }));
+vi.mock('./pointer', () => ({
+  watchPointer: (onFail: (e: unknown) => void) => {
+    fake.pointerFail = onFail;
+    return { read: () => fake.pointer, stop: () => {} };
+  },
+}));
 vi.mock('./petNotify', () => ({
   onPetNotify: (bark: () => void) => {
     fake.notify = bark;
@@ -439,4 +445,11 @@ describe('the clicks', () => {
     await frames(3);
     expect(fake.ignores.at(-1)).toBe(false);
   });
+});
+
+it('passes on that the pointer cannot be seen', () => {
+  const onFail = () => {};
+  cleanup();
+  render(<PetDog area={area} look={look} clickThrough={createClickThrough()} onFail={onFail} />);
+  expect(fake.pointerFail).toBe(onFail);
 });
