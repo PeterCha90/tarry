@@ -20,7 +20,7 @@ import type { Object3D } from 'three';
 import { startAttention, startTurned, stepAttention, stepTurned } from './attention';
 import { isThere, isWalking } from './behavior3d';
 import { isDrag, readPlace, writePlace, type Point } from './carry';
-import { createClickThrough } from './clickThrough';
+import type { createClickThrough } from './clickThrough';
 import { createContainment } from './contain';
 import { dogView } from './dogView';
 import { heightOver, heldUp, moveHand, notify, placeOf, played, press, release, seeWindows, show, startLife, stepLife, type Life, type World } from './life';
@@ -115,9 +115,20 @@ function holdAt(boomerang: BoomerangMesh, at: { x: number; y: number; z: number 
 // On the floor the window is at the very bottom.
 const floorOf = (area: WorkArea) => area.y + area.height - SIZE + FEET;
 
-export function PetDog({ area, look }: { area: PetArea; look: PetLook }) {
+export function PetDog({
+  area,
+  look,
+  clickThrough,
+  onFail,
+}: {
+  area: PetArea;
+  look: PetLook;
+  /** The page's: it lets clicks through before there is a dog, and after. */
+  clickThrough: ReturnType<typeof createClickThrough>;
+  /** The dog cannot be shown. Has to stay the same function. */
+  onFail: (error: unknown) => void;
+}) {
   const [placer] = useState(createWindowPlacer);
-  const [clickThrough] = useState(createClickThrough);
   /** What to do when the window cannot be changed, once there is something to do it with. */
   const windowFailed = useRef<() => void>(() => {});
   const [petWindow] = useState(() =>
@@ -378,10 +389,10 @@ export function PetDog({ area, look }: { area: PetArea; look: PetLook }) {
   }, [contained, clickThrough, petWindow, abandon, shrink]);
 
   useEffect(() => {
-    const watch = watchPointer(() => placer.at);
+    const watch = watchPointer();
     pointer.current = watch;
     return () => watch.stop();
-  }, [placer]);
+  }, []);
   useEffect(() => {
     const s = state.current;
     s.perches = area.perches;
@@ -493,7 +504,7 @@ export function PetDog({ area, look }: { area: PetArea; look: PetLook }) {
       if (s.hidden) {
         slow.current = true;
         clickThrough.set(true);
-        return 0;
+        return null;
       }
       const dt = Math.min(seconds, MAX_STEP);
       s.seconds += dt;
@@ -600,7 +611,7 @@ export function PetDog({ area, look }: { area: PetArea; look: PetLook }) {
       const near = at !== null && Math.hypot(at.x - (small.x + SIZE / 2), at.y - (small.y + SIZE / 2)) < NEAR;
       slow.current = s.life.mind.mood === 'resting' && !near && !still && !carried && !s.life.flight && !s.life.beat;
 
-      // Where there is nothing of it, the window is not there for the pointer. If nobody knows where that is, it takes all clicks.
+      // Where there is nothing of it, the window is not there for the pointer. Nor while nobody knows where the pointer is.
       if (!petWindow.busy) {
         const origin = canvasOrigin();
         const local = at && { x: at.x - origin.x, y: at.y - origin.y };
@@ -612,14 +623,14 @@ export function PetDog({ area, look }: { area: PetArea; look: PetLook }) {
           host.playing === 'held' ||
           s.press !== null ||
           (local !== null && takesPointer(local, { menu: s.menu, prop, dog: () => dogHit }));
-        clickThrough.set(at !== null && !on);
+        clickThrough.set(!on);
         setCursor(!on ? 'default' : host.playing === 'held' ? 'grabbing' : 'grab');
       }
       return shadow;
     },
     [placer, clickThrough, petWindow, host, take, abandon, shrink, smallFrame, canvasOrigin],
   );
-  const onFrame = useCallback((dog: Dog3D, seconds: number) => contained.frame(() => frame(dog, seconds), 1), [contained, frame]);
+  const onFrame = useCallback((dog: Dog3D, seconds: number) => contained.frame<number | null>(() => frame(dog, seconds), 1), [contained, frame]);
 
   /** From the top left of the canvas. */
   const local = (e: PointerEvent) => {
@@ -726,7 +737,7 @@ export function PetDog({ area, look }: { area: PetArea; look: PetLook }) {
       }}
     >
       <style>{CSS}</style>
-      <Pet3DCanvas size={SIZE} onFrame={onFrame} rig={rig} slow={slow} className="pet-canvas" />
+      <Pet3DCanvas size={SIZE} onFrame={onFrame} onFail={onFail} rig={rig} slow={slow} className="pet-canvas" />
       {menu && (
         <PetMenu
           left={menu.left}

@@ -8,42 +8,32 @@ const SCALE_MS = 3000;
 
 /**
  * Where the pointer is on the screen, in px, or null. Asks the system, since a pointer outside of the small window
- * sends it no events. Without the permission for that (`core:window:allow-cursor-position`) only a pointer over the
- * window is known.
+ * sends it no events. A question that fails leaves the place unknown and is asked again.
  */
-export function watchPointer(windowAt: () => { x: number; y: number } | null): { read(): { x: number; y: number } | null; stop(): void } {
+export function watchPointer(): { read(): { x: number; y: number } | null; stop(): void } {
   let at: { x: number; y: number } | null = null;
   let scale = 1;
   let scaleAsked = -Infinity;
-  const inside = (e: PointerEvent) => {
-    const corner = windowAt();
-    at = corner && { x: corner.x + e.clientX, y: corner.y + e.clientY };
-  };
-  const outside = () => (at = null);
+  let failed = false;
 
   const ask = async () => {
+    if (performance.now() - scaleAsked > SCALE_MS) {
+      scaleAsked = performance.now();
+      // The page's own scale is the window's, where the window does not say.
+      scale = await Promise.resolve()
+        .then(() => getCurrentWindow().scaleFactor())
+        .catch(() => window.devicePixelRatio || 1);
+    }
     try {
-      if (performance.now() - scaleAsked > SCALE_MS) {
-        scaleAsked = performance.now();
-        scale = await getCurrentWindow().scaleFactor();
-      }
       const { x, y } = await cursorPosition();
       at = { x: x / scale, y: y / scale };
-    } catch {
-      stopAsking();
+    } catch (e) {
       at = null;
-      window.addEventListener('pointermove', inside);
-      document.documentElement.addEventListener('pointerleave', outside);
+      if (!failed) console.error('the pet cannot see the pointer', e);
+      failed = true;
     }
   };
-  const stopAsking = repeatWhileSeen(() => Promise.resolve().then(ask), () => EVERY_MS);
+  const stop = repeatWhileSeen(ask, () => EVERY_MS);
 
-  return {
-    read: () => at,
-    stop() {
-      stopAsking();
-      window.removeEventListener('pointermove', inside);
-      document.documentElement.removeEventListener('pointerleave', outside);
-    },
-  };
+  return { read: () => at, stop };
 }

@@ -23,6 +23,7 @@ vi.mock('@tauri-apps/api/event', () => ({
     return () => void fake.stopped++;
   },
 }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setIgnoreCursorEvents: async () => {} }) }));
 vi.mock('./PetDog', () => ({
   PetDog: (props: { area: unknown; look: unknown }) => {
     fake.props.push(props);

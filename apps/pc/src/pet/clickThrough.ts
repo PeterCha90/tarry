@@ -6,12 +6,13 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
  */
 export function createClickThrough(): { set(through: boolean): void } {
   const appWindow = getCurrentWindow();
-  let is = false;
-  let wanted = false;
+  // Not known at first: the page may have left the window either way, so that the first `set` is always sent.
+  let is: boolean | null = null;
+  let wanted: boolean | null = null;
   let busy = false;
   let broken = false;
   const send = () => {
-    if (busy || broken || is === wanted) return;
+    if (busy || broken || wanted === null || is === wanted) return;
     const next = wanted;
     busy = true;
     appWindow

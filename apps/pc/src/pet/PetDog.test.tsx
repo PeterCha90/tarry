@@ -4,6 +4,7 @@ import type { ReactElement, RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Dog3D } from '@tarry/pet/dog3d';
 import type { DogRig } from './Pet3DCanvas';
+import { createClickThrough } from './clickThrough';
 import { PetDog } from './PetDog';
 import type { PetLook } from './petMessages';
 import type { PetArea } from './workArea';
@@ -13,7 +14,7 @@ const fake = vi.hoisted(() => ({
   ignores: [] as boolean[],
   onFrame: null as null | ((dog: unknown, dt: number) => number),
   notify: null as null | (() => void),
-  pointer: { x: 0, y: 0 },
+  pointer: { x: 0, y: 0 } as { x: number; y: number } | null,
   fetches: [] as { finished: boolean }[],
   treats: [] as { finished: boolean }[],
   failFetch: 0,
@@ -113,7 +114,7 @@ vi.mock('./Pet3DCanvas', async () => {
     atDepth: (x: number, y: number, z: number) => ({ x: (x - 85) / 90, y: (150 - y) / 90, z }),
   };
   return {
-    Pet3DCanvas: ({ onFrame, rig: ref, slow }: { onFrame: (dog: Dog3D, dt: number) => number; rig: RefObject<DogRig | null>; slow: { current: boolean } }) => {
+    Pet3DCanvas: ({ onFrame, rig: ref, slow }: { onFrame: (dog: Dog3D, dt: number) => number | null; rig: RefObject<DogRig | null>; slow: { current: boolean } }) => {
       fake.slow = slow;
       ref.current = rig as unknown as DogRig;
       fake.onFrame = onFrame as unknown as typeof fake.onFrame;
@@ -140,8 +141,9 @@ const settle = () => frames(20, 15);
 
 let stage: HTMLElement;
 let rerender: (ui: ReactElement) => void;
+let through: ReturnType<typeof createClickThrough>;
 const show = (props: { area?: PetArea; look?: PetLook } = {}) => {
-  const ui = <PetDog area={props.area ?? area} look={props.look ?? look} />;
+  const ui = <PetDog area={props.area ?? area} look={props.look ?? look} clickThrough={through} onFail={() => {}} />;
   act(() => rerender(ui));
 };
 const send = (type: string, x: number, y: number, more: Record<string, unknown> = {}) =>
@@ -180,7 +182,8 @@ beforeEach(async () => {
   fake.pointer = { x: 5, y: 5 };
   localStorage.clear();
   HTMLElement.prototype.setPointerCapture = () => {};
-  const view = render(<PetDog area={area} look={look} />);
+  through = createClickThrough();
+  const view = render(<PetDog area={area} look={look} clickThrough={through} onFail={() => {}} />);
   const { container } = view;
   rerender = view.rerender;
   stage = container.firstElementChild as HTMLElement;
@@ -386,7 +389,7 @@ describe('its size and its floor', () => {
   it('does not ask for windows where it cannot stand on them', async () => {
     cleanup();
     fake.calls = [];
-    const view = render(<PetDog area={{ ...area, perches: false }} look={look} />);
+    const view = render(<PetDog area={{ ...area, perches: false }} look={look} clickThrough={createClickThrough()} onFail={() => {}} />);
     stage = view.container.firstElementChild as HTMLElement;
     await frames(20, 30);
     expect(fake.calls).not.toContain('pet_window_rects');
@@ -399,7 +402,7 @@ describe('its size and its floor', () => {
     cleanup();
     fake.hiddenByApp = true;
     fake.ignores = [];
-    const view = render(<PetDog area={{ ...area, perches: false }} look={look} />);
+    const view = render(<PetDog area={{ ...area, perches: false }} look={look} clickThrough={createClickThrough()} onFail={() => {}} />);
     stage = view.container.firstElementChild as HTMLElement;
     await frames(3);
     expect(stage.style.visibility).toBe('hidden');
@@ -407,6 +410,8 @@ describe('its size and its floor', () => {
     const placed = fake.places.length;
     await frames(5);
     expect(fake.places.length).toBe(placed);
+    // Nor is anything drawn of it.
+    expect(fake.onFrame!((fake as unknown as { dog: unknown }).dog, 0.05)).toBeNull();
   });
 });
 
@@ -420,5 +425,18 @@ describe('drawing less', () => {
     fake.pointer = { x: fake.places.at(-1)!.x + 85, y: fake.places.at(-1)!.y + 85 };
     await frames(3);
     expect(fake.slow!.current).toBe(false);
+  });
+});
+
+describe('the clicks', () => {
+  it('go through while nothing tells where the pointer is, and only the dog takes them', async () => {
+    fake.pointer = null;
+    await frames(3);
+    expect(fake.ignores.at(-1)).toBe(true);
+    // On the dog, in the small window.
+    const at = fake.places.at(-1)!;
+    fake.pointer = { x: at.x + onDog[0], y: at.y + onDog[1] };
+    await frames(3);
+    expect(fake.ignores.at(-1)).toBe(false);
   });
 });

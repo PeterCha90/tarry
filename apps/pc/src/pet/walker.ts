@@ -12,7 +12,7 @@ export interface WalkerState {
   x: number;
   /** The way it walks. Changes when a turn is over. */
   dir: 1 | -1;
-  /** Which way it looks: 1 right, 0 the viewer, -1 left, and in between. `turnView` picks the picture. */
+  /** Which way it looks: 1 right, 0 the viewer, -1 left, and in between. */
   facing: number;
   /** The `facing` a turn is on its way to, or holds. */
   target: number;

@@ -75,19 +75,21 @@ export interface DogRig {
 /**
  * The 3D dog on a transparent canvas. It asks `onFrame` what the dog does, moves it and draws it, once per frame
  * and only while the window can be seen, at 30 a second while `slow` says so. `onFrame` has to stay the same
- * function. The canvas hangs from the lower
- * left of the window; `className` places it.
+ * function, as `onFail`, which is told when the model cannot be shown. The canvas hangs from the lower left of the
+ * window; `className` places it.
  */
 export function Pet3DCanvas({
   size,
   onFrame,
+  onFail,
   rig,
   slow,
   className,
 }: {
   size: number;
-  /** Returns how strong the shadow under the dog is, 0 to 1. */
-  onFrame: (dog: Dog3D, dt: number) => number;
+  /** Returns how strong the shadow under the dog is, 0 to 1, or null when there is nothing to draw. */
+  onFrame: (dog: Dog3D, dt: number) => number | null;
+  onFail: (error: unknown) => void;
   rig: RefObject<DogRig | null>;
   slow: RefObject<boolean>;
   className: string;
@@ -193,13 +195,17 @@ export function Pet3DCanvas({
           if (slow.current && now - last < SLOW_MS) return;
           const dt = Number.isNaN(last) ? 0 : (now - last) / 1000;
           last = now;
-          shadow.material.opacity = SHADE * onFrame(dog, dt);
+          const shade = onFrame(dog, dt);
+          if (shade === null) return;
+          shadow.material.opacity = SHADE * shade;
           ground.rotation.y = dog.heading;
           render();
         };
         run();
       })
-      .catch((e: unknown) => console.error('cannot show the 3D dog', e));
+      .catch((e: unknown) => {
+        if (!stopped) onFail(e);
+      });
 
     return () => {
       stopped = true;
@@ -209,7 +215,7 @@ export function Pet3DCanvas({
       disposeAll(scene);
       renderer.dispose();
     };
-  }, [size, onFrame, rig, slow]);
+  }, [size, onFrame, onFail, rig, slow]);
 
   return <canvas ref={ref} className={className} />;
 }
