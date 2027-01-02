@@ -14,7 +14,7 @@
 
 - Flags: `SHIPPED_FLAGS = { petSync: false, gems: false, paidGems: false }`. No task in this plan sets one to `true`.
 - With all flags off, no code path may call `pet_care`, `pet_import` or read `pets`, and `pets` is not in the realtime subscription.
-- Switch default (owner, 2027-01-02: the dog is for the real service, not a hidden option): ON on macOS, iOS and Android, OFF on Windows until a person has seen it run on a real Windows PC. One constant per app holds the per-platform default (`PET_DEFAULT_ON`), used only when the key below has never been written. Keys: PC localStorage `tarry.pet.desktop` (`'1'`/`'0'`), phone SecureStore `tarry.pet.prefs`. Neither is synced, neither is cleared by sign-out.
+- Switch default (owner, 2027-01-02: the dog is for the real service, not a hidden option): ON on macOS and iOS, OFF on Windows and Android until a person has seen it run on a real device. One constant per app holds the per-platform default (`PET_DEFAULT_ON`), used only when the key below has never been written. Keys: PC localStorage `tarry.pet.desktop` (`'1'`/`'0'`), phone SecureStore `tarry.pet.prefs`. Neither is synced, neither is cleared by sign-out.
 - Record key on both apps: `tarry.pet.record.<userId>`.
 - Rules: start fullness 60, mood 50, treats 3. Meal once a day sets fullness 100. Treat +10 fullness, +15 mood. Play +40 mood. Fullness falls 100 in 24 h, mood 100 in 48 h, never below 0. Treats are topped up to 3 on a new day. Care day = meal and play on the same local day, counted once. Scale `0.6 + 0.4 * min(1, careDays / 180)`.
 - Phone floor: 72 pt, on tabs `todo`, `bookmark`, `calendar`, `archive` only.
