@@ -74,22 +74,22 @@ async function keepLocal(dir: string, transferId: string, name: string, bytes: U
 
 /**
  * Puts one file into 저장소: the bytes on the relay, a plain copy on this PC, and the entry the apps list.
- * Answers with the entry's id. When the entry cannot be made the blob is taken off the relay again.
+ * Answers with the entry's id. When the copy or the entry cannot be made the blob is taken off the relay again.
  */
 export async function storeFile(ctx: ToolContext, f: { bytes: Uint8Array; fileName: string; mime: string | null; folderId: string }): Promise<string> {
   if (!ctx.storage) throw new Error('no storage');
   const transferId = await ctx.storage.upload(f.bytes, f.fileName, f.mime);
   try {
-    if (ctx.attachmentsDir) await keepLocal(ctx.attachmentsDir, transferId, f.fileName, f.bytes).catch(() => undefined);
+    if (ctx.attachmentsDir) await keepLocal(ctx.attachmentsDir, transferId, f.fileName, f.bytes);
     const { data, error } = await ctx.sb
       .from('storage_files')
-      .insert({ id: randomUUID(), user_id: ctx.userId, folder_id: f.folderId, transfer_id: transferId, file_name: f.fileName, mime_type: f.mime, size: f.bytes.length })
+      .insert({ id: randomUUID(), user_id: ctx.userId, folder_id: f.folderId, transfer_id: transferId, origin_transfer_id: transferId, file_name: f.fileName, mime_type: f.mime, size: f.bytes.length })
       .select('id')
       .single();
     if (error || !data) throw new Error(error?.message ?? 'no row');
     return data.id;
   } catch (e) {
-    // no entry was made: do not leave the blob on the relay either
+    // no entry was made: do not leave the blob on the relay either (the copy is the original, so it is required)
     await ctx.storage.remove(transferId).catch(() => undefined);
     throw e;
   }
