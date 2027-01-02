@@ -12,6 +12,7 @@ import {
   describeError,
   heldTransferId,
   pickBulkRestore,
+  storageFileOf,
   deriveSubscriptionStatus,
   type ChatItem,
   type TarryClient,
@@ -1112,8 +1113,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       hideAttachment: (messageId, a, folderId = null) =>
         attempt(async () => {
           // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
-          const stored = await client.storage.isFileStored(a.id);
-          if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId });
+          // also an entry made from this upload that has since moved on to a newer one
+          if (!storageFileOf(a.id, await client.storage.listFiles())) {
+            await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId }).catch((e) => {
+              // 23505: filed meanwhile, which is what was wanted
+              if (!(e instanceof TarryError && (e.cause as { code?: string } | undefined)?.code === '23505')) throw e;
+            });
+          }
           try {
             await client.chat.removeAttachment(messageId, a.id);
           } finally {

@@ -394,8 +394,9 @@ describe('files are kept until deleted', () => {
     expect(deleteRelayFile).not.toHaveBeenCalled();
   });
 
-  it('does not file a second entry for a file the drawer holds past the row cap', async () => {
+  it('does not file a second entry for a file the drawer already holds', async () => {
     const s = setup();
+    s.spies.listFiles.mockResolvedValue([file('eeeeeeee-5')]);
     expect(await s.ports.chat.hideAttachment('m1', { id: 'eeeeeeee-5', name: 'a.png', mimeType: 'image/png', size: 3, kind: 'image', uri: null, transfer: 'ready' })).toMatchObject({ ok: true });
     expect(s.spies.addFile).not.toHaveBeenCalled();
     expect(s.spies.removeAttachment).toHaveBeenCalledWith('m1', 'eeeeeeee-5');
@@ -541,13 +542,14 @@ describe('a memo file moved into the drawer', () => {
       storage_files: [],
     };
     const fail = new Set<string>();
+    const errors: Record<string, object> = {};
     const from = (name: keyof typeof tables) => {
       let verb = 'select';
       let payload: Row = {};
       let one = false;
       const filters: ((r: Row) => boolean)[] = [];
       const run = () => {
-        if (fail.has(`${name}.${verb}`)) return { data: null, error: { message: 'offline' } };
+        if (fail.has(`${name}.${verb}`)) return { data: null, error: errors[`${name}.${verb}`] ?? { message: 'offline' } };
         if (verb === 'insert') tables[name].push({ ...payload });
         const hit = verb === 'insert' ? [payload] : tables[name].filter((r) => filters.every((f) => f(r)));
         if (verb === 'update') hit.forEach((r) => Object.assign(r, payload));
@@ -557,6 +559,7 @@ describe('a memo file moved into the drawer', () => {
       const q: Record<string, unknown> = {
         select: () => q,
         order: () => q,
+        range: () => q,
         limit: () => q,
         insert: (row: Row) => ((verb = 'insert'), (payload = row), q),
         update: (row: Row) => ((verb = 'update'), (payload = row), q),
@@ -584,7 +587,7 @@ describe('a memo file moved into the drawer', () => {
     } as unknown as TarryClient;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     clients.push(qc);
-    return { tables, fail, remove, client, ports: createClientPorts({ client, queryClient: qc, initialDeviceId: null }) };
+    return { tables, fail, errors, remove, client, ports: createClientPorts({ client, queryClient: qc, initialDeviceId: null }) };
   }
 
   const attachment = { id: TRANSFER, name: 'a.png', mimeType: 'image/png', size: 3, kind: 'image' as const, uri: null, transfer: 'ready' as const };
@@ -599,6 +602,23 @@ describe('a memo file moved into the drawer', () => {
     expect(await w.ports.storage.deleteFile('f1')).toMatchObject({ ok: true });
     expect(w.remove).toHaveBeenCalledTimes(1);
     expect(w.remove).toHaveBeenCalledWith(TRANSFER);
+  });
+
+  it('is not filed again when its entry has moved on to a newer upload', async () => {
+    const w = world();
+    w.tables.storage_files.push({ id: 'f0', transfer_id: '22222222-2222-4222-8222-222222222222', origin_transfer_id: TRANSFER, folder_id: null });
+    w.fail.add('storage_files.insert');
+    expect(await w.ports.chat.hideAttachment('m1', attachment, 'folder-1')).toMatchObject({ ok: true });
+    expect(w.tables.storage_files).toHaveLength(1);
+    expect(referenced(w)).toBe(false);
+  });
+
+  it('counts as filed when the server says an entry already exists', async () => {
+    const w = world();
+    w.fail.add('storage_files.insert');
+    w.errors['storage_files.insert'] = { code: '23505', message: 'duplicate key value violates unique constraint' };
+    expect(await w.ports.chat.hideAttachment('m1', attachment, 'folder-1')).toMatchObject({ ok: true });
+    expect(referenced(w)).toBe(false);
   });
 
   it('stays in the drawer and the memo when taking it off the memo fails', async () => {
