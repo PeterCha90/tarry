@@ -1,10 +1,14 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { appStateStore, refreshPetDay, setPetFailed } from '@/state/app';
+import type { PetVault } from '@tarry/client';
+import { newPet } from '@tarry/shared';
+import { createStore } from '@/data/store';
+import { appStateStore, setPetFailed } from '@/state/app';
 import { fakes, finger } from '@/test/petMocks';
 import { getMockRouter, renderScreen } from '@/test/utils';
 import { PetHomeScreen } from './PetHomeScreen';
+import { PetScene } from './PetScene';
 import { bootstrapPetPrefs, resetPetPrefs } from './petPrefs';
 
 jest.mock('@tarry/pet/dog3d', () => require('@/test/petMocks').fakeDog3D(jest.requireActual('@tarry/pet/dog3d')));
@@ -37,7 +41,7 @@ test('starts with the dog on its own and nothing done today', async () => {
   expect(check('play')).toBe('놀아 주기, 아직이에요');
   expect(screen.getByText('간식 3개')).toBeOnTheScreen();
   expect(screen.getByText('돌본 날 0일', HIDDEN)).toBeOnTheScreen();
-  expect(screen.getByText('미리 보기예요. 아직 저장되지 않아요.')).toBeOnTheScreen();
+  expect(screen.queryByTestId('pet-offline')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
   expect(getMockRouter().back).toHaveBeenCalled();
 });
@@ -129,7 +133,7 @@ test('another screen over this one, or the background, cancels the toss', async 
 
 test('the walk above the tabs is on at first and can be turned off', async () => {
   await show();
-  const walk = screen.getByRole('switch', { name: '탭 위에서 산책하기' });
+  const walk = screen.getByRole('switch', { name: '화면에 강아지 보이기' });
   expect(walk.props.value).toBe(true);
   await fireEvent(walk, 'valueChange', false);
   expect(screen.getByTestId('pet-walk-switch').props.value).toBe(false);
@@ -179,14 +183,90 @@ test('behind the menu a screen reader finds only the menu', async () => {
   expect(screen.getByRole('switch')).toBeOnTheScreen();
 });
 
-test('a new day clears the checks when the screen opens', async () => {
+test('a new day clears the checks when the app comes to the front', async () => {
+  const heard: ((state: string) => void)[] = [];
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+    heard.push(listener);
+    return { remove: () => undefined };
+  }) as never);
   jest.useFakeTimers({ now: new Date(2027, 0, 1, 12) });
-  await show();
-  jest.setSystemTime(new Date(2027, 0, 1, 12));
+  await renderScreen(<PetHomeScreen />);
   await press('pet-feed');
   expect(disabled('pet-feed')).toBe(true);
-  jest.setSystemTime(new Date(2027, 0, 2, 9));
-  await act(async () => refreshPetDay());
+  jest.setSystemTime(new Date(2027, 0, 2, 13));
+  await act(async () => heard.forEach((each) => each('active')));
   expect(disabled('pet-feed')).toBe(false);
   expect(check('feed')).toBe('밥 주기, 아직이에요');
+  // and what has run out since is gone
+  expect(bar('fullness')).toBe(0);
+  jest.restoreAllMocks();
+});
+
+const memory = (): PetVault => {
+  const kept = new Map<string, string>();
+  return {
+    read: async (key) => kept.get(key) ?? null,
+    write: async (key, value) => void kept.set(key, value),
+    remove: async (key) => void kept.delete(key),
+  };
+};
+const fetchOne = async () => {
+  await flick(0, -900);
+  fakes.fetches.at(-1)!.finish();
+  await fakes.view!.frames(0.5);
+};
+
+test('a boomerang brought back counts as play once a day', async () => {
+  await show();
+  await press('pet-feed');
+  await press('pet-play');
+  await fakes.view!.frames(1);
+  await fetchOne();
+  expect(screen.getByText('돌본 날 1일', HIDDEN)).toBeOnTheScreen();
+  await fetchOne();
+  expect(fakes.fetches).toHaveLength(2);
+  expect(screen.getByText('돌본 날 1일', HIDDEN)).toBeOnTheScreen();
+});
+
+test('shows saved days after a restart', async () => {
+  const petVault = memory();
+  const first = await renderScreen(<PetHomeScreen />, { petVault });
+  await act(async () => void (await first.ports.pet.care('feed')));
+  await act(async () => void (await first.ports.pet.care('play')));
+  await first.unmount();
+  await renderScreen(<PetHomeScreen />, { petVault });
+  expect(screen.getByText('돌본 날 1일')).toBeOnTheScreen();
+});
+
+test('offline: the three buttons are off and the reason is shown', async () => {
+  const record = newPet('dog-03', new Date());
+  await renderScreen(<PetHomeScreen />, {}, (ports) => {
+    ports.pet = { ...ports.pet, state: createStore({ record, online: false }) };
+  });
+  for (const id of ['pet-feed', 'pet-treat', 'pet-play']) expect(disabled(id)).toBe(true);
+  expect(screen.getByText('연결되면 돌볼 수 있어요')).toBeOnTheScreen();
+  await finger.down('pet-dog');
+  await act(async () => new Promise((r) => setTimeout(r, 1100)));
+  for (const id of ['pet-menu-feed', 'pet-menu-play']) expect(screen.getByTestId(id).props.accessibilityState.disabled).toBe(true);
+});
+
+test('a care that is refused says why', async () => {
+  await renderScreen(<PetHomeScreen />, {}, (ports) => {
+    ports.pet = { ...ports.pet, care: async () => ({ ok: false, error: '연결되면 돌볼 수 있어요' }) };
+  });
+  await press('pet-treat');
+  expect(screen.getByText('연결되면 돌볼 수 있어요')).toBeOnTheScreen();
+});
+
+test('the switch says 화면에 강아지 보이기 and moves the floor', async () => {
+  await renderScreen(
+    <PetScene tab="todo">
+      <PetHomeScreen />
+    </PetScene>,
+  );
+  const floor = () => screen.toJSON() && JSON.stringify(screen.toJSON()).includes('"paddingBottom":72');
+  expect(screen.getByText('화면에 강아지 보이기')).toBeOnTheScreen();
+  expect(floor()).toBe(true);
+  await fireEvent(screen.getByTestId('pet-walk-switch'), 'valueChange', false);
+  expect(floor()).toBe(false);
 });

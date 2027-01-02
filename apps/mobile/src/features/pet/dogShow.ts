@@ -67,7 +67,7 @@ export function createDogShow(dog: Dog3D, owner: Point, reach: number, onStep?: 
         dog.setHeading((side * Math.PI) / 2);
       }
       // only sideways: toward and away from the viewer it stays where it is
-      position.x += dog.groundSpeed * Math.sin(dog.travelDirection) * dt;
+      position.x += dog.groundSpeed * dog.root.scale.x * Math.sin(dog.travelDirection) * dt;
       dog.lookAt(step === 'walk' ? null : { x: owner.x - position.x, y: owner.y, z: owner.z - position.z });
       dog.update(dt);
     },

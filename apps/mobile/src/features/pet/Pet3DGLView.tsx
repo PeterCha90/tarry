@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { PixelRatio, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { AppState, PixelRatio, StyleSheet, View, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import type { Mesh, MeshStandardMaterial, Object3D, WebGLRenderer } from 'three';
 import { applyDogLook, createDog3D } from '@tarry/pet/dog3d';
+import { useTr } from '@/i18n';
 import { setPetFailed } from '@/state/app';
+import { AppText } from '@/ui/primitives';
 import { createDogPlay, type DogPlay, type PlayEvent } from './dogPlay';
 import type { Command } from './dogShow';
 import { createRenderer, createStage, disposeModel } from './dogStage';
 import { loadDog } from './loadDog';
+import { petDrawStarts, petDrawSurvived } from './petPrefs';
 import { texturePixels, type LocalImage } from './texturePixels';
 
 interface Props {
@@ -26,11 +29,42 @@ interface Props {
    * old picture would be seen stretched to it.
    */
   height?: number;
+  /** Size of the dog against the grown one. */
+  scale?: number;
+  /** Out of sight: the dog stays loaded and nothing is drawn. */
+  paused?: boolean;
 }
 
 /** Draws the rigged 3D puppy over whatever is behind the view. The drawing stops when the view goes away. */
-export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMove, onPlay, onPlayEvent, height }: Props) {
-  const [error, setError] = useState<string | null>(null);
+export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMove, onPlay, onPlayEvent, height, scale = 1, paused = false }: Props) {
+  const tr = useTr();
+  const [failed, setFailed] = useState(false);
+  const sized = useRef(scale);
+  const unseen = useRef(paused);
+  useEffect(() => {
+    sized.current = scale;
+    unseen.current = paused;
+  }, [scale, paused]);
+
+  // the start is on record before the GL view is there, and off it with the first frame
+  const [recorded, setRecorded] = useState(false);
+  const [view] = useState(() => ({ settled: false }));
+  useEffect(() => {
+    let gone = false;
+    void petDrawStarts(view).then(() => {
+      if (!gone) setRecorded(true);
+    });
+    // an app that is put away, and perhaps ended there, has not crashed
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (view.settled) return;
+      void (state === 'active' ? petDrawStarts(view) : petDrawSurvived(view));
+    });
+    return () => {
+      gone = true;
+      subscription.remove();
+      void petDrawSurvived(view);
+    };
+  }, [view]);
   const moved = useRef(onMove);
   const wanted = useRef(command);
   const playable = useRef(onPlay);
@@ -85,7 +119,10 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
     };
     const fail = (e: unknown) => {
       stop.current();
-      setError((e as Error).message);
+      console.warn(`dog3d failed: ${(e as Error).message}`);
+      setFailed(true);
+      view.settled = true;
+      void petDrawSurvived(view);
       // no dog, so the tabs take its floor back
       setPetFailed(true);
     };
@@ -133,6 +170,13 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
       const draw = (now: number) => {
         frame = requestAnimationFrame(draw);
         try {
+          // the first frame is drawn even out of sight, to see the start through
+          if (unseen.current && !Number.isNaN(loadMs)) {
+            since = now;
+            last = NaN;
+            frames = busy = own = 0;
+            return;
+          }
           const before = performance.now();
           if (Number.isNaN(first)) first = since = now;
           else frames += 1;
@@ -143,6 +187,7 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
             resized = true;
             renderer!.setSize(Math.round(size.width * ratio), Math.round(size.height * ratio), false);
           }
+          dog.root.scale.setScalar(sized.current);
           const seen = play!.update(Number.isNaN(last) ? 0 : (now - last) / 1000, size, wanted.current);
           last = now;
           // new buffers leave another framebuffer bound, and three believes its own still is
@@ -172,6 +217,8 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
             // only now is there a dog to touch
             playable.current?.(play!);
             setPetFailed(false);
+            view.settled = true;
+            void petDrawSurvived(view);
             console.log(
               `dog3d load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
                 `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
@@ -201,11 +248,13 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
   return (
     // never flattened away: a change of the native views around the GL view would take its context with it
     <View collapsable={false} style={[style, drawnAt !== height && styles.unseen]} onLayout={({ nativeEvent: { layout } }) => (laid.current = { width: layout.width, height: layout.height })}>
-      {error ? (
-        <Text style={styles.error}>{error}</Text>
-      ) : (
+      {failed ? (
+        <AppText variant="label" tone="muted" style={styles.failed}>
+          {tr('pet.failed')}
+        </AppText>
+      ) : recorded ? (
         <GLView key={context} style={styles.fill} msaaSamples={0} onContextCreate={(gl) => void start(gl)} />
-      )}
+      ) : null}
     </View>
   );
 }
@@ -224,4 +273,4 @@ function readFurPixels(gl: ExpoWebGLRenderingContext, model: Object3D) {
   }
 }
 
-const styles = StyleSheet.create({ fill: { flex: 1 }, error: { color: '#c0392b' }, unseen: { opacity: 0 } });
+const styles = StyleSheet.create({ fill: { flex: 1 }, failed: { textAlign: 'center', padding: 12 }, unseen: { opacity: 0 } });

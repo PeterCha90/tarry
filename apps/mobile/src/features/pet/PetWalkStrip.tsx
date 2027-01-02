@@ -5,9 +5,11 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { usePet } from '@/data/hooks';
 import { useTr } from '@/i18n';
 import { setPetCovers, useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
+import { toastFloor } from '@/ui/Toast';
 import type { Command } from './dogShow';
 import { createStripStage, STRIP } from './dogStage';
 import { Pet3DGLView } from './Pet3DGLView';
@@ -16,7 +18,6 @@ import { DOG_FLOOR, DOG_TABS, useKeyboardShown } from './petFloor';
 import { usePetPrefs } from './petPrefs';
 import { PlaySurface } from './PlaySurface';
 import { useDogTouch } from './useDogTouch';
-import { usePetDay } from './usePetDay';
 import { usePetPlay } from './usePetPlay';
 
 /** The dog's touch target, in points: as high as its floor. */
@@ -33,18 +34,37 @@ interface Props {
   focused: boolean;
 }
 
-/** Nothing is drawn, and so no frame loop runs, whenever the dog cannot be seen. */
+/**
+ * Nothing is drawn whenever the dog cannot be seen. Behind the keyboard and on a tab without a floor it stays loaded,
+ * so that it is there again with its floor; otherwise its view is taken down.
+ */
 export function PetWalkStrip({ tab, focused }: Props) {
   const { shown } = usePetPrefs();
   const { petFailed } = useAppState();
-  usePetDay();
   const keyboard = useKeyboardShown();
   const background = useSyncExternalStore(watchAppState, () => AppState.currentState === 'background');
-  if (!shown || petFailed || !focused || keyboard || background || !DOG_TABS.has(tab)) return null;
+  const gone = !shown || petFailed || !focused || background;
+  const hidden = keyboard || !DOG_TABS.has(tab);
+  /** It has been in sight since it was last taken down: only then is there something to keep. */
+  const [up, setUp] = useState(false);
+  if (up !== (!gone && (up || !hidden))) setUp(!up);
+
+  const floor = !gone && !hidden ? DOG_FLOOR : 0;
+  useEffect(() => {
+    toastFloor.set(floor);
+    return () => toastFloor.set(0);
+  }, [floor]);
+
+  if (gone || (hidden && !up)) return null;
   return (
     // no height of its own: it marks the tab bar's top edge, and the strip stands on it
-    <View pointerEvents="box-none" style={styles.edge}>
-      <WalkingDog tab={tab} />
+    <View
+      pointerEvents={hidden ? 'none' : 'box-none'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      style={[styles.edge, hidden && styles.unseen]}
+    >
+      <WalkingDog tab={tab} hidden={hidden} />
     </View>
   );
 }
@@ -54,7 +74,8 @@ function watchAppState(changed: () => void) {
   return () => subscription.remove();
 }
 
-function WalkingDog({ tab }: { tab: string }) {
+function WalkingDog({ tab, hidden }: { tab: string; hidden: boolean }) {
+  const { view } = usePet();
   const t = useTheme();
   const tr = useTr();
   const { width, height } = useWindowDimensions();
@@ -81,6 +102,10 @@ function WalkingDog({ tab }: { tab: string }) {
     shown.current = tab;
     interrupt();
   }, [tab, interrupt]);
+
+  useEffect(() => {
+    if (hidden) interrupt(true);
+  }, [hidden, interrupt]);
 
   const covers = menu !== null || mode === 'on';
   useEffect(() => {
@@ -116,6 +141,8 @@ function WalkingDog({ tab }: { tab: string }) {
           key={width}
           command={touch.touched || menu !== null ? 'idle' : command}
           stage={createStripStage}
+          scale={view?.scale}
+          paused={hidden}
           onMove={follow}
           onPlay={attach}
           onPlayEvent={onEvent}
@@ -125,7 +152,7 @@ function WalkingDog({ tab }: { tab: string }) {
       </View>
       {mode === 'on' ? <PlaySurface dog={dog} onClose={() => stopPlay()} /> : null}
       {/* no dog on the screen, no target: it would take taps meant for the list behind */}
-      {drawn && !playing ? (
+      {drawn && !playing && !hidden ? (
         <Animated.View testID="pet-walk-target" pointerEvents="box-none" style={[styles.target, { transform: [{ translateX: left }] }]}>
           <Pressable testID="pet-walk-dog" accessibilityRole="button" accessibilityLabel={tr('pet.puppy')} {...touch.props} style={styles.fill} />
         </Animated.View>
@@ -149,6 +176,7 @@ const OVERLAP = 2;
 const styles = StyleSheet.create({
   // drawn over the tab bar, which comes after it
   edge: { zIndex: 1 },
+  unseen: { opacity: 0 },
   strip: { position: 'absolute', left: 0, right: 0, bottom: -OVERLAP, height: STRIP.height },
   scrim: { position: 'absolute', left: 0, right: 0, bottom: OVERLAP },
   fill: { flex: 1 },

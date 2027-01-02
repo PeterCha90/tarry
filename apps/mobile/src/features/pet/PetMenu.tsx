@@ -1,10 +1,10 @@
 /** The small menu over the dog: feed it or play with it. A tap anywhere else closes it. */
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { feedChoice } from '@tarry/shared';
+import { usePet } from '@/data/hooks';
 import { useTr } from '@/i18n';
-import { useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
 import { AppText } from '@/ui/primitives';
-import { feedChoice } from './homeRules';
 
 const WIDTH = 232;
 const EDGE = 8;
@@ -25,14 +25,17 @@ interface Props {
 export function PetMenu({ place, outside, onFeed, onPlay, onClose }: Props) {
   const t = useTheme();
   const tr = useTr();
-  const nothing = feedChoice(useAppState().petHome) === null;
+  const { view, online } = usePet();
+  const nothing = !!view && feedChoice(view) === null;
+  /** Why something here cannot be done. */
+  const reason = !online ? tr('pet.offline') : nothing ? tr('pet.nothingToFeed') : null;
 
   const choice = (id: 'feed' | 'play', onPress: () => void, disabled = false) => (
     <Pressable
       testID={`pet-menu-${id}`}
       accessibilityRole="button"
       accessibilityLabel={tr(`pet.${id}`)}
-      accessibilityHint={disabled ? tr('pet.nothingToFeed') : undefined}
+      accessibilityHint={disabled ? (reason ?? undefined) : undefined}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -49,12 +52,12 @@ export function PetMenu({ place, outside, onFeed, onPlay, onClose }: Props) {
       <Pressable testID="pet-menu-outside" accessibilityRole="button" accessibilityLabel={tr('pet.closeMenu')} onPress={onClose} style={[styles.outside, outside]} />
       <View testID="pet-menu" style={[styles.menu, place, { borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceRaised, borderColor: t.colors.border }]}>
         <View style={styles.row}>
-          {choice('feed', onFeed, nothing)}
-          {choice('play', onPlay)}
+          {choice('feed', onFeed, !view || !online || nothing)}
+          {choice('play', onPlay, !online)}
         </View>
-        {nothing ? (
+        {reason ? (
           <AppText variant="caption" tone="muted" style={styles.reason}>
-            {tr('pet.nothingToFeed')}
+            {reason}
           </AppText>
         ) : null}
       </View>

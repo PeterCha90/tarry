@@ -1,18 +1,19 @@
-/** The puppy's home. For now its care state lasts as long as the app. */
+/** The puppy's home. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Pressable, ScrollView, StyleSheet, Switch, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
+import { usePet } from '@/data/hooks';
 import { useTr } from '@/i18n';
-import { setPetFailed, useAppState } from '@/state/app';
+import { useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
 import { AppText, Button, Card, Icon, IconButton, Screen, ScreenHeader } from '@/ui/primitives';
 import type { Command, Step } from './dogShow';
 import { Pet3DGLView } from './Pet3DGLView';
 import { menuLeft, PetMenu } from './PetMenu';
-import { setPetShown, usePetPrefs } from './petPrefs';
+import { usePetPrefs } from './petPrefs';
+import { switchPet } from './switchPet';
 import { PlaySurface } from './PlaySurface';
 import { useDogTouch } from './useDogTouch';
-import { usePetDay } from './usePetDay';
 import { usePetPlay } from './usePetPlay';
 
 /** What the dog does after a tap, in seconds; then it is back on its own. A spin takes 2.9 s to come round. */
@@ -28,14 +29,16 @@ export function PetHomeScreen() {
   const t = useTheme();
   const tr = useTr();
   const { height } = useWindowDimensions();
-  const { petHome: home } = useAppState();
-  const { shown } = usePetPrefs();
+  const { view, online } = usePet();
+  const { petFailed } = useAppState();
+  const { shown, stopped } = usePetPrefs();
+  /** A new number is a new view: a dog that could not be drawn is tried again. */
+  const [tries, setTries] = useState(0);
   const { dog, drawn, mode, menu, attach, onEvent, openMenu, closeMenu, toss, startPlay, stopPlay, cancel, interrupt } = usePetPlay();
   const [command, setCommand] = useState<Command>('auto');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
-  usePetDay();
 
   // out of sight, nothing keeps being thrown
   const focused = useIsFocused();
@@ -70,8 +73,7 @@ export function PetHomeScreen() {
     timer.current = setTimeout(() => act(rest), first[1] * 1000);
   };
 
-  const bar = (name: 'fullness' | 'mood') => {
-    const value = home[name];
+  const bar = (name: 'fullness' | 'mood', value: number) => {
     return (
       <View
         accessible
@@ -117,7 +119,7 @@ export function PetHomeScreen() {
   } });
   const roomHeight = Math.round(height * ROOM);
   /** A treat or the meal from the buttons below: play mode is over first. */
-  const serve = (choice: 'meal' | 'treat') => {
+  const serve = (choice: 'feed' | 'treat') => {
     if (mode !== 'off') stopPlay(true);
     toss(choice);
   };
@@ -146,16 +148,24 @@ export function PetHomeScreen() {
         <View {...behind(menu !== null)} style={{ gap: t.spacing.md }}>
         <Card padded={false} style={{ height: roomHeight, overflow: 'hidden' }}>
           <View style={[styles.floor, { backgroundColor: t.colors.surfaceSunken, borderColor: t.colors.border }]} />
-          <Pressable testID="pet-room" accessibilityRole="button" accessibilityLabel={tr('pet.petDog')} onPress={pet} {...behind(playing)} style={StyleSheet.absoluteFill}>
+          <Pressable testID="pet-room" accessibilityRole="button" accessibilityLabel={tr(petFailed ? 'pet.failed' : 'pet.petDog')} onPress={pet} {...behind(playing)} style={StyleSheet.absoluteFill}>
             {/* the GL view must not take the tap */}
             <View pointerEvents="none" onLayout={({ nativeEvent }) => setRoomWidth(nativeEvent.layout.width)} style={styles.fill}>
-              <Pet3DGLView
-                command={touch.touched || menu !== null ? 'idle' : command}
-                onMove={follow}
-                onPlay={attach}
-                onPlayEvent={onEvent}
-                style={styles.fill}
-              />
+              {stopped ? (
+                <AppText variant="label" tone="muted" style={[styles.center, { padding: t.spacing.lg }]}>
+                  {tr('pet.stopped')}
+                </AppText>
+              ) : (
+                <Pet3DGLView
+                  key={tries}
+                  command={touch.touched || menu !== null ? 'idle' : command}
+                  scale={view?.scale}
+                  onMove={follow}
+                  onPlay={attach}
+                  onPlayEvent={onEvent}
+                  style={styles.fill}
+                />
+              )}
             </View>
           </Pressable>
           {drawn && !playing ? (
@@ -167,27 +177,37 @@ export function PetHomeScreen() {
         </Card>
 
         <View {...behind(menu !== null || playing)} style={{ gap: t.spacing.md }}>
-        <Card style={{ gap: t.spacing.md }}>
-          {bar('fullness')}
-          {bar('mood')}
-        </Card>
+        {view ? (
+          <>
+            <Card style={{ gap: t.spacing.md }}>
+              {bar('fullness', view.fullness)}
+              {bar('mood', view.mood)}
+            </Card>
 
-        <Card style={{ gap: t.spacing.sm }}>
-          {check('feed', home.fed)}
-          {check('play', home.played)}
-          <AppText variant="label" tone="muted">
-            {tr('pet.treats', { count: home.treats })}
+            <Card style={{ gap: t.spacing.sm }}>
+              {check('feed', view.fed)}
+              {check('play', view.played)}
+              <AppText variant="label" tone="muted">
+                {tr('pet.treats', { count: view.treats })}
+              </AppText>
+            </Card>
+          </>
+        ) : null}
+
+        {!online ? (
+          <AppText testID="pet-offline" variant="label" tone="muted" style={styles.center}>
+            {tr('pet.offline')}
           </AppText>
-        </Card>
+        ) : null}
 
         <View style={[styles.buttons, { gap: t.spacing.sm }]}>
           <View style={styles.button}>
             <Button
               testID="pet-feed"
               label={tr('pet.feed')}
-              disabled={!drawn || home.fed}
+              disabled={!drawn || !online || !view || view.fed}
               style={button}
-              onPress={() => serve('meal')}
+              onPress={() => serve('feed')}
             />
           </View>
           <View style={styles.button}>
@@ -195,7 +215,7 @@ export function PetHomeScreen() {
               testID="pet-treat"
               label={tr('pet.treat')}
               variant="secondary"
-              disabled={!drawn || home.treats === 0}
+              disabled={!drawn || !online || !view || view.treats === 0}
               style={button}
               onPress={() => serve('treat')}
             />
@@ -205,7 +225,7 @@ export function PetHomeScreen() {
               testID="pet-play"
               label={tr('pet.play')}
               variant="secondary"
-              disabled={!drawn || playing}
+              disabled={!drawn || !online || playing}
               style={button}
               onPress={playHere}
             />
@@ -219,20 +239,18 @@ export function PetHomeScreen() {
             accessibilityLabel={tr('pet.walkTabs')}
             value={shown}
             onValueChange={(on) => {
-              // a dog that could not be drawn gets another try
-              setPetFailed(false);
-              void setPetShown(on);
+              if (on && petFailed) setTries((n) => n + 1);
+              switchPet(on);
             }}
             trackColor={{ true: t.colors.primary }}
           />
         </Card>
 
-        <AppText weight="semibold" style={styles.center}>
-          {tr('pet.careDays', { count: home.careDays })}
-        </AppText>
-        <AppText variant="caption" tone="muted" style={styles.center}>
-          {tr('pet.preview')}
-        </AppText>
+        {view ? (
+          <AppText weight="semibold" style={styles.center}>
+            {tr('pet.careDays', { count: view.careDays })}
+          </AppText>
+        ) : null}
         </View>
         </View>
 

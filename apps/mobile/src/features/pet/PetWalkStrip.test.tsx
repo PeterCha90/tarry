@@ -4,16 +4,22 @@ import { setPetFailed } from '@/state/app';
 import { renderScreen } from '@/test/utils';
 import { createStripStage, STRIP } from './dogStage';
 import { resetPetPrefs, setPetShown } from './petPrefs';
+import { toastFloor } from '@/ui/Toast';
 import { PetWalkStrip, TARGET } from './PetWalkStrip';
 import * as THREE from 'three';
 
 let mockOnMove: ((at: number) => void) | undefined;
+/** How often a view was put up: each time is a model read anew. */
+let mockMounts = 0;
+let mockPaused: boolean | undefined;
 jest.mock('./Pet3DGLView', () => {
   const React = require('react');
   const { Text } = require('react-native');
   return {
-    Pet3DGLView: ({ command, onMove, onPlay }: { command: string; onMove: (at: number) => void; onPlay: (play: unknown) => void }) => {
+    Pet3DGLView: ({ command, onMove, onPlay, paused }: { command: string; onMove: (at: number) => void; onPlay: (play: unknown) => void; paused?: boolean }) => {
       mockOnMove = onMove;
+      mockPaused = paused;
+      React.useEffect(() => void (mockMounts += 1), []);
       // a drawn dog says so
       React.useEffect(() => {
         onPlay({ cancel: () => undefined, leavePlay: () => undefined });
@@ -30,6 +36,8 @@ let listeners: Record<string, (value?: unknown) => void>;
 
 beforeEach(() => {
   mockOnMove = undefined;
+  mockMounts = 0;
+  toastFloor.set(0);
   listeners = {};
   AppState.currentState = 'active';
   const heard: Record<string, ((value?: unknown) => void)[]> = {};
@@ -73,12 +81,44 @@ test('no dog, and so no drawing, under another screen', async () => {
   expect(dog()).toBeNull();
 });
 
-test('hidden while the keyboard is open', async () => {
+const outOfSight = () => {
+  expect(mockPaused).toBe(true);
+  expect(screen.queryByTestId('pet-walk-target')).toBeNull();
+  expect(toastFloor.getSnapshot()).toBe(0);
+};
+
+test('the keyboard only puts the dog out of sight: it is not read anew', async () => {
   await show();
   await act(async () => listeners.keyboardWillShow!());
-  expect(dog()).toBeNull();
+  outOfSight();
   await act(async () => listeners.keyboardWillHide!());
-  expect(dog()).toBeOnTheScreen();
+  expect(mockPaused).toBe(false);
+  expect(screen.getByTestId('pet-walk-target')).toBeOnTheScreen();
+  expect(mockMounts).toBe(1);
+});
+
+test('nor do the chat and Settings tabs', async () => {
+  let setTab: (tab: string) => void = () => undefined;
+  function Tabbed() {
+    const [tab, set] = require('react').useState('todo');
+    setTab = set;
+    return <PetWalkStrip tab={tab} focused />;
+  }
+  await renderScreen(<Tabbed />);
+  for (const tab of ['index', 'settings']) {
+    await act(async () => setTab(tab));
+    outOfSight();
+  }
+  await act(async () => setTab('calendar'));
+  expect(mockPaused).toBe(false);
+  expect(mockMounts).toBe(1);
+});
+
+test('toasts are told of the floor, and of its going', async () => {
+  await show();
+  expect(toastFloor.getSnapshot()).toBe(72);
+  await act(async () => setPetShown(false));
+  expect(toastFloor.getSnapshot()).toBe(0);
 });
 
 test('hidden while the app is in the background', async () => {

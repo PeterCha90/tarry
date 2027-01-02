@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
-import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Alert, ScrollView, Switch, View } from 'react-native';
+import { router, useIsFocused } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { agentName, useTr } from '@/i18n';
 import { useAuth, useCoreStatus, useDevices, useProfile, useReminders } from '@/data/hooks';
@@ -16,6 +16,8 @@ import { SkillsList } from '@/features/settings/SkillsList';
 import { GoogleCalendarsSection } from '@/features/settings/GoogleCalendarsSection';
 import { haptic } from '@/native/haptics';
 import { resetAppState } from '@/state/app';
+import { markPetNoticeSeen, usePetPrefs } from '@/features/pet/petPrefs';
+import { switchPet } from '@/features/pet/switchPet';
 import { reminderOffsetLabel } from '@/i18n/sharedText';
 import { useLanguage } from '@/i18n/language';
 import type { Language } from '@/i18n';
@@ -51,6 +53,12 @@ export default function SettingsTab() {
   const deviceCount = devices.filter((d) => !d.revoked_at).length;
   const reminders = useReminders();
   const update = useUpdateState();
+  const pet = usePetPrefs();
+  // the line about the puppy is said during one visit
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) return markPetNoticeSeen;
+  }, [focused]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
   const [password, setPassword] = useState('');
@@ -110,13 +118,29 @@ export default function SettingsTab() {
           </Card>
         </PressableScale>
 
-        {__DEV__ ? (
-          <View style={{ marginTop: t.spacing.md }}>
-            <Card padded={false}>
-              <ListRow icon="paw-outline" title={tr('pet.title')} onPress={() => router.push('/pet')} testID="open-pet" />
-            </Card>
-          </View>
-        ) : null}
+        <View style={{ marginTop: t.spacing.md }}>
+          <Card padded={false}>
+            {/* the switch stands beside the row, not in it: it works without opening anything that draws the dog */}
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>
+                <ListRow icon="paw-outline" title={tr('pet.title')} onPress={() => router.push('/pet')} testID="open-pet" />
+              </View>
+              <Switch
+                testID="pet-row-switch"
+                accessibilityLabel={tr('pet.walkTabs')}
+                value={pet.shown}
+                onValueChange={switchPet}
+                trackColor={{ true: t.colors.primary }}
+                style={{ marginRight: t.spacing.lg }}
+              />
+            </View>
+          </Card>
+          {pet.stopped === 'new' ? (
+            <AppText variant="caption" tone="muted" style={{ marginTop: t.spacing.sm, marginLeft: t.spacing.xs }}>
+              {tr('pet.stopped')}
+            </AppText>
+          ) : null}
+        </View>
 
         <SectionTitle>{tr('settings.connection')}</SectionTitle>
         <Card padded={false}>

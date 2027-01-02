@@ -4,7 +4,8 @@ import { AppState, Keyboard, StyleSheet, Text, type AppStateStatus } from 'react
 import * as Haptics from 'expo-haptics';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { flingThrow } from '@tarry/pet/dog3d';
-import { appStateStore, setPetCovers, updatePetHome } from '@/state/app';
+import { petView } from '@tarry/shared';
+import { appStateStore, setPetCovers } from '@/state/app';
 import { fakes, finger } from '@/test/petMocks';
 import { renderScreen } from '@/test/utils';
 import { FLICK_POINTS_PER_UNIT } from './dogPlay';
@@ -43,13 +44,16 @@ function Tabbed() {
   return <PetWalkStrip tab={tab} focused />;
 }
 
+let ports: Awaited<ReturnType<typeof renderScreen>>['ports'];
 async function show() {
   const utils = await renderScreen(<Tabbed />);
+  ports = utils.ports;
   jest.useFakeTimers();
   return utils;
 }
 const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
-const home = () => appStateStore.getSnapshot().petHome;
+const home = () => petView(ports.pet.state.getSnapshot().record!, new Date());
+const care = (action: 'feed' | 'treat' | 'play') => act(async () => void (await ports.pet.care(action)));
 const menu = () => screen.queryByTestId('pet-menu');
 const height = () => (StyleSheet.flatten(screen.getByTestId('pet-walk').props.style) as { height: number }).height;
 
@@ -243,7 +247,8 @@ test.each([
   await hold();
   await choose('feed');
   await happen();
-  expect(screen.queryByText(/the 3D puppy/)).toBeNull();
+  // no target and no menu; in the background nothing is drawn at all
+  expect(screen.queryByTestId('pet-walk-target')).toBeNull();
   expect(fakes.tosses[0]!.cancel).toHaveBeenCalled();
   expect(fakes.tosses[0]!.dispose).toHaveBeenCalled();
 });
@@ -264,7 +269,7 @@ test('holding or dragging the dog cancels the toss under way', async () => {
 
 test('the meal given at the home is gone from the menu too', async () => {
   await show();
-  await act(async () => updatePetHome((h) => ({ ...h, fed: true, treats: 0 })));
+  for (const action of ['feed', 'treat', 'treat', 'treat'] as const) await care(action);
   await hold();
   expect(screen.getByTestId('pet-menu-feed').props.accessibilityState.disabled).toBe(true);
 });
@@ -337,16 +342,18 @@ test('the menu after midnight gives the new day\'s meal, not a treat', async () 
   jest.setSystemTime(new Date(2027, 0, 2, 0, 1));
   await hold();
   await choose('feed');
-  expect(home()).toMatchObject({ day: '2027-01-02', fed: true, treats: 3 });
+  expect(home()).toMatchObject({ fed: true, treats: 3 });
 });
 
 test('the app coming to the front on another day clears the checks', async () => {
   await show();
   jest.setSystemTime(new Date(2027, 0, 1, 12, 0));
-  await act(async () => updatePetHome((h) => ({ ...h, fed: true, played: true })));
+  await care('feed');
   jest.setSystemTime(new Date(2027, 0, 2, 9, 0));
   await act(async () => listeners.change!('active'));
-  expect(home()).toMatchObject({ fed: false, played: false });
+  await hold();
+  await choose('feed');
+  expect(home()).toMatchObject({ fed: true, treats: 3 });
 });
 
 test('a screen reader stays out of the tab behind the menu and behind play mode', async () => {

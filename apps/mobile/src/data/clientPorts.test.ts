@@ -2,6 +2,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { TarryError, createChatApi, createFilesApi, createStorageApi, type TarryClient } from '@tarry/client';
 import { qk } from '@tarry/client/react';
+import { SHIPPED_FLAGS } from '@tarry/shared';
 import { createClientPorts } from './clientPorts';
 import { registerForPush } from '@/native/push';
 import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
@@ -84,6 +85,7 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
     ctx,
     auth: {
       signOut: spies.signOut,
+      signInWithPassword: async () => undefined,
       getSession: () => Promise.resolve({ user: { id: 'u1', email: 'a@b.co' } }),
       onAuthStateChange: (cb: typeof authChange) => {
         authChange = cb;
@@ -100,9 +102,10 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
     storage: namespace({ listFiles: spies.listFiles, isFileStored: spies.isFileStored, addFile: spies.addFile, completeRestore: spies.completeRestore, requestRestore: spies.requestRestore, requestRestores: spies.requestRestores }),
     bookmarks: namespace({ create: spies.create, fillPreview: spies.fillPreview, list: spies.listBookmarks }),
     live: { getSnapshot: () => ({ shared: {}, runs: {}, order: [] }), subscribe: () => () => undefined },
+    flags: SHIPPED_FLAGS,
     keyStore: ctx.keyStore,
     realtime: { addListener: () => () => undefined },
-    supabase: { auth: { signOut: spies.localSignOut } },
+    supabase: { auth: { signOut: spies.localSignOut }, functions: { invoke: async () => ({ error: null }) } },
     files: { ...createFilesApi(ctx as never), listTransfers: spies.listTransfers },
     chat: namespace({ removeAttachment: spies.removeAttachment }),
     todos: namespace(),
@@ -640,6 +643,7 @@ describe('a memo file moved into the drawer', () => {
       chat: createChatApi(ctx, {} as never),
       devices: { list: async () => [] },
       live: { getSnapshot: () => ({ shared: {}, runs: {}, order: [] }), subscribe: () => () => undefined },
+      flags: SHIPPED_FLAGS,
       realtime: { addListener: () => () => undefined },
       keyStore: { getDeviceKey: () => Promise.resolve(null) },
     } as unknown as TarryClient;
@@ -695,5 +699,16 @@ describe('a memo file moved into the drawer', () => {
     expect(w.tables.storage_files).toEqual([]);
     expect(referenced(w)).toBe(true);
     expect(w.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('the puppy', () => {
+  it('is taken off the phone when the account is deleted', async () => {
+    const { ports } = setup();
+    await flush();
+    await ports.pet.care('feed');
+    expect(store.has('tarry.pet.record.u1')).toBe(true);
+    await ports.profile.deleteAccount('password1');
+    expect(store.has('tarry.pet.record.u1')).toBe(false);
   });
 });

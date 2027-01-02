@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { createStore } from '@/data/store';
 import { clearAllDrafts } from '@/features/chat/drafts';
-import { localDay, onDay, START, type PetHome } from '@/features/pet/homeRules';
-import { useAuth, useConversations, useStore } from '@/data/hooks';
+import { useConversations, useStore } from '@/data/hooks';
 
 export interface AppState {
   /** Conversation shown in the chat tab (null = most recent). */
@@ -13,10 +12,6 @@ export interface AppState {
   focusMessage: FocusMessage | null;
   /** The dog could not be drawn: the tabs take its floor back. */
   petFailed: boolean;
-  /** The puppy's care today, shared by the walk above the tabs and its home. In memory only. */
-  petHome: PetHome;
-  /** Whose puppy `petHome` is about; null before anyone has signed in. */
-  petOwner: string | null;
   /** The dog's menu or play mode is over the tabs, which a screen reader then leaves alone. */
   petCovers: boolean;
 }
@@ -29,7 +24,7 @@ export interface FocusMessage {
 }
 
 function initial(): AppState {
-  return { activeConversationId: null, lastChatId: null, focusMessage: null, petFailed: false, petHome: START, petOwner: null, petCovers: false };
+  return { activeConversationId: null, lastChatId: null, focusMessage: null, petFailed: false, petCovers: false };
 }
 
 export const appStateStore = createStore<AppState>(initial());
@@ -48,31 +43,6 @@ export function setFocusMessage(target: FocusMessage | null): void {
 
 export function setPetFailed(petFailed: boolean): void {
   if (appStateStore.getSnapshot().petFailed !== petFailed) appStateStore.update((s) => ({ ...s, petFailed }));
-}
-
-export function updatePetHome(change: (home: PetHome) => PetHome): void {
-  const today = localDay(new Date());
-  appStateStore.update((s) => ({ ...s, petHome: change(onDay(s.petHome, today)) }));
-}
-
-/** Starts a new day for the puppy when the date has changed. */
-export function refreshPetDay(): void {
-  const { petHome } = appStateStore.getSnapshot();
-  if (petHome.day !== localDay(new Date())) updatePetHome((home) => home);
-}
-
-/** Another user than before gets a puppy of their own; signing out or an expired session changes nothing here. */
-export function ownPetHome(userId: string): void {
-  if (appStateStore.getSnapshot().petOwner === userId) return;
-  appStateStore.update((s) => ({ ...s, petOwner: userId, petHome: START }));
-}
-
-/** Mounted once, over everything: the one place that notices who is signed in. */
-export function usePetOwner(): void {
-  const userId = useAuth().session?.userId;
-  useEffect(() => {
-    if (userId) ownPetHome(userId);
-  }, [userId]);
 }
 
 export function setPetCovers(petCovers: boolean): void {

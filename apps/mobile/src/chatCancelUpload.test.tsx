@@ -1,3 +1,4 @@
+import { SHIPPED_FLAGS } from '@tarry/shared';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { QueryClient } from '@tanstack/react-query';
 import type { TarryClient } from '@tarry/client';
@@ -92,6 +93,7 @@ function realPorts(files: { send: jest.Mock }, chat: { sendMessage: jest.Mock; s
     keyStore: { getDeviceKey: () => Promise.resolve(null) },
     realtime: { addListener: () => () => undefined },
     supabase: {},
+    flags: SHIPPED_FLAGS,
     devices: namespace(),
     todos: namespace(),
     bookmarks: namespace(),
