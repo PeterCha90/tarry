@@ -148,7 +148,6 @@ export function PetHomeScreen() {
             {/* the GL view must not take the tap */}
             <View pointerEvents="none" onLayout={({ nativeEvent }) => setRoomWidth(nativeEvent.layout.width)} style={styles.fill}>
               <Pet3DGLView
-                model="v2"
                 command={touch.touched || menu !== null ? 'idle' : command}
                 onMove={follow}
                 onPlay={attach}

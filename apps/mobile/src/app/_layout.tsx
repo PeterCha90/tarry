@@ -96,10 +96,6 @@ function RootNavigator() {
           <Stack.Screen name="pet" />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
-        {/* development only: the puppy feasibility screen */}
-        <Stack.Protected guard={__DEV__}>
-          <Stack.Screen name="pet-spike" />
-        </Stack.Protected>
       </Stack>
       <NotificationRouting enabled={signedIn} />
       {splash}

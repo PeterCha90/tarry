@@ -2,30 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { PixelRatio, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import type { Mesh, MeshStandardMaterial, Object3D, WebGLRenderer } from 'three';
-import { applyDogLook, applyFlatLook, createDog3D } from '@tarry/pet/dog3d';
+import { applyDogLook, createDog3D } from '@tarry/pet/dog3d';
 import { createDogPlay, type DogPlay, type PlayEvent } from './dogPlay';
 import type { Command } from './dogShow';
 import { createRenderer, createStage, disposeModel } from './dogStage';
-import { loadDog, type DogModel } from './loadDog';
+import { loadDog } from './loadDog';
 import { texturePixels, type LocalImage } from './texturePixels';
 
-export interface Dog3DStats {
-  /** Frames drawn in the last second. */
-  fps: number;
-  /** Mean time one frame kept the JavaScript thread, the wait for the GL thread included (ms). */
-  frameMs: number;
-  /** From the GL context to the first finished frame (ms). */
-  loadMs: number;
-}
-
 interface Props {
-  /** `v2` has the painted shading and loose curls, `v1` the texture as it is. */
-  model?: DogModel;
   /** What the dog does; `auto` goes round all of it. */
   command?: Command;
   style?: ViewStyle;
-  /** 4x multisampling smooths the outline; the simulator pays dearly for it. */
-  msaaSamples?: number;
   /** Frames the dog; by default as in a room of its own. */
   stage?: typeof createStage;
   /** Where the middle of the dog is across the picture, 0 at the left and 1 at the right; ten times a second. */
@@ -38,13 +25,11 @@ interface Props {
    * old picture would be seen stretched to it.
    */
   height?: number;
-  onStats?: (stats: Dog3DStats) => void;
 }
 
 /** Draws the rigged 3D puppy over whatever is behind the view. The drawing stops when the view goes away. */
-export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples = 0, stage = createStage, onMove, onPlay, onPlayEvent, height, onStats }: Props) {
+export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMove, onPlay, onPlayEvent, height }: Props) {
   const [error, setError] = useState<string | null>(null);
-  const report = useRef(onStats);
   const moved = useRef(onMove);
   const wanted = useRef(command);
   const playable = useRef(onPlay);
@@ -58,9 +43,6 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
   }, [height]);
   const stop = useRef<() => void>(() => undefined);
 
-  useEffect(() => {
-    report.current = onStats;
-  }, [onStats]);
   useEffect(() => {
     moved.current = onMove;
   }, [onMove]);
@@ -106,16 +88,15 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
     };
     try {
       const began = performance.now();
-      const loaded = await loadDog(model);
+      const loaded = await loadDog();
       if (stopped) return;
       model3d = loaded.scene;
       let mark = performance.now();
       const step = () => -mark + (mark = performance.now());
       // before three takes over the context
-      const pixels = model === 'v2' ? readFurPixels(gl, loaded.scene) : undefined;
+      const pixels = readFurPixels(gl, loaded.scene);
       const readMs = step();
-      if (model === 'v2') applyDogLook(loaded.scene, pixels);
-      else applyFlatLook(loaded.scene);
+      applyDogLook(loaded.scene, pixels);
       const lookMs = step();
       const dog = createDog3D(loaded.scene);
       const rigMs = step();
@@ -178,7 +159,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
           // what the JavaScript thread does itself, before it waits for the GL thread
           const drawn = performance.now();
           gl.endFrameEXP();
-          // as in PetGLView: waits for the GL thread, so frames cannot pile up unseen
+          // waits for the GL thread, so frames cannot pile up unseen
           gl.flushEXP();
           const after = performance.now();
 
@@ -188,8 +169,8 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
             // only now is there a dog to touch
             playable.current?.(play!);
             console.log(
-              `dog3d ${model} load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
-                `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}, msaa ${msaaSamples}`,
+              `dog3d load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
+                `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
             );
           } else {
             busy += after - before;
@@ -197,9 +178,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
           }
 
           if (now - since >= 999) {
-            const stats = { fps: Math.round((frames * 1000) / (now - since)), frameMs: busy / frames, loadMs };
-            console.log(`dog3d ${stats.fps} fps, ${stats.frameMs.toFixed(1)} ms a frame, js ${(own / frames).toFixed(1)}`);
-            report.current?.(stats);
+            console.log(`dog3d ${Math.round((frames * 1000) / (now - since))} fps, ${(busy / frames).toFixed(1)} ms a frame, js ${(own / frames).toFixed(1)}`);
             since = now;
             frames = 0;
             busy = 0;
@@ -221,7 +200,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
       {error ? (
         <Text style={styles.error}>{error}</Text>
       ) : (
-        <GLView key={context} style={styles.fill} msaaSamples={msaaSamples} onContextCreate={(gl) => void start(gl)} />
+        <GLView key={context} style={styles.fill} msaaSamples={0} onContextCreate={(gl) => void start(gl)} />
       )}
     </View>
   );

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { embeddedImage } from './glb';
 
@@ -19,4 +19,14 @@ test('refuses what it cannot read', () => {
   expect(() => embeddedImage(new ArrayBuffer(40), 0)).toThrow('not a binary glTF');
   expect(() => embeddedImage(dog().slice(0, 1000), 0)).toThrow('cut short');
   expect(() => embeddedImage(dog(), 7)).toThrow('texture 7');
+});
+
+test('the app has one dog model and no 2D dog', () => {
+  const sources = ['.', '../../app'].flatMap((folder) =>
+    readdirSync(join(__dirname, folder), { recursive: true, encoding: 'utf8' })
+      .filter((name) => /\.tsx?$/.test(name) && !/\.test\./.test(name))
+      .map((name) => join(__dirname, folder, name)),
+  );
+  const gone = ['dog.glb', 'puppy.atlas', "from '@tarry/pet'", 'pet-spike'];
+  expect(sources.filter((file) => gone.some((text) => readFileSync(file, 'utf8').includes(text)))).toEqual([]);
 });

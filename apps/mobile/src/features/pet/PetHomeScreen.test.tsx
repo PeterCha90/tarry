@@ -23,7 +23,7 @@ async function show() {
 }
 const press = (id: string) => fireEvent.press(screen.getByTestId(id, HIDDEN));
 const wait = (seconds: number) => act(async () => void jest.advanceTimersByTime(seconds * 1000));
-const dog = (command: string) => expect(screen.getByText(`the 3D puppy v2 ${command}`)).toBeOnTheScreen();
+const dog = (command: string) => expect(screen.getByText(`the 3D puppy ${command}`)).toBeOnTheScreen();
 const bar = (name: 'fullness' | 'mood') => screen.getByTestId(`pet-${name}`, HIDDEN).props.accessibilityValue.now;
 const check = (name: 'feed' | 'play') => screen.getByTestId(`pet-check-${name}`, HIDDEN).props.accessibilityLabel;
 const disabled = (id: string) => screen.getByTestId(id, HIDDEN).props.accessibilityState.disabled;

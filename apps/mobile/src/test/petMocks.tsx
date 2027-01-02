@@ -110,14 +110,13 @@ export function fakeDog() {
 }
 
 interface Props {
-  model?: string;
   command: string;
   onMove?: (at: number) => void;
   onPlay?: (play: DogPlay | null) => void;
   onPlayEvent?: (event: PlayEvent) => void;
 }
 
-export function FakePet3DGLView({ model, command, onMove, onPlay, onPlayEvent }: Props) {
+export function FakePet3DGLView({ command, onMove, onPlay, onPlayEvent }: Props) {
   const { createDogPlay } = jest.requireActual<typeof import('@/features/pet/dogPlay')>('@/features/pet/dogPlay');
   const happened = useRef(onPlayEvent);
   const wanted = useRef(command);
@@ -162,7 +161,7 @@ export function FakePet3DGLView({ model, command, onMove, onPlay, onPlayEvent }:
       onPlay?.(null);
     };
   }, [made, onPlay]);
-  return <Text>{`the 3D puppy ${model ? `${model} ` : ''}${command}`}</Text>;
+  return <Text>{`the 3D puppy ${command}`}</Text>;
 }
 
 /** A finger on the dog, as `Pressable` hears it. */
