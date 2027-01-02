@@ -2,9 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_LOOK } from './petMessages';
-// With the extension: without it `./PetWindow` is `petWindow.ts` on a disk that ignores case.
-// @ts-expect-error the extension is not allowed by the compiler's settings, and is needed all the same
-import { PetWindow } from './PetWindow.tsx';
+import { PetWindow } from './PetWindow';
 
 const fake = vi.hoisted(() => ({
   order: [] as string[],

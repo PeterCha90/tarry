@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPetWindow } from './petWindow';
+import { createPetWindow } from './growWindow';
 
 const small = { x: 500, y: 730, width: 170, height: 170 };
 const stage = { x: 100, y: 480, width: 1000, height: 420 };

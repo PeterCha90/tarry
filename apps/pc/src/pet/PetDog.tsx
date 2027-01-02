@@ -31,7 +31,7 @@ import { Pet3DCanvas, type DogRig } from './Pet3DCanvas';
 import { PetMenu } from './PetMenu';
 import { PET_DID_EVENT, type PetDid, type PetLook } from './petMessages';
 import { onPetNotify } from './petNotify';
-import { createPetWindow } from './petWindow';
+import { createPetWindow } from './growWindow';
 import { createWindowPlacer } from './placeWindow';
 import { createPlayHost } from './playHost';
 import { watchPointer } from './pointer';
