@@ -577,10 +577,10 @@ const en: typeof ko = {
     versionCheck: 'Check for a new version',
     versionCheckFailed: 'Could not check for a new version',
     privacyPolicy: 'Privacy Policy',
-    notices: 'Open source licenses',
+    notices: 'Licenses',
   },
   notices: {
-    title: 'Open source licenses',
+    title: 'Licenses',
     artwork: 'The dog artwork and 3D models are not under the MIT license.',
   },
   update: {
