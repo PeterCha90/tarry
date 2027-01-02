@@ -20,3 +20,5 @@ export * from './dog-presets.js';
 export * from './catalog.js';
 export * from './engines.js';
 export * from './models.js';
+export * from './pet.js';
+export * from './release.js';
