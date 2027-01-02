@@ -4,7 +4,7 @@
 
 Posted: January 2, 2027 · Effective: January 9, 2027
 
-This policy applies from January 9, 2027. Until then the [previous policy](https://github.com/PeterCha90/tarry/blob/d1c0e73/apps/web/src/content/legal/privacy.en.mdx) applies, and files on the server are still deleted after 48 hours. Section 15 lists what changes.
+This policy applies from January 9, 2027. Until then the [previous policy](https://github.com/PeterCha90/tarry/blob/d1c0e73/apps/web/src/content/legal/privacy.en.mdx) applies. Section 15 lists what changes.
 
 Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the website tarry.here (the "Service"). This policy explains what personal information we process, why, and the choices you have.
 
@@ -16,7 +16,7 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 | Why | To run the Service (sync between your phone and PC, notifications) and manage your account |
 | Ads and selling | We do not show ads, track you across apps, or sell personal information |
 | AI work | Optional. Only if you turn it on, it runs on your own PC, with your own AI account |
-| Retention | Deleted right away when you delete your account. Archive files stay on our servers until you delete them. Files attached in a chat are deleted automatically after 48 hours |
+| Retention | Deleted right away when you delete your account. Files on our servers (other than encrypted memory backups) are deleted automatically after 48 hours, and the originals of archive files and notepad pictures stay on your devices |
 | Contact | me@peters.place |
 
 ## 1. Why we process personal information
@@ -69,24 +69,22 @@ If you ask Tarry to get a public-agency document such as a resident registration
 - **Encrypted in transit**: what you type into the input card is encrypted on your device with your account's file key and passes through our servers (Supabase job records) to your PC. It is stored encrypted in the job record and erased from it as soon as your PC picks it up. The encryption key (your account's file key), however, is kept on our server with your account. So this is not end-to-end encryption, and it does not make the values unreadable to us as the operator. If your PC is off, they stay encrypted there until the PC handles them; deleting that chat or your account before then deletes it with the job record.
 - **Typed values and the AI engine**: the values you type into the input card are not themselves passed to the AI engine. However, after you log in, the 정부24 screens and the issued document may show information such as your name and address, and when Tarry reads the screen to move to the next step, that information may be passed to the engine provider as described under AI engines in section 3.
 - **Entry into 정부24**: your PC's browser types the values into the 정부24 form. What 정부24 and the authentication provider do with them afterwards is governed by their own policies.
-- **The issued document**: the issued document (PDF) contains personal information. It is saved to the "Documents" folder of your archive like any other file (on our servers it is uploaded encrypted and kept until you delete it, see section 3-3), and a copy stays on your PC.
+- **The issued document**: the issued document (PDF) contains personal information. It is saved to the "Documents" folder of your archive like any other file (on our servers it is uploaded encrypted and deleted automatically after 48 hours, see section 3-3), and a copy stays on your PC.
 
-## 3-3. Files kept on our servers and bookmark previews
+## 3-3. Files that pass through our servers and bookmark previews
 
-- **Archive files**: files in your archive (including notepad pictures and documents Tarry put there) are kept on our servers until you delete them. Deleting one from the archive also deletes it from our servers. A file that a chat or memo still uses stays until you delete that chat or memo. They are deleted when you delete your account. Each account can keep up to 1 GB.
-- **Files you added earlier**: for archive files that were removed from our servers after 48 hours in the past, the updated app uploads the copy still on your device again. Attachments of old memos that had already expired are not uploaded again.
-- **Files attached in a chat**: deleted automatically once 48 hours have passed since upload.
-- **Encryption**: files are encrypted on your device before upload and stay encrypted in storage. The key, however, is kept on the server with your account. So this is not end-to-end encryption, and it does not make the files unreadable to us as the operator.
+- **48 hours on our servers**: files uploaded to our servers (archive files, notepad pictures, documents Tarry put in the archive, files sent between your phone and PC, and files attached in a chat) are deleted automatically once 48 hours have passed since upload. The list details, such as each file's name, size and type, remain as part of your content.
+- **Originals stay on your devices**: the original of an archive file or notepad picture stays on your own devices. If another of your devices needs it after the 48 hours, a device that has it uploads it again, encrypted, and that upload is deleted after 48 hours too. If Tarry is not running on a device that has the file, your other devices cannot show it. If no device has it any more (you lost the device or removed the copy), it cannot be brought back.
+- **Encryption**: files are encrypted on your device before upload. The key, however, is kept on the server with your account. So this is not end-to-end encryption, and it does not make the files unreadable to us as the operator.
 - **Bookmark previews**: when you save a bookmark, its address passes through our server (a Supabase server function). The server reads that web page and returns its title, description and picture address to the app. The website may log a visit from our server.
 
 ## 4. How long we keep it
 
 | Data | Kept until |
 | --- | --- |
-| Account, profile and your content | You delete your account. Items you delete in the app are deleted right away. File data follows the "Archive files" row below |
+| Account, profile and your content | You delete your account. Items you delete in the app are deleted right away. File data on our servers follows the "Files on our servers" row below |
 | Values typed in for a public-agency document (name, date of birth, mobile phone number, carrier, security code) | At most 10 minutes in your PC app's memory, wiped when the task ends. The ciphertext passing through our servers is erased as soon as your PC handles it |
-| Archive files | Until you delete them or delete your account. Deleting a file in the archive also deletes its data right away (unless a chat or memo still uses it). File data that nothing refers to any more (for example a file attached to a memo you deleted) is removed by a periodic cleanup. The cleanup only takes files uploaded more than 24 hours earlier, so removal may not be immediate. Deleting a notepad note leaves its pictures in your archive |
-| Files attached in a chat | 48 hours after upload, removed by an hourly cleanup |
+| Files on our servers (archive files, notepad pictures, phone and PC transfers, files attached in a chat) | 48 hours after upload, removed by an hourly cleanup. The same applies to a file uploaded again because another device needed it |
 | Times you asked for bookmark previews | At most the last 30 per account. Times older than 60 seconds are removed at your next preview request, and what remains is removed when you delete your account |
 | Encrypted memory backups | You delete the backup or your account |
 | Google connection | You disconnect Google or delete your account |
@@ -115,7 +113,7 @@ We use the providers below to run the Service. Your information may be transferr
 | Provider (country) | What they do for us | Data |
 | --- | --- | --- |
 | Supabase, Inc. (USA) | Sign-in, database, server functions | Account, profile, devices, your content. Stored in the Seoul (South Korea) region, may be accessed from the USA for support |
-| Cloudflare, Inc. (USA) | Relay between your phone and PC, file storage, encrypted memory backups, the website | Archive and transferred files (encrypted), encrypted backups, access logs |
+| Cloudflare, Inc. (USA) | Relay between your phone and PC, temporary file storage, encrypted memory backups, the website | Archive and transferred files (encrypted), encrypted backups, access logs |
 | Google LLC (USA) | Google sign-in, Google Calendar (optional), Android notifications | Google account details, events, push token and notification text |
 | Apple Inc. (USA) | Sign in with Apple, iPhone notifications | Apple account identifier, push token and notification text |
 | 650 Industries, Inc. (Expo, USA) | Delivering notifications | Push token and notification text |
@@ -173,7 +171,7 @@ The Service is not meant for children under 14 (or the higher age of digital con
 ## 13. Security
 
 - **People**: only those who need it to run the Service can access personal information.
-- **Technology**: all traffic is encrypted (HTTPS/TLS). Row-level access control lets you reach only your own data. Passwords are hashed, Google tokens are stored encrypted, Gmail tokens are stored encrypted on your Core PC, memory backups are encrypted on your device, devices are authenticated with public-key signatures, files on our servers are stored encrypted with the key kept on the server with your account (section 3-3), and files attached in a chat are deleted after 48 hours.
+- **Technology**: all traffic is encrypted (HTTPS/TLS). Row-level access control lets you reach only your own data. Passwords are hashed, Google tokens are stored encrypted, Gmail tokens are stored encrypted on your Core PC, memory backups are encrypted on your device, devices are authenticated with public-key signatures, and archive and transferred files on our servers are encrypted, with the key kept on the server with your account (section 3-3), and deleted after 48 hours.
 - **Facilities**: we run no servers of our own. Data is stored in the secured facilities of the providers in section 7.
 
 If we learn of a breach, or that one may have happened, we notify you and the authorities without delay as the law requires.
@@ -188,7 +186,7 @@ In South Korea you can also contact the Personal Information Dispute Mediation C
 
 We post changes on this page at least 7 days before they take effect, and at least 30 days before for changes that matter to your rights, with a notice in the app where needed.
 
-- January 9, 2027: AI became a feature you turn on. Archive files stay on the server until you delete them (1 GB per account; they used to be deleted after 48 hours), and updated apps upload the archive files left on your devices again. Bookmark previews are fetched by our server. Device pairing became device registration. We state plainly that the encryption key for files and for document-request inputs is on the server (posted January 2, 2027)
+- January 9, 2027: AI became a feature you turn on. Bookmark previews are fetched by our server. Device pairing became device registration. We state plainly that the encryption key for files and for document-request inputs is on the server. We describe that the originals of files stay on your devices, and that a device that has a file uploads it again when another device asks (posted January 2, 2027)
 - December 22, 2026: listed who receives Google user data in section 8-1. How we handle data did not change
 - December 21, 2026: added Gmail (optional) and help with public-agency documents (optional) (posted December 14, 2026)
 - December 13, 2026: first version

@@ -13,7 +13,7 @@
 <h3 align="center">태리, to-dos, calendar, notes and files in one place</h3>
 
 <p align="center">
-  Sign in and keep your <b>todos, calendar, notes, files and bookmarks</b> on your phone and PC.<br/>
+  Sign in and keep your <b>todos, calendar, notes and bookmarks</b> on your phone and PC, and your files on your PC.<br/>
   AI is optional: turn it on in the PC app and chat with <b>Claude Code or Codex</b> installed on your own PC.
 </p>
 
@@ -64,15 +64,15 @@ Rows marked **(AI)** appear only when AI is on.
 | `✉️ Gmail`         | **(AI)** Finds and reads mail, writes drafts, and sends only after you approve a card    |
 | `📝 Notes`         | A notepad with photos. With AI on, Tarry can read and edit it                   |
 | `🔔 Reminders`     | Push notifications before a todo is due or an event starts                      |
-| `📁 Files`         | Kept on the server until you delete them, 1 GB per account, 100 MB per file     |
+| `📁 Files`         | Originals stay on your devices; the server keeps an upload for 48 hours, 100 MB per file |
 | `🧠 Memory`        | **(AI)** What Tarry learns from your chats, kept on the core PC and shown as a map       |
 | `🎨 Generative UI` | **(AI)** Tarry draws cards, forms and simple charts in chat (AG-UI + A2UI)               |
 | `💸 Usage`         | **(AI)** Tokens and estimated cost per engine in settings                                |
 | `🐶 Profile`       | Eleven painted dogs to choose from, under a name of your own                    |
 
-Without AI, signing in is all it takes. The **core PC** is the one machine where you turn AI on: it runs the AI engines and keeps the memory. Other devices sign in to the same account and send requests to it. While the core PC is off, AI requests wait in a queue; todos, bookmarks, the calendar, notes and files keep working.
+Without AI, signing in is all it takes. The **core PC** is the one machine where you turn AI on: it runs the AI engines and keeps the memory. Other devices sign in to the same account and send requests to it. While the core PC is off, AI requests wait in a queue; todos, bookmarks, the calendar and notes keep working.
 
-Files are encrypted in storage. The key is kept with your account on the server, so this is not end-to-end encryption.
+Uploaded files are encrypted. The key is kept with your account on the server, so this is not end-to-end encryption.
 
 Gmail is limited to test accounts until Google finishes verifying the app.
 
@@ -93,7 +93,7 @@ Only AI needs more: the core PC must have at least one engine installed.
 
 ## Usage
 
-1. Install the phone app or the PC app and sign in. Todos, calendar, notes, files and bookmarks work right away, on every device signed in to the same account.
+1. Install the phone app or the PC app and sign in. Todos, calendar, notes and bookmarks work right away, on every device signed in to the same account; file storage is in the PC app.
 2. To use AI, install the PC app on a PC that has Claude Code or Codex, open Settings, then **AI assistant**, and turn it on. Your API key is stored in this PC's keychain only and is never sent to a server.
 3. That PC becomes the **core PC**, and chat appears on your PC and phone.
 4. Ask in chat. The result is saved in the matching tab, where you can check it.

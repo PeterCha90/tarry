@@ -32,7 +32,7 @@
 
 **프로모션 텍스트** (170자):
 
-할 일, 일정, 메모, 파일을 한곳에 두세요. 로그인만 하면 폰과 PC에서 같이 써요. 원하면 PC에서 AI를 켜고 채팅으로 맡길 수도 있어요.
+할 일, 일정, 메모를 한곳에 두세요. 로그인만 하면 폰과 PC에서 같이 써요. 파일은 PC에 모아요. 원하면 PC에서 AI를 켜고 채팅으로 맡길 수도 있어요.
 
 **키워드** (100자, 쉼표로 구분):
 
@@ -49,7 +49,7 @@ AI비서,할일,투두,북마크,일정,캘린더,강아지,비서,에이전트,
 · 할 일을 카테고리로 나누고 마감과 알림을 정해요. 손가락으로 끌어서 순서도 바꿔요.
 · 일정은 Calendar 탭에서 보고, Google 캘린더를 연결해 같이 써요.
 · 메모장에 글과 사진을 적어요.
-· 파일은 보관함에 넣어요. 지울 때까지 남고, 다른 기기에서도 열려요. 계정마다 1GB, 파일 하나는 100MB까지예요.
+· 파일은 PC 앱의 저장소에 폴더로 나눠 모아요. 원본은 내 기기에 남고, 파일 하나는 100MB까지예요.
 · 링크를 저장하면 제목과 미리보기 그림이 붙어요.
 
 ■ 원하면 켜는 AI
@@ -59,7 +59,7 @@ AI는 선택 기능이에요. 켜려면 Claude Code나 Codex가 설치된 PC, �
 시바부터 닥스훈트까지 강아지 열한 마리가 기다려요. 이름은 마음대로 지어 주세요. 태리라는 이름은 비서를 뜻하는 영어 단어 secretary의 마지막 네 글자 tary에서 왔어요.
 
 ■ 내 데이터가 있는 곳
-할 일, 북마크, 일정, 메모, 채팅은 기기끼리 맞추려고 서울에 있는 서버에 저장돼요. 보관소 파일은 지울 때까지 서버에 있고, 계정을 지우면 함께 지워요. 파일은 암호화해 보관해요. 키가 계정 정보와 함께 서버에 있어서 종단 간 암호화는 아니에요. AI를 켰을 때 태리가 기억하는 내용은 내 PC에만 저장돼요.
+할 일, 북마크, 일정, 메모, 채팅은 기기끼리 맞추려고 서울에 있는 서버에 저장돼요. 파일 원본은 내 기기에 남고, 서버에 올라간 파일은 48시간 뒤 지워요. 올릴 때는 암호화해요. 키가 계정 정보와 함께 서버에 있어서 종단 간 암호화는 아니에요. AI를 켰을 때 태리가 기억하는 내용은 내 PC에만 저장돼요.
 
 ■ 가격
 태리 앱은 무료예요. AI를 켜면 AI 사용량은 AI 회사에 내요.
@@ -75,7 +75,7 @@ AI는 선택 기능이에요. 켜려면 Claude Code나 Codex가 설치된 PC, �
 
 **Promotional text** (170):
 
-Keep to-dos, calendar, notes and files in one place. Just sign in, on phone and PC. Optional: turn on AI from your PC and ask in chat.
+Keep to-dos, calendar and notes on phone and PC, and files on your PC. Just sign in. Optional: turn on AI from your PC and ask in chat.
 
 **Keywords** (100, comma separated):
 
@@ -92,7 +92,7 @@ Tarry is a dog app that keeps your to-dos, calendar, notes, files and bookmarks 
 · Sort to-dos into categories, set due dates and reminders, and drag them into your own order.
 · See events in the Calendar tab, and connect your Google Calendar.
 · Write text and add pictures in the notepad.
-· Put files in the archive. They stay until you delete them and open on your other devices. Up to 1 GB per account, 100 MB per file.
+· Keep files in folders in the storage screen of the PC app. The originals stay on your devices. Up to 100 MB per file.
 · Save a link and it gets a title and a preview picture.
 
 ■ AI, only if you want it
@@ -102,7 +102,7 @@ AI is optional. To turn it on you need a PC with Claude Code or Codex installed,
 Eleven dogs are waiting, from a Shiba to a Dachshund. Name yours whatever you like. The name Tarry comes from the last four letters of "secretary": tary.
 
 ■ Where your data lives
-To-dos, bookmarks, events, notes and chats are stored on a server in Seoul so your devices stay in sync. Archive files stay on the server until you delete them, and are deleted with your account. Files are encrypted in storage. The key is kept with your account on our server, so this is not end-to-end encryption. With AI on, what Tarry remembers about you stays on your PC only.
+To-dos, bookmarks, events, notes and chats are stored on a server in Seoul so your devices stay in sync. File originals stay on your devices, and files uploaded to the server are deleted after 48 hours. They are encrypted when uploaded. The key is kept with your account on our server, so this is not end-to-end encryption. With AI on, what Tarry remembers about you stays on your PC only.
 
 ■ Price
 Tarry is free. If you turn AI on, what the AI uses is paid to the AI company.
@@ -111,7 +111,7 @@ Tarry is free. If you turn AI on, what the AI uses is paid to the AI company.
 ## 심사 메모에 넣을 것 (App Review notes / Play 테스트 안내)
 
 - 로그인은 이메일로 받는 6자리 코드 방식이다. 심사자가 쓸 계정과 코드 받는 방법을 적는다.
-- 할 일, 일정, 메모, 파일, 북마크는 PC 없이 로그인만으로 확인할 수 있다. AI는 선택 기능이고 PC 앱에서 켠다. 심사자가 켤 수 없으므로 도는 모습은 영상으로 준다.
+- 할 일, 일정, 메모, 북마크는 PC 없이 로그인만으로 확인할 수 있다. AI는 선택 기능이고 PC 앱에서 켠다. 심사자가 켤 수 없으므로 도는 모습은 영상으로 준다.
 - 후원 상품 3개는 소모성이고 열리는 기능이 없다.
 
 ## 출시 방식: 심사를 통과하면 바로 공개 (2026-12-20 결정)

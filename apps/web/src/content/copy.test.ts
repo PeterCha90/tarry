@@ -43,8 +43,8 @@ describe.each([
     expect(missing).toEqual([]);
   });
 
-  it('does not promise the old 48-hour or pairing behaviour', () => {
-    const bad = strings(copy).filter((s) => /48\s?(시간|hours?)|QR|페어링|pairing/i.test(s.text));
+  it('does not promise kept files, a quota or pairing', () => {
+    const bad = strings(copy).filter((s) => /1\s?GB|지울 때까지|until you delete|QR|페어링|pairing/i.test(s.text));
     expect(bad).toEqual([]);
   });
 
@@ -53,9 +53,10 @@ describe.each([
   });
 });
 
-it.each(['ko', 'en'])('the %s privacy page says files stay until deleted and previews pass through the server', (lang) => {
+it.each(['ko', 'en'])('the %s privacy page says the server keeps files 48 hours and previews pass through it', (lang) => {
   const text = readFileSync(join(LEGAL, `privacy.${lang}.mdx`), 'utf8');
-  expect(text).toMatch(lang === 'ko' ? /지울 때까지/ : /until you delete/i);
+  expect(text).toMatch(lang === 'ko' ? /48시간/ : /48 hours/);
+  expect(text).not.toMatch(/1\s?GB/);
   expect(text).toMatch(lang === 'ko' ? /미리보기/ : /preview/i);
 });
 

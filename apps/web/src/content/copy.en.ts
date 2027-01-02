@@ -17,7 +17,7 @@ export const en: Copy = {
   },
   hero: {
     headline: 'To-dos, calendar, notes and files,\nall in one place.',
-    sub: 'Tarry is a little dog that keeps your to-dos, calendar, notes, files and bookmarks. Sign in and use them on phone and PC. Cute, and free.',
+    sub: 'Tarry is a little dog that keeps your to-dos, calendar, notes and bookmarks on phone and PC, and your files on your PC. Just sign in. Cute, and free.',
     secondary: 'Watch it work',
   },
   demo: {
@@ -85,11 +85,11 @@ export const en: Copy = {
       },
       {
         head: 'Notepad and storage, in the archive',
-        body: 'Write text and add pictures in the notepad, and keep files in folders in storage. With AI on, ask Tarry and it files what it made in storage too.',
+        body: 'Write text and add pictures in the notepad, and keep files in folders in storage on your PC. With AI on, ask Tarry and it files what it made in storage too.',
       },
       {
-        head: 'The same files on PC and phone',
-        body: 'Files in the archive stay on the server until you delete them, so your other devices can open them. Up to 1 GB per account, 100 MB per file.',
+        head: 'The same notes on PC and phone',
+        body: 'Notes and their pictures follow you across phone and PC. Files stay on your devices, and the server only passes them along, for up to 48 hours.',
       },
       {
         head: 'Your memory, drawn as a map',
@@ -136,11 +136,11 @@ export const en: Copy = {
       },
       {
         q: 'Where do my memory and data live?',
-        a: 'To-dos, bookmarks, events, notes and chats are kept on a server in Seoul so your devices stay in sync. Archive files stay on the server until you delete them, and are deleted with your account. Files are encrypted in storage. The key is kept with your account on our server, so this is not end-to-end encryption. With AI on, what Tarry remembers about you is stored only on your PC.',
+        a: 'To-dos, bookmarks, events, notes and chats are kept on a server in Seoul so your devices stay in sync. File originals stay on your devices, and files uploaded to the server are deleted after 48 hours. They are encrypted when uploaded. The key is kept with your account on our server, so this is not end-to-end encryption. With AI on, what Tarry remembers about you is stored only on your PC.',
       },
       {
         q: 'What if my PC is off?',
-        a: 'To-dos, bookmarks, events, notes and files work as usual while it is off. If AI is on, what you asked the AI for waits in line and runs in order when the PC is back on.',
+        a: 'To-dos, bookmarks, events and notes work as usual while it is off. If AI is on, what you asked the AI for waits in line and runs in order when the PC is back on.',
       },
       {
         q: 'What are the archive and memory?',
@@ -152,7 +152,7 @@ export const en: Copy = {
       },
       {
         q: 'Does it work on my phone?',
-        a: 'Yes. Sign in on your phone to use to-dos, calendar, notes, files and bookmarks and to get reminders. AI is turned on from the PC app. After that, ask from your phone, the PC does the work, and you watch it on the phone. The iPhone and Android apps are not out yet.',
+        a: 'Yes. Sign in on your phone to use to-dos, calendar, notes and bookmarks and to get reminders. AI is turned on from the PC app. After that, ask from your phone, the PC does the work, and you watch it on the phone. The iPhone and Android apps are not out yet.',
       },
     ],
   },
