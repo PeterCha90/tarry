@@ -503,3 +503,67 @@ Strings (ko / en): `nav.storage` `저장소` / `Storage`; `nav.notepad` stays `�
 - [ ] **Step 4:** `supabase test db` on a local database reset to the current migrations (`supabase db reset` first, so the deleted migration is gone). If no local stack is running, report that to the controller instead of starting one.
 - [ ] **Step 5:** `grep -rnE "backfillMissingFiles|isRetainedTransfer|quota_exceeded|unreferenced_transfers|QUOTA_BYTES|storage\.usage" apps/*/src packages/*/src supabase` prints nothing.
 - [ ] **Step 6: Commit** any fixes as `chore: pass the whole-repo gate`.
+
+---
+
+## Amendment A: files of the note-to-self chat live in the "개인 메모" folder
+
+Owner decision, 2027-01-02 (after the plan was written). It replaces the "메모에 올린 파일" item of spec section 6
+and everything the plan says about `MEMOS`, `memoFileItems` and `storage.fromMemos`. Where this file and a task brief
+disagree, this file wins.
+
+### Why
+
+A file attached in the note-to-self chat had no `storage_files` row, so after 48 hours another PC could not ask for
+it. Now every such file gets a row in a real storage folder and is an original like any other stored file: any device
+can ask for it again, and the help line "48시간이 지난 파일을 열면 사본이 있는 기기가 다시 올려 줘요" is true for it.
+
+### Rules
+
+1. **Column.** `storage_files.origin_transfer_id uuid null`: the transfer id the row was created with. It never
+   changes, while `transfer_id` moves on every re-send. Migration `20270102000002_storage_origin.sql` (additive,
+   nullable, so released apps are unaffected; their rows have null). `addFile` of `@tarry/client` sets it to the
+   `transferId` it is given.
+2. **Finding the row of a chat file.** `storageFileOf(transferId, files)` (`@tarry/client`): the row whose
+   `transfer_id` or `origin_transfer_id` equals the attachment's id; undefined when none.
+3. **The folder.** A top-level storage folder named `개인 메모` (English UI: `Personal notes`), PC i18n key
+   `storage.personalFolder`. To find it: the folder id this PC saved for this user (local storage) if that folder
+   still exists; else the oldest top-level folder named `개인 메모` or `Personal notes`; else create it with the name
+   of the current language and save its id. It is an ordinary folder: it can be renamed, and files can be moved out.
+4. **Filing at send.** When a note with attachments is sent in the note-to-self chat on the PC, each attachment that
+   has no row (rule 2) gets one in that folder, with the attachment's id as `transferId`. A failure to file never
+   fails the send. A unique-violation on insert means another PC filed it first: ignore it.
+5. **Catch-up, once per launch and user.** After the note-to-self messages and the storage files have loaded, every
+   attachment with no row of which this PC holds a copy is filed the same way. (Covers a failed filing and files
+   attached before this change.) Not repeated while the app stays open.
+6. **Opening.** When a chat attachment has a row, the PC opens it through the stored-file path (local copy, then the
+   relay, then a re-send request and the 20 second wait), not through the plain chat path. Without a row the old
+   behaviour stays.
+7. **Deleting in the chat** (a file or its whole message): the row is deleted too when it is still in the 개인 메모
+   folder. A row the user moved to another folder stays (they filed it on purpose).
+8. **Deleting in storage**: deleting a row also removes the matching attachment (by rule 2) from its note-to-self
+   message, so that the chat does not keep a dead file and catch-up does not bring it back.
+9. **Kept copies.** The PC writes the `.keep` marker for these copies like for any stored file. Lookups of a local
+   copy try `transfer_id`, then `origin_transfer_id`, then the held index.
+10. **Tree and files.** The tree is "전체" and then the folders; there is no "메모에 올린 파일" item. `MEMOS`,
+    `memoFileItems`, the `storage.fromMemos` string and the move-out-of-memos action go away. The existing chat
+    action that moves a file out of a note into storage (`hideAttachment`) stays as it is.
+11. The phone does nothing new here (it has no note-to-self chat and shows no storage files). It still answers a
+    re-send request for any row it holds a copy of.
+
+### Who does what
+
+- Task 1b (new, `supabase/`): the migration and a pgTAP test (`24_storage_origin.sql`): the column exists, is
+  nullable, an owner can insert and read it, another user cannot.
+- Task 2 (fix round): `StorageFile.origin_transfer_id`, `addFile` sets it, `storageFileOf`, `heldTransferId` also
+  tries `origin_transfer_id`.
+- Task 6 (PC data layer): rules 3 to 9 (`storage.personalFolder` key in both languages belongs to Task 6).
+- Task 7 (runtime): `protectedTransferIds` also protects `origin_transfer_id`.
+- Task 9 (PC screens): rule 10; its tests "attaching a file lists it under 메모에 올린 파일" and the tree-order test
+  become "attaching a file in the chat lists it in the 개인 메모 folder" and "lists 전체, then folders indented by
+  depth".
+
+### Known limit
+
+A released PC (0.1.21) that deletes a stored file does not remove it from the note (rule 8). A new PC holding a copy
+may then file it again at its next launch. It goes away once every PC has updated.
