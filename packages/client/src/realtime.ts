@@ -1,4 +1,4 @@
-import { AGUI_BROADCAST_EVENT, userChannel } from '@tarry/shared';
+import { AGUI_BROADCAST_EVENT, userChannel, type ReleaseFlags } from '@tarry/shared';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { Unsubscribe, TarryDb } from './types.js';
 
@@ -22,6 +22,14 @@ export const WATCHED_TABLES = [
   'calendar_events',
   'file_transfers',
 ] as const;
+
+/**
+ * The tables to subscribe to. A table of an unreleased stage is left out: production does not have it, and one missing
+ * table makes the whole change channel fail, chat included.
+ */
+export function watchedTables(flags: ReleaseFlags): readonly string[] {
+  return flags.petSync ? [...WATCHED_TABLES, 'pets'] : WATCHED_TABLES;
+}
 /** Broadcast event sent by `force-release-core` on `user:{uid}`. */
 export const CORE_RELEASED_EVENT = 'core_released';
 export type WatchedTable = (typeof WATCHED_TABLES)[number];

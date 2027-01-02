@@ -17,6 +17,8 @@ export type TarryErrorCode =
   | 'device_not_found'
   | 'conversation_not_found'
   | 'note_not_found'
+  | 'pet_offline'
+  | 'invalid_day'
   | 'reminder_limit_exceeded'
   | 'subscription_expired'
   | 'invalid_password'
@@ -57,6 +59,7 @@ const SERVER_CODES: readonly TarryErrorCode[] = [
   'subscription_expired',
   'device_limit_reached',
   'device_revoked',
+  'invalid_day',
 ];
 
 /** Error type thrown by every @tarry/client API. `code` is stable and safe to branch on. */
@@ -138,6 +141,8 @@ export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): 
     case 'provider_disabled':
     case 'device_limit_reached':
     case 'device_revoked':
+    case 'pet_offline':
+    case 'invalid_day':
       return tr(lang, `e_${code}`);
     default:
       return tr(lang, 'e_unknown');

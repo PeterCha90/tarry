@@ -54,6 +54,7 @@ export const qk = {
   transfer: (id: string) => ['tarry', 'files', 'item', id] as const,
 
   memory: ['tarry', 'memory'] as const,
+  pet: ['tarry', 'pet'] as const,
 };
 
 type Key = readonly unknown[];
@@ -85,6 +86,8 @@ export function invalidationKeysFor(table: string): Key[] {
       return [qk.calendar];
     case 'file_transfers':
       return [qk.files];
+    case 'pets':
+      return [qk.pet];
     default:
       return [];
   }
