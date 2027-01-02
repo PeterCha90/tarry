@@ -112,6 +112,7 @@ const M = {
   storageTooManyFiles: { ko: '파일이 {max}개를 넘어서 묶을 수 없어요', en: 'More than {max} files, too many to zip' },
   storageEmptyFolder: { ko: '넣을 파일이 없는 폴더예요', en: 'The folder has no files to put in' },
   storageDevFolder: { ko: '개발', en: 'Development' },
+  storageWhere: { ko: 'PC의 저장소', en: 'storage on your PC' },
   storageSaveFailed: { ko: '저장소 저장 실패: {error}', en: "Couldn't save to storage: {error}" },
   govIdentityTitle: { ko: '본인 확인 정보를 알려 주세요', en: 'Your identity details' },
   govCaptchaTitle: { ko: '보안문자를 입력해 주세요', en: 'Enter the security characters' },

@@ -112,7 +112,7 @@ describe('save_to_storage', () => {
     const { ctx, db, uploads, att } = setup();
     const r = await callTool(ctx, 'save_to_storage', { path: '할일앱' });
     expect(r.isError).toBeUndefined();
-    expect(parse(r)).toMatchObject({ name: '할일앱.zip', folder: '개발', zipped: true, files: 3 });
+    expect(parse(r)).toMatchObject({ name: '할일앱.zip', folder: '개발', where: 'PC의 저장소', zipped: true, files: 3 });
     expect(parse(r).skipped.sort()).toEqual(['.env', 'server.pem']);
     expect(uploads).toHaveLength(1);
     expect(uploads[0]).toMatchObject({ name: '할일앱.zip', mime: 'application/zip' });
