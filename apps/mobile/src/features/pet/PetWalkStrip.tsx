@@ -17,7 +17,8 @@ import { useDogTouch } from './useDogTouch';
 import { usePetDay } from './usePetDay';
 import { usePetPlay } from './usePetPlay';
 
-const TABS = new Set(['index', 'bookmark', 'calendar', 'archive']);
+// `index` is the chat: the dog stays off it, as it would stand over the composer
+const TABS = new Set(['todo', 'bookmark', 'calendar', 'archive']);
 /** The dog's touch target, in points. */
 export const TARGET = 72;
 /** How long a tap keeps it happy, as on the puppy home. */

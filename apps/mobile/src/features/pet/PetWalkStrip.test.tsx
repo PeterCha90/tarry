@@ -45,7 +45,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-const show = (tab = 'index', focused = true) => renderScreen(<PetWalkStrip tab={tab} focused={focused} />);
+const show = (tab = 'todo', focused = true) => renderScreen(<PetWalkStrip tab={tab} focused={focused} />);
 const dog = () => screen.queryByText(/the 3D puppy/);
 const targetAt = () =>
   (StyleSheet.flatten(screen.getByTestId('pet-walk-target').props.style) as unknown as { transform: { translateX: number }[] }).transform[0]!
@@ -56,17 +56,19 @@ const appState = (state: AppStateStatus) =>
     listeners.change!(state);
   });
 
-test.each(['index', 'bookmark', 'calendar', 'archive'])('the dog walks on the %s tab', async (tab) => {
+test.each(['todo', 'bookmark', 'calendar', 'archive'])('the dog walks on the %s tab', async (tab) => {
   await show(tab);
   expect(dog()).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '강아지' })).toBeOnTheScreen();
 });
 
-test('no dog, and so no drawing, on Settings or under another screen', async () => {
-  const utils = await show('settings');
+test.each(['index', 'settings'])('no dog, and so no drawing, on the %s tab', async (tab) => {
+  await show(tab);
   expect(dog()).toBeNull();
-  await utils.unmount();
-  await show('index', false);
+});
+
+test('no dog, and so no drawing, under another screen', async () => {
+  await show('todo', false);
   expect(dog()).toBeNull();
 });
 

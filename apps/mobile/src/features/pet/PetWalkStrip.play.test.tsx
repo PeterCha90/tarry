@@ -37,7 +37,7 @@ afterEach(() => {
 
 let setTab: (tab: string) => void = () => undefined;
 function Tabbed() {
-  const [tab, set] = useState('index');
+  const [tab, set] = useState('todo');
   setTab = set;
   return <PetWalkStrip tab={tab} focused />;
 }
