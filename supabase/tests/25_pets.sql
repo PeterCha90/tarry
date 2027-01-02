@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(42);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'pet-a@example.com'),
@@ -27,7 +27,7 @@ select throws_ok($$insert into public.pets (user_id, preset_id, born_on) values 
 select throws_ok($$update public.pets set care_days = 180$$, '42501');
 
 -- import: the greater count wins, twice is the same, more days than have passed are cut
--- (a fixed past day: a last care day in the future is refused, and the count starts at 2027-01-01)
+-- (a fixed past day: a future one is cut to today's bound, and the count starts at 2027-01-01)
 select is((select (public.pet_import('dog-03', '2027-01-01', 2, '2027-01-02', null, null)).care_days), 2,
   'the imported count is the greater one');
 select is((select (public.pet_import('dog-03', '2027-01-01', 2, '2027-01-02', null, null)).care_days), 2,
@@ -36,6 +36,90 @@ select is((select (public.pet_import('dog-03', '2027-01-01', 1, '2027-01-02', nu
   'a smaller count does not lower it');
 select is((select (public.pet_import('dog-05', '2020-01-01', 180, '2027-01-02', null, null)).care_days), 2,
   'more days than have passed are cut');
+
+-- the twin rules of packages/shared/src/pet.ts: each case on a dog of its own, set up by the owner
+\set bound '((clock_timestamp() at time zone ''UTC'' + interval ''14 hours'')::date)'
+\set a '''00000000-0000-0000-0000-0000000000a1'''
+
+-- only a day later than the last care day counts ("different" would count this one)
+reset role;
+insert into public.pets (user_id, preset_id, born_on, care_days, last_care_day)
+values (:a, 'dog-21', '2027-01-01', 5, :today + 1);
+set local role authenticated;
+select public.pet_care('dog-21','feed', :today) \g /dev/null
+select is((select (public.pet_care('dog-21','play', :today)).care_days), 5, 'an earlier day is not counted again');
+select is((select last_care_day from public.pets where preset_id = 'dog-21'), :today + 1,
+  'and the last care day does not move back');
+
+-- a treat never counts a care day
+select public.pet_import('dog-22', '2027-01-01', 0, null, :today, :today) \g /dev/null
+select is((select (public.pet_care('dog-22','treat', :today)).care_days), 0, 'a treat counts no care day');
+select is((select (public.pet_care('dog-22','play', :today)).care_days), 1, 'play then does');
+
+-- treats are three again on a new day, whatever the care
+reset role;
+insert into public.pets (user_id, preset_id, born_on, treats, treats_on)
+values (:a, 'dog-23', '2027-01-01', 0, :today - 1),
+       (:a, 'dog-24', '2027-01-01', 0, :today - 1),
+       (:a, 'dog-25', '2027-01-01', 0, :today - 1),
+       (:a, 'dog-26', '2027-01-01', 0, :today - 1);
+update public.pets set fed_on = :today where preset_id = 'dog-26';
+set local role authenticated;
+select is((select (public.pet_care('dog-23','play', :today)).treats), 3, 'play fills the treats on a new day');
+select is((select treats_on from public.pets where preset_id = 'dog-23'), :today, 'and they are today''s');
+select is((select (public.pet_care('dog-24','feed', :today)).treats), 3, 'so does the meal');
+select is((select (public.pet_care('dog-25','treat', :today)).treats), 2, 'a treat is one of the new three');
+select public.pet_care('dog-26','feed', :today) \g /dev/null
+select results_eq($$select treats, treats_on from public.pets where preset_id = 'dog-26'$$,
+  $$values (0, (clock_timestamp() at time zone 'UTC')::date - 1)$$, 'a refused meal writes nothing');
+
+-- import: no count is no days
+select is((select (public.pet_import('dog-27', '2027-01-01', null, '2027-01-02', null, null)).care_days), 0,
+  'a null count is 0');
+select is((select (public.pet_import('dog-28', '2027-01-01', -5, '2027-01-02', null, null)).care_days), 0,
+  'a negative count is 0');
+select is((select (public.pet_import('dog-29', '2020-01-01', 0, null, null, null)).born_on), date '2027-01-01',
+  'nothing was born before 2027');
+
+-- import from a clock that was once ahead: cut to today's bound, never refused
+select lives_ok(format($$select public.pet_import('dog-30', %1$L::date, 1000, %1$L::date, %1$L::date, %1$L::date)$$,
+  :today + 30), 'future days are not refused');
+select results_eq(
+  $$select born_on, last_care_day, fed_on, played_on, care_days from public.pets where preset_id = 'dog-30'$$,
+  $$select b, b, null::date, null::date, 1
+      from (select (clock_timestamp() at time zone 'UTC' + interval '14 hours')::date as b) x$$,
+  'born and last care day are cut to the bound, meal and play are dropped');
+select is((select (public.pet_import('dog-31', '2027-01-01', 1000, :today + 30, null, null)).care_days),
+  :bound - date '2027-01-01' + 1, 'the cap on care days is taken after the cut');
+select public.pet_import('dog-32', '2027-01-01', 0, null, null, :today + 30) \g /dev/null
+select is((select (public.pet_care('dog-32','feed', :today)).care_days), 0,
+  'a future play does not let a meal alone count');
+select lives_ok($$select public.pet_import('dog-33', 'infinity', 5, 'infinity', 'infinity', 'infinity')$$,
+  'infinity does not raise');
+select results_eq(
+  $$select born_on, last_care_day, fed_on, played_on from public.pets where preset_id = 'dog-33'$$,
+  $$select b, b, null::date, null::date
+      from (select (clock_timestamp() at time zone 'UTC' + interval '14 hours')::date as b) x$$,
+  'and is not stored');
+select lives_ok($$select public.pet_import('dog-34', '-infinity', 5, '-infinity', '-infinity', '-infinity')$$,
+  '-infinity does not raise');
+select results_eq(
+  $$select born_on, last_care_day, fed_on, played_on, care_days from public.pets where preset_id = 'dog-34'$$,
+  $$values (date '2027-01-01', null::date, null::date, null::date, 0)$$, 'and is not stored either');
+
+-- a second import keeps the earlier birth and the later days, whichever side has them
+select public.pet_import('dog-35', '2027-01-02', 0, '2027-01-02', '2027-01-01', '2027-01-02') \g /dev/null
+select public.pet_import('dog-35', '2027-01-01', 0, '2027-01-01', '2027-01-02', '2027-01-01') \g /dev/null
+select results_eq(
+  $$select born_on, last_care_day, fed_on, played_on from public.pets where preset_id = 'dog-35'$$,
+  $$values (date '2027-01-01', date '2027-01-02', date '2027-01-02', date '2027-01-02')$$,
+  'dates are merged');
+select public.pet_import('dog-35', '2027-01-02', 0, null, null, null) \g /dev/null
+select results_eq(
+  $$select born_on, last_care_day, fed_on, played_on from public.pets where preset_id = 'dog-35'$$,
+  $$values (date '2027-01-01', date '2027-01-02', date '2027-01-02', date '2027-01-02')$$,
+  'an empty record changes none of them');
+reset role;
 
 -- decay: twelve hours take half of a full stomach
 reset role;

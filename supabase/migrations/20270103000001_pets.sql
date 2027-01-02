@@ -74,14 +74,13 @@ begin
   if p_action = 'feed' and v_pet.fed_on = p_local_day then
     return v_pet;
   end if;
-  if p_action = 'treat' then
-    if v_pet.treats_on is distinct from p_local_day then
-      v_pet.treats := 3;
-      v_pet.treats_on := p_local_day;
-    end if;
-    if v_pet.treats = 0 then
-      return v_pet;
-    end if;
+  -- any accepted care on a new day starts with three treats; a refusal writes nothing
+  if v_pet.treats_on is distinct from p_local_day then
+    v_pet.treats := 3;
+    v_pet.treats_on := p_local_day;
+  end if;
+  if p_action = 'treat' and v_pet.treats = 0 then
+    return v_pet;
   end if;
 
   -- a full stomach is gone in 24 hours, a full mood in 48
@@ -102,9 +101,9 @@ begin
     v_pet.played_on := p_local_day;
   end if;
 
-  -- A care day has both a meal and play. Only a day later than the last one counts, so that switching between the
-  -- dates the window allows cannot count one day twice.
-  if v_pet.fed_on = p_local_day and v_pet.played_on = p_local_day
+  -- A care day has both a meal and play, and is counted by whichever comes second, never by a treat. Only a day later
+  -- than the last one counts, so that switching between the dates the window allows cannot count one day twice.
+  if p_action <> 'treat' and v_pet.fed_on = p_local_day and v_pet.played_on = p_local_day
      and (v_pet.last_care_day is null or p_local_day > v_pet.last_care_day) then
     v_pet.care_days := v_pet.care_days + 1;
     v_pet.last_care_day := p_local_day;
@@ -124,7 +123,8 @@ revoke all on function public.pet_care(text, text, date) from public, anon, auth
 grant execute on function public.pet_care(text, text, date) to authenticated;
 
 -- A record that only a device had. Phone and PC records are not added together (they may have counted the same
--- day): the greater one is kept, so calling this again changes nothing.
+-- day): the greater one is kept, so calling this again changes nothing. A day that no clock on earth has reached is
+-- never refused, or a device whose clock was once ahead could not share its dog again: it is cut instead.
 create or replace function public.pet_import(
   p_preset_id text, p_born_on date, p_care_days integer, p_last_care_day date, p_fed_on date, p_played_on date)
 returns public.pets
@@ -134,6 +134,7 @@ set search_path = ''
 as $$
 declare
   v_user      uuid := auth.uid();
+  v_bound     date := (clock_timestamp() at time zone 'UTC' + interval '14 hours')::date;
   v_born_on   date;
   v_care_days integer := 0;
   v_pet       public.pets;
@@ -141,14 +142,26 @@ begin
   if v_user is null then
     raise exception 'not_authenticated';
   end if;
-  if p_last_care_day > (clock_timestamp() at time zone 'UTC' + interval '14 hours')::date then
-    raise exception 'invalid_day';
+  -- a birth or last care day ahead becomes the bound; a meal or play ahead is dropped, since it says nothing about
+  -- today; 'infinity' falls under these, and '-infinity' is no day at all
+  if p_born_on > v_bound then
+    p_born_on := v_bound;
+  end if;
+  if p_last_care_day > v_bound then
+    p_last_care_day := v_bound;
+  end if;
+  p_last_care_day := nullif(p_last_care_day, '-infinity');
+  if p_fed_on > v_bound or p_fed_on = '-infinity' then
+    p_fed_on := null;
+  end if;
+  if p_played_on > v_bound or p_played_on = '-infinity' then
+    p_played_on := null;
   end if;
 
   -- nothing was raised before 2027-01-01, and no more days can have been cared for than have passed
   v_born_on := greatest(p_born_on, date '2027-01-01');
   if p_last_care_day is not null then
-    v_care_days := greatest(0, least(p_care_days, p_last_care_day - v_born_on + 1));
+    v_care_days := greatest(0, least(coalesce(p_care_days, 0), p_last_care_day - v_born_on + 1));
   end if;
 
   insert into public.pets as p (user_id, preset_id, born_on, care_days, last_care_day, fed_on, played_on)
