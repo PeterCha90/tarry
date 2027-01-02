@@ -359,7 +359,9 @@ describe('48 hours for every file', () => {
     const token = await tokenFor(p);
     expect((await call('/usage', { token })).status).toBe(404);
     expect((await call('/files/exists', { method: 'POST', token })).status).toBe(404);
-    expect((await call(`/files/${uuid()}`, { method: 'PUT', token, body: bytes(10) })).status).toBe(404);
+    expect((await call(`/files/${uuid()}`, { method: 'POST', token, body: bytes(10) })).status).toBe(404);
+    // the old route also said 404 for an unknown id, but asked for a token first
+    expect((await call(`/files/${uuid()}`, { method: 'POST', body: bytes(10) })).status).toBe(404);
   });
 
   it('expires a retained upload after 48 hours', async () => {
@@ -368,6 +370,7 @@ describe('48 hours for every file', () => {
     const res = await call('/files', { token: await tokenFor(p), body: bytes(100), headers: { 'x-tarry-file-name': 'a', 'x-tarry-retain': '1' } });
     const info = (await res.json()) as TransferInfo;
     expect(Date.parse(info.expires_at) - Date.parse(info.created_at)).toBe(48 * 3600 * 1000);
+    expect(await listKeys(`${p.userId}/`)).toHaveLength(1);
     await runCleanup(env, Date.now() + 48 * 3600 * 1000 + 60_000);
     expect(await listKeys(`${p.userId}/`)).toEqual([]);
   });
