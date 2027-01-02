@@ -171,7 +171,13 @@ class Query implements PromiseLike<{ data: any; error: PgError }> {
     onfulfilled?: ((v: { data: any; error: PgError }) => T1 | PromiseLike<T1>) | null,
     onrejected?: ((e: unknown) => T2 | PromiseLike<T2>) | null,
   ): PromiseLike<T1 | T2> {
-    return Promise.resolve().then(() => this.run()).then(onfulfilled, onrejected);
+    return Promise.resolve()
+      .then(() => {
+        const result = this.run();
+        this.db.afterQuery?.(this.table, this.mode);
+        return result;
+      })
+      .then(onfulfilled, onrejected);
   }
 }
 
@@ -185,6 +191,8 @@ export class FakeSupabase {
   rpcHandlers: Record<string, (args: any) => { data?: any; error?: PgError }> = {};
   injectError?: (table: string, mode: string) => PgError;
   signedOut = false;
+  /** Runs after each query, for changes another device makes between two requests. */
+  afterQuery?: (table: string, mode: string) => void;
   /** PostgREST's per-request row cap. */
   maxRows = Infinity;
   /** Who the server says the session belongs to; null = the client has no valid session. */

@@ -148,6 +148,31 @@ describe('protectedTransferIds', () => {
     expect([...keep].sort()).toEqual([...ids, B].sort());
   });
 
+  it('misses nothing when another device removes a row between two pages', async () => {
+    const { db, ids } = seeded();
+    const memoIds = Array.from({ length: 1001 }, (_, i) => `00000000-0000-4000-9000-${String(i).padStart(12, '0')}`);
+    db.seed('messages', memoIds.map((id, i) => ({ id: `n${String(i).padStart(4, '0')}`, user_id: user, conversation_id: 'notes', attachment_transfer_ids: [id] })));
+    const removed = new Set<string>();
+    db.afterQuery = (table) => {
+      if ((table !== 'storage_files' && table !== 'messages') || removed.has(table)) return;
+      removed.add(table);
+      const first = table === 'storage_files' ? 'f0000' : 'm1';
+      db.tables[table] = db.tables[table]!.filter((r) => r.id !== first);
+    };
+    const keep = await protectedTransferIds(db.asSb(), user);
+    expect([...removed].sort()).toEqual(['messages', 'storage_files']);
+    expect([...ids, ...memoIds, B].filter((id) => !keep.has(id))).toEqual([]);
+  });
+
+  it('keeps the id a stored file was created with, also after a re-send moved it', async () => {
+    const db = new FakeSupabase();
+    db.seed('storage_files', [
+      { id: 'f1', user_id: user, transfer_id: A, origin_transfer_id: B },
+      { id: 'f2', user_id: user, transfer_id: 'old-row', origin_transfer_id: null },
+    ]);
+    expect([...(await protectedTransferIds(db.asSb(), user))].sort()).toEqual([A, B, 'old-row'].sort());
+  });
+
   it.each(['storage_files', 'conversations', 'messages'])('rejects when reading %s fails', async (table) => {
     const { db } = seeded();
     db.injectError = (t) => (t === table ? { message: 'boom' } : null);

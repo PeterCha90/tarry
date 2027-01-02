@@ -147,29 +147,38 @@ const PAGE = 500;
 
 type Rows<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
-async function allRows<T>(page: (from: number, to: number) => Rows<T>): Promise<T[]> {
+// by key, not offset: a row another device removes between two pages must not shift one past us
+async function allRows<T extends { id: string }>(page: (after: string | null) => Rows<T>): Promise<T[]> {
   const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await page(from, from + PAGE - 1);
+  for (let after: string | null = null; ; ) {
+    const { data, error } = await page(after);
     if (error) throw new Error(error.message);
     out.push(...(data ?? []));
     if ((data?.length ?? 0) < PAGE) return out;
+    after = out[out.length - 1]!.id;
   }
 }
 
 /** Transfer ids whose copies are the user's own data: stored files and note pictures. Rejects on any query error. */
 export async function protectedTransferIds(sb: Sb, userId: string): Promise<Set<string>> {
-  const files = await allRows((from, to) =>
-    sb.from('storage_files').select('transfer_id').eq('user_id', userId).order('id').range(from, to),
-  );
-  const ids = new Set<string>(files.map((f) => f.transfer_id));
+  const files = await allRows((after) => {
+    const q = sb.from('storage_files').select('id, transfer_id, origin_transfer_id').eq('user_id', userId);
+    return (after ? q.gt('id', after) : q).order('id').limit(PAGE);
+  });
+  const ids = new Set<string>();
+  // a copy can sit under the id the file was created with, while transfer_id moved on a re-send
+  for (const f of files) {
+    ids.add(f.transfer_id);
+    if (f.origin_transfer_id) ids.add(f.origin_transfer_id);
+  }
   const notes = await sb.from('conversations').select('id').eq('user_id', userId).eq('kind', 'notes').maybeSingle();
   if (notes.error) throw new Error(notes.error.message);
   if (!notes.data) return ids;
   const convId = notes.data.id;
-  const memos = await allRows((from, to) =>
-    sb.from('messages').select('attachment_transfer_ids').eq('user_id', userId).eq('conversation_id', convId).order('id').range(from, to),
-  );
+  const memos = await allRows((after) => {
+    const q = sb.from('messages').select('id, attachment_transfer_ids').eq('user_id', userId).eq('conversation_id', convId);
+    return (after ? q.gt('id', after) : q).order('id').limit(PAGE);
+  });
   for (const m of memos) for (const id of m.attachment_transfer_ids ?? []) ids.add(id);
   return ids;
 }
