@@ -18,10 +18,11 @@ const mockClient = () => createMockClient({ streamDelayMs: 0, signedIn: true, co
 
 async function openStorage(opts: Omit<RenderAppOptions, 'route'> = {}) {
   localStorage.clear();
-  // these files are at the top level: open on 전체, not on the personal folder
+  // these files are at the top level: go to 전체 (the screen opens on the chat)
   const client = opts.client ?? mockClient();
   client.storage.ensurePersonalFolder = async () => null;
   const r = renderWithProviders(<StorageScreen />, { ...opts, client });
+  await r.user.click(within(screen.getByRole('navigation', { name: '폴더 목록' })).getByRole('button', { name: '전체' }));
   await screen.findByRole('navigation', { name: '폴더 경로' });
   return r;
 }

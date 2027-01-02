@@ -1009,22 +1009,19 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-tile > .storage-more .icon-btn { width: 28px; height: 28px; background: var(--c-surface); border: 1px solid var(--c-border); box-shadow: var(--shadow-sm); }
 .storage-tile:hover > .storage-more, .storage-tile:focus-within > .storage-more, .storage-tile > .storage-more[data-open] { opacity: 1; }
 @media (hover: none) { .storage-tile > .storage-more { opacity: 1; } }
-/* the personal tab: chat with myself, folder tree, files; each column scrolls on its own */
-.storage-board { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(240px, 320px) minmax(160px, 220px) minmax(260px, 1fr); grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--c-border); }
-.storage-board[data-columns='tree-files'] { grid-template-columns: minmax(160px, 220px) minmax(260px, 1fr); }
-.storage-board[data-columns='chat-files'] { grid-template-columns: minmax(240px, 320px) minmax(260px, 1fr); }
-.self-chat, .tree-column { min-width: 0; min-height: 0; border-right: 1px solid var(--c-border); }
+/* the personal tab: one content pane (chat with myself, or files), then the folder tree; each scrolls on its own */
+.storage-board { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(160px, 220px); grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--c-border); }
+/* .storage is a flex box, which would otherwise show it while hidden (and give it a grid cell) */
+.storage-board > [hidden] { display: none; }
+.self-chat, .tree-column { min-width: 0; min-height: 0; }
+.tree-column { border-left: 1px solid var(--c-border); }
 .self-chat { position: relative; display: flex; flex-direction: column; }
-.self-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--c-border); }
+.self-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 20px 8px 28px; border-bottom: 1px solid var(--c-border); }
 .self-chat-head h2 { margin: 0; font-size: var(--fs-label, 13px); line-height: var(--lh-label, 18px); font-weight: 600; }
 .self-chat .center-fill { flex: 1; min-height: 0; padding: 16px; text-align: center; }
-.self-chat .messages { padding: 10px 14px 8px; }
-.self-chat .msg-col { max-width: 90%; }
-.self-chat .jump-latest { right: 14px; }
-.self-chat .composer { padding: 6px 10px 10px; }
-.self-chat .composer-hint { display: none; }
+/* the main chat's messages and composer, without the room it keeps for the floating avatar */
+.self-chat .messages { padding-top: 10px; }
 .tree-column { overflow: auto; padding: 8px; }
-.folder-tree-head { display: flex; padding: 0 0 6px 2px; }
 .tree-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .tree-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .tree-gap, .tree-toggle { width: 22px; height: 28px; flex: none; }
@@ -1038,9 +1035,11 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-board > .storage { position: relative; }
 .storage-board .storage-bar { padding: 8px 20px 10px; }
 .storage-board .storage-actions { flex-wrap: wrap; }
+/* with the way back to the chat in front, the path stays next to it and the actions stay right */
+.storage-board .storage-crumbs { margin-right: auto; }
 .storage-board .storage-uploads { padding: 0 20px 8px; }
 .storage-board .storage-scroll { padding: 4px 20px 24px; }
-/* a drop overlay covers only the column that takes the file */
+/* a drop overlay covers only the pane that takes the file */
 .storage-board .drop-overlay { position: absolute; }
 .storage-board .drop-card { max-width: calc(100% - 16px); }
 /* file preview (FilePreview.tsx): one scrolling stage inside the dialog, so its title and Download stay put */

@@ -16,12 +16,13 @@ const fileNames = () => screen.queryAllByRole('button', { name: /열기$/ }).fil
 const tile = (name: string) => screen.getByRole('button', { name: `${name} 열기` }).closest('li') as HTMLElement;
 const folderTile = (name: string) => screen.getByRole('button', { name: `${name} 폴더 열기` }).closest('li') as HTMLElement;
 
-/** Opens on 전체: these tests are about the files column, so no personal folder is made (FolderTree.test covers it). */
+/** Goes to 전체: these tests are about the files column, so no personal folder is made (FolderTree.test covers it). */
 async function openStorage(opts: Omit<RenderAppOptions, 'route'> = {}) {
   localStorage.clear();
   const client = opts.client ?? createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online', ...opts.mock });
   client.storage.ensurePersonalFolder = async () => null;
   const r = renderWithProviders(<StorageScreen />, { ...opts, client });
+  await r.user.click(within(screen.getByRole('navigation', { name: '폴더 목록' })).getByRole('button', { name: '전체' }));
   await screen.findByRole('navigation', { name: '폴더 경로' });
   return r;
 }

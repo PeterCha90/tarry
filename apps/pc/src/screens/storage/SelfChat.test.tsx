@@ -15,6 +15,11 @@ const render = (opts: Omit<RenderAppOptions, 'route'> = {}) => renderWithProvide
 const chat = () => screen.getByRole('region', { name: '나와의 채팅' });
 const box = () => within(chat()).findByPlaceholderText('나에게 메모 남기기');
 const tree = () => within(screen.getByRole('navigation', { name: '폴더 목록' }));
+const showFiles = async () => {
+  const button = screen.getByRole('button', { name: '파일 목록 보기' });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+};
 const files = (...names: string[]) => ({ dataTransfer: { types: ['Files'], files: names.map((n) => new File(['x'], n)) } });
 
 describe('나와의 채팅', () => {
@@ -48,7 +53,7 @@ describe('나와의 채팅', () => {
     await user.upload(within(chat()).getByTestId('attach-input'), new File(['1'], 'memo.pdf', { type: 'application/pdf' }));
     await user.click(within(chat()).getByRole('button', { name: '보내기' }));
     await waitFor(() => expect(client.storage.getSnapshot().files.some((f) => f.file_name === 'memo.pdf')).toBe(true));
-    await user.click(tree().getByRole('button', { name: '개인 메모' }));
+    await user.click(await showFiles());
     const list = () => within(screen.getByRole('list', { name: '파일과 폴더' }));
     const tile = (await waitFor(() => list().getByRole('button', { name: 'memo.pdf 열기' }))).closest('li')!;
     await user.click(within(tile).getByRole('button', { name: 'memo.pdf 메뉴' }));
@@ -58,6 +63,7 @@ describe('나와의 채팅', () => {
     await user.click(tree().getByRole('button', { name: '여행' }));
     expect(list().getByRole('button', { name: 'memo.pdf 열기' })).toBeInTheDocument();
     // the chat keeps showing it: only its place in storage changed
+    await user.click(tree().getByRole('button', { name: '개인 메모' }));
     expect(within(chat()).getByRole('button', { name: 'memo.pdf 열기' })).toBeInTheDocument();
   });
 
@@ -82,35 +88,13 @@ describe('나와의 채팅', () => {
     expect(client.storage.getSnapshot().files.some((f) => f.file_name === 'a.pdf')).toBe(true);
   });
 
-  it('collapses from its header, remembers it, and expands again', async () => {
-    const first = render();
-    await box();
-    await first.user.click(screen.getByRole('button', { name: '나와의 채팅 접기' }));
-    expect(screen.queryByRole('region', { name: '나와의 채팅' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '나와의 채팅 펼치기' })).toHaveFocus();
-    first.unmount();
-    const { user } = render();
-    await user.click(screen.getByRole('button', { name: '나와의 채팅 펼치기' }));
-    expect(await box()).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '나와의 채팅 접기' })).toHaveFocus();
-  });
-
-  it('keeps the draft while collapsed', async () => {
-    const { user } = render();
-    await user.type(await box(), '쓰다 만 메모');
-    await user.click(screen.getByRole('button', { name: '나와의 채팅 접기' }));
-    await user.click(screen.getByRole('button', { name: '나와의 채팅 펼치기' }));
-    expect(await box()).toHaveValue('쓰다 만 메모');
-  });
-
   it('a file dropped on the chat goes to the message box, not to the folder', async () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
     const upload = vi.spyOn(client.storage, 'upload');
     render({ client });
     await box();
     fireEvent.dragEnter(chat(), files('drop.txt'));
-    // only the chat column is covered
+    // only the content pane is covered
     const overlay = screen.getByTestId('drop-overlay');
     expect(chat()).toContainElement(overlay);
     expect(screen.getAllByTestId('drop-overlay')).toHaveLength(1);
@@ -119,14 +103,13 @@ describe('나와의 채팅', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('a file dropped on the files column uploads there, not to the message box', async () => {
+  it('a file dropped on the files pane uploads there, not to the message box', async () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
     const upload = vi.spyOn(client.storage, 'upload');
     const attach = vi.spyOn(client.chat, 'uploadAttachment');
-    render({ client });
-    await box();
+    const { user } = render({ client });
+    await user.click(await showFiles());
     const column = document.querySelector('.storage') as HTMLElement;
-    await waitFor(() => expect(tree().getByRole('button', { name: '개인 메모' })).toHaveAttribute('aria-current', 'true'));
     fireEvent.dragEnter(column, files('f.txt'));
     expect(column).toContainElement(screen.getByTestId('drop-overlay'));
     await act(async () => void fireEvent.drop(column, files('f.txt')));

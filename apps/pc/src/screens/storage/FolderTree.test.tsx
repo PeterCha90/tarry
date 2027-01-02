@@ -16,7 +16,8 @@ async function openStorage(opts: Omit<RenderAppOptions, 'route'> = {}) {
   await screen.findByRole('navigation', { name: '폴더 목록' });
   return r;
 }
-const personalOpen = () => waitFor(() => expect(node('개인 메모')).toHaveAttribute('aria-current', 'true'));
+/** The folder is made in the background; the row is there (and current) before that. */
+const personalOpen = () => waitFor(() => expect(screen.getByRole('button', { name: '파일 목록 보기' })).toBeEnabled());
 
 describe('저장소 folder tree', () => {
   it('lists 전체, 개인 메모, then folders indented by depth', async () => {
@@ -25,19 +26,20 @@ describe('저장소 folder tree', () => {
     expect(rows()).toEqual(['0:전체', '0:개인 메모', '0:문서', '0:사진', '0:여행', '1:도쿄 2026', '2:영수증']);
   });
 
-  it('opens on the 개인 메모 folder', async () => {
+  it('opens on the chat, with the 개인 메모 folder made', async () => {
     const { client } = await openStorage();
     await personalOpen();
-    expect(screen.getByRole('navigation', { name: '폴더 경로' })).toHaveTextContent('저장소개인 메모');
+    expect(node('개인 메모')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('region', { name: '나와의 채팅' })).toBeInTheDocument();
     expect(client.storage.getSnapshot().folders.filter((f) => f.name === '개인 메모')).toHaveLength(1);
   });
 
-  it('stays on 전체 when the folder cannot be made, and says nothing', async () => {
+  it('offers 개인 메모 right after 전체 when the folder cannot be made, and says nothing', async () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
     client.storage.ensurePersonalFolder = async () => null;
     await openStorage({ client });
-    expect(node('전체')).toHaveAttribute('aria-current', 'true');
-    expect(fileNames()).toContain('가계부.xlsx');
+    expect(rows().slice(0, 3)).toEqual(['0:전체', '0:개인 메모', '0:문서']);
+    expect(node('개인 메모')).toHaveAttribute('aria-current', 'true');
     await act(async () => {});
     // toasts are role="status" in the toast area
     expect(within(document.querySelector('.toasts') as HTMLElement).queryByRole('status')).not.toBeInTheDocument();
@@ -53,10 +55,10 @@ describe('저장소 folder tree', () => {
       return real();
     };
     const { user } = await openStorage({ client });
-    expect(node('전체')).toHaveAttribute('aria-current', 'true');
+    expect(node('개인 메모')).toHaveAttribute('aria-current', 'true');
     await user.click(node('문서'));
     release();
-    await waitFor(() => expect(node('개인 메모')).toBeInTheDocument());
+    await waitFor(() => expect(client.storage.getSnapshot().personalFolderId).not.toBeNull());
     expect(node('문서')).toHaveAttribute('aria-current', 'true');
   });
 
