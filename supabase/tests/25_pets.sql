@@ -143,7 +143,7 @@ reset role;
 insert into auth.users (id, email, created_at) values
   ('00000000-0000-0000-0000-0000000000c3', 'pet-c@example.com', clock_timestamp()),
   ('00000000-0000-0000-0000-0000000000d4', 'pet-d@example.com', '2026-12-01'),
-  ('00000000-0000-0000-0000-0000000000e5', 'pet-e@example.com', '2027-06-01 12:00+00');
+  ('00000000-0000-0000-0000-0000000000e5', 'pet-e@example.com', '2999-06-01 12:00+00');
 
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}', true);
 set local role authenticated;
@@ -160,13 +160,14 @@ select results_eq(
   'an older account keeps its days');
 reset role;
 
--- a made-up sign-up day ahead of the clock, so that the bound shows on whatever day this runs
+-- A made-up sign-up day centuries ahead: the born day comes from it alone, and no care day up to today can reach it,
+-- so the answer is the same on any day this runs before 2999.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000e5","role":"authenticated"}', true);
 set local role authenticated;
 select results_eq(
   $$select born_on, care_days from public.pet_import('dog-03', '2027-01-01', 180,
       (clock_timestamp() at time zone 'UTC')::date, null, null)$$,
-  $$values (date '2027-05-31', 0)$$, 'the born day is not before the day the account was made, less one');
+  $$values (date '2999-05-31', 0)$$, 'the born day is not before the day the account was made, less one');
 reset role;
 
 select is((select count(*)::int from pg_publication_tables
