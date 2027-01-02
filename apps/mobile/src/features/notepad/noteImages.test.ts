@@ -40,8 +40,9 @@ function setup(over: Partial<NoteImageDeps> = {}, files: StorageFile[] = [row()]
   const store = fakeStore({ files });
   const locate = jest.fn(async (_a: ChatAttachment) => 'file:///local/cat.jpg' as string | null);
   const toDataUrl = jest.fn(async (uri: string, mime: string) => `data:${mime};uri=${uri}`);
-  const deps: NoteImageDeps = { store, locate, toDataUrl, ...over };
-  return { store, locate, toDataUrl, resolver: createNoteImageResolver(deps) };
+  const requestRestore = jest.fn(async (_id: string) => undefined);
+  const deps: NoteImageDeps = { store, locate, toDataUrl, requestRestore, held: async () => null, ...over };
+  return { store, locate, toDataUrl, requestRestore, resolver: createNoteImageResolver(deps) };
 }
 
 describe('imageMime', () => {
@@ -133,6 +134,66 @@ describe('resolving a picture reference', () => {
     const p = resolver.resolve(ref);
     resolver.dispose();
     expect(await p).toBeNull();
+  });
+});
+
+/** The relay no longer has the transfer: `locate` says so and finds nothing. */
+const gone = async (_a: ChatAttachment, opts?: unknown) => {
+  (opts as { onExpired: () => void }).onExpired();
+  return null;
+};
+const settled = () => new Promise((r) => setTimeout(r, 0));
+
+describe('a picture that is not on this phone', () => {
+  it('held copy is used without asking', async () => {
+    const { resolver, locate, requestRestore } = setup({ held: async () => 'file:///old.jpg' });
+    expect(await resolver.resolve(ref, 20_000)).toBe('data:image/jpeg;uri=file:///old.jpg');
+    expect(locate).not.toHaveBeenCalled();
+    expect(requestRestore).not.toHaveBeenCalled();
+  });
+
+  it('asks when the server no longer has it and waits for the new upload', async () => {
+    const { resolver, store, locate, requestRestore } = setup();
+    locate.mockImplementationOnce(gone);
+    const shown = resolver.resolve(ref, 20_000);
+    await settled();
+    store.set({ files: [row({ transfer_id: 'new-transfer' })] });
+    expect(await shown).toBe('data:image/jpeg;uri=file:///local/cat.jpg');
+    expect(requestRestore).toHaveBeenCalledTimes(1);
+    expect(requestRestore).toHaveBeenCalledWith(ID);
+    expect(locate.mock.calls[1]![0].id).toBe('new-transfer');
+  });
+
+  it('gives up after 20 s', async () => {
+    jest.useFakeTimers();
+    try {
+      const { resolver, locate } = setup();
+      locate.mockImplementation(gone);
+      let answer: string | null | undefined;
+      void resolver.resolve(ref, 20_000).then((a) => (answer = a));
+      await jest.advanceTimersByTimeAsync(19_999);
+      expect(answer).toBeUndefined();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(answer).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('stops waiting for the upload on dispose', async () => {
+    const { resolver, locate } = setup();
+    locate.mockImplementation(gone);
+    const shown = resolver.resolve(ref, 20_000);
+    await settled();
+    resolver.dispose();
+    expect(await shown).toBeNull();
+  });
+
+  it('an export does not ask', async () => {
+    const { resolver, locate, requestRestore } = setup();
+    locate.mockImplementation(gone);
+    expect(await resolver.resolve(ref)).toBeNull();
+    expect(requestRestore).not.toHaveBeenCalled();
   });
 });
 

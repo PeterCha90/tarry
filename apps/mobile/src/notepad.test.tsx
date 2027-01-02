@@ -19,7 +19,7 @@ const stored = async (ports: TarryPorts, id: string): Promise<NotepadNote> => {
   return res.value;
 };
 
-/** 보관함, which opens on the 메모장 tab. */
+/** The 메모장 tab. */
 async function openNotepad(prepare?: (ports: TarryPorts) => void, options: Parameters<typeof renderScreen>[1] = {}) {
   const view = await renderScreen(<ArchiveTab />, options, prepare);
   await screen.findByTestId('notepad-view');
@@ -50,12 +50,18 @@ afterEach(() => {
 });
 
 describe('the notepad tab', () => {
-  it('is the first and default tab of 보관함', async () => {
+  it('is all there is: no switcher above it', async () => {
     await openNotepad();
-    const tab = screen.getByTestId('archive-tab-notepad');
-    expect(tab.props.accessibilityRole).toBe('tab');
-    expect(tab.props.accessibilityState).toEqual({ selected: true });
-    expect(screen.getAllByRole('tab').map((n) => n.props.testID)).toEqual(['archive-tab-notepad', 'archive-tab-storage']);
+    expect(screen.queryByTestId('archive-tab-notepad')).toBeNull();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+  });
+
+  it('gives the editor the words for a picture that is on its way or missing', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    expect(sentOf('init')[0]!.labels).toEqual(
+      expect.objectContaining({ pictureLoading: '다른 기기에서 가져오는 중이에요', pictureMissing: '이 사진이 있는 기기에서 태리를 열면 가져와요' }),
+    );
   });
 });
 
@@ -198,11 +204,11 @@ describe('saving', () => {
     expect(await screen.findByText('새 제목')).toBeTruthy();
   });
 
-  it('flushes when the tab is switched', async () => {
-    const { ports } = await openNotepad();
+  it('flushes when the note goes away without the back button', async () => {
+    const { ports, unmount } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('탭 바꾸기 전에 쓴 글');
-    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
+    await unmount();
     await waitFor(async () => expect((await stored(ports, note.id)).content).toBe('탭 바꾸기 전에 쓴 글'));
   });
 
@@ -322,11 +328,11 @@ describe('leaving and deleting', () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it('a note emptied by the user is deleted too, and leaving the tab does the same', async () => {
-    const { ports } = await openNotepad();
+  it('a note emptied by the user is deleted too, and closing the screen does the same', async () => {
+    const { ports, unmount } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('');
-    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
+    await unmount();
     await waitFor(() => expect(list(ports).some((n) => n.id === note.id)).toBe(false));
   });
 

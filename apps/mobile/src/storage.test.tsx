@@ -1,6 +1,8 @@
 import { Alert } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import ArchiveTab from '@/app/(tabs)/archive';
+import { useConversations } from '@/data/hooks';
+import { StorageView } from '@/features/storage/StorageView';
 import { MEMO_FILES_ID } from '@/features/storage/storageTree';
 import * as Sharing from 'expo-sharing';
 import { renderScreen, webViewMock } from '@/test/utils';
@@ -40,10 +42,14 @@ const fileNamed = (ports: TarryPorts, name: string) => snap(ports).files.find((f
 const notesIdOf = (ports: TarryPorts) => ports.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!.id;
 const updateStorage = (ports: TarryPorts, fn: (v: StorageState) => StorageState) => act(async () => (ports.storage.state as MutableStore<StorageState>).update(fn));
 
-/** 보관함 with the 저장소 tab open. */
+/** The drawer on its own: the 보관함 tab no longer shows it. */
+function Drawer() {
+  const notesId = useConversations().conversations.find((c) => c.kind === 'notes')?.id;
+  return notesId ? <StorageView conversationId={notesId} /> : null;
+}
+
 async function openStorage(prepare?: (ports: TarryPorts) => void, options: Parameters<typeof renderScreen>[1] = {}) {
-  const view = await renderScreen(<ArchiveTab />, options, prepare);
-  await fireEvent.press(screen.getByTestId('archive-tab-storage'));
+  const view = await renderScreen(<Drawer />, options, prepare);
   await screen.findByTestId('storage-view');
   return view;
 }
@@ -59,21 +65,6 @@ function confirmDestructive(spy: jest.SpyInstance) {
   const buttons = spy.mock.calls[spy.mock.calls.length - 1]![2] as { style?: string; onPress?: () => void }[];
   return act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
 }
-
-describe('보관함 tabs', () => {
-  it.each([true, false])('go back and forth between 메모장 and 저장소 (ai: %s)', async (ai) => {
-    await renderScreen(<ArchiveTab />, { ai });
-    expect(screen.getByTestId('notepad-view')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
-    expect(await screen.findByTestId('storage-view')).toBeTruthy();
-    expect(screen.queryByTestId('notepad-view')).toBeNull();
-    // files of old memos stay in the drawer
-    expect(screen.getByTestId('storage-memo-folder')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('archive-tab-notepad'));
-    expect(await screen.findByTestId('notepad-view')).toBeTruthy();
-    expect(screen.queryByTestId('storage-view')).toBeNull();
-  });
-});
 
 describe('storage view: browsing', () => {
   it('a row gives the name its room: the pressable sits in a wrapper that takes the rest of the line', async () => {
@@ -154,15 +145,15 @@ describe('storage view: help', () => {
     expect(help.props.accessibilityLabel).toBe('저장소 안내');
     await fireEvent.press(help);
     expect(await screen.findByText('저장소는 이렇게 동작해요')).toBeTruthy();
-    expect(screen.getByText('올린 파일은 지울 때까지 보관돼요. 어느 기기에서든 받을 수 있어요.')).toBeTruthy();
-    expect(screen.getByText('계정당 1GB까지 보관할 수 있어요.')).toBeTruthy();
-    expect(screen.queryByText(/Core PC|48시간/)).toBeNull();
+    expect(screen.getByText('올린 파일은 서버에 48시간만 머물러요. 그동안은 어느 기기에서든 바로 받을 수 있어요.')).toBeTruthy();
+    expect(screen.getByText('48시간이 지난 파일을 열면 사본이 있는 기기가 다시 올려 줘요.')).toBeTruthy();
+    expect(screen.queryByText(/Core PC|1GB/)).toBeNull();
   });
 
   it('breaks Korean lines between words, not inside one', async () => {
     await openStorage();
     await fireEvent.press(screen.getByTestId('storage-help'));
-    const line = await screen.findByText('계정당 1GB까지 보관할 수 있어요.');
+    const line = await screen.findByText('48시간이 지난 파일을 열면 사본이 있는 기기가 다시 올려 줘요.');
     expect(line.props.lineBreakStrategyIOS).toBe('hangul-word');
   });
 });
@@ -232,23 +223,6 @@ describe('storage view: adding', () => {
     await act(async () => release({ ok: false, error: '올리지 못했어요' }));
     await waitFor(() => expect(screen.queryByTestId('storage-pending')).toBeNull());
     expect(await screen.findByText('올리지 못했어요')).toBeTruthy();
-  });
-});
-
-describe('storage view: a full drawer', () => {
-  it('says so and files nothing', async () => {
-    const full = '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요.';
-    const { ports } = await openStorage((p) => {
-      p.storage.upload = jest.fn(async () => ({ ok: false as const, error: full }));
-    });
-    const before = snap(ports).files.length;
-    mockPickImage.mockResolvedValue({ ok: true, value: { name: 'big.jpg', uri: 'file:///big.jpg', mimeType: 'image/jpeg', size: 10, kind: 'image' } });
-    await fireEvent.press(screen.getByTestId('storage-add'));
-    await fireEvent.press(screen.getByTestId('storage-add-photo'));
-    expect(await screen.findByText(full)).toBeTruthy();
-    expect(screen.queryByTestId('storage-pending')).toBeNull();
-    expect(snap(ports).files).toHaveLength(before);
-    expect(screen.queryByText('big.jpg')).toBeNull();
   });
 });
 
@@ -361,16 +335,68 @@ describe('storage view: file actions', () => {
     expect(screen.queryByText(/Core PC/)).toBeNull();
   });
 
-  it('says a file the server no longer has is not found, and asks nobody for it', async () => {
+  it('asks the other devices for an expired file once, then opens it when the row gets a new transfer', async () => {
+    // the phone reads where files are when the screen renders, so this is set first: the old transfer is gone, the new one is there
+    mockLocate.fn = jest.fn(async (a: { id: string; name: string }, opts?: { onExpired?: () => void }) => {
+      if (a.id !== 'new-transfer-id') {
+        opts?.onExpired?.();
+        return null;
+      }
+      return `file:///doc/Tarry/abcd1234-${a.name}`;
+    });
+    let requestRestore!: jest.SpyInstance;
+    const { ports } = await openStorage((p) => {
+      requestRestore = jest.spyOn(p.storage, 'requestRestore');
+    });
+    const file = fileNamed(ports, '여행 일정.pdf');
+    const row = `storage-file-${file.id}`;
+    await fireEvent.press(screen.getByTestId(row));
+    expect(await screen.findByText('다른 기기에서 파일을 가져오고 있어요')).toBeTruthy();
+    await waitFor(() => expect(requestRestore).toHaveBeenCalledWith(file.id));
+    // a second tap while waiting does not ask again
+    await fireEvent.press(screen.getByTestId(row));
+    expect(requestRestore).toHaveBeenCalledTimes(1);
+    expect(mockLocate.fn).toHaveBeenCalledTimes(1);
+
+    // a device that has it answers: the row points at a new transfer
+    await act(async () => {
+      const s = ports.storage.state;
+      (s as unknown as { update: (fn: (v: ReturnType<typeof s.getSnapshot>) => ReturnType<typeof s.getSnapshot>) => void }).update((v) => ({ ...v, files: v.files.map((f) => (f.id === file.id ? { ...f, transfer_id: 'new-transfer-id' } : f)) }));
+    });
+    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledTimes(2));
+    expect(mockLocate.fn).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'new-transfer-id' }), expect.anything());
+    expect(await screen.findByTestId('file-preview')).toBeTruthy();
+  });
+
+  it('shows the error when the restore request fails', async () => {
+    mockLocate.fn = jest.fn(async (_a: unknown, opts?: { onExpired?: () => void }) => {
+      opts?.onExpired?.();
+      return null;
+    });
+    const { ports } = await openStorage((p) => {
+      jest.spyOn(p.storage, 'requestRestore').mockResolvedValue({ ok: false, error: '요청에 실패했어요' });
+    });
+    const file = fileNamed(ports, '여행 일정.pdf');
+    await fireEvent.press(screen.getByTestId(`storage-file-${file.id}`));
+    expect(await screen.findByText('요청에 실패했어요')).toBeTruthy();
+    expect(screen.queryByText('다른 기기에서 파일을 가져오고 있어요')).toBeNull();
+  });
+
+  it('says where to open Tarry when no device answers in 20 s', async () => {
     mockLocate.fn = jest.fn(async (_a: unknown, opts?: { onExpired?: () => void }) => {
       opts?.onExpired?.();
       return null;
     });
     const { ports } = await openStorage();
-    await fireEvent.press(screen.getByTestId(`storage-file-${fileNamed(ports, '여행 일정.pdf').id}`));
-    expect(await screen.findByText('서버에서 파일을 찾지 못했어요')).toBeTruthy();
-    expect(screen.queryByText(/Core PC/)).toBeNull();
-    expect(screen.queryByTestId('file-preview')).toBeNull();
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByTestId(`storage-file-${fileNamed(ports, '여행 일정.pdf').id}`));
+      await act(async () => void (await jest.advanceTimersByTimeAsync(20_000)));
+      expect(screen.getByText('파일이 있는 기기에서 태리를 열면 가져와요')).toBeTruthy();
+      expect(screen.queryByTestId('file-preview')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('asks before fetching a file it cannot show, and opens nothing for a file that is not available', async () => {
@@ -657,7 +683,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     expect(screen.queryByTestId('storage-file-rename')).toBeNull();
     expect(screen.queryByTestId('storage-file-delete')).toBeNull();
     await fireEvent.press(screen.getByTestId('storage-memo-open'));
-    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: att.id }), expect.anything()));
+    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: att.id })));
 
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${att.id}-menu`));
     await fireEvent.press(screen.getByTestId('storage-memo-move'));
@@ -721,7 +747,7 @@ describe('built-in folder 메모에 올린 파일', () => {
     // the PDF is fetched for its preview; the spreadsheet asks first, and 취소 fetches nothing
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${memoFiles[0]!.id}`));
-    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: memoFiles[0]!.id }), expect.anything()));
+    await waitFor(() => expect(mockLocate.fn).toHaveBeenCalledWith(expect.objectContaining({ id: memoFiles[0]!.id })));
     await fireEvent.press(screen.getByTestId(`storage-memo-file-${memoFiles[1]!.id}`));
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     await pressAlertButton(alert, '취소');

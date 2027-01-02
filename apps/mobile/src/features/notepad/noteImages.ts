@@ -1,6 +1,7 @@
 import { noteImageFileId, noteImageSrc, noteImageUses, embedNoteImages, noteFileName, type NoteImageCrop } from '@tarry/client';
 import type { StorageFile } from '@tarry/shared';
 import type { ChatAttachment, OutgoingAttachment, StoragePort, Store } from '@/data/ports';
+import { RESTORE_WAIT_MS, waitForRestore } from '@/features/storage/restoreWait';
 
 /** How long a picture waits for the storage list to load before it calls its file missing. */
 export const STORAGE_LOAD_WAIT_MS = 10_000;
@@ -22,12 +23,17 @@ export interface NoteImageDeps {
   locate: ((a: ChatAttachment, opts?: { onExpired?: () => void; quiet?: boolean }) => Promise<string | null>) | null;
   toDataUrl: (uri: string, mime: string) => Promise<string>;
   loadWaitMs?: number;
+  /** Asks the user's other devices to upload the file again. */
+  requestRestore: (fileId: string) => Promise<unknown>;
+  /** A copy of the file kept on this phone, also one from an earlier upload. */
+  held: (file: StorageFile) => Promise<string | null>;
+  restoreMs?: number;
 }
 
 export interface NoteImageResolver {
   /**
    * A `data:` URL for a picture reference, or null when the picture is not available. Never rejects. `arriveMs`: how
-   * long to wait for a picture that is not in the list (yet); an export does not wait.
+   * long to wait for a picture that is not in the list (yet); an export does not wait, and asks no device for it.
    */
   resolve: (src: string, arriveMs?: number) => Promise<string | null>;
   /** Stops pending waits (they resolve to null); later answers are not wanted. */
@@ -48,7 +54,7 @@ const toAttachment = (file: StorageFile): ChatAttachment => ({
 
 /**
  * Turns picture references of a note into `data:` URLs: the storage row, a local copy of its file (downloaded when
- * there is none), then its bytes. Requests for the same reference that arrive while one is running share it.
+ * there is none, asked from another device when the server no longer has it), then its bytes. Requests for the same reference that arrive while one is running share it.
  */
 export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver {
   const inflight = new Map<string, Promise<string | null>>();
@@ -83,13 +89,31 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
     return find();
   };
 
+  /** Asks for the file and fetches the new upload; null when no device answered in time. */
+  const restore = async (row: StorageFile, quiet: boolean): Promise<string | null> => {
+    await deps.requestRestore(row.id);
+    if (disposed || !deps.locate) return null;
+    const wait = waitForRestore(deps.store, row.id, row.transfer_id, deps.restoreMs ?? RESTORE_WAIT_MS);
+    cancels.add(wait.cancel);
+    const transferId = await wait.result;
+    cancels.delete(wait.cancel);
+    if (!transferId || disposed) return null;
+    return deps.locate(toAttachment({ ...row, transfer_id: transferId }), { onExpired: () => {}, quiet });
+  };
+
   const run = async (src: string, arriveMs: number): Promise<string | null> => {
     const fileId = noteImageFileId(src);
     if (!fileId || !deps.locate) return null;
     const row = await rowFor(fileId, arriveMs);
     if (!row || disposed) return null;
-    // a file the server no longer has says nothing: the page marks the picture as missing itself
-    const uri = await deps.locate(toAttachment(row), { onExpired: () => {}, quiet: failed.has(fileId) });
+    const quiet = failed.has(fileId);
+    let uri = await deps.held(row);
+    if (!uri) {
+      // a file the server no longer has raises no notice: the page marks the picture as missing itself
+      let expired = false;
+      uri = await deps.locate(toAttachment(row), { onExpired: () => void (expired = true), quiet });
+      if (!uri && expired && arriveMs > 0 && !disposed) uri = await restore(row, quiet);
+    }
     if (!uri) failed.add(fileId);
     if (!uri || disposed) return null;
     return deps.toDataUrl(uri, imageMime(row));
