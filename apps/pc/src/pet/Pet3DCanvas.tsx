@@ -19,7 +19,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createDog3D, type Dog3D } from '@tarry/pet/dog3d';
-import { DOG_MODELS, type DogModel } from './dogModels';
+import { DOG_URL, dressDogLook } from './dogModels';
 import { dogView, LENS, type DogView } from './dogView';
 import { cameraFor, pixelRatioFor, smallView, type CanvasView } from './stage';
 
@@ -28,6 +28,10 @@ const TOUCH = 9;
 const SOLID = 150;
 /** The shadow of a dog that stands. */
 const SHADE = 0.34;
+/** Between two pictures of a dog that does nothing, in ms: 30 a second. The slack is for a frame that comes early. */
+const SLOW_MS = 1000 / 30 - 4;
+/** How long a lost WebGL context is waited for, in ms, before the dog counts as gone. */
+export const CONTEXT_WAIT_MS = 3000;
 
 function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   const canvas = document.createElement('canvas');
@@ -72,21 +76,24 @@ export interface DogRig {
 
 /**
  * The 3D dog on a transparent canvas. It asks `onFrame` what the dog does, moves it and draws it, once per frame
- * and only while the window can be seen. `onFrame` has to stay the same function. The canvas hangs from the lower
- * left of the window; `className` places it.
+ * and only while the window can be seen, at 30 a second while `slow` says so. `onFrame` has to stay the same
+ * function, as `onFail`, which is told when the model cannot be shown, or the picture is lost for good. The canvas hangs from the lower left of the
+ * window; `className` places it.
  */
 export function Pet3DCanvas({
   size,
-  model,
   onFrame,
+  onFail,
   rig,
+  slow,
   className,
 }: {
   size: number;
-  model: DogModel;
-  /** Returns how strong the shadow under the dog is, 0 to 1. */
-  onFrame: (dog: Dog3D, dt: number) => number;
+  /** Returns how strong the shadow under the dog is, 0 to 1, or null when there is nothing to draw. */
+  onFrame: (dog: Dog3D, dt: number) => number | null;
+  onFail: (error: unknown) => void;
   rig: RefObject<DogRig | null>;
+  slow: RefObject<boolean>;
   className: string;
 }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -103,12 +110,34 @@ export function Pet3DCanvas({
     let stopped = false;
     let draw: ((now: number) => void) | null = null;
 
+    const element = ref.current!;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    let gone = false;
+    // Only while the page is seen: after a sleep the context may come back no sooner than the page does.
+    const wait = () => {
+      clearTimeout(waiting);
+      if (gone && !document.hidden) waiting = setTimeout(() => onFail(new Error('the WebGL context is lost')), CONTEXT_WAIT_MS);
+    };
+    const lost = (event: Event) => {
+      // Without this the context is never restored.
+      event.preventDefault();
+      gone = true;
+      wait();
+    };
+    const restored = () => {
+      gone = false;
+      clearTimeout(waiting);
+    };
+    element.addEventListener('webglcontextlost', lost);
+    element.addEventListener('webglcontextrestored', restored);
+
     const run = () => {
       cancelAnimationFrame(frame);
       last = NaN;
       if (draw && !document.hidden) frame = requestAnimationFrame(draw);
     };
     document.addEventListener('visibilitychange', run);
+    document.addEventListener('visibilitychange', wait);
 
     new GLTFLoader()
       .register((parser) => {
@@ -116,10 +145,10 @@ export function Pet3DCanvas({
         parser.textureLoader = new TextureLoader(parser.options.manager);
         return { name: 'tarry_image_element' };
       })
-      .loadAsync(DOG_MODELS[model].url)
+      .loadAsync(DOG_URL)
       .then((gltf) => {
         if (stopped) return disposeAll(gltf.scene);
-        DOG_MODELS[model].applyLook(gltf.scene);
+        dressDogLook(gltf.scene);
         const dog = createDog3D(gltf.scene);
         const view = dogView(size, dog.size.length);
         const camera = new PerspectiveCamera(LENS, 1, 1, 40);
@@ -174,6 +203,8 @@ export function Pet3DCanvas({
             return { x: p.x, y: p.y, z: p.z };
           },
           touches(x, y) {
+            // Reading a lost context gives back what was read before.
+            if (gl.isContextLost()) return false;
             if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
             // On a wide canvas, not worth drawing for a place far from the dog.
             const middle = project({ x: dog.root.position.x, y: view.middle, z: dog.root.position.z });
@@ -187,25 +218,35 @@ export function Pet3DCanvas({
         };
         draw = (now) => {
           frame = requestAnimationFrame(draw!);
+          if (slow.current && now - last < SLOW_MS) return;
           const dt = Number.isNaN(last) ? 0 : (now - last) / 1000;
           last = now;
-          shadow.material.opacity = SHADE * onFrame(dog, dt);
+          const shade = onFrame(dog, dt);
+          if (shade === null) return;
+          shadow.material.opacity = SHADE * shade;
           ground.rotation.y = dog.heading;
           render();
         };
         run();
       })
-      .catch((e: unknown) => console.error('cannot show the 3D dog', e));
+      .catch((e: unknown) => {
+        if (!stopped) onFail(e);
+      });
 
     return () => {
       stopped = true;
       rig.current = null;
+      // Before the renderer is taken apart, which may lose the context by itself.
+      element.removeEventListener('webglcontextlost', lost);
+      element.removeEventListener('webglcontextrestored', restored);
+      clearTimeout(waiting);
       cancelAnimationFrame(frame);
       document.removeEventListener('visibilitychange', run);
+      document.removeEventListener('visibilitychange', wait);
       disposeAll(scene);
       renderer.dispose();
     };
-  }, [size, model, onFrame, rig]);
+  }, [size, onFrame, onFail, rig, slow]);
 
   return <canvas ref={ref} className={className} />;
 }

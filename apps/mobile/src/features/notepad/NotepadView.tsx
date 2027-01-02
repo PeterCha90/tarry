@@ -6,7 +6,6 @@ import { useCoreStatus, useNotepad } from '@/data/hooks';
 import type { NotepadHead, NotepadNote } from '@/data/ports';
 import { formatDateShort } from '@/lib/format';
 import { useTheme } from '@/theme';
-import { useDogClearance } from '@/state/app';
 import { AppText, Button, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
 import { afterSheetsClose, Sheet } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
@@ -38,7 +37,6 @@ export function NotepadView() {
 
 function NoteList({ onOpen }: { onOpen: (note: NotepadNote) => void }) {
   const t = useTheme();
-  const dogClearance = useDogClearance();
   const tr = useTr();
   const toast = useToast();
   const { notes, loading, get, create } = useNotepad();
@@ -90,7 +88,7 @@ function NoteList({ onOpen }: { onOpen: (note: NotepadNote) => void }) {
           renderItem={({ item }) => <NoteRow note={item} onPress={() => void openNote(item.id)} />}
           ItemSeparatorComponent={Separator}
           ListEmptyComponent={<EmptyState icon="document-text-outline" title={tr('notepad.emptyTitle')} description={tr('notepad.emptyBody')} />}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 80 /* the last row clears the chat button */ + dogClearance }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 80 /* the last row clears the chat button */ }}
           keyboardShouldPersistTaps="handled"
         />
       )}

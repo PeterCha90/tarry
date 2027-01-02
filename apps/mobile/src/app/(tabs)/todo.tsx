@@ -6,7 +6,6 @@ import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useCoreStatus, useTodos } from '@/data/hooks';
 import { useTheme } from '@/theme';
-import { useDogClearance } from '@/state/app';
 import { sans } from '@/theme/fonts';
 import { AppText, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { Dropdown } from '@/ui/Dropdown';
@@ -22,7 +21,6 @@ import { haptic } from '@/native/haptics';
 
 export default function TodoTab() {
   const t = useTheme();
-  const dogClearance = useDogClearance();
   const tr = useTr();
   const toast = useToast();
   const { highlight } = useLocalSearchParams<{ highlight?: string }>();
@@ -172,7 +170,7 @@ export default function TodoTab() {
         onGestureUpdate_CAN_CAUSE_INFINITE_RERENDER={(g) => setScrollGesture((prev) => (prev?.handlerTag === g.handlerTag ? prev : g))}
         keyExtractor={(x) => x.id}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: 20, paddingBottom: t.spacing.xxxl + dogClearance }}
+        contentContainerStyle={{ paddingTop: 20, paddingBottom: t.spacing.xxxl }}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>

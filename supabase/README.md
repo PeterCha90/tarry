@@ -43,6 +43,8 @@ Check runs with `select * from cron.job_run_details order by start_time desc lim
 supabase login
 supabase link --project-ref <ref>
 supabase db push                 # applies supabase/migrations
+# WARNING: it also deploys 20270103000001_pets.sql, which must not reach production before the release gate in
+# docs/superpowers/plans/2027-01-02-puppy-switch.md is met (privacy policy effective date, 2027-01-09).
 supabase functions deploy        # once functions exist
 # then create the two Vault secrets above on the remote DB, and in the dashboard:
 #  - Auth > URL config: site_url + redirect URLs (tarry://, tarry://**)

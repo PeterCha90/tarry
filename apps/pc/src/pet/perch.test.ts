@@ -136,3 +136,25 @@ describe('walkRange', () => {
     expect(walkRange(perch(1, 100, 500, 300), DOG)).toEqual({ min: 150, max: 450 });
   });
 });
+
+describe('Tarry’s own window', () => {
+  const screen: Rect = { id: 0, x: 0, y: 0, width: 1600, height: 900 };
+  const own = { id: 1, x: 0, y: 100, width: 1000, height: 700, own: true };
+  const behind = { id: 2, x: 0, y: 400, width: 1000, height: 300 };
+  const beside = { id: 3, x: 1100, y: 400, width: 500, height: 300 };
+
+  it('is never stood on, and nothing is stood on in front of it', () => {
+    expect(findPerches([own, behind, beside], screen, 170).map((p) => p.windowId)).toEqual([3]);
+    // In front, but the dog would stand before Tarry.
+    expect(findPerches([behind, own], screen, 170)).toEqual([]);
+  });
+
+  it('keeps the dog off also where only its body would be in front of it', () => {
+    // Tarry ends 100 above the edge: less than the dog is high.
+    const low = { id: 1, x: 0, y: 100, width: 400, height: 200, own: true };
+    const edge = { id: 2, x: 0, y: 400, width: 1000, height: 300 };
+    expect(findPerches([edge, low], screen, 170)).toEqual([{ windowId: 2, left: 400, right: 1000, y: 400 }]);
+    // And leaves it alone when Tarry is well clear above.
+    expect(findPerches([edge, { ...low, height: 100 }], screen, 170)).toEqual([{ windowId: 2, left: 0, right: 1000, y: 400 }]);
+  });
+});

@@ -5,6 +5,8 @@
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
+import { createPetKeeper, type PetVault } from '@tarry/client';
+import { ALL_FLAGS, type ReleaseFlags } from '@tarry/shared';
 import { allDayRange, parseWebLink, type AgentCatalog, isWritableCalendar, planReminders, ymdLocal, type Conversation, type Engine, type Todo, type CalendarEvent, type GoogleCalendar, type Device, type Bookmark, type StorageFile, type StorageFolder } from '@tarry/shared';
 import type {
   AuthState,
@@ -32,6 +34,7 @@ import type {
 import { cleanMemo, reorderSlots, NOTEPAD_MAX_CHARS, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { summarizePlan } from './ports';
 import { createStore, uid } from './store';
+import { createPetPort } from './petPort';
 import { SUPPORT_TIERS } from './supportTiers';
 import { MOCK_PICTURE_URI } from './mockImage';
 import { seedWiki, type MockWiki } from './mockWiki';
@@ -39,6 +42,10 @@ import { currentLanguage, t } from '@/i18n';
 import { manualRank } from '@/features/todo/todoLogic';
 
 export interface MockOptions {
+  /** Where the puppy's record is kept; hand the same one to new ports to see what a restart keeps. In memory by default. */
+  petVault?: PetVault;
+  /** Everything is released by default. */
+  flags?: ReleaseFlags;
   now?: () => number;
   /** Delay between streamed chunks; 0 completes replies synchronously. */
   streamDelayMs?: number;
@@ -591,6 +598,21 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     // FIFO, sequential.
     void jobs.reduce((p, j) => p.then(() => runJob(j)), Promise.resolve());
   }
+
+  const petKept = new Map<string, string>();
+  const pet = createPetPort({
+    // no server: the record is counted on the device, as it ships
+    keeper: createPetKeeper({
+      vault: opts.petVault ?? {
+        read: async (key) => petKept.get(key) ?? null,
+        write: async (key, value) => void petKept.set(key, value),
+        remove: async (key) => void petKept.delete(key),
+      },
+      server: null,
+      ...(opts.now ? { now: () => new Date(now()) } : {}),
+    }),
+    userId: { getSnapshot: () => authStore.getSnapshot().session?.userId ?? null, subscribe: authStore.subscribe },
+  });
 
   const supportStore = createStore<SupportState>({ status: 'idle', tiers: SUPPORT_TIERS.map((x) => ({ id: x.id, price: null })) });
 
@@ -1221,6 +1243,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async deleteAccount(password) {
         await wait();
         if (password.length < 8) return fail(t('errors.passwordWrong'));
+        await pet.forget();
         authStore.set({ status: 'signedOut', session: null });
         return okVoid();
       },
@@ -1237,6 +1260,9 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         updated_at: iso(t0 - 2 * DAY),
       }),
     },
+
+    pet,
+    flags: opts.flags ?? ALL_FLAGS,
 
     support: {
       state: supportStore,

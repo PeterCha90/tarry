@@ -26,6 +26,8 @@ export interface PlayDeps<Object, Throw, Boomerang extends Prop<Object>> {
   /** The boomerang that waits in front of the dog, with its measures. */
   boomerang(): Boomerang;
   fetch(t: Throw): Sequence<Object>;
+  /** A treat was eaten, or the boomerang fetched. Not for one that was given up. */
+  done(what: 'treat' | 'fetch'): void;
   /** The window for what is going on now. `small` is the dog's own again. */
   room(room: 'small' | 'menu' | 'stage', atOnce?: boolean): void;
 }
@@ -144,9 +146,14 @@ export function createPlayHost<Object, Throw, Boomerang extends Prop<Object>>(de
       if (!sequence || sequence.finished) return false;
       sequence.update(dtSeconds);
       if (sequence.finished) {
-        if (playing === 'treat') end();
-        // The boomerang stays where the dog put it, to be thrown again.
-        else if (playing === 'fetch') playing = 'aim';
+        if (playing === 'treat') {
+          deps.done('treat');
+          end();
+        } else if (playing === 'fetch') {
+          // The boomerang stays where the dog put it, to be thrown again.
+          playing = 'aim';
+          deps.done('fetch');
+        }
       }
       return true;
     },

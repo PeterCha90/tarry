@@ -28,6 +28,9 @@ import type {
   Engine,
   MemoryStatus,
   Message,
+  PetAction,
+  PetRecord,
+  ReleaseFlags,
   ModelCatalogData,
   ModelUnavailableNotice,
   Reminder,
@@ -548,6 +551,22 @@ export interface UsagePort {
   summary(): Promise<UsageSummary | null>;
 }
 
+// ---- the puppy --------------------------------------------------------------------------
+
+export interface PetState {
+  /** The signed-in user's puppy as it was last counted (raw: show `petView(record, now)`). null until loaded. */
+  record: PetRecord | null;
+  /** false: care cannot be counted just now (no connection to the server). */
+  online: boolean;
+}
+
+export interface PetPort extends Store<PetState> {
+  /** Rejects with a `TarryError` of code `pet_offline` or `invalid_day`; nothing is counted then. */
+  care(action: PetAction): Promise<void>;
+  /** Removes this PC's copy of the signed-in user's record. */
+  forget(): Promise<void>;
+}
+
 // ---- language ---------------------------------------------------------------------------
 
 /** Account-level UI language (`profiles.locale`). `get()` is `null` when it is unavailable or invalid. */
@@ -588,6 +607,9 @@ export interface TarryClient {
   usage: UsagePort;
   models: ModelsPort;
   language: LanguagePort;
+  pet: PetPort;
+  /** How far the release has come. */
+  flags: ReleaseFlags;
   /** Live only: the theme follows the account across devices. Without it the theme stays local. */
   theme?: ThemeAccountPort;
   /** Mock-only knobs (offline simulation, ...). Undefined on a live client. */

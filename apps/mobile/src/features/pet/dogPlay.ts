@@ -166,9 +166,10 @@ export function createDogPlay({ dog, scene, camera, reach, base, onStep, onEvent
   const ready = () => mode === 'play' && !!lying && (!fetch || fetch.finished);
 
   return {
-    /** Tosses a treat to the dog. False when it cannot now. */
+    /** Tosses a treat to the dog. False when it cannot now: not while one is still in the air. */
     toss(): boolean {
-      if (mode !== 'home') return false;
+      // once caught, the chewing gives way to the next one
+      if (mode !== 'home' || toss?.phase === 'ready' || toss?.phase === 'flying') return false;
       cancel();
       const { position } = dog.root;
       // from the side the picture has more room on
@@ -220,6 +221,8 @@ export function createDogPlay({ dog, scene, camera, reach, base, onStep, onEvent
       return true;
     },
     cancel,
+    /** A treat is on its way or being eaten, or it is play mode, into it or out of it. */
+    busy: () => mode !== 'home' || toss !== null,
     /** Steps the dog and what is thrown, and says which camera sees it in a picture of this size. */
     update(dtSeconds: number, picture: { width: number; height: number }, command: Command): PerspectiveCamera {
       const dt = Math.min(0.1, Math.max(0, dtSeconds || 0));

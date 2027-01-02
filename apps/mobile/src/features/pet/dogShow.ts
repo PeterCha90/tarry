@@ -1,4 +1,4 @@
-/** What the 3D puppy does on the spike screen. The moving itself is the shared `createDog3D`; this only tells it. */
+/** What the 3D puppy does on its own and when it is told to. The moving itself is the shared `createDog3D`; this only tells it. */
 import type { Dog3D } from '@tarry/pet/dog3d';
 
 export const COMMANDS = ['auto', 'idle', 'walk', 'spin', 'sit', 'lie', 'happy'] as const;
@@ -67,7 +67,7 @@ export function createDogShow(dog: Dog3D, owner: Point, reach: number, onStep?: 
         dog.setHeading((side * Math.PI) / 2);
       }
       // only sideways: toward and away from the viewer it stays where it is
-      position.x += dog.groundSpeed * Math.sin(dog.travelDirection) * dt;
+      position.x += dog.groundSpeed * dog.root.scale.x * Math.sin(dog.travelDirection) * dt;
       dog.lookAt(step === 'walk' ? null : { x: owner.x - position.x, y: owner.y, z: owner.z - position.z });
       dog.update(dt);
     },

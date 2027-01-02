@@ -37,7 +37,7 @@ const JOINTS: Record<Leg, string[]> = {
   br: ['thigh_br', 'shin_br', 'hock_br', 'paw_br'],
 };
 const GROWTHS = [0, 0.5, 1];
-/** How fast the PC moves the body, in skeleton units per second: see apps/pc/src/pet/PetSpikeWindow.tsx. */
+/** The ground speed the flat puppy's walk was drawn for, in skeleton units per second (the apps show the 3D model now). */
 const walkSpeed = (growth: number) => 220 + 140 * growth;
 
 /** Size of the box around what one slot's attachment draws. */

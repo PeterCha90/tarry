@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeOutDown } from 'react-native-reanimated';
 import { riseIn } from '@/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Tone } from '@tarry/shared/tokens';
+import { createStore } from '@/data/store';
 import { useTheme } from '@/theme';
 import { AppText, Icon, type IconName } from './primitives';
 
@@ -18,6 +19,9 @@ export interface ToastInput {
 interface ToastState extends ToastInput {
   id: number;
 }
+
+/** The height of the dog's floor while a tab in sight leaves one: a toast stands above it. */
+export const toastFloor = createStore(0);
 
 const ToastContext = createContext<{ show: (t: ToastInput) => void }>({ show: () => undefined });
 
@@ -36,6 +40,7 @@ const ICONS: Record<Tone, IconName> = {
 export function ToastProvider({ children, bottomOffset = 0 }: { children: ReactNode; bottomOffset?: number }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const floor = useSyncExternalStore(toastFloor.subscribe, toastFloor.getSnapshot, toastFloor.getSnapshot);
   const [toast, setToast] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const counter = useRef(0);
@@ -68,7 +73,7 @@ export function ToastProvider({ children, bottomOffset = 0 }: { children: ReactN
           entering={riseIn()}
           exiting={FadeOutDown.duration(160)}
           pointerEvents="box-none"
-          style={[styles.wrap, { bottom: insets.bottom + 72 + bottomOffset }]}
+          style={[styles.wrap, { bottom: insets.bottom + 72 + bottomOffset + floor }]}
         >
           <View
             accessibilityLiveRegion="polite"

@@ -412,6 +412,7 @@ export const en: Messages = {
     chat: 'Chat',
     memory: 'Memory',
     notepad: 'Notepad',
+    pet: 'My puppy',
     settings: 'Settings',
     storage: 'Storage',
     todo: 'Todo',
@@ -473,9 +474,24 @@ export const en: Messages = {
     y1: 'Older than 1 year',
   },
   pet: {
+    careDays_one: '{{count}} day of care',
+    careDays_other: '{{count}} days of care',
+    done: 'Done',
     feed: 'Feed',
+    fullness: 'Fullness',
+    home: 'Send home',
+    loadFailed: "Couldn't load the puppy",
     menu: 'Puppy menu',
+    mood: 'Mood',
+    notDone: 'Not yet',
+    offline: 'You can care for it once connected',
+    open: "Open the puppy's home",
     play: 'Play',
+    room: "The puppy's room",
+    title: 'My puppy',
+    treat: 'Give a treat',
+    treats_one: '{{count}} treat',
+    treats_other: '{{count}} treats',
   },
   profile: {
     image: 'Profile image',
@@ -611,6 +627,10 @@ export const en: Messages = {
     general: {
       title: 'General',
     },
+    notices: {
+      dog: 'The dog artwork and 3D models are not under the MIT licence. All rights are reserved by Peter Cha.',
+      title: 'Open source licences',
+    },
     usage: {
       byKind: 'Last 30 days, by purpose',
       empty: 'Nothing recorded yet. It starts with this version.',
@@ -713,6 +733,13 @@ export const en: Messages = {
       testHint: 'If nothing shows, allow Tarry in System Settings > Notifications.',
       testTitle: 'Tarry notification',
       title: 'Default reminders',
+    },
+    pet: {
+      failed: 'The puppy could not come out',
+      hint: 'Stays this way after a restart',
+      openHome: "Open the puppy's home",
+      show: 'Show the puppy on the desktop',
+      title: 'Puppy',
     },
     profile: {
       desc: 'Looks the same on all your devices',

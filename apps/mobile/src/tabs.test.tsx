@@ -1,5 +1,5 @@
 import { act } from '@testing-library/react-native';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -9,6 +9,7 @@ import { createMockPorts, type MockOptions } from '@/data/mock';
 import { TarryDataProvider } from '@/data/hooks';
 import type { TarryPorts } from '@/data/ports';
 import { createStore } from '@/data/store';
+import { resetPetPrefs } from '@/features/pet/petPrefs';
 import { resetAppState } from '@/state/app';
 import { ThemeProvider } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
@@ -18,6 +19,12 @@ import { renderRouter, screen } from 'expo-router/testing-library';
 // the real router: which tabs exist and where `/` goes are its business
 jest.unmock('expo-router');
 jest.unmock('expo-linking');
+// counts how often the walking dog's module (and so three.js) is loaded
+const mockStripLoaded = jest.fn();
+jest.mock('@/features/pet/PetWalkStrip', () => {
+  mockStripLoaded();
+  return jest.requireActual('@/features/pet/PetWalkStrip');
+});
 // the tab bar reads the inset context, which the shared mock does not have
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
@@ -29,6 +36,7 @@ const pathname = () => (app as unknown as { getPathname(): string }).getPathname
 
 async function renderApp(options: MockOptions = {}, prepare?: (ports: TarryPorts) => void, initialUrl = '/', routes?: Record<string, () => React.JSX.Element>) {
   resetAppState();
+  resetPetPrefs();
   const mock = createMockPorts({ signedIn: true, streamDelayMs: 0, latencyMs: 0, ...options });
   prepare?.(mock.ports);
   app = await renderRouter(
@@ -61,6 +69,32 @@ async function renderApp(options: MockOptions = {}, prepare?: (ports: TarryPorts
 
 const tabIds = () => screen.queryAllByTestId(/^tab-/).map((n) => n.props.testID as string);
 const WITHOUT_AI = ['tab-todo', 'tab-bookmark', 'tab-calendar', 'tab-archive', 'tab-settings'];
+
+/** The room each mounted tab leaves for the dog, by the tab's screen. */
+const floors = () =>
+  screen.queryAllByTestId('pet-scene', { includeHiddenElements: true }).map((n) => (StyleSheet.flatten(n.props.style) as { paddingBottom: number }).paddingBottom);
+
+describe('the puppy on the tabs', () => {
+  // first in the file: a module once loaded stays loaded
+  it('switched off: no dog, no floor, and three.js is never loaded', async () => {
+    await renderApp({ ai: false }, () => resetPetPrefs({ shown: false }));
+    await act(async () => router.navigate('/calendar'));
+    expect(screen.queryByTestId('pet-walk')).toBeNull();
+    expect(floors()).toEqual([0, 0]);
+    expect(tabIds()).toEqual(WITHOUT_AI);
+    expect(mockStripLoaded).not.toHaveBeenCalled();
+  });
+
+  it('switched on: the dog walks on Todo and not on Settings, and only its tabs make room', async () => {
+    await renderApp({ ai: false });
+    expect(screen.getByTestId('pet-walk')).toBeTruthy();
+    expect(floors()).toEqual([72]);
+    await act(async () => router.navigate('/settings'));
+    expect(screen.queryByTestId('pet-walk')).toBeNull();
+    // Todo keeps its height while another tab is in front
+    expect(floors().sort()).toEqual([0, 72]);
+  });
+});
 
 describe('tabs without AI', () => {
   it('has no chat tab, and `/` goes to Todo without ever making a conversation', async () => {

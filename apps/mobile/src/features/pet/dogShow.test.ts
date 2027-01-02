@@ -3,7 +3,7 @@ import { createDogShow, ROUND } from './dogShow';
 
 function fakeDog() {
   const dog = {
-    root: { position: { x: 0, y: 0, z: 0 } },
+    root: { position: { x: 0, y: 0, z: 0 }, scale: { x: 1 } },
     groundSpeed: 0,
     travelDirection: 0,
     setAction: jest.fn(),
@@ -53,4 +53,14 @@ test('moves the ground no further than the dog is moved in one slow frame', () =
   it.update(0.5);
   expect(dog.root.position.x).toBeCloseTo(0.1);
   expect(dog.update).toHaveBeenLastCalledWith(0.1);
+});
+
+test('a puppy smaller than grown goes that much less far', () => {
+  const dog = fakeDog();
+  dog.root.scale.x = 0.6;
+  const it = show(dog);
+  it.set('walk');
+  dog.groundSpeed = 1;
+  run(it, 0.5);
+  expect(dog.root.position.x).toBeCloseTo(0.3);
 });

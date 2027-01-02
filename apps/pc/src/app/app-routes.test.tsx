@@ -26,19 +26,30 @@ const chatRegion = () => screen.findByRole('region', { name: '채팅 · 태리' 
 const heading = (name: string) => screen.findByRole('heading', { name });
 const notepadList = () => screen.findByRole('list', { name: '메모 목록' });
 
+describe('the open source notice', () => {
+  it('shows the three.js licence and that the dog is not MIT', async () => {
+    renderApp({ route: '/settings' });
+    const card = (await screen.findByRole('heading', { name: '오픈 소스 라이선스' })).closest<HTMLElement>('#s-notices')!;
+    expect(within(card).getByText('three.js 0.183.2 (MIT)')).toBeInTheDocument();
+    expect(card).toHaveTextContent('Permission is hereby granted, free of charge');
+    expect(card).toHaveTextContent('Copyright © 2010-2026 three.js authors');
+    expect(card).toHaveTextContent('강아지 그림과 3D 모델은 MIT 라이선스가 아니에요');
+  });
+});
+
 describe('where the app opens', () => {
   it('opens on To-do with no chat or memory when AI is off', async () => {
     renderApp({ route: '/', mock: { core: 'none' } });
     expect(await heading('Todo')).toBeInTheDocument();
     expect(menu().queryByRole('link', { name: '채팅' })).toBeNull();
     expect(menu().queryByRole('link', { name: '기억' })).toBeNull();
-    expect(menuNames()).toEqual(['Todo', 'Calendar', i18n.t('nav.storage'), 'Bookmark', '설정']);
+    expect(menuNames()).toEqual(['Todo', 'Calendar', i18n.t('nav.storage'), 'Bookmark', '내 강아지', '설정']);
   });
 
   it.each(['online', 'offline', 'elsewhere'] as const)('opens on chat when the account has a Core (%s)', async (core) => {
     renderApp({ route: '/', mock: { core } });
     expect(await chatRegion()).toBeInTheDocument();
-    expect(menuNames()).toEqual(['채팅', 'Todo', 'Calendar', i18n.t('nav.storage'), 'Bookmark', '기억', '설정']);
+    expect(menuNames()).toEqual(['채팅', 'Todo', 'Calendar', i18n.t('nav.storage'), 'Bookmark', '기억', '내 강아지', '설정']);
   });
 
   it.each(['/chat', '/chat/abc', '/memory'])('sends %s to To-do when AI is off, without starting the runtime', async (route) => {

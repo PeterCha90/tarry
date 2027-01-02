@@ -2,9 +2,11 @@
  * Hook surface of the data layer. Names match the `@tarry/client` brief so phase 2 can swap
  * the adapter without touching screens.
  */
-import { useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import { petView, type PetView, type ReleaseFlags } from '@tarry/shared';
 import { usePorts } from './provider';
-import type { Store } from './ports';
+import type { Store, TarryPorts } from './ports';
 
 export { TarryDataProvider, useMockControls } from './provider';
 
@@ -145,4 +147,30 @@ export function useSupport() {
   const { support } = usePorts();
   const state = useStore(support.state);
   return { ...state, load: support.load, buy: support.buy, release: support.release };
+}
+
+/** What has been released of the puppy's stages. */
+export function useFlags(): ReleaseFlags {
+  return usePorts().flags;
+}
+
+/** The puppy as it stands now: looked at again each minute and when the app comes to the front. */
+export function usePet(): { view: PetView | null; online: boolean; care: TarryPorts['pet']['care'] } {
+  const { pet } = usePorts();
+  const { record, online } = useStore(pet.state);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const again = () => setTick((n) => n + 1);
+    const timer = setInterval(again, 60_000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') again();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `tick` is the clock
+  const view = useMemo(() => (record ? petView(record, new Date()) : null), [record, tick]);
+  return { view, online, care: pet.care };
 }

@@ -16,6 +16,8 @@ export * from './restore.js';
 export * from './calendar.js';
 export * from './reminders.js';
 export * from './profile.js';
+export * from './pet.js';
+export * from './petKeeper.js';
 export * from './memory.js';
 export * from './wiki.js';
 export * from './subscription.js';

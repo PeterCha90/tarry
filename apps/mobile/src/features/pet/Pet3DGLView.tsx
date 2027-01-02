@@ -1,31 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { PixelRatio, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { AppState, PixelRatio, StyleSheet, View, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import type { Mesh, MeshStandardMaterial, Object3D, WebGLRenderer } from 'three';
-import { applyDogLook, applyFlatLook, createDog3D } from '@tarry/pet/dog3d';
+import { applyDogLook, createDog3D } from '@tarry/pet/dog3d';
+import { useTr } from '@/i18n';
+import { setPetFailed } from '@/state/app';
+import { AppText } from '@/ui/primitives';
 import { createDogPlay, type DogPlay, type PlayEvent } from './dogPlay';
 import type { Command } from './dogShow';
+import { isCalm, skipsFrame } from './framePace';
 import { createRenderer, createStage, disposeModel } from './dogStage';
-import { loadDog, type DogModel } from './loadDog';
+import { loadDog } from './loadDog';
+import { petDrawStarts, petDrawSurvived } from './petPrefs';
 import { texturePixels, type LocalImage } from './texturePixels';
 
-export interface Dog3DStats {
-  /** Frames drawn in the last second. */
-  fps: number;
-  /** Mean time one frame kept the JavaScript thread, the wait for the GL thread included (ms). */
-  frameMs: number;
-  /** From the GL context to the first finished frame (ms). */
-  loadMs: number;
-}
-
 interface Props {
-  /** `v2` has the painted shading and loose curls, `v1` the texture as it is. */
-  model?: DogModel;
   /** What the dog does; `auto` goes round all of it. */
   command?: Command;
   style?: ViewStyle;
-  /** 4x multisampling smooths the outline; the simulator pays dearly for it. */
-  msaaSamples?: number;
   /** Frames the dog; by default as in a room of its own. */
   stage?: typeof createStage;
   /** Where the middle of the dog is across the picture, 0 at the left and 1 at the right; ten times a second. */
@@ -38,13 +30,48 @@ interface Props {
    * old picture would be seen stretched to it.
    */
   height?: number;
-  onStats?: (stats: Dog3DStats) => void;
+  /** Size of the dog against the grown one. */
+  scale?: number;
+  /** Out of sight: the dog stays loaded and nothing is drawn. */
+  paused?: boolean;
 }
 
 /** Draws the rigged 3D puppy over whatever is behind the view. The drawing stops when the view goes away. */
-export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples = 0, stage = createStage, onMove, onPlay, onPlayEvent, height, onStats }: Props) {
-  const [error, setError] = useState<string | null>(null);
-  const report = useRef(onStats);
+export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMove, onPlay, onPlayEvent, height, scale = 1, paused = false }: Props) {
+  const tr = useTr();
+  const [failed, setFailed] = useState(false);
+  const sized = useRef(scale);
+  const unseen = useRef(paused);
+  useEffect(() => {
+    sized.current = scale;
+    unseen.current = paused;
+  }, [scale, paused]);
+
+  // the start is on record before the GL view is there, and off it with the first frame
+  const [recorded, setRecorded] = useState(false);
+  const [view] = useState(() => ({ settled: false }));
+  useEffect(() => {
+    let gone = false;
+    void petDrawStarts(view).then((written) => {
+      if (gone) return;
+      if (written) return setRecorded(true);
+      // a crash could not be seen at the next launch, so it is not risked: as a dog that cannot be drawn
+      view.settled = true;
+      void petDrawSurvived(view);
+      setFailed(true);
+      setPetFailed(true);
+    });
+    // an app that is put away, and perhaps ended there, has not crashed
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (view.settled) return;
+      void (state === 'active' ? petDrawStarts(view) : petDrawSurvived(view));
+    });
+    return () => {
+      gone = true;
+      subscription.remove();
+      void petDrawSurvived(view);
+    };
+  }, [view]);
   const moved = useRef(onMove);
   const wanted = useRef(command);
   const playable = useRef(onPlay);
@@ -58,9 +85,6 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
   }, [height]);
   const stop = useRef<() => void>(() => undefined);
 
-  useEffect(() => {
-    report.current = onStats;
-  }, [onStats]);
   useEffect(() => {
     moved.current = onMove;
   }, [onMove]);
@@ -102,20 +126,24 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
     };
     const fail = (e: unknown) => {
       stop.current();
-      setError((e as Error).message);
+      console.warn(`dog3d failed: ${(e as Error).message}`);
+      setFailed(true);
+      view.settled = true;
+      void petDrawSurvived(view);
+      // no dog, so the tabs take its floor back
+      setPetFailed(true);
     };
     try {
       const began = performance.now();
-      const loaded = await loadDog(model);
+      const loaded = await loadDog();
       if (stopped) return;
       model3d = loaded.scene;
       let mark = performance.now();
       const step = () => -mark + (mark = performance.now());
       // before three takes over the context
-      const pixels = model === 'v2' ? readFurPixels(gl, loaded.scene) : undefined;
+      const pixels = readFurPixels(gl, loaded.scene);
       const readMs = step();
-      if (model === 'v2') applyDogLook(loaded.scene, pixels);
-      else applyFlatLook(loaded.scene);
+      applyDogLook(loaded.scene, pixels);
       const lookMs = step();
       const dog = createDog3D(loaded.scene);
       const rigMs = step();
@@ -134,7 +162,9 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
         camera,
         reach,
         base: size,
-        onStep: (name) => console.log(`dog3d does ${name}`),
+        onStep: (name) => {
+          if (__DEV__) console.log(`dog3d does ${name}`);
+        },
         onEvent: (event) => happened.current?.(event),
       });
 
@@ -149,6 +179,15 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
       const draw = (now: number) => {
         frame = requestAnimationFrame(draw);
         try {
+          // the first frame is drawn even out of sight, to see the start through
+          if (unseen.current && !Number.isNaN(loadMs)) {
+            since = now;
+            last = NaN;
+            frames = busy = own = 0;
+            return;
+          }
+          // `last` stays the last picture's time, so what is left out is made up for in the next step
+          if (skipsFrame(isCalm(dog.action, play!.busy()), now - last)) return;
           const before = performance.now();
           if (Number.isNaN(first)) first = since = now;
           else frames += 1;
@@ -159,6 +198,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
             resized = true;
             renderer!.setSize(Math.round(size.width * ratio), Math.round(size.height * ratio), false);
           }
+          dog.root.scale.setScalar(sized.current);
           const seen = play!.update(Number.isNaN(last) ? 0 : (now - last) / 1000, size, wanted.current);
           last = now;
           // new buffers leave another framebuffer bound, and three believes its own still is
@@ -178,7 +218,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
           // what the JavaScript thread does itself, before it waits for the GL thread
           const drawn = performance.now();
           gl.endFrameEXP();
-          // as in PetGLView: waits for the GL thread, so frames cannot pile up unseen
+          // waits for the GL thread, so frames cannot pile up unseen
           gl.flushEXP();
           const after = performance.now();
 
@@ -187,9 +227,12 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
             loadMs = after - began;
             // only now is there a dog to touch
             playable.current?.(play!);
-            console.log(
-              `dog3d ${model} load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
-                `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}, msaa ${msaaSamples}`,
+            setPetFailed(false);
+            view.settled = true;
+            void petDrawSurvived(view);
+            if (__DEV__) console.log(
+              `dog3d load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
+                `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
             );
           } else {
             busy += after - before;
@@ -197,9 +240,7 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
           }
 
           if (now - since >= 999) {
-            const stats = { fps: Math.round((frames * 1000) / (now - since)), frameMs: busy / frames, loadMs };
-            console.log(`dog3d ${stats.fps} fps, ${stats.frameMs.toFixed(1)} ms a frame, js ${(own / frames).toFixed(1)}`);
-            report.current?.(stats);
+            if (__DEV__) console.log(`dog3d ${Math.round((frames * 1000) / (now - since))} fps, ${(busy / frames).toFixed(1)} ms a frame, js ${(own / frames).toFixed(1)}`);
             since = now;
             frames = 0;
             busy = 0;
@@ -218,11 +259,13 @@ export function Pet3DGLView({ model = 'v2', command = 'auto', style, msaaSamples
   return (
     // never flattened away: a change of the native views around the GL view would take its context with it
     <View collapsable={false} style={[style, drawnAt !== height && styles.unseen]} onLayout={({ nativeEvent: { layout } }) => (laid.current = { width: layout.width, height: layout.height })}>
-      {error ? (
-        <Text style={styles.error}>{error}</Text>
-      ) : (
-        <GLView key={context} style={styles.fill} msaaSamples={msaaSamples} onContextCreate={(gl) => void start(gl)} />
-      )}
+      {failed ? (
+        <AppText variant="label" tone="muted" style={styles.failed}>
+          {tr('pet.failed')}
+        </AppText>
+      ) : recorded ? (
+        <GLView key={context} style={styles.fill} msaaSamples={0} onContextCreate={(gl) => void start(gl)} />
+      ) : null}
     </View>
   );
 }
@@ -241,4 +284,4 @@ function readFurPixels(gl: ExpoWebGLRenderingContext, model: Object3D) {
   }
 }
 
-const styles = StyleSheet.create({ fill: { flex: 1 }, error: { color: '#c0392b' }, unseen: { opacity: 0 } });
+const styles = StyleSheet.create({ fill: { flex: 1 }, failed: { textAlign: 'center', padding: 12 }, unseen: { opacity: 0 } });

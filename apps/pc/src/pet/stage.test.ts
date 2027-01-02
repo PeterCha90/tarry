@@ -6,6 +6,7 @@ import {
   canvasShift,
   flickOf,
   floorRange,
+  MENU,
   menuFrame,
   pixelRatioFor,
   SIDE,
@@ -36,7 +37,22 @@ describe('the menu', () => {
     const end = menuFrame(smallAt(1440 - SIZE / 2), area);
     expect(end.side).toBe('left');
     expect(end.frame.x + end.frame.width).toBe(1440);
-    for (const m of [middle, end]) expect(m.frame.height).toBe(SIZE);
+    // Four items are higher than the dog's window: it grows upward, on the same lower edge.
+    for (const m of [middle, end]) {
+      expect(m.up).toBe(MENU.up);
+      expect(m.frame.height).toBe(MENU.up + MENU.height);
+      expect(m.frame.y + m.frame.height).toBe(900);
+    }
+  });
+
+  it('has room for four items', () => {
+    expect(MENU).toEqual({ width: 168, height: 156, gap: 6, up: 36 });
+  });
+
+  it('comes down beside a dog near the top of the screen', () => {
+    const high = menuFrame(smallAt(700, area.y + 170), area);
+    expect(high.up).toBe(170 - MENU.height);
+    expect(high.frame.y).toBe(area.y);
   });
 });
 

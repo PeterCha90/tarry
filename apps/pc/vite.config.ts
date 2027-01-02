@@ -9,8 +9,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    // The puppy window is for development: only `tauri build --debug` packs it. Release builds get the app alone.
-    rolldownOptions: { input: process.env.TAURI_ENV_DEBUG === 'true' ? ['index.html', 'pet-spike.html'] : ['index.html'] },
+    // The app, and the window in which the puppy walks.
+    rolldownOptions: { input: ['index.html', 'pet.html'] },
   },
   test: {
     environment: 'jsdom',

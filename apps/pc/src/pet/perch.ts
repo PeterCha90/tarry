@@ -1,6 +1,7 @@
 // Where the dog can stand on other apps' windows. All numbers are logical screen points, y grows downward.
 
-export type Rect = { id: number; x: number; y: number; width: number; height: number };
+// `own`: Tarry's own window, which is kept off and never stood on.
+export type Rect = { id: number; x: number; y: number; width: number; height: number; own?: boolean };
 // A stretch of a window's top edge that is actually visible and wide enough to stand on.
 export type Perch = { windowId: number; left: number; right: number; y: number };
 
@@ -20,14 +21,19 @@ function coversScreen(w: Rect, screen: Rect): boolean {
 // windows: front to back, as the Rust command returns them. screen: the visible work area.
 export function findPerches(windows: Rect[], screen: Rect, dogWidth: number): Perch[] {
   const minWidth = PERCH_MIN_WIDTH_RATIO * dogWidth;
+  const own = windows.filter((w) => w.own);
   return windows.flatMap((w, depth) => {
     const y = w.y;
-    if (y < screen.y || y > screen.y + screen.height || coversScreen(w, screen)) return [];
+    if (w.own || y < screen.y || y > screen.y + screen.height || coversScreen(w, screen)) return [];
     let stretches: [number, number][] = [
       [Math.max(w.x, screen.x), Math.min(w.x + w.width, screen.x + screen.width)],
     ];
-    for (const front of windows.slice(0, depth)) {
-      if (y < front.y || y >= front.y + front.height) continue;
+    // What hides the edge, and any window of Tarry's the dog's body would be in front of, above it.
+    const inTheWay = [
+      ...windows.slice(0, depth).filter((front) => y >= front.y && y < front.y + front.height),
+      ...own.filter((o) => o.y < y && o.y + o.height > y - dogWidth),
+    ];
+    for (const front of inTheWay) {
       stretches = stretches.flatMap(([left, right]): [number, number][] => [
         [left, Math.min(right, front.x)],
         [Math.max(left, front.x + front.width), right],

@@ -6,17 +6,20 @@
  */
 import { QueryClient } from '@tanstack/react-query';
 import {
+  createClientPetKeeper,
   createTarryClient as createSdk,
   deriveAiEnabled,
   deriveCoreStatus,
   RESTORE_WAIT_MS,
   storageFileOf,
+  type PetSnapshot,
   type TarryClient as Sdk,
 } from '@tarry/client';
 import { createTarryQueryClient, qk, runBelongsTo } from '@tarry/client/react';
 import {
   INITIAL_SHARED_STATE,
   isOfferedEngine,
+  SHIPPED_FLAGS,
   type AgentProfile,
   type Conversation,
   type Device,
@@ -50,6 +53,7 @@ import type {
   DevicesState,
   NotepadNoteState,
   NotepadState,
+  PetState,
   ProfileState,
   RemindersState,
   SettingsState,
@@ -71,6 +75,7 @@ import {
 } from './platform';
 import { createAllowWritesSetter, createEngineOptionSetter, createCatalogPort, createGmailPort, createUsagePort } from './localControls';
 import { createPresenceBeat } from './presence';
+import { createPetVault } from '../petVault';
 import { sealJson } from '@tarry/relay/client';
 import { createEncryptedRelay, createFileKeyProvider, type EncryptedRelay } from './relay';
 import { createModelsStore } from './models';
@@ -317,6 +322,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       storage: createAuthStorage(storage),
       storageKey: 'tarry.pc.auth',
       keyStore: createNativeKeyStore(nativeRaw, storage, deviceId),
+      flags: SHIPPED_FLAGS,
       relayUrl: env.relayUrl,
       ...(relay ? { relay } : {}),
       ...(opts.fetch ? { fetch: opts.fetch } : {}),
@@ -383,6 +389,51 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const offAuth = sdk.auth.onAuthStateChange((_e, session) => applySession(session));
   const gate = derived([authStore], (a) => a.status === 'signedIn');
   const queryStore = <T,>(key: readonly unknown[], fn: () => Promise<T>) => queryStoreBase(qc, key, fn, gate);
+
+  // ---- the puppy ----------------------------------------------------------------------
+  // one keeper for this PC's copy of the record: the dog's window is told, and reads nothing itself
+  const petKeeper = createClientPetKeeper(sdk, createPetVault(storage));
+  const petKey = [...qk.pet, 'pc'];
+  type HeldPet = PetSnapshot & { userId: string };
+  const petUser = () => {
+    const a = authStore.getSnapshot();
+    return a.status === 'signedIn' ? a.user.id : null;
+  };
+  // the keeper answers without a connection too
+  qc.setQueryDefaults(qk.pet, { networkMode: 'always' });
+  const petQ = queryStore(petKey, async (): Promise<HeldPet | null> => {
+    // the session's user, not the auth store's: at a switch of account the queries are read again before the store says so
+    const userId = sessionUser;
+    return userId ? { userId, ...(await petKeeper.load(userId)) } : null;
+  });
+  const NO_PET: PetState = { record: null, online: true };
+  /** Its record could not be read: not the same as still loading. */
+  const UNREAD: PetState = { record: null, online: false };
+  const pet: TarryClient['pet'] = {
+    // what another account left in the cache is never shown
+    ...derived([petQ, authStore], ({ data, error }, a): PetState => {
+      if (a.status !== 'signedIn') return NO_PET;
+      if (data && data.userId === a.user.id) return { record: data.record, online: data.online };
+      return error ? UNREAD : NO_PET;
+    }),
+    async care(action) {
+      const userId = petUser();
+      if (!userId) return;
+      try {
+        const snapshot = await petKeeper.care(userId, action);
+        if (petUser() === userId) qc.setQueryData<HeldPet>(petKey, { userId, ...snapshot });
+      } catch (e) {
+        if (e instanceof TarryError && e.code === 'pet_offline') qc.setQueryData<HeldPet | null>(petKey, (held) => held && { ...held, online: false });
+        throw e;
+      }
+    },
+    async forget() {
+      const userId = petUser();
+      if (!userId) return;
+      await petKeeper.forget(userId);
+      qc.removeQueries({ queryKey: petKey });
+    },
+  };
 
   // ---- runtime ------------------------------------------------------------------------
   // the store needs the runtime for control commands and the runtime needs the store for status lines
@@ -1411,6 +1462,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await sdk.auth.completeReauth({ code });
     },
     async deleteAccount() {
+      const userId = petUser();
       // detached: the devices go with the account, and that must not sign out before the Gmail key is revoked
       await registration.detached(async () => {
         const { error } = await sdk.supabase.functions.invoke('delete-account', { body: { confirm: true } });
@@ -1420,6 +1472,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       // delete the sealed file here, before the runtime stops. Best effort; not connected is a no-op.
       await gmailPort.disconnect().catch(() => undefined);
       await leaveThisPc();
+      // after the sign-out, so that nothing makes a new record in its place
+      if (userId) await petKeeper.forget(userId).catch(() => undefined);
     },
   };
 
@@ -1595,6 +1649,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
 
   const client: TarryClient = {
     mode: 'live',
+    pet,
+    flags: sdk.flags,
     auth,
     core,
     devices,

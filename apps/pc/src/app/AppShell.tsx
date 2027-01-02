@@ -18,6 +18,7 @@ const NAV = [
   { to: '/storage', label: 'nav.storage', icon: 'folder' },
   { to: '/bookmark', label: 'nav.bookmark', icon: 'bookmark' },
   { to: '/memory', label: 'nav.memory', icon: 'memory', ai: true },
+  { to: '/puppy', label: 'nav.pet', icon: 'paw' },
   { to: '/settings', label: 'nav.settings', icon: 'settings' },
 ] as const satisfies readonly { to: string; label: string; icon: IconName; ai?: boolean }[];
 

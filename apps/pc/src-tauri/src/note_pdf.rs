@@ -17,6 +17,8 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 pub struct PrintPages(Mutex<HashMap<String, Vec<u8>>>);
 
 pub const SCHEME: &str = "tarry-print";
+/// The labels of the hidden windows that print begin so.
+pub const LABEL_PREFIX: &str = "note-print-";
 
 /// A4 and the margins, in points. The same numbers as `A4_POINTS` in packages/notepad-editor/src/bridge.ts.
 const PAGE: (f64, f64) = (595.0, 842.0);
@@ -54,7 +56,7 @@ pub fn save_note_pdf(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
 
 pub fn html_to_pdf(app: &AppHandle, html: Vec<u8>) -> Result<Vec<u8>> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    let id = format!("note-print-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let id = format!("{LABEL_PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let file = std::env::temp_dir().join(format!("tarry-{}-{id}.pdf", std::process::id()));
     let pages = app.state::<PrintPages>();
     pages.0.lock().map_err(failed)?.insert(id.clone(), html);
@@ -74,8 +76,8 @@ pub fn html_to_pdf(app: &AppHandle, html: Vec<u8>) -> Result<Vec<u8>> {
 fn print_page(app: &AppHandle, id: &str, file: &Path) -> Result<()> {
     let url = format!("{SCHEME}://localhost/{id}").parse().map_err(failed)?;
     let (loaded, on_loaded) = mpsc::channel();
-    // No permission names this window (capabilities/default.json is for "main"), so its page cannot call the app,
-    // and it never goes anywhere else.
+    // The page cannot call the app: no capability names this window, which refuses it every plugin command, and
+    // `pet::may_invoke` refuses it the app's own. It has no script either, and never goes anywhere else.
     let own = id.to_string();
     let window = WebviewWindowBuilder::new(app, id, WebviewUrl::CustomProtocol(url))
         .title("Tarry")

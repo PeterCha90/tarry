@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Database, Language } from '@tarry/shared';
+import { SHIPPED_FLAGS, type Database, type Language, type ReleaseFlags } from '@tarry/shared';
 import { createAuthApi, type AuthApi } from './auth.js';
 import { createBookmarksApi, type BookmarksApi } from './bookmarks.js';
 import { createNotepadApi, type NotepadApi } from './notepad.js';
@@ -14,8 +14,9 @@ import { createJobsApi, type JobsApi } from './jobs.js';
 import { LiveChatStore, createRowRefResolver } from './live/live-store.js';
 import { createMemoryApi, type MemoryApi } from './memory.js';
 import { createWikiApi, type WikiApi } from './wiki.js';
+import { createPetApi, type PetApi } from './pet.js';
 import { createProfileApi, type ProfileApi } from './profile.js';
-import { createRealtimeHub, type RealtimeHub } from './realtime.js';
+import { createRealtimeHub, watchedTables, type RealtimeHub } from './realtime.js';
 import { createRemindersApi, type RemindersApi } from './reminders.js';
 import { createSubscriptionApi, type SubscriptionApi } from './subscription.js';
 import { createTodosApi, type TodosApi } from './todos.js';
@@ -40,6 +41,8 @@ export interface CreateTarryClientOptions {
   detectSessionInUrl?: boolean;
   /** Start language for the client's own text (default: cached choice, else device language). */
   language?: Language;
+  /** How far the release has come (default `SHIPPED_FLAGS`). Mock data and tests may pass `ALL_FLAGS`. */
+  flags?: ReleaseFlags;
   /** Device language tags, best first. Default: `navigator.languages` / Intl. Expo apps pass expo-localization. */
   deviceLocales?: () => readonly string[];
   /** Test hooks. */
@@ -65,6 +68,9 @@ export interface TarryClient {
   readonly calendar: CalendarApi;
   readonly reminders: RemindersApi;
   readonly profile: ProfileApi;
+  /** The puppy's record on the server. Only with `flags.petSync`: screens go through `createPetKeeper`. */
+  readonly pet: PetApi;
+  readonly flags: ReleaseFlags;
   /**
    * Current app language (`get()`, `subscribe()`), cached in `storage` for the sign-in screens. Synced with
    * `profiles.locale` by `profile.getLanguage()` / `profile.setLanguage()`; `useLanguage()` wraps all of it.
@@ -82,6 +88,12 @@ export interface TarryClient {
   readonly live: LiveChatStore;
   /** Stops realtime and releases listeners. */
   dispose(): Promise<void>;
+}
+
+/** `client.pet` while `petSync` is off: production does not have the table or its functions, so nothing is asked of it. */
+function petSyncOff(): PetApi {
+  const off = () => Promise.reject(new TarryError('pet_sync_off'));
+  return { get: off, care: off, share: off };
 }
 
 export function createTarryClient(options: CreateTarryClientOptions): TarryClient {
@@ -196,6 +208,8 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
   const notepad = createNotepadApi(ctx);
   const calendar = createCalendarApi(ctx, reminders);
   const profile = createProfileApi(ctx);
+  const flags = options.flags ?? SHIPPED_FLAGS;
+  const pet = flags.petSync ? createPetApi(ctx) : petSyncOff();
   const memory = createMemoryApi(ctx, jobs);
   const wiki = createWikiApi(ctx, jobs);
   const subscription = createSubscriptionApi(ctx);
@@ -214,7 +228,7 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
       return data;
     }),
   });
-  const realtime = createRealtimeHub(supabase, userId);
+  const realtime = createRealtimeHub(supabase, userId, { tables: watchedTables(flags) });
   const removeLiveListener = realtime.addListener({ onAgui: (p) => live.ingest(p) });
 
   return {
@@ -232,6 +246,8 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
     calendar,
     reminders,
     profile,
+    pet,
+    flags,
     language: languageStore,
     memory,
     wiki,

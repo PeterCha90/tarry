@@ -849,6 +849,54 @@ export type Database = {
           },
         ]
       }
+      pets: {
+        Row: {
+          born_on: string
+          care_days: number
+          fed_on: string | null
+          fullness: number
+          last_care_day: string | null
+          mood: number
+          played_on: string | null
+          preset_id: string
+          state_at: string
+          treats: number
+          treats_on: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          born_on: string
+          care_days?: number
+          fed_on?: string | null
+          fullness?: number
+          last_care_day?: string | null
+          mood?: number
+          played_on?: string | null
+          preset_id: string
+          state_at?: string
+          treats?: number
+          treats_on?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          born_on?: string
+          care_days?: number
+          fed_on?: string | null
+          fullness?: number
+          last_care_day?: string | null
+          mood?: number
+          played_on?: string | null
+          preset_id?: string
+          state_at?: string
+          treats?: number
+          treats_on?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -1334,6 +1382,62 @@ export type Database = {
       }
       invoke_send_reminders: { Args: never; Returns: number }
       is_active_device: { Args: { p_device_id: string }; Returns: boolean }
+      pet_care: {
+        Args: { p_action: string; p_local_day: string; p_preset_id: string }
+        Returns: {
+          born_on: string
+          care_days: number
+          fed_on: string | null
+          fullness: number
+          last_care_day: string | null
+          mood: number
+          played_on: string | null
+          preset_id: string
+          state_at: string
+          treats: number
+          treats_on: string | null
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "pets"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      pet_day_ok: { Args: { p_local_day: string }; Returns: boolean }
+      pet_import: {
+        Args: {
+          p_born_on: string
+          p_care_days: number
+          p_fed_on: string
+          p_last_care_day: string
+          p_played_on: string
+          p_preset_id: string
+        }
+        Returns: {
+          born_on: string
+          care_days: number
+          fed_on: string | null
+          fullness: number
+          last_care_day: string | null
+          mood: number
+          played_on: string | null
+          preset_id: string
+          state_at: string
+          treats: number
+          treats_on: string | null
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "pets"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       refresh_reminder_notifications: {
         Args: { p_reminder_id: string }
         Returns: undefined

@@ -91,7 +91,7 @@ function drawQuad(canvas, quad, scale) {
   }
 }
 
-/** How fast the PC moves the puppy, in skeleton units per second (see apps/pc/src/pet/PetSpikeWindow.tsx). */
+/** The ground speed the flat puppy's walk was drawn for, in skeleton units per second (the apps show the 3D model now). */
 const walkSpeed = (growth) => 220 + 140 * growth;
 const WALK_SECONDS = 0.8;
 /** Marks on the ground per walk cycle: a whole number, so that the loop closes. */

@@ -15,7 +15,6 @@ import {
   type WalkerPhase,
   type WalkerState,
 } from './walker';
-import { frontScale, turnView } from './turn';
 
 const area = { width: 1000 };
 const right = area.width - ADULT_WIDTH;
@@ -150,8 +149,6 @@ describe('stepWalker', () => {
   });
 });
 
-const views = (s: WalkerState) => turnView(s.facing).map((l) => l.view + (l.mirrored ? ' mirrored' : ''));
-
 /** A repeatable source (mulberry32). */
 function seeded(seed: number) {
   return () => {
@@ -199,7 +196,7 @@ describe('facing the owner', () => {
       expect(duration).toBeGreaterThanOrEqual(REST_SECONDS.min);
       expect(duration).toBeLessThanOrEqual(REST_SECONDS.max);
       expect(Math.abs(frames.length * FRAME - duration)).toBeLessThanOrEqual(2 * FRAME);
-      for (const s of frames) expect(views(s)).toEqual(['front']);
+      for (const s of frames) expect(s.facing).toBeCloseTo(0);
     }
   });
 
@@ -214,7 +211,7 @@ describe('facing the owner', () => {
     for (const { frames, before, after } of of('glance')) {
       expect(Math.abs(frames.length * FRAME - GLANCE_SECONDS)).toBeLessThanOrEqual(2 * FRAME);
       expect(frames[0]!.facing).toBeCloseTo(before.dir * QUARTER_FACING);
-      for (const s of frames) expect(views(s)).toEqual([before.dir === 1 ? 'quarter' : 'quarter mirrored']);
+      for (const s of frames) expect(s.facing).toBeCloseTo(before.dir * QUARTER_FACING);
       expect(after.at(-1)!.dir).toBe(before.dir);
     }
   });
@@ -235,7 +232,7 @@ describe('facing the owner', () => {
     for (const { frames } of of('edge')) {
       expect(frames[0]!.duration).toBeGreaterThanOrEqual(EDGE_LOOK_SECONDS.min);
       expect(frames[0]!.duration).toBeLessThanOrEqual(EDGE_LOOK_SECONDS.max);
-      for (const s of frames) expect(views(s)).toEqual(['front']);
+      for (const s of frames) expect(s.facing).toBeCloseTo(0);
     }
   });
 
@@ -245,31 +242,21 @@ describe('facing the owner', () => {
   ])('only moves while showing the side it walks toward (frames of %d s)', (dt, minutes) => {
     for (const s of dt === FRAME ? life : live(2, minutes, dt)) {
       if (s.speed > 0 || s.phase === 'walking' || s.phase === 'starting') {
-        expect(views(s)).toEqual([s.dir === 1 ? 'side' : 'side mirrored']);
+        expect(s.facing).toBeCloseTo(s.dir);
       }
       expect(s.x).toBeGreaterThanOrEqual(0);
       expect(s.x).toBeLessThanOrEqual(right);
     }
   });
 
-  it('keeps speed, picture and breathing continuous all along', () => {
+  it('keeps speed and facing continuous all along', () => {
     let speed = PACE;
     for (const [a, b] of pairs(life)) {
       const now = Math.abs(b.x - a.x) / FRAME;
       expect(Math.abs(now - speed)).toBeLessThan(4.1);
       speed = now;
       expect(Math.abs(b.facing - a.facing)).toBeLessThan(0.08);
-      expect(turnView(b.facing).reduce((sum, l) => sum + l.alpha, 0)).toBeCloseTo(1);
-      expect(Math.abs(frontScale(b) - frontScale(a))).toBeLessThan(0.002);
     }
   });
 
-  it('breathes about 1 percent while it holds the front, and settles on arriving', () => {
-    const { frames } = of('rest').find((l) => l.frames[0]!.duration > 3.5)!;
-    const scales = frames.map(frontScale);
-    expect(Math.min(...scales.slice(0, 15))).toBeLessThan(0.995);
-    expect(Math.max(...scales)).toBeGreaterThan(1.008);
-    expect(Math.max(...scales)).toBeLessThan(1.011);
-    expect(frontScale(life.find((s) => s.phase === 'walking')!)).toBe(1);
-  });
 });

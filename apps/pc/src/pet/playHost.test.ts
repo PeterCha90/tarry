@@ -46,6 +46,7 @@ function fixture() {
       if (fail.fetch) throw new Error('no fetch');
       return sequence(`fetch-${t}-`);
     },
+    done: (what) => log.push(`done ${what}`),
     room: (room, atOnce) => log.push(atOnce ? `room ${room} at once` : `room ${room}`),
   });
   return {
@@ -195,5 +196,29 @@ describe('something that throws', () => {
     expect(f.host.playing).toBe('none');
     expect(f.scene.size).toBe(0);
     expect(f.log.at(-1)).toBe('room small at once');
+  });
+});
+
+describe('what was done', () => {
+  it('is said when a treat is eaten and when the boomerang is fetched, not when given up', () => {
+    const f = fixture();
+    const said = () => f.log.filter((line) => line.startsWith('done'));
+    f.host.openMenu();
+    f.host.feed();
+    expect(said()).toEqual([]);
+    f.step();
+    f.host.update(0.016);
+    expect(said()).toEqual(['done treat']);
+    f.host.openMenu();
+    f.host.play();
+    f.host.grab();
+    f.host.throwIt('a');
+    f.step();
+    f.host.update(0.016);
+    expect(said()).toEqual(['done treat', 'done fetch']);
+    f.host.grab();
+    f.host.throwIt('b');
+    f.host.cancel();
+    expect(said()).toEqual(['done treat', 'done fetch']);
   });
 });

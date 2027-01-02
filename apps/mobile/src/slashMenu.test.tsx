@@ -50,7 +50,8 @@ describe('Settings skills list', () => {
     expect(screen.getByTestId('skill-row-mcp-home-assistant')).toBeTruthy();
     expect(screen.getAllByText('켜짐').length).toBeGreaterThan(0);
     expect(screen.getAllByText('꺼짐').length).toBeGreaterThan(0);
-    expect(screen.queryAllByRole('switch')).toHaveLength(0);
+    // the only switch on the screen is the puppy's
+    expect(screen.getAllByRole('switch').map((s) => s.props.testID)).toEqual(['pet-row-switch']);
   });
 
   it('shows the empty text without a catalog', async () => {

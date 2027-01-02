@@ -7,6 +7,7 @@ import type { TarryPorts } from '@/data/ports';
 import { ThemeProvider } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
 import { resetAppState } from '@/state/app';
+import { resetPetPrefs } from '@/features/pet/petPrefs';
 
 export function getMockRouter() {
   return (globalThis as unknown as { __mockRouter: Record<string, jest.Mock> }).__mockRouter as {
@@ -27,6 +28,7 @@ export function setMockParams(params: Record<string, string>) {
 /** Renders a screen inside theme + toast + the in-memory data adapter (no timers by default). */
 export async function renderScreen(ui: ReactElement, options: MockOptions = {}, prepare?: (ports: TarryPorts) => void) {
   resetAppState();
+  resetPetPrefs();
   const mock = createMockPorts({ signedIn: true, streamDelayMs: 0, latencyMs: 0, ...options });
   // screens pick port methods up when they render, so a test that replaces one has to do it before that
   prepare?.(mock.ports);

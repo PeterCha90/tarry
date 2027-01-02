@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { currentPetFloor } from '../pet/petFloor';
 import { Icon, type IconName } from './Icon';
 import { IconButton } from './ui';
 
@@ -35,6 +36,9 @@ export function placeMenu(trigger: Box, menu: { width: number; height: number },
   return { top, left };
 }
 
+/** The part of the window a menu may use: all of it but the floor of the dog on the desktop. */
+export const freeViewport = () => ({ width: window.innerWidth, height: window.innerHeight - currentPetFloor() });
+
 /**
  * A "⋯" button (or another `icon`) with a small action menu (WAI-ARIA menu button): arrows, Home/End and type-less navigation,
  * Esc closes and gives focus back to the button, a click outside closes. `onSelect` runs after the menu has
@@ -68,7 +72,7 @@ export function MenuButton({ label, items, className, icon = 'more', size = 16, 
       return;
     }
     const size = menu.getBoundingClientRect();
-    setPlace(placeMenu(trigger.getBoundingClientRect(), { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight }));
+    setPlace(placeMenu(trigger.getBoundingClientRect(), { width: size.width, height: size.height }, freeViewport()));
   }, [open, items.length]);
 
   const placed = place !== null;

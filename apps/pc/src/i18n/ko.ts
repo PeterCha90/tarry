@@ -411,6 +411,7 @@ export const ko = {
     chat: '채팅',
     memory: '기억',
     notepad: '메모장',
+    pet: '내 강아지',
     settings: '설정',
     storage: '저장소',
     todo: 'Todo',
@@ -472,9 +473,24 @@ export const ko = {
     y1: '1년 이전',
   },
   pet: {
+    careDays_one: '돌본 날 {{count}}일',
+    careDays_other: '돌본 날 {{count}}일',
+    done: '했어요',
     feed: '밥 주기',
+    fullness: '배부름',
+    home: '집에 들여보내기',
+    loadFailed: '강아지를 불러오지 못했어요',
     menu: '강아지 메뉴',
+    mood: '기분',
+    notDone: '아직이에요',
+    offline: '연결되면 돌볼 수 있어요',
+    open: '강아지 집 열기',
     play: '놀아 주기',
+    room: '강아지 방',
+    title: '내 강아지',
+    treat: '간식 주기',
+    treats_one: '간식 {{count}}개',
+    treats_other: '간식 {{count}}개',
   },
   profile: {
     image: '프로필 이미지',
@@ -610,6 +626,10 @@ export const ko = {
     general: {
       title: '일반',
     },
+    notices: {
+      dog: '강아지 그림과 3D 모델은 MIT 라이선스가 아니에요. 모든 권리는 Peter Cha에게 있어요.',
+      title: '오픈 소스 라이선스',
+    },
     usage: {
       byKind: '최근 30일, 어디에 썼나',
       empty: '아직 기록이 없어요. 이 버전부터 쌓여요.',
@@ -712,6 +732,13 @@ export const ko = {
       testHint: '아무것도 안 뜨면 시스템 설정 > 알림에서 Tarry를 허용해 주세요.',
       testTitle: 'Tarry 알림',
       title: '알림 기본값',
+    },
+    pet: {
+      failed: '강아지를 부르지 못했어요',
+      hint: '태리를 다시 켜도 그대로예요',
+      openHome: '강아지 집 열기',
+      show: '바탕화면에 강아지 보이기',
+      title: '강아지',
     },
     profile: {
       desc: '모든 기기에 똑같이 보여요',

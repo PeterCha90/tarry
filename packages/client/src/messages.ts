@@ -71,6 +71,22 @@ const MESSAGES = {
     en: 'You can use up to 10 devices per account. Sign out a device you no longer use',
   },
   e_device_revoked: { ko: '로그아웃된 기기예요. 다시 로그인해 주세요', en: 'This device was signed out. Please sign in again' },
+  e_pet_offline: {
+    ko: '연결이 되면 돌볼 수 있어요',
+    en: 'You can care for your puppy once you are connected',
+  },
+  e_pet_wrong_user: {
+    ko: '다른 계정으로 바뀌었어요. 화면을 다시 열어 주세요',
+    en: 'You switched accounts. Please open this screen again',
+  },
+  e_pet_sync_off: {
+    ko: '강아지 기록 동기화는 아직 준비 중이에요',
+    en: 'Syncing your puppy is not available yet',
+  },
+  e_invalid_day: {
+    ko: '기기의 날짜가 맞지 않아요. 날짜를 확인해 주세요',
+    en: "This device's date looks wrong. Please check the date and time",
+  },
   e_unknown: {
     ko: '문제가 생겼어요. 잠시 후 다시 시도해 주세요',
     en: 'Something went wrong. Please try again in a moment',

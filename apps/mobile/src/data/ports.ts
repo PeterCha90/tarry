@@ -12,6 +12,9 @@
  */
 import type { SurfaceStore } from '@tarry/a2ui';
 import type {
+  PetAction,
+  PetRecord,
+  ReleaseFlags,
   AgentCatalog,
   AgentProfile,
   Bookmark,
@@ -564,6 +567,22 @@ export interface SupportPort {
   release(): Promise<void>;
 }
 
+// ---- the puppy ---------------------------------------------------------------
+
+export interface PetState {
+  /** As it is kept: what to show is `petView(record, now)`. null until read, and with nobody signed in. */
+  record: PetRecord | null;
+  /** False when the server could not be reached: nothing can be counted then. */
+  online: boolean;
+}
+
+export interface PetPort {
+  state: Store<PetState>;
+  care(action: PetAction): Promise<Result<void>>;
+  /** Takes this account's record off the phone (the account is being deleted). */
+  forget(): Promise<void>;
+}
+
 // ---- aggregate -------------------------------------------------------------
 
 export interface TarryPorts {
@@ -582,4 +601,7 @@ export interface TarryPorts {
   profile: ProfilePort;
   subscription: SubscriptionPort;
   support: SupportPort;
+  pet: PetPort;
+  /** What has been released of the puppy's stages. */
+  flags: ReleaseFlags;
 }
