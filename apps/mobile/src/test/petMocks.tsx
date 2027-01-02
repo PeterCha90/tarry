@@ -75,6 +75,8 @@ export function fakeDog3D(real: Record<string, unknown>) {
     ...real,
     createTreatToss: jest.fn((_dog: unknown, options: unknown) => {
       const made = sequence(options);
+      // as the real one: in the air from `ready` on, until a test moves it to `chewing`
+      made.phase = 'ready';
       fakes.tosses.push(made);
       return made;
     }),

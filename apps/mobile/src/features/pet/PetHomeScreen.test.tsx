@@ -86,6 +86,32 @@ test('two quick taps on Treat are one treat; once it is eaten the next tap count
   expect(screen.getByText('간식 1개')).toBeOnTheScreen();
 });
 
+/** The dog has the treat in its mouth: the toss goes on, and nothing is in the air. */
+const chewing = () => void (fakes.tosses.at(-1)!.phase = 'chewing');
+
+test('a Treat tap while the dog chews takes the place of that toss and spends a second treat', async () => {
+  await show();
+  await press('pet-treat');
+  fakes.tosses[0]!.phase = 'flying';
+  await press('pet-treat');
+  expect(fakes.tosses).toHaveLength(1);
+  chewing();
+  await press('pet-treat');
+  expect(fakes.tosses).toHaveLength(2);
+  expect(fakes.tosses[0]!.cancel).toHaveBeenCalled();
+  expect(screen.getByText('간식 1개')).toBeOnTheScreen();
+});
+
+test('a Feed tap while the dog chews counts the meal', async () => {
+  await show();
+  await press('pet-treat');
+  chewing();
+  await press('pet-feed');
+  expect(fakes.tosses).toHaveLength(2);
+  expect(check('feed')).toBe('밥 주기, 했어요');
+  expect(bar('fullness')).toBe(100);
+});
+
 test('treats: each one is tossed and used up, and none are left to give', async () => {
   await show();
   await press('pet-treat');
