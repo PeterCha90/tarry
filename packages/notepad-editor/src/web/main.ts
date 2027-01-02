@@ -2,7 +2,7 @@
 // Talks to React Native through `window.ReactNativeWebView.postMessage` (page -> app) and the
 // global `window.__notepad.receive(json)` that the app calls with injected JavaScript (app -> page).
 import { Editor } from '@tiptap/core';
-import { CHANGE_DEBOUNCE_MS, RECEIVE_FN, type EditorLabels, type EditorTheme, type FromEditor, type ToEditor } from '../bridge.js';
+import { CHANGE_DEBOUNCE_MS, RECEIVE_FN, type EditorLabels, type EditorTheme, type FromEditor, type PictureWait, type ToEditor } from '../bridge.js';
 import { editorState, runCommand } from '../commands.js';
 import { createExtensions, refreshPlaceholder } from '../extensions.js';
 import { getMarkdown, setMarkdown } from '../markdown.js';
@@ -87,8 +87,9 @@ function start(): void {
 
   // Pictures: the page holds no bytes, so it asks the app once per reference and keeps what it gets.
   const imageUrls = new Map<string, string>();
-  const imageWaiters = new Map<string, ((url: string | null) => void)[]>();
-  const resolveImage = (src: string): Promise<string | null> => {
+  type Asking = { done: (url: string | null) => void; tell: ((state: PictureWait) => void) | undefined };
+  const imageWaiters = new Map<string, { asking: Asking[]; said?: PictureWait }>();
+  const resolveImage = (src: string, tell?: (state: PictureWait) => void): Promise<string | null> => {
     const known = imageUrls.get(src);
     if (known) return Promise.resolve(known);
     // outside a WebView nobody can answer
@@ -96,10 +97,11 @@ function start(): void {
     return new Promise((done) => {
       const waiting = imageWaiters.get(src);
       if (waiting) {
-        waiting.push(done);
+        waiting.asking.push({ done, tell });
+        if (waiting.said) tell?.(waiting.said);
         return;
       }
-      imageWaiters.set(src, [done]);
+      imageWaiters.set(src, { asking: [{ done, tell }] });
       post({ type: 'image', src });
     });
   };
@@ -233,9 +235,16 @@ function start(): void {
         break;
       case 'image': {
         if (msg.url) imageUrls.set(msg.src, msg.url);
-        const waiting = imageWaiters.get(msg.src) ?? [];
+        const waiting = imageWaiters.get(msg.src);
         imageWaiters.delete(msg.src);
-        for (const done of waiting) done(msg.url);
+        for (const { done } of waiting?.asking ?? []) done(msg.url);
+        break;
+      }
+      case 'imageWait': {
+        const waiting = imageWaiters.get(msg.src);
+        if (!waiting) break;
+        waiting.said = msg.state;
+        for (const { tell } of waiting.asking) tell?.(msg.state);
         break;
       }
       case 'pages':

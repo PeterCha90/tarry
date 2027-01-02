@@ -9,6 +9,12 @@ import { getMockRouter, renderScreen, webViewMock } from '@/test/utils';
 import { sharePdf, shareTextFile } from '@/native/noteFiles';
 import type { NotepadHead, NotepadNote, TarryPorts } from '@/data/ports';
 
+// where an attachment is on this phone; null is a phone that cannot fetch files (sample data)
+const mockLocate: { fn: jest.Mock | null } = { fn: null };
+jest.mock('@/native/openAttachment', () => ({
+  ...jest.requireActual('@/native/openAttachment'),
+  useAttachmentFile: () => mockLocate.fn,
+}));
 jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined), sharePdf: jest.fn(async () => undefined), PRINT_ZOOM: 0.9375 }));
 
 const list = (ports: TarryPorts): NotepadHead[] => ports.notepad.state.getSnapshot().notes;
@@ -45,6 +51,7 @@ const type = (content: string) => act(async () => webViewMock.post({ type: 'chan
 const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
 
 afterEach(() => {
+  mockLocate.fn = null;
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
@@ -62,6 +69,26 @@ describe('the notepad tab', () => {
     expect(sentOf('init')[0]!.labels).toEqual(
       expect.objectContaining({ pictureLoading: '다른 기기에서 가져오는 중이에요', pictureMissing: '이 사진이 있는 기기에서 태리를 열면 가져와요' }),
     );
+  });
+});
+
+describe('a picture only another device has', () => {
+  it('tells the page when the phone starts waiting for it, and when that wait ends empty', async () => {
+    mockLocate.fn = jest.fn(async (_a: unknown, opts?: { onExpired?: () => void }) => {
+      opts?.onExpired?.();
+      return null;
+    });
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    const src = `tarry-file:${ports.storage.state.getSnapshot().files[0]!.id}`;
+    jest.useFakeTimers();
+    await act(async () => webViewMock.post({ type: 'image', src }));
+    await wait(0);
+    expect(sentOf('imageWait')).toEqual([{ type: 'imageWait', src, state: 'waiting' }]);
+    expect(sentOf('image')).toEqual([]);
+    await wait(20_000);
+    expect(sentOf('imageWait')[1]).toEqual({ type: 'imageWait', src, state: 'missed' });
+    expect(sentOf('image')).toEqual([{ type: 'image', src, url: null }]);
   });
 });
 

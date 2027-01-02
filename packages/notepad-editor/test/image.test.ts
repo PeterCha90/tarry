@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
+import type { PictureWait } from '../src/bridge.js';
 import { createExtensions, IMAGE_RETRY_MS, statusLines } from '../src/extensions.js';
 import { dragCrop } from '../src/crop.js';
 import { getMarkdown, makeEditor } from './helpers.js';
+
+/** A host that asked another device and got nothing. */
+const missed = async (_src: string, onWait?: (state: PictureWait) => void) => {
+  onWait?.('missed');
+  return null;
+};
 
 const withResolver = (markdown: string, resolveImage: (src: string) => Promise<string | null>) =>
   new Editor({ element: document.createElement('div'), extensions: createExtensions({ placeholder: 'Write', resolveImage }), content: markdown, contentType: 'markdown' });
@@ -38,25 +45,73 @@ describe('pictures', () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
-  it('says what a picture without bytes is waiting for, under its name', async () => {
-    const settle: Array<(url: string | null) => void> = [];
-    const resolve = vi.fn(() => new Promise<string | null>((r) => { settle.push(r); }));
-    const element = document.createElement('div');
+  /** A host whose answers and reports the test drives: one entry per time the page asks. */
+  const driven = () => {
+    const asks: Array<{ answer: (url: string | null) => void; tell: (state: PictureWait) => void }> = [];
+    const resolve = (_src: string, onWait?: (state: PictureWait) => void) => new Promise<string | null>((r) => { asks.push({ answer: r, tell: onWait! }); });
     const editor = new Editor({
-      element,
+      element: document.createElement('div'),
       extensions: createExtensions({ placeholder: 'Write', resolveImage: resolve, pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
       content: '![cat](tarry-file:1)',
       contentType: 'markdown',
     });
     const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    const box = () => decodeURIComponent(img.src);
+    return { editor, img, box, asks };
+  };
+
+  it('shows only the name while a picture is looked for, and never a status for one that is here', async () => {
+    const { img, box, asks } = driven();
     expect(img.dataset.state).toBe('loading');
-    expect(decodeURIComponent(img.src)).toContain('cat');
-    expect(decodeURIComponent(img.src)).toContain('WAIT');
-    settle[0]!(null);
+    expect(box()).toContain('cat');
+    expect(box()).not.toMatch(/WAIT|NONE/);
+    expect(img.getAttribute('aria-label')).toBe('cat');
+    asks[0]!.answer('blob:here');
+    await vi.waitFor(() => expect(img.dataset.state).toBe('ready'));
+    expect(img.getAttribute('src')).toBe('blob:here');
+  });
+
+  it('says it comes from another device once the host asked, and where to get it once that wait ended empty', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.tell('waiting');
+    expect(box()).toContain('cat');
+    expect(box()).toContain('WAIT');
+    expect(img.getAttribute('aria-label')).toBe('cat. WAIT');
+    asks[0]!.tell('missed');
+    asks[0]!.answer(null);
     await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
-    expect(decodeURIComponent(img.src)).toContain('cat');
-    expect(decodeURIComponent(img.src)).toContain('NONE');
-    expect(decodeURIComponent(img.src)).not.toContain('WAIT');
+    expect(box()).toContain('NONE');
+    expect(box()).not.toContain('WAIT');
+    expect(img.getAttribute('aria-label')).toBe('cat. NONE');
+  });
+
+  it('keeps a picture that failed without a wait to its name', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(box()).toContain('cat');
+    expect(box()).not.toMatch(/WAIT|NONE/);
+    expect(img.getAttribute('aria-label')).toBe('cat');
+  });
+
+  it('drops the text when the wait ended with an upload that could not be fetched', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.tell('waiting');
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(box()).not.toMatch(/WAIT|NONE/);
+    expect(img.getAttribute('aria-label')).toBe('cat');
+  });
+
+  it('keeps saying where to get it while a retry waits again', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.tell('missed');
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    window.dispatchEvent(new Event('focus'));
+    asks[1]!.tell('waiting');
+    expect(box()).toContain('NONE');
+    expect(box()).not.toContain('WAIT');
   });
 
   it('shows each whole status text in the phone box, in as many lines as it needs', async () => {
@@ -66,7 +121,7 @@ describe('pictures', () => {
       expect(lines.join(' ')).toBe(text);
       const editor = new Editor({
         element: document.createElement('div'),
-        extensions: createExtensions({ placeholder: 'Write', resolveImage: async () => null, pictureStatus: () => ({ missing: text }) }),
+        extensions: createExtensions({ placeholder: 'Write', resolveImage: missed, pictureStatus: () => ({ missing: text }) }),
         content: '![cat](tarry-file:1)',
         contentType: 'markdown',
       });
@@ -94,28 +149,10 @@ describe('pictures', () => {
     expect(img.getAttribute('aria-label')).toBe('remote');
   });
 
-  it('reads the status with the name, and the name alone when there is no status', async () => {
-    const element = document.createElement('div');
-    const settle: Array<(url: string | null) => void> = [];
-    const withStatus = new Editor({
-      element,
-      extensions: createExtensions({ placeholder: 'Write', resolveImage: () => new Promise<string | null>((r) => { settle.push(r); }), pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
-      content: '![cat](tarry-file:1)',
-      contentType: 'markdown',
-    });
-    const img = withStatus.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
-    expect(img.getAttribute('aria-label')).toBe('cat. WAIT');
-    settle[0]!(null);
-    await vi.waitFor(() => expect(img.getAttribute('aria-label')).toBe('cat. NONE'));
-
-    const plain = makeEditor('![cat](tarry-file:1)');
-    expect(plain.view.dom.querySelector<HTMLImageElement>('img.np-image')!.getAttribute('aria-label')).toBe('cat');
-  });
-
   it('keeps the status when the picture is renamed while it waits', async () => {
     const editor = new Editor({
       element: document.createElement('div'),
-      extensions: createExtensions({ placeholder: 'Write', resolveImage: async () => null, pictureStatus: () => ({ missing: 'NONE' }) }),
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: missed, pictureStatus: () => ({ missing: 'NONE' }) }),
       content: '![cat](tarry-file:1)',
       contentType: 'markdown',
     });

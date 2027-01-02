@@ -46,11 +46,14 @@ export interface EditorLabels {
   toggle?: string;
   /** Spoken name of the spinner on a picture that is being stored. */
   uploading?: string;
-  /** Under a picture's name while its bytes are being fetched. */
+  /** Under a picture's name while another device is being waited for. */
   pictureLoading?: string;
-  /** Under a picture's name when its bytes are not on this device. */
+  /** Under a picture's name when that wait ended without it. */
   pictureMissing?: string;
 }
+
+/** Where the app's wait for another device's copy of a picture stands. */
+export type PictureWait = 'waiting' | 'missed';
 
 /** A4 and the margins a printed note has, in points (1/72 inch), for the hosts' print settings. */
 export const A4_POINTS = { width: 595, height: 842, marginX: 51, marginY: 54 } as const;
@@ -79,6 +82,8 @@ export type ToEditor =
   | { type: 'imageEnd'; id: string; image: { src: string; alt: string } | null }
   /** The answer to the page's `image` request: something an `<img>` can show (a data URL), or null when the picture is not available. */
   | { type: 'image'; src: string; url: string | null }
+  /** Before that answer, and only when another device has to send the picture. Without it the box shows the name only. */
+  | { type: 'imageWait'; src: string; state: PictureWait }
   /** Shows where the note is cut into pages when it is printed with this theme and zoom (see pageGuides.ts); null hides it. */
   | { type: 'pages'; guides: { theme: EditorTheme; zoom: number; labels: PageLabels } | null }
   /** Asks for a note as a printable page (see print.ts). `content` has its pictures written into it. */

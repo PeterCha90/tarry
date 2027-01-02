@@ -1,5 +1,6 @@
 import { noteImageFileId, noteImageSrc, noteImageUses, embedNoteImages, noteFileName, type NoteImageCrop } from '@tarry/client';
 import type { StorageFile } from '@tarry/shared';
+import type { PictureWait } from '@tarry/notepad-editor/bridge';
 import type { ChatAttachment, OutgoingAttachment, StoragePort, Store } from '@/data/ports';
 import { RESTORE_WAIT_MS, waitForRestore } from '@/features/storage/restoreWait';
 
@@ -24,7 +25,7 @@ export interface NoteImageDeps {
   toDataUrl: (uri: string, mime: string) => Promise<string>;
   loadWaitMs?: number;
   /** Asks the user's other devices to upload the file again. */
-  requestRestore: (fileId: string) => Promise<unknown>;
+  requestRestore: (fileId: string) => Promise<{ ok: boolean }>;
   /** A copy of the file kept on this phone, also one from an earlier upload. */
   held: (file: StorageFile) => Promise<string | null>;
   restoreMs?: number;
@@ -34,8 +35,9 @@ export interface NoteImageResolver {
   /**
    * A `data:` URL for a picture reference, or null when the picture is not available. Never rejects. `arriveMs`: how
    * long to wait for a picture that is not in the list (yet); an export does not wait, and asks no device for it.
+   * `onWait`: told when another device is being waited for, and when that wait ended without the picture.
    */
-  resolve: (src: string, arriveMs?: number) => Promise<string | null>;
+  resolve: (src: string, arriveMs?: number, onWait?: (state: PictureWait) => void) => Promise<string | null>;
   /** Stops pending waits (they resolve to null); later answers are not wanted. */
   dispose: () => void;
   /** Undoes `dispose` (a development remount runs the cleanup and then the effect again). */
@@ -58,7 +60,8 @@ const toAttachment = (file: StorageFile): ChatAttachment => ({
  * reference that arrive while one is running share it.
  */
 export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver {
-  const inflight = new Map<string, Promise<string | null>>();
+  type Running = { result: Promise<string | null>; listeners: ((state: PictureWait) => void)[]; said?: PictureWait };
+  const inflight = new Map<string, Running>();
   const cancels = new Set<() => void>();
   /** Pictures that failed before: the page asks again for a while, and one notice is enough. */
   const failed = new Set<string>();
@@ -91,20 +94,26 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
   };
 
   /** Asks for the file and fetches the new upload; null when no device answered in time. */
-  const restore = async (row: StorageFile, quiet: boolean): Promise<string | null> => {
+  const restore = async (row: StorageFile, quiet: boolean, report: (state: PictureWait) => void): Promise<string | null> => {
     // each request rewrites the row and wakes the other devices: one open request is enough
     const now = deps.store.getSnapshot().files.find((f) => f.id === row.id) ?? row;
-    if (now.transfer_id === row.transfer_id && !now.restore_requested_at) await deps.requestRestore(row.id);
+    // false: uploaded again meanwhile, or the request failed, so no other device is to be spoken of
+    const waiting = now.transfer_id === row.transfer_id && (Boolean(now.restore_requested_at) || (await deps.requestRestore(row.id)).ok);
     if (disposed || !deps.locate) return null;
+    if (waiting) report('waiting');
     const wait = waitForRestore(deps.store, row.id, row.transfer_id, deps.restoreMs ?? RESTORE_WAIT_MS);
     cancels.add(wait.cancel);
     const transferId = await wait.result;
     cancels.delete(wait.cancel);
-    if (!transferId || disposed) return null;
+    if (disposed) return null;
+    if (!transferId) {
+      if (waiting) report('missed');
+      return null;
+    }
     return deps.locate(toAttachment({ ...row, transfer_id: transferId }), { onExpired: () => {}, quiet });
   };
 
-  const run = async (src: string, arriveMs: number): Promise<string | null> => {
+  const run = async (src: string, arriveMs: number, report: (state: PictureWait) => void): Promise<string | null> => {
     const fileId = noteImageFileId(src);
     if (!fileId || !deps.locate) return null;
     const row = await rowFor(fileId, arriveMs);
@@ -115,7 +124,7 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
       // a file the server no longer has raises no notice: the page marks the picture as missing itself
       let expired = false;
       uri = await deps.locate(toAttachment(row), { onExpired: () => void (expired = true), quiet });
-      if (!uri && expired && arriveMs > 0 && !disposed) uri = await restore(row, quiet);
+      if (!uri && expired && arriveMs > 0 && !disposed) uri = await restore(row, quiet, report);
     }
     if (!uri) failed.add(fileId);
     if (!uri || disposed) return null;
@@ -123,16 +132,27 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
   };
 
   return {
-    resolve(src, arriveMs = 0) {
+    resolve(src, arriveMs = 0, onWait) {
       // one that waits and one that does not are different questions
       const key = `${arriveMs} ${src}`;
       const running = inflight.get(key);
-      if (running) return running;
-      const p = run(src, arriveMs)
+      if (running) {
+        if (onWait) {
+          running.listeners.push(onWait);
+          if (running.said) onWait(running.said);
+        }
+        return running.result;
+      }
+      const entry: Running = { result: Promise.resolve(null), listeners: onWait ? [onWait] : [] };
+      inflight.set(key, entry);
+      const report = (state: PictureWait) => {
+        entry.said = state;
+        for (const tell of entry.listeners) tell(state);
+      };
+      entry.result = run(src, arriveMs, report)
         .catch(() => null)
         .finally(() => inflight.delete(key));
-      inflight.set(key, p);
-      return p;
+      return entry.result;
     },
     enable() {
       disposed = false;

@@ -15,6 +15,7 @@ import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import { Marked, type marked } from 'marked';
+import type { PictureWait } from './bridge.js';
 import { cleanCrop, cropText, openCropFrame, parseCropText, splitCrop, type Crop, type CropFrame, type CropLabels } from './crop.js';
 import { NotepadHighlight } from './highlight.js';
 import { PageBreak } from './pageBreak.js';
@@ -220,7 +221,7 @@ export function refreshPlaceholder(editor: Editor): void {
 }
 
 /** Turns the `src` written in the note into something an `<img>` can show, or null when the picture is not available. */
-export type ResolveImage = (src: string) => Promise<string | null>;
+export type ResolveImage = (src: string, onWait?: (state: PictureWait) => void) => Promise<string | null>;
 
 /** The text under a picture's name for each state it can be in without bytes. */
 export interface PictureStatus {
@@ -495,14 +496,11 @@ export const NotepadImage = Node.create<{
       });
       let shownWidth: number | null = null;
       let shown: string | null = null;
-      const statusOf = (state: string | undefined): string | undefined => {
-        if (!shown || !STORED_IMAGE.test(shown)) return undefined;
-        const s = this.options.pictureStatus();
-        return state === 'loading' ? s.loading : state === 'missing' ? s.missing : undefined;
-      };
+      // only what the host reported about another device: a picture that is just being read says nothing
+      let waited: 'loading' | 'missing' | undefined;
       // the box, with its status read out too: an <img> is spoken by its alt text, so the label carries the status
       const showBox = () => {
-        const status = statusOf(img.dataset.state);
+        const status = waited && shown && STORED_IMAGE.test(shown) ? this.options.pictureStatus()[waited] : undefined;
         img.src = placeholderImage(img.alt, status);
         img.setAttribute('aria-label', status ? `${img.alt}. ${status}` : img.alt);
       };
@@ -518,9 +516,17 @@ export const NotepadImage = Node.create<{
       let retry: ReturnType<typeof setTimeout> | undefined;
       const ask = (src: string, tries: number) => {
         clearTimeout(retry);
+        const stale = () => gone || shown !== src || img.dataset.state === 'ready';
+        const tell = (state: PictureWait) => {
+          // a retry that waits again keeps saying where to get it, or the box would flip at every try
+          if (stale() || (state === 'waiting' && waited === 'missing')) return;
+          waited = state === 'missed' ? 'missing' : 'loading';
+          showBox();
+        };
         const answer = (url: string | null) => {
-          if (gone || shown !== src || img.dataset.state === 'ready') return;
+          if (stale()) return;
           if (url) return set('ready', url);
+          if (waited === 'loading') waited = undefined;
           set('missing');
           const wait = IMAGE_RETRY_MS[tries];
           // a web address is never loaded, so there is nothing to wait for
@@ -528,7 +534,7 @@ export const NotepadImage = Node.create<{
           clearTimeout(retry);
           retry = setTimeout(() => ask(src, tries + 1), wait);
         };
-        this.options.resolve?.(src).then(answer, () => answer(null));
+        this.options.resolve?.(src, tell).then(answer, () => answer(null));
       };
       // back at the window or back online: a good moment to look again, also after the last try
       const again = () => {
@@ -548,6 +554,7 @@ export const NotepadImage = Node.create<{
           return;
         }
         shown = src;
+        waited = undefined;
         clearTimeout(retry);
         img.setAttribute('data-np-src', src);
         if (DIRECT_IMAGE.test(src)) return set('ready', src);

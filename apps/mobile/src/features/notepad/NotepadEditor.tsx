@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { editorHtml } from '@tarry/notepad-editor/html';
-import { parseFromEditor, toInjectedScript, type EditorState, type EditorTheme, type ToEditor } from '@tarry/notepad-editor/bridge';
+import { parseFromEditor, toInjectedScript, type EditorState, type EditorTheme, type PictureWait, type ToEditor } from '@tarry/notepad-editor/bridge';
 import { useTr } from '@/i18n';
 import { usePorts } from '@/data/provider';
 import { pickImage, takePhoto } from '@/native/filePicker';
@@ -177,7 +177,10 @@ export function NotepadEditor({ ref: handle, noteId, initialContent, remoteConte
         prints.current.get(m.id)?.(m.html);
       } else if (m.type === 'image') {
         const src = m.src;
-        void images.resolve(src, PICTURE_ARRIVE_MS).then((url) => {
+        const onWait = (state: PictureWait) => {
+          if (mounted.current) send({ type: 'imageWait', src, state });
+        };
+        void images.resolve(src, PICTURE_ARRIVE_MS, onWait).then((url) => {
           if (mounted.current) send({ type: 'image', src, url });
         });
       }
