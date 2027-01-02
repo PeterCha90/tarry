@@ -39,10 +39,6 @@ import type {
   WikiPage,
   WikiStats,
 } from '@tarry/shared';
-import type { StorageUsage } from '@tarry/client';
-
-export type { StorageUsage };
-
 export type Unsubscribe = () => void;
 
 export interface Store<T> {
@@ -356,8 +352,6 @@ export interface StorageState {
   folders: StorageFolder[];
   /** Every file, newest first. */
   files: StorageFile[];
-  /** Transfer ids that neither the server nor this phone has. */
-  notFound: readonly string[];
 }
 
 export interface StoragePort {
@@ -367,10 +361,14 @@ export interface StoragePort {
   renameFolder(id: string, name: string): Promise<Result>;
   /** Subfolders go too; files inside move to the top level. */
   deleteFolder(id: string): Promise<Result>;
-  /** Bytes the account keeps on the server and its limit. */
-  usage(): Promise<Result<StorageUsage>>;
+  /** Asks another device that has the file to upload it again (the relay keeps an upload for 48 hours). */
+  requestRestore(id: string): Promise<Result>;
+  /** Answers pending requests from the copies on this phone. `retry` also repeats the ones that failed. Never rejects. */
+  syncRestores(options?: { retry?: boolean }): Promise<void>;
+  /** This phone's copy of the file, also one saved under an older transfer id; null when it has none. */
+  heldCopyUri(file: StorageFile): Promise<string | null>;
   /**
-   * Sends the file to the relay (kept until deleted, like notes) and files it under `folderId` (null = top level).
+   * Sends the file to the relay (kept there for 48 hours, like notes) and files it under `folderId` (null = top level).
    * Aborting `opts.signal` stops it: nothing is filed, the relay copy is deleted (best effort) and the result is a failure.
    */
   upload(file: OutgoingAttachment, folderId: string | null, opts?: { signal?: AbortSignal }): Promise<Result<StorageFile>>;

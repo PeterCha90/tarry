@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { focusManager } from '@tanstack/react-query';
+import { isRestoreTransfer } from '@tarry/client';
 import { qk } from '@tarry/client/react';
-import { isRetainedTransfer, type FileTransfer } from '@tarry/shared';
+import type { FileTransfer } from '@tarry/shared';
 import { useClientRuntime, usePorts } from '@/data/provider';
 import { useStore } from '@/data/hooks';
 import { queryStore } from '@/data/queryStore';
@@ -12,9 +13,9 @@ import { receiving } from './receiving';
 import { createPresenceBeat } from './presence';
 import { registerForPush, retryOwedUnregister, unregisterPush } from './push';
 
-/** Kept files stay on the server until opened; of the rest only what a phone can show is fetched. */
-export function shouldAutoReceive(t: Pick<FileTransfer, 'expires_at' | 'file_name' | 'mime_type'>): boolean {
-  return !isRetainedTransfer(t) && isDocOrImage(t.file_name ?? '', t.mime_type);
+/** Only what a phone can show is fetched by itself. */
+export function shouldAutoReceive(t: Pick<FileTransfer, 'file_name' | 'mime_type'>): boolean {
+  return isDocOrImage(t.file_name ?? '', t.mime_type);
 }
 
 /**
@@ -25,7 +26,9 @@ export function shouldAutoReceive(t: Pick<FileTransfer, 'expires_at' | 'file_nam
  *  - signed out and back in front: an unregistration that did not get through is tried again
  *  - a sign of life every 30 s while the app is in front, so the PC's device list can show this phone as online
  *  - incoming file transfers -> pictures and documents are downloaded, stored in app documents and ACKed, and the
- *    top banner offers to open them; other files, and files kept on the server, wait until the user asks for them
+ *    top banner offers to open them (a file sent again for a device that asked arrives quietly); other files wait until
+ *    the user asks for them
+ *  - requests of other devices for files this phone has are answered again on the way to the front
  */
 export function ClientEffects() {
   const runtime = useClientRuntime();
@@ -65,8 +68,11 @@ function Effects() {
     if (!userId) return;
     void ports.devices.ensureRegistered();
     const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
       const { registration } = ports.devices.state.getSnapshot();
-      if (state === 'active' && (registration === 'failed' || registration === 'limit')) void ports.devices.ensureRegistered();
+      if (registration === 'failed' || registration === 'limit') void ports.devices.ensureRegistered();
+      // also what failed while the phone was away or offline
+      void ports.storage.syncRestores({ retry: true });
     });
     return () => sub.remove();
   }, [userId, ports]);
@@ -138,19 +144,26 @@ function Effects() {
             Date.parse(t.expires_at) > now &&
             !handled.current.has(t.id),
         );
+        // read once per batch, to tell a file sent again from a new one
+        const stored = pending.some(shouldAutoReceive) ? await client.storage.listFiles().catch(() => []) : [];
+        let saved = false;
         for (const t of pending) {
           handled.current.add(t.id);
-          // An installer, an archive or a video is for the PC, and a kept file can be fetched any time: neither is
-          // fetched here unless the user opens it. Not ACKed either, so it stays on the relay for that.
+          // An installer, an archive or a video is for the PC: not fetched here unless the user opens it. Not ACKed
+          // either, so it stays on the relay for that.
           if (!shouldAutoReceive(t)) continue;
+          const quiet = isRestoreTransfer(t, stored);
           try {
-            const file = await receiveTransfer(relay, t, fileKey);
+            const file = await receiveTransfer(relay, t, fileKey, { quiet });
+            saved = true;
             // the end is told at the top, where the progress was
-            receiving.notify({ kind: 'done', name: file.name, uri: file.uri });
+            if (!quiet) receiving.notify({ kind: 'done', name: file.name, uri: file.uri });
           } catch (e) {
-            receiving.notify({ kind: 'failed', undecryptable: e instanceof Error && e.message === 'undecryptable' });
+            if (!quiet) receiving.notify({ kind: 'failed', undecryptable: e instanceof Error && e.message === 'undecryptable' });
           }
         }
+        // so that the new copies are remembered under these ids
+        if (saved) void ports.storage.syncRestores();
       } finally {
         busy = false;
       }
@@ -158,7 +171,7 @@ function Effects() {
     const off = store.subscribe(() => void process());
     void process();
     return off;
-  }, [runtime, thisDeviceId]);
+  }, [runtime, thisDeviceId, ports]);
 
   return null;
 }

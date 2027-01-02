@@ -373,22 +373,6 @@ describe('storage view: file actions', () => {
     expect(screen.queryByTestId('file-preview')).toBeNull();
   });
 
-  it('marks a file in notFound, and it can still be deleted', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    const { ports } = await openStorage();
-    const file = fileNamed(ports, 'IMG_0412.jpg');
-    const row = `storage-file-${file.id}`;
-    expect(within(screen.getByTestId(row)).queryByText('서버에서 파일을 찾지 못했어요')).toBeNull();
-    await updateStorage(ports, (v) => ({ ...v, notFound: [file.transfer_id] }));
-    expect(within(screen.getByTestId(row)).getByText('서버에서 파일을 찾지 못했어요')).toBeTruthy();
-
-    await fireEvent.press(screen.getByTestId(`${row}-menu`));
-    await fireEvent.press(screen.getByTestId('storage-file-delete'));
-    await confirmDestructive(alert);
-    await waitFor(() => expect(screen.queryByTestId(row)).toBeNull());
-    alert.mockRestore();
-  });
-
   it('asks before fetching a file it cannot show, and opens nothing for a file that is not available', async () => {
     mockLocate.fn = jest.fn(async () => null);
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);

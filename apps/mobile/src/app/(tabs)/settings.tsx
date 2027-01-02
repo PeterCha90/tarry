@@ -1,12 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
-import { router, useIsFocused } from 'expo-router';
+import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { agentName, useTr } from '@/i18n';
 import { useAuth, useCoreStatus, useDevices, useProfile, useReminders } from '@/data/hooks';
-import { usePorts } from '@/data/provider';
-import type { StorageUsage } from '@/data/ports';
-import { formatStorageSize } from '@/lib/format';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Card, ListRow, PressableScale, Screen, ScreenHeader, SectionTitle, Separator, TextField } from '@/ui/primitives';
 import { Segmented } from '@/ui/Segmented';
@@ -39,25 +36,6 @@ const LANGUAGE_OPTIONS = [
   { lang: 'en', labelKey: 'settings.languageEn' },
 ] as const satisfies readonly { lang: Language; labelKey: string }[];
 
-/** What the account keeps on the server, asked again each time the tab comes to the front. null = not known. */
-function useStorageUsage(): StorageUsage | null {
-  const { storage } = usePorts();
-  const focused = useIsFocused();
-  const [usage, setUsage] = useState<StorageUsage | null>(null);
-  useEffect(() => {
-    if (!focused) return;
-    let current = true;
-    storage.usage().then(
-      (res) => current && setUsage(res.ok ? res.value : null),
-      () => current && setUsage(null),
-    );
-    return () => {
-      current = false;
-    };
-  }, [focused, storage]);
-  return usage;
-}
-
 export default function SettingsTab() {
   const t = useTheme();
   const tr = useTr();
@@ -71,7 +49,6 @@ export default function SettingsTab() {
   const { devices } = useDevices();
   // 0 = the list has not been read (an account always has this phone): say nothing then
   const deviceCount = devices.filter((d) => !d.revoked_at).length;
-  const usage = useStorageUsage();
   const reminders = useReminders();
   const update = useUpdateState();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -142,12 +119,6 @@ export default function SettingsTab() {
             onPress={() => router.push('/devices')}
             testID="open-devices"
           />
-          {usage ? (
-            <>
-              <Separator />
-              <ListRow icon="cloud-outline" title={tr('storage.usage', { used: formatStorageSize(usage.usedBytes), quota: formatStorageSize(usage.quotaBytes) })} />
-            </>
-          ) : null}
           {ai ? (
             <>
               <Separator />

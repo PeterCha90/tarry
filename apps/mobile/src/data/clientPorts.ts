@@ -6,14 +6,18 @@ import { hashKey, type QueryClient } from '@tanstack/react-query';
 import {
   TarryError,
   buildChatItems,
+  createRestoreResponder,
   deriveAiEnabled,
   deriveCoreStatus,
   describeError,
+  heldTransferId,
+  pickBulkRestore,
   deriveSubscriptionStatus,
   type ChatItem,
   type TarryClient,
   type ToolCallView,
 } from '@tarry/client';
+import { sealedSize } from '@tarry/relay/client';
 import { catalogFromDevice } from './agentCatalog';
 import { createTodoReorder } from './todoReorder';
 import { trimGraph } from '@/features/wiki/graphMath';
@@ -42,14 +46,14 @@ import * as WebBrowser from 'expo-web-browser';
 import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
 import { createOAuthReturn } from './oauthReturn';
-import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
+import { listReceivedFiles, readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
 import { presetOnlyAgent } from './agentProfile';
 import { createSupportPort } from './supportPort';
 import { createAiMemory } from './aiState';
 import { createDeviceRegistration } from './deviceRegistration';
 import { owePushClear, settlePushClears } from './pushClearOwed';
 import { retryOwedUnregister, unregisterPush } from '@/native/push';
-import { createBackfill, readLocalCopy } from '@/native/backfill';
+import { createHeldIndex, findLocalCopy } from '@/native/restore';
 import * as iap from '@/native/iap';
 import {
   summarizePlan,
@@ -160,7 +164,7 @@ export function attachmentFromTransfer(id: string, transfers: ReadonlyMap<string
 export function createClientPorts({ client, queryClient: qc, initialDeviceId, deleteRelayFile }: ClientPortsDeps): TarryPorts {
   const supabase = client.supabase;
 
-  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay's hourly cleanup of unreferenced files takes the rest. */
+  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay drops it after 48 hours anyway. */
   const dropRelayFile = async (transferId: string): Promise<void> => {
     if (!deleteRelayFile) return;
     try {
@@ -304,57 +308,89 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     }
   };
 
-  // files the relay lost are uploaded again from this phone's copies, once the phone is registered
-  const notFoundStore = createStore<readonly string[]>(EMPTY);
-  const backfill = createBackfill({
-    userId: signedInUser,
-    relay: () => {
-      const relay = client.ctx.relay;
-      return relay?.missing && relay.restore ? { missing: relay.missing.bind(relay), restore: relay.restore.bind(relay) } : null;
+  // another device lacking a file asks for it on its storage entry; this phone answers from its own copies
+  const held = createHeldIndex();
+  /** This phone's copy, also one saved under an id the file had before. */
+  const localCopy = async (file: StorageFile, received = listReceivedFiles()): Promise<string | null> => {
+    const at = (transferId: string) => findLocalCopy({ transfer_id: transferId, size: file.size }, received);
+    const id = await heldTransferId(file, (transferId) => at(transferId) !== null, held);
+    return id ? at(id) : null;
+  };
+  /** Every list read notes the ids of the copies here: once a file is sent again, its row no longer names them. */
+  const listStoredFiles = async (): Promise<StorageFile[]> => {
+    const files = await client.storage.listFiles();
+    const received = listReceivedFiles();
+    for (const file of files) await localCopy(file, received);
+    return files;
+  };
+  const responder = createRestoreResponder({
+    listFiles: listStoredFiles,
+    readCopy: async (file) => {
+      const uri = await localCopy(file);
+      return uri ? readLocalFile(uri) : null;
     },
-    listFiles: () => client.storage.listFiles(),
-    readLocal: readLocalCopy,
-    onNotFound: (ids) => notFoundStore.set(ids),
+    upload: async (file, bytes, signal) =>
+      (await client.files.send({ data: bytes, fileName: file.file_name, ...(file.mime_type ? { mimeType: file.mime_type } : {}), retain: true, signal })).transferId,
+    keepCopy: async (transferId, file, bytes) => {
+      try {
+        writeReceivedFile(transferId, file.file_name, bytes);
+        held.set(file.id, transferId);
+      } catch {
+        // the upload itself worked
+      }
+    },
+    complete: (id, transferId) => client.storage.completeRestore(id, transferId),
+    remove: async (transferId) => client.ctx.relay?.remove?.(transferId),
+    sealedSize,
   });
+  /** The account this phone is registered for: only then does it answer. */
+  let answeringFor: string | null = null;
+  let unwatchFiles: (() => void) | null = null;
 
-  // another device may upload a missing file again: ask the relay before going on calling it missing
-  let rechecking = false;
-  const recheckNotFound = async (): Promise<void> => {
-    const ids = notFoundStore.getSnapshot();
-    const relay = client.ctx.relay;
-    if (rechecking || ids.length === 0 || !relay?.missing) return;
-    rechecking = true;
+  const syncRestores = async (options?: { retry?: boolean }): Promise<void> => {
+    if (!answeringFor || answeringFor !== signedInUser()) return;
+    if (options?.retry) responder.retry();
     try {
-      const still = new Set(await relay.missing([...ids]));
-      notFoundStore.update((list) => {
-        const next = list.filter((id) => !ids.includes(id) || still.has(id));
-        return next.length === list.length ? list : next;
-      });
+      if ((await responder.run()) > 0) await qc.invalidateQueries({ queryKey: qk.storage });
     } catch {
-      // offline: the entry stays until the next look
-    } finally {
-      rechecking = false;
+      // offline: the next change or return to the app tries again
     }
   };
-  // a restore elsewhere reuses the transfer id, so only the transfers list (`transfersQ` below) may change
-  const fileQueries = [hashKey(qk.storageFiles), hashKey([...qk.files, 'list'])];
-  qc.getQueryCache().subscribe((e) => {
-    if (e.type === 'updated' && e.action.type === 'success' && fileQueries.includes(e.query.queryHash)) void recheckNotFound();
-  });
 
-  const storageDerived = derive<StorageState>([storageFoldersQ, storageFilesQ, notFoundStore], ([fo, fi, notFound]) => {
+  // the list stays observed although no screen shows it, so that a request is seen as it arrives
+  const watchFiles = () => {
+    let seen = storageFilesQ.getSnapshot().data;
+    unwatchFiles?.();
+    unwatchFiles = storageFilesQ.subscribe(() => {
+      const { data } = storageFilesQ.getSnapshot();
+      if (data === seen) return;
+      seen = data;
+      void syncRestores();
+    });
+  };
+
+  const askedForPictures = new Set<string>();
+  /** Note pictures this phone cannot show are asked for in bulk, once per account per launch. */
+  const askForPictures = async (userId: string): Promise<void> => {
+    if (signedInUser() !== userId || askedForPictures.has(userId)) return;
+    askedForPictures.add(userId);
+    try {
+      const noteFileIds = await client.notepad.pictureFileIds();
+      if (noteFileIds.length === 0) return;
+      const [files, transfers] = await Promise.all([client.storage.listFiles(), client.files.listTransfers()]);
+      const received = listReceivedFiles();
+      const ids = await pickBulkRestore({ noteFileIds, files, transfers, isHeld: async (f) => (await localCopy(f, received)) !== null, now: Date.now() });
+      if (ids.length > 0 && signedInUser() === userId) await client.storage.requestRestores(ids);
+    } catch {
+      // offline: the next app launch asks again
+    }
+  };
+
+  const storageState = derive<StorageState>([storageFoldersQ, storageFilesQ], ([fo, fi]) => {
     const folders = fo as Snap<StorageFolder[]>;
     const files = fi as Snap<StorageFile[]>;
-    return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]), notFound: notFound as readonly string[] };
+    return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]) };
   });
-  const storageState: Store<StorageState> = {
-    getSnapshot: storageDerived.getSnapshot,
-    subscribe(listener) {
-      // opening the drawer is a look at the server too
-      void recheckNotFound();
-      return storageDerived.subscribe(listener);
-    },
-  };
 
   const registration = createDeviceRegistration({
     userId: signedInUser,
@@ -366,7 +402,11 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         void settlePushClears(userId, id, (old) => client.devices.update(old, { push_token: null }), () => client.ctx.userId());
       }
       await invalidateDevices().catch(() => undefined);
-      void backfill.run();
+      if (userId && signedInUser() === userId) {
+        answeringFor = userId;
+        watchFiles();
+        void syncRestores().then(() => askForPictures(userId));
+      }
     },
     onSignedOut: signOutHere,
     listedDevices: () => devicesQ.getSnapshot().data,
@@ -388,8 +428,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   const rememberedAi = createStore<boolean | null>(null);
   accountResets.push(() => {
     rememberedAi.set(null);
-    notFoundStore.set(EMPTY);
-    backfill.reset();
+    answeringFor = null;
+    unwatchFiles?.();
+    unwatchFiles = null;
+    responder.reset();
     registration.reset();
     // a list read for the previous account (or signed out) must not answer for this one
     void qc.resetQueries({ queryKey: qk.devices });
@@ -1017,7 +1059,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           return fail(describeError(e));
         }
         // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
-        // stays on the relay for that entry. Best effort: the relay's hourly cleanup of unreferenced files takes the rest.
+        // stays on the relay for that entry. Best effort: the relay drops them after 48 hours anyway.
         try {
           if (deleteRelayFile && fileIds.length > 0) {
             // every answer before any delete: one that cannot be had means nothing is deleted
@@ -1236,7 +1278,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
 
     storage: {
       state: storageState,
-      usage: () => attempt(() => client.storage.usage()),
+      requestRestore: (id) =>
+        attempt(async () => {
+          await client.storage.requestRestore(id);
+          await qc.invalidateQueries({ queryKey: qk.storage });
+        }),
+      syncRestores,
+      heldCopyUri: (file) => localCopy(file),
       createFolder: (name, parentId) =>
         attempt(async () => {
           const f = await client.storage.createFolder(name, parentId);
@@ -1253,24 +1301,22 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await client.storage.deleteFolder(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
         }),
-      upload: async (file, folderId, opts) => {
-        let full = false;
-        const res = await attempt(async () => {
+      upload: (file, folderId, opts) =>
+        attempt(async () => {
           const signal = opts?.signal;
           const bytes = await readLocalFile(file.uri);
-          // retain: the relay keeps the blob until the file is deleted
-          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) }).catch((e) => {
-            full = e instanceof TarryError && e.code === 'quota_exceeded';
-            throw e;
-          });
+          // retain: the relay keeps the blob for its 48 hours instead of dropping it once every device has it
+          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) });
           // cancelled while the last bytes landed: nothing is filed and the relay copy goes
           if (signal?.aborted) {
             await dropRelayFile(transferId);
             throw new Error('aborted');
           }
           // the relay never sends a device its own upload back: keep a copy where openers and thumbnails look
+          let saved = false;
           try {
             writeReceivedFile(transferId, file.name, bytes);
+            saved = true;
           } catch {
             // the upload itself worked; opening it here just downloads it again
           }
@@ -1287,12 +1333,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             await qc.invalidateQueries({ queryKey: qk.storage });
             throw new Error('aborted');
           }
+          if (saved) held.set(row.id, transferId);
           await qc.invalidateQueries({ queryKey: qk.storage });
           return row;
-        });
-        // the drawer has its own words for a full account
-        return full ? fail(t('storage.quotaExceeded')) : res;
-      },
+        }),
       addExisting: (file, folderId) =>
         attempt(async () => {
           const row = await client.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mimeType, size: file.size, folderId });

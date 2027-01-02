@@ -122,16 +122,6 @@ export function createRelayFiles(options: RelayFilesOptions): { relay: ClientRel
         if (status !== 404 && status !== 410) throw e; // already gone is fine
       }
     },
-    missing: (transferIds) => raw.missingFiles(transferIds),
-    async restore(transferId, { data, fileName, mimeType, retain, signal }) {
-      const sealed = await seal(data, signal);
-      const info = await raw.restoreFile(transferId, sealed, { fileName, ...(mimeType ? { mimeType } : {}), ...(retain ? { retain: true } : {}), ...(signal ? { signal } : {}) });
-      return { id: info.id };
-    },
-    async usage() {
-      const u = await raw.usage();
-      return { usedBytes: u.used_bytes, quotaBytes: u.quota_bytes };
-    },
   };
   return { relay, raw };
 }
@@ -163,7 +153,7 @@ export async function readLocalFile(uri: string): Promise<Uint8Array> {
 /**
  * Writes bytes to `Documents/Tarry/<id8>-<name>`, the place every opener looks in. Also used for files this phone
  * uploads itself: the relay never sends a device its own upload back, so this copy saves a download, and is what
- * goes up again if the server ever loses the file.
+ * goes up again when another device asks for the file.
  */
 export function writeReceivedFile(transferId: string, name: string, bytes: Uint8Array): File {
   const dir = new Directory(Paths.document, RECEIVED_DIR_NAME);
@@ -177,14 +167,17 @@ export function writeReceivedFile(transferId: string, name: string, bytes: Uint8
 
 /**
  * FILE-2: downloads one transfer, stores it in the app documents folder (`Documents/Tarry/<id8>-<name>`) and only then
- * acknowledges it, so the relay never deletes a file this device failed to save.
+ * acknowledges it, so the relay never deletes a file this device failed to save. `quiet` shows no progress.
  */
-export async function receiveTransfer(raw: RelayClient, transfer: FileTransfer, getFileKey: FileKeyProvider): Promise<ReceivedFile> {
+export async function receiveTransfer(raw: RelayClient, transfer: FileTransfer, getFileKey: FileKeyProvider, options?: { quiet?: boolean }): Promise<ReceivedFile> {
   // shown by `ReceivingBanner` for as long as this runs: nothing here stops the user from using the app
-  receiving.start(transfer.id, transfer.file_name ?? '', transfer.size);
+  const quiet = options?.quiet;
+  if (!quiet) receiving.start(transfer.id, transfer.file_name ?? '', transfer.size);
   try {
     const { data, fileName } = await raw.downloadFile(transfer.id, {
-      onProgress: ({ loaded, total }) => receiving.progress(transfer.id, loaded, total),
+      onProgress: ({ loaded, total }) => {
+        if (!quiet) receiving.progress(transfer.id, loaded, total);
+      },
     });
     let plain = data; // a sender without client-side encryption (FILE-6 is a recommendation)
     if (isEncrypted(data)) {
@@ -201,7 +194,7 @@ export async function receiveTransfer(raw: RelayClient, transfer: FileTransfer, 
     await raw.ackFile(transfer.id);
     return { transferId: transfer.id, name, uri: file.uri, size: plain.length };
   } finally {
-    receiving.end(transfer.id);
+    if (!quiet) receiving.end(transfer.id);
   }
 }
 

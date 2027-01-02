@@ -417,10 +417,12 @@ describe('AI as an option', () => {
     expect(ports.auth.state.getSnapshot().status).toBe('signedOut');
   });
 
-  it('reports storage use and no missing files', async () => {
+  it('records a request for a file and holds no copies', async () => {
     const { ports } = createMockPorts({ latencyMs: 0 });
-    const files = ports.storage.state.getSnapshot().files;
-    expect(ports.storage.state.getSnapshot().notFound).toEqual([]);
-    expect(await ports.storage.usage()).toEqual({ ok: true, value: { usedBytes: files.reduce((n, f) => n + f.size, 0), quotaBytes: 1_073_741_824 } });
+    const row = ports.storage.state.getSnapshot().files[0]!;
+    expect((await ports.storage.requestRestore(row.id)).ok).toBe(true);
+    expect(ports.storage.state.getSnapshot().files[0]!.restore_requested_at).toBeTruthy();
+    await ports.storage.syncRestores({ retry: true });
+    expect(await ports.storage.heldCopyUri(row)).toBeNull();
   });
 });

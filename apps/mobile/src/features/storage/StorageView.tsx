@@ -417,7 +417,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             icon={attachmentIcon(f.mime_type, f.file_name)}
             thumbUri={thumbOf(f.transfer_id, f.mime_type, f.file_name)}
             title={f.file_name}
-            subtitle={storage.notFound.includes(f.transfer_id) ? tr('storage.notFound') : fileMeta(f.size, f.created_at)}
+            subtitle={fileMeta(f.size, f.created_at)}
             busy={opening === f.transfer_id}
             onPress={() => void openAttachment(toAttachment(f))}
             onLongPress={() => setOverlay({ kind: 'fileMenu', file: f })}

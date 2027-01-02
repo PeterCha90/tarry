@@ -1,10 +1,13 @@
 import { AppState } from 'react-native';
+import { QueryClient } from '@tanstack/react-query';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { createMockPorts, type MockOptions } from '@/data/mock';
 import { TarryDataProvider } from '@/data/hooks';
 import type { TarryPorts } from '@/data/ports';
 import { createStore } from '@/data/store';
 import { ClientEffects, shouldAutoReceive } from './ClientEffects';
+import { receiveTransfer } from './fileTransfer';
+import { receiving } from './receiving';
 import { PUSH_OFF_OWED_KEY, unregisterPush } from './push';
 
 const secureStore = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
@@ -22,6 +25,12 @@ jest.mock('@/data/provider', () => ({
   ...jest.requireActual('@/data/provider'),
   useClientRuntime: () => mockRuntime,
 }));
+
+jest.mock('./fileTransfer', () => ({
+  ...jest.requireActual('./fileTransfer'),
+  receiveTransfer: jest.fn(async () => ({ transferId: 't', name: 'b.png', uri: 'file:///b.png', size: 3 })),
+}));
+const receive = jest.mocked(receiveTransfer);
 
 const listeners: ((s: string) => void)[] = [];
 beforeEach(() => {
@@ -46,11 +55,55 @@ async function mount(options: MockOptions, prepare: (ports: TarryPorts) => void)
 }
 
 describe('what is fetched by itself', () => {
-  const in48h = new Date(Date.now() + 48 * 3_600_000).toISOString();
-  it('leaves kept files on the server', () => {
-    expect(shouldAutoReceive({ expires_at: '9999-12-31T00:00:00.000Z', file_name: 'a.png', mime_type: 'image/png' })).toBe(false);
-    expect(shouldAutoReceive({ expires_at: in48h, file_name: 'a.png', mime_type: 'image/png' })).toBe(true);
-    expect(shouldAutoReceive({ expires_at: in48h, file_name: 'a.zip', mime_type: 'application/zip' })).toBe(false);
+  it('fetches pictures and documents by itself again', () => {
+    expect(shouldAutoReceive({ file_name: 'a.png', mime_type: 'image/png' })).toBe(true);
+    expect(shouldAutoReceive({ file_name: 'a.zip', mime_type: 'application/zip' })).toBe(false);
+  });
+});
+
+describe('files sent again', () => {
+  afterEach(() => {
+    Object.assign(mockRuntime, { relay: null, fileKey: null, queryClient: null });
+  });
+
+  it('answers requests again when the app comes to the front', async () => {
+    const sync = jest.fn(async () => undefined);
+    await mount({}, (p) => {
+      p.devices.ensureRegistered = async () => undefined;
+      p.storage.syncRestores = sync;
+    });
+    sync.mockClear();
+    await toFront();
+    expect(sync).toHaveBeenCalledWith({ retry: true });
+  });
+
+  it('receives a file sent again without announcing it', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const rows: object[] = [];
+    Object.assign(mockRuntime, { relay: {}, fileKey: async () => new Uint8Array(), queryClient });
+    const listFiles = jest.fn(async () => [{ transfer_id: 'again', restored_at: new Date().toISOString(), file_name: 'a.png', size: 3 }]);
+    Object.assign(mockRuntime.client, {
+      files: { listTransfers: jest.fn(async () => rows) },
+      storage: { listFiles },
+    });
+    const notify = jest.spyOn(receiving, 'notify');
+    const sync = jest.fn(async () => undefined);
+    await mount({}, (p) => {
+      p.devices.ensureRegistered = async () => undefined;
+      p.storage.syncRestores = sync;
+      const mine = p.devices.state.getSnapshot().thisDeviceId!;
+      for (const id of ['again', 'new']) {
+        rows.push({ id, file_name: id === 'new' ? 'b.png' : 'a.png', mime_type: 'image/png', size: 3, target_device_ids: [mine], acked_device_ids: [], expires_at: new Date(Date.now() + 3_600_000).toISOString(), created_at: new Date().toISOString() });
+      }
+    });
+    await waitFor(() => expect(receive).toHaveBeenCalledTimes(2));
+    expect(receive).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'again' }), expect.anything(), { quiet: true });
+    expect(receive).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'new' }), expect.anything(), { quiet: false });
+    expect(listFiles).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    // the saved copies are remembered
+    await waitFor(() => expect(sync).toHaveBeenCalledWith());
+    queryClient.clear();
   });
 });
 

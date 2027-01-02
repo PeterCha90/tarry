@@ -278,7 +278,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
 
   // ---- storage (저장소) --------------------------------------------------------
   const mkFolder = (name: string, parentId: string | null, ageMin = 0): StorageFolder => ({ id: uid(), user_id: userId, parent_id: parentId, name, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
-  const mkFile = (name: string, mimeType: string, size: number, folderId: string | null, ageMin = 0): StorageFile => ({ id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: name, mime_type: mimeType, size, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
+  const mkFile = (name: string, mimeType: string, size: number, folderId: string | null, ageMin = 0): StorageFile => ({ id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), origin_transfer_id: null, file_name: name, mime_type: mimeType, size, created_at: iso(t0 - ageMin * MIN), updated_at: iso(t0 - ageMin * MIN) });
   const stTravel = mkFolder('여행', null, 3000);
   const stDocs = mkFolder('문서', null, 2900);
   const stReceipts = mkFolder('영수증', stDocs.id, 2800);
@@ -302,7 +302,6 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
 
   const storageStore = createStore<StorageState>({
     loading: false,
-    notFound: [],
     folders: seed ? [stTravel, stDocs, stReceipts, stYear] : [],
     files: seed
       ? [
@@ -803,7 +802,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       },
       async hideAttachment(messageId, a, folderId = null) {
         if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
-          const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+          const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: a.id, origin_transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
           storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
         return dropAttachment(messageId, a.id);
@@ -948,9 +947,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
 
     storage: {
       state: storageStore,
-      async usage() {
-        await wait();
-        return ok({ usedBytes: storageStore.getSnapshot().files.reduce((n, f) => n + f.size, 0), quotaBytes: 1024 ** 3 });
+      async requestRestore(id) {
+        // sample data has no other device: the request is only recorded, nothing answers it
+        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? { ...f, restore_requested_at: iso(now()) } : f)) }));
+        return okVoid();
+      },
+      async syncRestores() {},
+      async heldCopyUri() {
+        return null;
       },
       async createFolder(name, parentId) {
         const n = name.trim();
@@ -984,7 +988,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         // a stretch long enough to reach the cancel button on the simulator
         await waitAbortable(latency * 6, opts?.signal);
         if (opts?.signal?.aborted) return cancelled();
-        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), file_name: file.name, mime_type: file.mimeType, size: file.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: uid(), origin_transfer_id: null, file_name: file.name, mime_type: file.mimeType, size: file.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
         storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         return ok(row);
       },
@@ -993,7 +997,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
         if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) return fail(t('errors.fileAlreadyStored'));
         const n = file.name.trim();
         if (n.length < 1 || n.length > STORAGE_FILE_NAME_MAX) return fail(t('errors.fileNameLength'));
-        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: file.transferId, file_name: n, mime_type: file.mimeType, size: file.size, created_at: iso(now()), updated_at: iso(now()) };
+        const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: file.transferId, origin_transfer_id: file.transferId, file_name: n, mime_type: file.mimeType, size: file.size, created_at: iso(now()), updated_at: iso(now()) };
         storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         return ok(row);
       },
