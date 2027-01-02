@@ -158,7 +158,7 @@ class Query implements PromiseLike<{ data: any; error: PgError }> {
     for (const { col, asc } of [...this.orders].reverse()) {
       out = [...out].sort((a, b) => (a[col] === b[col] ? 0 : a[col] == null ? 1 : b[col] == null ? -1 : (a[col] < b[col] ? -1 : 1) * (asc ? 1 : -1)));
     }
-    out = out.slice(this.from, this.from + this.max);
+    out = out.slice(this.from, this.from + Math.min(this.max, this.db.maxRows));
     const returnsRows = this.mode === 'select' || this.returning;
     if (this.one) {
       if (this.one === 'single' && out.length !== 1) return { data: null, error: { message: 'no rows', code: 'PGRST116' } };
@@ -185,6 +185,8 @@ export class FakeSupabase {
   rpcHandlers: Record<string, (args: any) => { data?: any; error?: PgError }> = {};
   injectError?: (table: string, mode: string) => PgError;
   signedOut = false;
+  /** PostgREST's per-request row cap. */
+  maxRows = Infinity;
   /** Who the server says the session belongs to; null = the client has no valid session. */
   authUser: { id: string } | null = { id: '11111111-1111-4111-8111-111111111111' };
   channelHandlers: Array<{ filter: any; cb: (p: any) => void }> = [];

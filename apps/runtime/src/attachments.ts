@@ -1,6 +1,7 @@
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Language } from '@tarry/shared';
+import type { Sb } from './supabase.js';
 
 export type AttachmentKind = 'image' | 'text' | 'pdf' | 'other';
 
@@ -138,16 +139,65 @@ export function attachmentsBlock(found: LocalAttachment[], missing: string[], la
 
 export const ATTACHMENT_KEEP_MS = 30 * 24 * 60 * 60_000;
 
-/** Remove transfer folders not touched for `olderThanMs`. Only UUID-named folders are considered. Never throws. */
-export async function pruneAttachments(dir: string, olderThanMs: number = ATTACHMENT_KEEP_MS, now: number = Date.now()): Promise<number> {
+/** Marks a folder that cleanup must never remove, also once its row is gone or another account signs in. */
+const KEEP_FILE = '.keep';
+
+// below PostgREST's 1000 row cap, so a short page always means the last one
+const PAGE = 500;
+
+type Rows<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+
+async function allRows<T>(page: (from: number, to: number) => Rows<T>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if ((data?.length ?? 0) < PAGE) return out;
+  }
+}
+
+/** Transfer ids whose copies are the user's own data: stored files and note pictures. Rejects on any query error. */
+export async function protectedTransferIds(sb: Sb, userId: string): Promise<Set<string>> {
+  const files = await allRows((from, to) =>
+    sb.from('storage_files').select('transfer_id').eq('user_id', userId).order('id').range(from, to),
+  );
+  const ids = new Set<string>(files.map((f) => f.transfer_id));
+  const notes = await sb.from('conversations').select('id').eq('user_id', userId).eq('kind', 'notes').maybeSingle();
+  if (notes.error) throw new Error(notes.error.message);
+  if (!notes.data) return ids;
+  const convId = notes.data.id;
+  const memos = await allRows((from, to) =>
+    sb.from('messages').select('attachment_transfer_ids').eq('user_id', userId).eq('conversation_id', convId).order('id').range(from, to),
+  );
+  for (const m of memos) for (const id of m.attachment_transfer_ids ?? []) ids.add(id);
+  return ids;
+}
+
+/**
+ * Remove transfer folders not touched for `olderThanMs`. Folders named in `keep` are marked and stay for good.
+ * Only UUID-named folders are considered. Never throws.
+ */
+export async function pruneAttachments(
+  dir: string,
+  olderThanMs: number = ATTACHMENT_KEEP_MS,
+  now: number = Date.now(),
+  keep: ReadonlySet<string> = new Set(),
+): Promise<number> {
   let removed = 0;
   try {
     for (const name of await readdir(dir)) {
       if (!isTransferId(name)) continue;
       try {
-        const s = await stat(join(dir, name));
-        if (!s.isDirectory() || now - s.mtimeMs <= olderThanMs) continue;
-        await rm(join(dir, name), { recursive: true, force: true });
+        const folder = join(dir, name);
+        const s = await stat(folder);
+        if (!s.isDirectory()) continue;
+        if (keep.has(name.toLowerCase())) {
+          await writeFile(join(folder, KEEP_FILE), '', { flag: 'a' });
+          continue;
+        }
+        if (now - s.mtimeMs <= olderThanMs || (await readdir(folder)).includes(KEEP_FILE)) continue;
+        await rm(folder, { recursive: true, force: true });
         removed++;
       } catch {
         /* skip this one */

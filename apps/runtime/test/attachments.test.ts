@@ -2,11 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { attachmentKind, attachmentsBlock, pruneAttachments, resolveAttachments, type LocalAttachment } from '../src/attachments.js';
+import { ATTACHMENT_KEEP_MS, attachmentKind, attachmentsBlock, protectedTransferIds, pruneAttachments, resolveAttachments, type LocalAttachment } from '../src/attachments.js';
 import { ollamaAttachmentText } from '../src/engines/ollama.js';
 import { composePrompt } from '../src/engines/prompt.js';
 import { resolveAttachmentsDir } from '../src/config.js';
 import { testConfig } from './helpers/config.js';
+import { FakeSupabase } from './helpers/fake-supabase.js';
 
 const A = '0b6f6a52-4e0e-4a1c-9d3f-2a1f5b7c9e10';
 const B = '1c7f7b63-5f1f-4b2d-8e4a-3b2a6c8d0f21';
@@ -104,6 +105,53 @@ describe('pruneAttachments', () => {
     expect(existsSync(join(dir, B))).toBe(true);
     expect(existsSync(join(dir, 'keep-me'))).toBe(true);
     await expect(pruneAttachments(join(dir, 'nope'), days30, now)).resolves.toBe(0);
+  });
+
+  it('keeps protected copies, also after their row is gone', async () => {
+    const dir = tmp();
+    put(dir, A, 'photo.jpg');
+    put(dir, B, 'chat.txt');
+    const now = Date.now();
+    const old = new Date(now - 31 * 86_400_000);
+    const age = () => [A, B].forEach((id) => existsSync(join(dir, id)) && utimesSync(join(dir, id), old, old));
+    age();
+    expect(await pruneAttachments(dir, ATTACHMENT_KEEP_MS, now, new Set([A]))).toBe(1);
+    expect(existsSync(join(dir, A, '.keep'))).toBe(true);
+    age();
+    expect(await pruneAttachments(dir, ATTACHMENT_KEEP_MS, now, new Set())).toBe(0);
+    expect(existsSync(join(dir, A, 'photo.jpg'))).toBe(true);
+  });
+});
+
+describe('protectedTransferIds', () => {
+  const user = 'u1';
+  const seeded = () => {
+    const db = new FakeSupabase();
+    db.maxRows = 1000;
+    const ids = Array.from({ length: 1001 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    db.seed('storage_files', ids.map((transfer_id, i) => ({ id: `f${String(i).padStart(4, '0')}`, user_id: user, transfer_id })));
+    db.seed('storage_files', [{ id: 'other', user_id: 'u2', transfer_id: A }]);
+    db.seed('conversations', [
+      { id: 'notes', user_id: user, kind: 'notes' },
+      { id: 'chat', user_id: user, kind: 'chat' },
+    ]);
+    db.seed('messages', [
+      { id: 'm1', user_id: user, conversation_id: 'notes', attachment_transfer_ids: [B] },
+      { id: 'm2', user_id: user, conversation_id: 'chat', attachment_transfer_ids: [A] },
+    ]);
+    return { db, ids };
+  };
+
+  it('collects stored files past 1000 rows and note pictures, not chat attachments', async () => {
+    const { db, ids } = seeded();
+    const keep = await protectedTransferIds(db.asSb(), user);
+    expect([...keep].sort()).toEqual([...ids, B].sort());
+  });
+
+  it.each(['storage_files', 'conversations', 'messages'])('rejects when reading %s fails', async (table) => {
+    const { db } = seeded();
+    db.injectError = (t) => (t === table ? { message: 'boom' } : null);
+    await expect(protectedTransferIds(db.asSb(), user)).rejects.toThrow('boom');
   });
 });
 
