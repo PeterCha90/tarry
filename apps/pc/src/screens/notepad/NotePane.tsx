@@ -293,7 +293,8 @@ export function NotePane({
             value={value}
             onChange={change}
             placeholder={t('notepad.placeholder')}
-            autoFocus
+            // not while a tab has the focus: the arrow keys would then move the caret instead of the tab
+            autoFocus={!document.activeElement?.closest('[role="tab"]')}
             editable
             resolveImage={images.resolve}
             uploadImage={images.upload}

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect, useRef, useState } from 'react';
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
@@ -15,18 +16,30 @@ import { AUTOSAVE_MS } from '../notepad/NotePane';
 vi.mock('./StorageBoard', () => ({ StorageBoard: () => <p>board</p> }));
 vi.mock('@tarry/notepad-editor', async (actual) => ({
   ...(await actual<typeof import('@tarry/notepad-editor')>()),
-  NotepadEditor: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => <textarea aria-label="메모 편집기" value={value} onChange={(e) => onChange(e.target.value)} />,
+  // like the real editor, autoFocus is read when it mounts and the focus is taken a timer later
+  NotepadEditor: ({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) => {
+    const box = useRef<HTMLTextAreaElement>(null);
+    const [takesFocus] = useState(autoFocus);
+    useEffect(() => {
+      if (!takesFocus) return;
+      const timer = setTimeout(() => box.current?.focus(), 0);
+      return () => clearTimeout(timer);
+    }, [takesFocus]);
+    return <textarea ref={box} aria-label="메모 편집기" value={value} onChange={(e) => onChange(e.target.value)} />;
+  },
 }));
 vi.mock('@tarry/notepad-editor/styles.css', () => ({}));
 
-function open(route: string | { pathname: string; search?: string; state?: unknown }, signedIn = true) {
+type Entry = string | { pathname: string; search?: string; hash?: string; state?: unknown };
+
+function open(route: Entry | Entry[], signedIn = true) {
   localStorage.clear();
   setOnboardingInProgress(false);
   const client = createMockClient({ streamDelayMs: 0, signedIn, core: 'online', googleConnected: true });
   const at = { address: '', state: null as unknown, navigate: null as unknown as NavigateFunction };
   function Probe() {
     const location = useLocation();
-    at.address = location.pathname + location.search;
+    at.address = location.pathname + location.search + location.hash;
     at.state = location.state;
     at.navigate = useNavigate();
     return null;
@@ -34,7 +47,7 @@ function open(route: string | { pathname: string; search?: string; state?: unkno
   const user = userEvent.setup();
   render(
     <AppProviders client={client} native={createBrowserNative()}>
-      <MemoryRouter initialEntries={[route]}>
+      <MemoryRouter initialEntries={Array.isArray(route) ? route : [route]}>
         <App />
         <Probe />
       </MemoryRouter>
@@ -134,6 +147,42 @@ describe('the storage screen tabs', () => {
     await press('End', notepadTab, '/storage?tab=notepad');
   });
 
+  const editor = () => screen.findByRole('textbox', { name: '메모 편집기' });
+  /** Lets the editor's deferred focus happen. */
+  const timers = () => act(() => new Promise<void>((done) => setTimeout(done, 10)));
+
+  it.each(['ArrowRight', 'ArrowLeft', 'End'])('keeps the focus on the tab when %s opens the notepad', async (key) => {
+    const { user, at } = open('/storage');
+    await screen.findByText('board');
+    act(() => personalTab().focus());
+    await user.keyboard(`{${key}}`);
+    await editor();
+    await timers();
+    expect(notepadTab()).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(at.address).toBe('/storage');
+    expect(personalTab()).toHaveFocus();
+  });
+
+  it('gives the editor the focus when the notepad tab is clicked', async () => {
+    const { user } = open('/storage');
+    await screen.findByText('board');
+    await user.click(notepadTab());
+    const box = await editor();
+    await timers();
+    expect(box).toHaveFocus();
+  });
+
+  it('gives the editor the focus when a note is chosen in the list, also after arriving by keyboard', async () => {
+    const { user } = open('/storage');
+    await screen.findByText('board');
+    act(() => personalTab().focus());
+    await user.keyboard('{ArrowRight}');
+    await editor();
+    await user.click(screen.getByRole('button', { name: '장 볼 것' }));
+    await waitFor(async () => expect(await editor()).toHaveFocus());
+  });
+
   it('saves what was typed when the notepad tab is left', async () => {
     const { user, client } = open('/storage?tab=notepad');
     const editor = await screen.findByRole('textbox', { name: '메모 편집기' });
@@ -143,11 +192,13 @@ describe('the storage screen tabs', () => {
     await waitFor(() => expect(client.notepad.note(id).getSnapshot().note?.content).toBe('탭을 옮기기 전에 쓴 글'), { timeout: AUTOSAVE_MS / 2 }); // before the autosave timer
   });
 
-  it('sends /notepad to the notepad tab, keeping the query and router state', async () => {
-    const { at } = open({ pathname: '/notepad', search: '?x=1', state: { from: 'hit' } });
+  it('replaces /notepad with the notepad tab, keeping the query, hash and router state', async () => {
+    const { at } = open(['/todo', { pathname: '/notepad', search: '?x=1', hash: '#h', state: { from: 'hit' } }]);
     expect(await notepad()).toBeInTheDocument();
-    expect(at.address).toBe('/storage?tab=notepad&x=1');
+    expect(at.address).toBe('/storage?tab=notepad&x=1#h');
     expect(at.state).toEqual({ from: 'hit' });
+    await act(async () => void at.navigate(-1));
+    expect(at.address).toBe('/todo');
   });
 
   it('opens the notepad tab when a screen asks for notepad, and the first tab for storage', async () => {

@@ -51,7 +51,11 @@ export function StorageScreen() {
             aria-controls={`storage-panel-${id}`}
             tabIndex={id === active ? 0 : -1}
             className={id === active ? 'tab tab-active' : 'tab'}
-            onClick={() => select(id)}
+            onClick={(e) => {
+              select(id);
+              // a mouse click gives up the focus, so the note takes it; the keyboard (detail 0) keeps it
+              if (id === 'notepad' && e.detail > 0) e.currentTarget.blur();
+            }}
           >
             {t(label)}
           </button>
