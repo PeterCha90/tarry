@@ -6,7 +6,8 @@ import { useTheme } from '@/theme';
 import { AppText, IconButton, Screen, ScreenHeader, SectionTitle } from '@/ui/primitives';
 
 /** A licence file breaks its lines at 80 columns, which leaves ragged half lines on a phone: only blank lines are kept. */
-const reflow = (text: string) => text.replace(/(?<!\n)\n(?!\n)/g, ' ');
+// no lookbehind: release builds run on Hermes
+const reflow = (text: string) => text.replace(/\n+/g, (breaks) => (breaks.length === 1 ? ' ' : breaks));
 
 /** The open source that ships in the app, with its licence text, and what in the app is not open source. */
 export default function NoticesScreen() {

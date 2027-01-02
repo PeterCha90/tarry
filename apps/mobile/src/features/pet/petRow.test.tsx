@@ -23,6 +23,8 @@ test('the row is there for everyone, opens the home and holds the switch', async
   expect(screen.getByRole('switch', { name: '화면에 강아지 보이기' })).toBeOnTheScreen();
   expect(value()).toBe(true);
   expect(screen.queryByText(LINE)).toBeNull();
+  // iOS gives a switch `alignSelf: 'flex-start'` of its own, which would put it at the top of the row
+  expect(screen.getByTestId('pet-row-switch')).toHaveStyle({ alignSelf: 'center' });
 });
 
 test('the switch on the row works when the dog could not be drawn', async () => {

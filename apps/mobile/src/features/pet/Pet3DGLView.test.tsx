@@ -22,11 +22,21 @@ jest.mock('expo-gl', () => {
 });
 let mockLoad: () => Promise<unknown>;
 jest.mock('./loadDog', () => ({ loadDog: () => mockLoad() }));
+let mockAction = 'idle';
+let mockBusy = false;
+/** Seconds of the dog's time that went by. */
+let mockStepped = 0;
 const mockRoot = { scale: { x: 1, setScalar: jest.fn() }, position: { clone: () => ({ project: () => ({ x: 0 }) }) } };
 jest.mock('@tarry/pet/dog3d', () => ({
   ...jest.requireActual('@tarry/pet/dog3d'),
   applyDogLook: () => undefined,
-  createDog3D: () => ({ root: mockRoot, size: { length: 2, height: 1.5 } }),
+  createDog3D: () => ({
+    root: mockRoot,
+    size: { length: 2, height: 1.5 },
+    get action() {
+      return mockAction;
+    },
+  }),
 }));
 const mockRender = jest.fn();
 jest.mock('./dogStage', () => ({
@@ -35,7 +45,15 @@ jest.mock('./dogStage', () => ({
   createStage: () => ({ scene: {}, camera: {}, reach: 1 }),
   disposeModel: () => undefined,
 }));
-jest.mock('./dogPlay', () => ({ createDogPlay: () => ({ update: () => ({}), dispose: () => undefined, cancel: () => undefined, leavePlay: () => undefined }) }));
+jest.mock('./dogPlay', () => ({
+  createDogPlay: () => ({
+    update: (dt: number) => ((mockStepped += dt), {}),
+    busy: () => mockBusy,
+    dispose: () => undefined,
+    cancel: () => undefined,
+    leavePlay: () => undefined,
+  }),
+}));
 
 const loads = async () => ({ scene: { traverse: () => undefined }, timings: { file: 0, parse: 0 } });
 const fails = async () => Promise.reject(new Error('GL_OUT_OF_MEMORY 0x0505'));
@@ -46,6 +64,9 @@ beforeEach(async () => {
   await SecureStore.deleteItemAsync(PET_START_KEY);
   mockContexts.length = 0;
   mockLoad = loads;
+  mockAction = 'idle';
+  mockBusy = false;
+  mockStepped = 0;
   jest.clearAllMocks();
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
   const heard: ((state: AppStateStatus) => void)[] = [];
@@ -132,6 +153,43 @@ test('paused, a drawn dog is not rendered', async () => {
   await frame();
   await frame();
   expect(mockRender).toHaveBeenCalledTimes(1);
+});
+
+/** A second of frames after the first picture; the test's display gives one each millisecond. */
+const aSecond = async () => {
+  await context();
+  await frame();
+  mockRender.mockClear();
+  mockStepped = 0;
+  await act(async () => void jest.advanceTimersByTime(1000));
+  return mockRender.mock.calls.length;
+};
+
+test('a resting dog is drawn at 30 a second, and its time stays the real one', async () => {
+  await show();
+  const pictures = await aSecond();
+  expect(pictures).toBeGreaterThanOrEqual(28);
+  expect(pictures).toBeLessThanOrEqual(35);
+  expect(mockStepped).toBeGreaterThan(0.94);
+  expect(mockStepped).toBeLessThan(1.06);
+});
+
+test('with something under way it is drawn every frame', async () => {
+  await show();
+  mockBusy = true;
+  expect(await aSecond()).toBeGreaterThan(900);
+});
+
+test('a release build says nothing in the log', async () => {
+  const globals = globalThis as unknown as { __DEV__: boolean };
+  globals.__DEV__ = false;
+  try {
+    await show();
+    await aSecond();
+    expect(console.log).not.toHaveBeenCalled();
+  } finally {
+    globals.__DEV__ = true;
+  }
 });
 
 const FAILED = '강아지를 불러오지 못했어요';

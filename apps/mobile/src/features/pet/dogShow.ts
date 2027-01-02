@@ -1,4 +1,4 @@
-/** What the 3D puppy does on the spike screen. The moving itself is the shared `createDog3D`; this only tells it. */
+/** What the 3D puppy does on its own and when it is told to. The moving itself is the shared `createDog3D`; this only tells it. */
 import type { Dog3D } from '@tarry/pet/dog3d';
 
 export const COMMANDS = ['auto', 'idle', 'walk', 'spin', 'sit', 'lie', 'happy'] as const;

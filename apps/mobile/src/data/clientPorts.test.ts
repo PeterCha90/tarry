@@ -711,4 +711,18 @@ describe('the puppy', () => {
     await ports.profile.deleteAccount('password1');
     expect(store.has('tarry.pet.record.u1')).toBe(false);
   });
+
+  it('is forgotten only after the sign-out, so that nothing writes it again under the deleted account', async () => {
+    const { ports, spies } = setup();
+    await flush();
+    await ports.pet.care('feed');
+    // an app brought to the front in between reads the record, and would make a new one of a forgotten one
+    let atSignOut: boolean | null = null;
+    spies.signOut.mockImplementationOnce(async () => {
+      atSignOut = store.has('tarry.pet.record.u1');
+    });
+    await ports.profile.deleteAccount('password1');
+    expect(atSignOut).toBe(true);
+    expect(store.has('tarry.pet.record.u1')).toBe(false);
+  });
 });

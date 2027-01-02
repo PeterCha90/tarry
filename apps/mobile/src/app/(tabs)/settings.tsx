@@ -131,7 +131,8 @@ export default function SettingsTab() {
                 value={pet.shown}
                 onValueChange={switchPet}
                 trackColor={{ true: t.colors.primary }}
-                style={{ marginRight: t.spacing.lg }}
+                // iOS gives a switch `alignSelf: 'flex-start'`, which the row's own centring does not override
+                style={{ alignSelf: 'center', marginRight: t.spacing.lg }}
               />
             </View>
           </Card>

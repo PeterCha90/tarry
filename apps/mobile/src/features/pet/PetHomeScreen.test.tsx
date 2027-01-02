@@ -209,6 +209,40 @@ test('until the dog is drawn there is nothing to touch or press', async () => {
   expect(disabled('pet-feed')).toBe(true);
 });
 
+// the dog cannot be had, and the day must count all the same
+test.each([
+  ['failed', () => setPetFailed(true)],
+  ['stopped after a crash', () => resetPetPrefs({ shown: false, stopped: 'seen' })],
+])('a dog that %s: the buttons count the care themselves', async (_, arrange) => {
+  fakes.loading = true;
+  await renderScreen(<PetHomeScreen />, {}, arrange);
+  await press('pet-feed');
+  expect(check('feed')).toBe('밥 주기, 했어요');
+  await press('pet-treat');
+  expect(screen.getByText('간식 2개')).toBeOnTheScreen();
+  await press('pet-play');
+  expect(check('play')).toBe('놀아 주기, 했어요');
+  expect(screen.getByText('돌본 날 1일')).toBeOnTheScreen();
+  expect(fakes.tosses).toHaveLength(0);
+});
+
+test('with no dog, a double tap on Treat is one treat', async () => {
+  fakes.loading = true;
+  let done = () => {};
+  const care = jest.fn(() => new Promise<{ ok: true; value: undefined }>((r) => (done = () => r({ ok: true, value: undefined }))));
+  await renderScreen(<PetHomeScreen />, {}, (ports) => {
+    ports.pet = { ...ports.pet, care };
+    setPetFailed(true);
+  });
+  await press('pet-treat');
+  await press('pet-treat');
+  await press('pet-play');
+  expect(care.mock.calls).toEqual([['treat']]);
+  await act(async () => done());
+  await press('pet-play');
+  expect(care.mock.calls).toEqual([['treat'], ['play']]);
+});
+
 test('holding the dog scrolls the page to the menu', async () => {
   const scrollTo = jest.spyOn(require('react-native').ScrollView.prototype, 'scrollTo');
   await show();

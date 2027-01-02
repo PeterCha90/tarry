@@ -759,7 +759,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   });
 
   const oauthReturn = createOAuthReturn();
-  const pet = createPetPort({ keeper: petKeeperFor(client, petVault), userId: { getSnapshot: signedInUser, subscribe: authStore.subscribe } });
+  const petKeeper = petKeeperFor(client, petVault);
+  const pet = createPetPort({ keeper: petKeeper, userId: { getSnapshot: signedInUser, subscribe: authStore.subscribe } });
 
   return {
     auth: {
@@ -1554,10 +1555,12 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await client.auth.signInWithPassword(email, password);
           const { error } = await supabase.functions.invoke('delete-account', { body: { confirm: true } });
           if (error) throw error;
-          // while it is still known whose it is
-          await pet.forget();
+          const gone = signedInUser();
           await client.auth.signOut().catch(() => undefined);
           applySession(null);
+          // only now: signed in, the app coming to the front would read the record and write a new one. On iOS the
+          // store is the Keychain, which outlives even a reinstall. A failed removal does not undo the deletion.
+          if (gone) await petKeeper.forget(gone).catch(() => undefined);
         }),
     },
 

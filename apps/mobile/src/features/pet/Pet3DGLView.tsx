@@ -8,6 +8,7 @@ import { setPetFailed } from '@/state/app';
 import { AppText } from '@/ui/primitives';
 import { createDogPlay, type DogPlay, type PlayEvent } from './dogPlay';
 import type { Command } from './dogShow';
+import { isCalm, skipsFrame } from './framePace';
 import { createRenderer, createStage, disposeModel } from './dogStage';
 import { loadDog } from './loadDog';
 import { petDrawStarts, petDrawSurvived } from './petPrefs';
@@ -161,7 +162,9 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
         camera,
         reach,
         base: size,
-        onStep: (name) => console.log(`dog3d does ${name}`),
+        onStep: (name) => {
+          if (__DEV__) console.log(`dog3d does ${name}`);
+        },
         onEvent: (event) => happened.current?.(event),
       });
 
@@ -183,6 +186,8 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
             frames = busy = own = 0;
             return;
           }
+          // `last` stays the last picture's time, so what is left out is made up for in the next step
+          if (skipsFrame(isCalm(dog.action, play!.busy()), now - last)) return;
           const before = performance.now();
           if (Number.isNaN(first)) first = since = now;
           else frames += 1;
@@ -225,7 +230,7 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
             setPetFailed(false);
             view.settled = true;
             void petDrawSurvived(view);
-            console.log(
+            if (__DEV__) console.log(
               `dog3d load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
                 `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
             );
@@ -235,7 +240,7 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
           }
 
           if (now - since >= 999) {
-            console.log(`dog3d ${Math.round((frames * 1000) / (now - since))} fps, ${(busy / frames).toFixed(1)} ms a frame, js ${(own / frames).toFixed(1)}`);
+            if (__DEV__) console.log(`dog3d ${Math.round((frames * 1000) / (now - since))} fps, ${(busy / frames).toFixed(1)} ms a frame, js ${(own / frames).toFixed(1)}`);
             since = now;
             frames = 0;
             busy = 0;

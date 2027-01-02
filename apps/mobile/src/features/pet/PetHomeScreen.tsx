@@ -6,6 +6,7 @@ import { usePet } from '@/data/hooks';
 import { useTr } from '@/i18n';
 import { useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
+import { useToast } from '@/ui/Toast';
 import { AppText, Button, Card, Icon, IconButton, Screen, ScreenHeader } from '@/ui/primitives';
 import type { Command, Step } from './dogShow';
 import { Pet3DGLView } from './Pet3DGLView';
@@ -15,6 +16,7 @@ import { switchPet } from './switchPet';
 import { PlaySurface } from './PlaySurface';
 import { useDogTouch } from './useDogTouch';
 import { usePetPlay } from './usePetPlay';
+import type { PetAction } from '@tarry/shared';
 
 /** What the dog does after a tap, in seconds; then it is back on its own. A spin takes 2.9 s to come round. */
 type Acts = readonly (readonly [Step, number])[];
@@ -29,7 +31,8 @@ export function PetHomeScreen() {
   const t = useTheme();
   const tr = useTr();
   const { height } = useWindowDimensions();
-  const { view, online } = usePet();
+  const { view, online, care } = usePet();
+  const toast = useToast();
   const { petFailed } = useAppState();
   const { shown, stopped } = usePetPrefs();
   /** A new number is a new view: a dog that could not be drawn is tried again. */
@@ -118,12 +121,28 @@ export function PetHomeScreen() {
     openMenu(across.current * roomWidth);
   } });
   const roomHeight = Math.round(height * ROOM);
+  // a dog that cannot be had takes no treat and fetches nothing: the buttons count the care themselves, one at a time
+  const blind = !drawn && (petFailed || !!stopped);
+  const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
+  const count = async (action: PetAction) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    const res = await care(action);
+    inFlight.current = false;
+    setSending(false);
+    if (!res.ok) toast.show({ message: res.error, tone: 'warning' });
+  };
+  const ready = (drawn || blind) && !sending && online;
   /** A treat or the meal from the buttons below: play mode is over first. */
   const serve = (choice: 'feed' | 'treat') => {
+    if (blind) return void count(choice);
     if (mode !== 'off') stopPlay(true);
     toss(choice);
   };
   const playHere = () => {
+    if (blind) return void count('play');
     // the room is at the top, and must be in sight
     scroll.current?.scrollTo({ y: 0, animated: true });
     startPlay();
@@ -205,7 +224,7 @@ export function PetHomeScreen() {
             <Button
               testID="pet-feed"
               label={tr('pet.feed')}
-              disabled={!drawn || !online || !view || view.fed}
+              disabled={!ready || !view || view.fed}
               style={button}
               onPress={() => serve('feed')}
             />
@@ -215,7 +234,7 @@ export function PetHomeScreen() {
               testID="pet-treat"
               label={tr('pet.treat')}
               variant="secondary"
-              disabled={!drawn || !online || !view || view.treats === 0}
+              disabled={!ready || !view || view.treats === 0}
               style={button}
               onPress={() => serve('treat')}
             />
@@ -225,7 +244,7 @@ export function PetHomeScreen() {
               testID="pet-play"
               label={tr('pet.play')}
               variant="secondary"
-              disabled={!drawn || !online || playing}
+              disabled={!ready || playing}
               style={button}
               onPress={playHere}
             />
