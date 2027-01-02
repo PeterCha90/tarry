@@ -38,6 +38,27 @@ describe('pictures', () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
+  it('says what a picture without bytes is waiting for, under its name', async () => {
+    const settle: Array<(url: string | null) => void> = [];
+    const resolve = vi.fn(() => new Promise<string | null>((r) => { settle.push(r); }));
+    const element = document.createElement('div');
+    const editor = new Editor({
+      element,
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: resolve, pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
+      content: '![cat](tarry-file:1)',
+      contentType: 'markdown',
+    });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    expect(img.dataset.state).toBe('loading');
+    expect(decodeURIComponent(img.src)).toContain('cat');
+    expect(decodeURIComponent(img.src)).toContain('WAIT');
+    settle[0]!(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(decodeURIComponent(img.src)).toContain('cat');
+    expect(decodeURIComponent(img.src)).toContain('NONE');
+    expect(decodeURIComponent(img.src)).not.toContain('WAIT');
+  });
+
   it('asks again for a picture that was not there yet, and stops once the note is closed', async () => {
     vi.useFakeTimers();
     try {

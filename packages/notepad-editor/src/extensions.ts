@@ -222,6 +222,12 @@ export function refreshPlaceholder(editor: Editor): void {
 /** Turns the `src` written in the note into something an `<img>` can show, or null when the picture is not available. */
 export type ResolveImage = (src: string) => Promise<string | null>;
 
+/** The text under a picture's name for each state it can be in without bytes. */
+export interface PictureStatus {
+  loading?: string;
+  missing?: string;
+}
+
 /**
  * When to ask again for a picture that was not available. A note written on another device can arrive before its
  * pictures do, and a download can fail: without this the box would stay until the note is opened again.
@@ -231,18 +237,26 @@ export const IMAGE_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 /** Sources an `<img>` may load as they are. Anything else goes through the host's `resolveImage`. */
 const DIRECT_IMAGE = /^(data:image\/|blob:)/i;
 
+const escapeXml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /**
  * What a picture without bytes shows: a dashed box with its name, drawn as an image of its own. An `<img>` without
  * a source lets the webview draw its own frame around the alt text, which looks different in every engine.
+ * With a status line (what the picture waits for) the box is taller and the name moves up above it.
  */
-const placeholderImage = (name: string): string => {
+const placeholderImage = (name: string, status?: string): string => {
   const chars = [...name];
-  const label = (chars.length > 26 ? `${chars.slice(0, 25).join('')}…` : name).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const label = escapeXml(chars.length > 26 ? `${chars.slice(0, 25).join('')}…` : name);
+  const w = status ? 300 : 260;
+  const h = status ? 72 : 56;
   const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="260" height="56">' +
-    '<rect x="1" y="1" width="258" height="54" rx="8" fill="none" stroke="#999" stroke-dasharray="4 4"/>' +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
+    `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="8" fill="none" stroke="#999" stroke-dasharray="4 4"/>` +
+    `<g transform="translate(0 ${status ? 8 : 0})">` +
     '<path d="M16 18h22a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H16a2 2 0 0 1-2-2V20a2 2 0 0 1 2-2zm-2 16 7-7 5 5 4-4 10 9" fill="none" stroke="#999" stroke-width="1.5" stroke-linejoin="round"/>' +
-    `<text x="52" y="33" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#888">${label}</text>` +
+    '</g>' +
+    `<text x="52" y="${status ? 32 : 33}" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#888">${label}</text>` +
+    (status ? `<text x="52" y="52" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#888">${escapeXml(status)}</text>` : '') +
     '</svg>';
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 };
@@ -270,7 +284,11 @@ const cleanWidth = (value: unknown): number | null => {
  * A cropped one says which part shows, in percent: `![alt|crop:10,0,80,50|320](src)` (see crop.ts).
  * Every other reader of the note still sees a plain Markdown image.
  */
-export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabels: () => CropLabels | undefined }>({
+export const NotepadImage = Node.create<{
+  resolve: ResolveImage | null;
+  cropLabels: () => CropLabels | undefined;
+  pictureStatus: () => PictureStatus;
+}>({
   name: 'image',
   group: 'inline',
   inline: true,
@@ -279,7 +297,7 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
   selectable: true,
 
   addOptions() {
-    return { resolve: null, cropLabels: () => undefined };
+    return { resolve: null, cropLabels: () => undefined, pictureStatus: () => ({}) };
   },
 
   addAttributes() {
@@ -450,9 +468,13 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
       });
       let shownWidth: number | null = null;
       let shown: string | null = null;
+      const statusOf = (state: string | undefined): string | undefined => {
+        const s = this.options.pictureStatus();
+        return state === 'loading' ? s.loading : state === 'missing' ? s.missing : undefined;
+      };
       const set = (state: 'loading' | 'ready' | 'missing', url?: string) => {
         img.dataset.state = state;
-        img.src = url ?? placeholderImage(img.alt);
+        img.src = url ?? placeholderImage(img.alt, statusOf(state));
       };
       let retry: ReturnType<typeof setTimeout> | undefined;
       const ask = (src: string, tries: number) => {
@@ -483,7 +505,7 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
         else img.removeAttribute('title');
         if (src === shown) {
           // the box carries the name
-          if (renamed && img.dataset.state !== 'ready') img.src = placeholderImage(alt);
+          if (renamed && img.dataset.state !== 'ready') img.src = placeholderImage(alt, statusOf(img.dataset.state));
           return;
         }
         shown = src;
@@ -552,9 +574,11 @@ export interface CreateExtensionsOptions {
   pageBreakLabel?: () => string;
   /** Texts of the crop frame. Without them a picture cannot be cropped here (it still shows as cropped elsewhere). */
   cropLabels?: () => CropLabels | undefined;
+  /** Texts under a picture's name while it has no bytes; without them the box shows the name alone. */
+  pictureStatus?: () => PictureStatus;
 }
 
-export function createExtensions({ placeholder, resolveImage, togglePlaceholder, toggleLabel, pageBreakLabel, cropLabels }: CreateExtensionsOptions = {}): Extensions {
+export function createExtensions({ placeholder, resolveImage, togglePlaceholder, toggleLabel, pageBreakLabel, cropLabels, pictureStatus }: CreateExtensionsOptions = {}): Extensions {
   return [
     // StarterKit v3 already brings: headings (# ), bullet/ordered lists, code block
     // (```), horizontal rule (---), bold/italic/strike/code, link (typed and pasted URLs), undo/redo,
@@ -593,7 +617,7 @@ export function createExtensions({ placeholder, resolveImage, togglePlaceholder,
     TableRow,
     NotepadTableHeader,
     NotepadTableCell,
-    NotepadImage.configure({ resolve: resolveImage ?? null, ...(cropLabels ? { cropLabels } : {}) }),
+    NotepadImage.configure({ resolve: resolveImage ?? null, ...(cropLabels ? { cropLabels } : {}), ...(pictureStatus ? { pictureStatus } : {}) }),
     Placeholder.configure({ placeholder: placeholder ?? '' }),
     // A parser of its own: TipTap registers our syntax on the instance it is given, and the default one is shared
     // with everything else on the page (and would collect another copy for every note opened).

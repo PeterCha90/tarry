@@ -46,6 +46,10 @@ export interface EditorLabels {
   toggle?: string;
   /** Spoken name of the spinner on a picture that is being stored. */
   uploading?: string;
+  /** Under a picture's name while its bytes are being fetched. */
+  pictureLoading?: string;
+  /** Under a picture's name when its bytes are not on this device. */
+  pictureMissing?: string;
 }
 
 /** A4 and the margins a printed note has, in points (1/72 inch), for the hosts' print settings. */
