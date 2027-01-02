@@ -9,6 +9,7 @@ import {
   localDay,
   newPet,
   petView,
+  type PetRecord,
 } from './pet.js';
 
 const at = (d: string) => new Date(`${d}:00`); // local time, e.g. at('2027-01-10T09:00')
@@ -97,5 +98,28 @@ describe('the care rules', () => {
     expect(petView({ ...born, careDays: 90 }, at('2027-01-10T09:00')).scale).toBeCloseTo(0.8);
     expect(petView({ ...born, careDays: 400 }, at('2027-01-10T09:00')).scale).toBe(1);
     expect([growthScale(-1), growthScale(0), growthScale(1), growthScale(2)]).toEqual([0.6, 0.6, 1, 1]);
+  });
+
+  it('a date that goes back and forth never counts a day twice', () => {
+    const care = (r: PetRecord, d: string) =>
+      applyCare(applyCare(r, 'feed', at(`${d}T09:00`)), 'play', at(`${d}T09:00`));
+    let r = born;
+    for (const d of ['2027-01-10', '2027-01-11', '2027-01-10', '2027-01-11']) r = care(r, d);
+    expect(r).toMatchObject({ careDays: 2, lastCareDay: '2027-01-11' });
+  });
+
+  it('a state time that cannot be read takes nothing off', () => {
+    const bad = { ...born, stateAt: 'not a time' };
+    expect(petView(bad, at('2027-01-10T09:00'))).toMatchObject({ fullness: 60, mood: 50 });
+    const treated = applyCare(bad, 'treat', at('2027-01-10T09:00'));
+    expect(treated).toMatchObject({ fullness: 70, mood: 65, stateAt: at('2027-01-10T09:00').toISOString() });
+  });
+
+  it('keeps stored values between 0 and 100', () => {
+    const now = at('2027-01-10T09:00');
+    expect(petView({ ...born, fullness: 150, mood: -5 }, now)).toMatchObject({ fullness: 100, mood: 0 });
+    // 12 hours from a full stomach and mood, however high the stored number
+    expect(petView({ ...born, fullness: 150, mood: 150 }, at('2027-01-10T21:00'))).toMatchObject({ fullness: 50, mood: 75 });
+    expect(petView({ ...born, fullness: NaN, mood: NaN }, now)).toMatchObject({ fullness: 60, mood: 50 });
   });
 });

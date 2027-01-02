@@ -74,13 +74,19 @@ export function newPet(presetId: string, now: Date): PetRecord {
   };
 }
 
+/** A stored value back within 0 to 100, or the starting one when it is no number at all. */
+const stored = (value: number, start: number) =>
+  typeof value === 'number' && !Number.isNaN(value) ? Math.min(100, Math.max(0, value)) : start;
+
 /** Fullness, mood and treats at `now`, not rounded. A clock set back takes nothing off and gives nothing back. */
 function current(record: PetRecord, now: Date) {
-  const hours = Math.max(0, now.getTime() - Date.parse(record.stateAt)) / HOUR_MS;
+  // a `stateAt` that cannot be read counts as no time passed
+  const elapsed = (now.getTime() - Date.parse(record.stateAt)) / HOUR_MS;
+  const hours = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
   const left = (value: number, emptyAfter: number) => Math.max(0, value - (100 * hours) / emptyAfter);
   return {
-    fullness: left(record.fullness, EMPTY_AFTER.fullness),
-    mood: left(record.mood, EMPTY_AFTER.mood),
+    fullness: left(stored(record.fullness, START.fullness), EMPTY_AFTER.fullness),
+    mood: left(stored(record.mood, START.mood), EMPTY_AFTER.mood),
     treats: record.treatsOn === localDay(now) ? record.treats : PET_DAILY_TREATS,
   };
 }
@@ -105,9 +111,13 @@ export function petView(record: PetRecord, now: Date): PetView {
   };
 }
 
-/** A day with both kinds of care is one care day, counted when the second one is done. */
+/**
+ * A day with both kinds of care is one care day, counted when the second one is done. Only a day later than the last
+ * one counts, so a date that goes back and forth cannot count one day twice (as `pet_care` does on the server).
+ */
 function counted(record: PetRecord, today: string): PetRecord {
-  if (record.lastCareDay === today || record.fedOn !== today || record.playedOn !== today) return record;
+  const notLater = record.lastCareDay !== null && today <= record.lastCareDay;
+  if (notLater || record.fedOn !== today || record.playedOn !== today) return record;
   return { ...record, careDays: record.careDays + 1, lastCareDay: today };
 }
 

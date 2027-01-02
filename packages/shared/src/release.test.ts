@@ -9,4 +9,8 @@ describe('the release flags', () => {
     }
     expect(Object.values(ALL_FLAGS).every(Boolean)).toBe(true);
   });
+
+  it('ships with every stage off', () => {
+    expect(SHIPPED_FLAGS).toEqual({ petSync: false, gems: false, paidGems: false });
+  });
 });
