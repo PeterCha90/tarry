@@ -879,7 +879,7 @@ export const ko = {
     dropHere: '파일을 여기에 놓으면 저장소에 올라가요',
     emptyFolderHint: '이 폴더로 파일을 끌어다 놓거나 "파일 올리기"를 눌러 보세요.',
     emptyFolderTitle: '이 폴더는 비어 있어요',
-    emptyHint: '파일을 이 창으로 끌어다 놓거나 "파일 올리기"를 눌러 보세요.',
+    emptyHint: '파일을 여기로 끌어다 놓거나 "파일 올리기"를 눌러 보세요.',
     emptyTitle: '아직 저장한 파일이 없어요',
     fileMenu: '{{name}} 메뉴',
     fileNameLabel: '파일 이름',

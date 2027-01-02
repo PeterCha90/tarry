@@ -57,7 +57,6 @@ describe('저장소 content', () => {
     const nav = screen.getByRole('navigation', { name: '폴더 경로' });
     expect(screen.getByRole('heading', { name: '저장소' })).toBeInTheDocument();
     expect(nav.textContent).toBe('');
-    expect(nav.textContent).toBe('');
     await enter(user, '여행');
     expect(nav).toHaveTextContent('저장소여행');
   });

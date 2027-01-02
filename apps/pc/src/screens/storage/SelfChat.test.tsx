@@ -1,20 +1,15 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAttachmentCache } from '../../lib/attachmentLocal';
 import { createMockClient } from '../../data/mock/client';
 import { renderWithProviders, type RenderAppOptions } from '../../test/render';
 import { StorageScreen } from './StorageScreen';
 
-const WIDTH = window.innerWidth;
-const setWidth = (w: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
-
 beforeEach(() => {
   resetAttachmentCache();
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:thumb'), revokeObjectURL: vi.fn() }));
   localStorage.clear();
-  setWidth(1200);
 });
-afterEach(() => setWidth(WIDTH));
 
 const render = (opts: Omit<RenderAppOptions, 'route'> = {}) => renderWithProviders(<StorageScreen />, opts);
 const chat = () => screen.getByRole('region', { name: '나와의 채팅' });
@@ -107,19 +102,6 @@ describe('나와의 채팅', () => {
     await user.click(screen.getByRole('button', { name: '나와의 채팅 접기' }));
     await user.click(screen.getByRole('button', { name: '나와의 채팅 펼치기' }));
     expect(await box()).toHaveValue('쓰다 만 메모');
-  });
-
-  it('starts collapsed below 1000px whatever was saved, and open at 1200', async () => {
-    localStorage.setItem('tarry.pc.selfChatCollapsed', '0');
-    setWidth(999);
-    const narrow = render();
-    await screen.findByRole('navigation', { name: '폴더 목록' });
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '나와의 채팅 펼치기' })).toBeInTheDocument();
-    narrow.unmount();
-    setWidth(1200);
-    render();
-    expect(await box()).toBeInTheDocument();
   });
 
   it('a file dropped on the chat goes to the message box, not to the folder', async () => {

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createMockClient } from '../../data/mock/client';
 import { renderWithProviders, type RenderAppOptions } from '../../test/render';
@@ -38,7 +38,9 @@ describe('저장소 folder tree', () => {
     await openStorage({ client });
     expect(node('전체')).toHaveAttribute('aria-current', 'true');
     expect(fileNames()).toContain('가계부.xlsx');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => {});
+    // toasts are role="status" in the toast area
+    expect(within(document.querySelector('.toasts') as HTMLElement).queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('does not override a folder chosen while the personal folder is being found', async () => {

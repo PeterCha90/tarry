@@ -74,7 +74,7 @@ describe('chat', () => {
 });
 
 describe('보관소 and 메모장 screens', () => {
-  it('are one screen of its own: no composer, no agent, and not in the conversation list', async () => {
+  it('are one screen of its own: only the chat with myself, no agent, and not in the conversation list', async () => {
     const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     const list = screen.getByRole('complementary', { name: '대화 목록' });

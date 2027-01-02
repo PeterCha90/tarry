@@ -880,7 +880,7 @@ export const en: Messages = {
     dropHere: 'Drop files here to add them to Storage',
     emptyFolderHint: 'Drag files into this folder, or press "Upload files".',
     emptyFolderTitle: 'This folder is empty',
-    emptyHint: 'Drag files onto this window, or press "Upload files".',
+    emptyHint: 'Drag files here, or press "Upload files".',
     emptyTitle: 'No files saved yet',
     fileMenu: 'Menu for {{name}}',
     fileNameLabel: 'File name',
