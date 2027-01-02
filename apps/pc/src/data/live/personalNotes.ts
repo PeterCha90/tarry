@@ -36,9 +36,11 @@ export interface PersonalNotes {
 /** The saved folder if it is still there, else the oldest one with one of the names; top level only. */
 export function personalFolderOf(folders: readonly StorageFolder[], names: readonly string[], savedId: string | null): StorageFolder | undefined {
   const top = folders.filter((f) => f.parent_id === null);
+  // the database holds folder names unique by lower(name), so another case is the same name
+  const wanted = new Set(names.map((n) => n.toLowerCase()));
   return (
     top.find((f) => f.id === savedId) ??
-    top.filter((f) => names.includes(f.name)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0]
+    top.filter((f) => wanted.has(f.name.toLowerCase())).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0]
   );
 }
 
@@ -102,6 +104,7 @@ export function createPersonalNotes(deps: PersonalNotesDeps): PersonalNotes {
         if (storageFileOf(a.id, files)) continue;
         try {
           if (!(await wanted(a))) continue;
+          assertCurrent(started);
           folderId ??= (await folder()).id;
           assertCurrent(started);
           await deps.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mime, size: a.size, folderId });
@@ -124,13 +127,12 @@ export function createPersonalNotes(deps: PersonalNotesDeps): PersonalNotes {
     },
 
     async catchUp(messages) {
-      if (caughtUp) return 0;
+      const attachments = messages.flatMap((m) => m.attachments);
+      // nothing to look at may only mean the messages have not loaded yet
+      if (caughtUp || attachments.length === 0) return 0;
       caughtUp = true;
       const started = epoch;
-      const { filed, failed } = await file(
-        messages.flatMap((m) => m.attachments),
-        (a) => deps.hasCopy(a.id),
-      );
+      const { filed, failed } = await file(attachments, (a) => deps.hasCopy(a.id));
       if (failed && started === epoch) caughtUp = false;
       return filed;
     },

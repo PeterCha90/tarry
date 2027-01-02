@@ -130,6 +130,23 @@ describe('folder()', () => {
   });
 });
 
+describe('folder names differing in case', () => {
+  it('uses an existing top-level folder and creates nothing', async () => {
+    const s = setup({ folders: [folderRow('a', 'Personal Notes')] });
+    expect((await s.notes.folder()).id).toBe('a');
+    expect(s.deps.createFolder).not.toHaveBeenCalled();
+  });
+
+  it('finds it on the lookup after a failed create', async () => {
+    const s = setup();
+    s.deps.createFolder.mockImplementationOnce(async () => {
+      s.state.folders.push(folderRow('theirs', 'PERSONAL NOTES'));
+      throw new Error('name taken');
+    });
+    expect((await s.notes.folder()).id).toBe('theirs');
+  });
+});
+
 describe('fileAttachments()', () => {
   it('files each attachment without a row in the personal folder', async () => {
     const s = setup({ folders: [folderRow('p', '개인 메모')] });
@@ -171,7 +188,28 @@ describe('fileAttachments()', () => {
   });
 });
 
+describe('account change during the copy check', () => {
+  it('creates and saves no folder for the new account', async () => {
+    const s = setup();
+    s.deps.hasCopy.mockImplementationOnce(async () => {
+      s.notes.reset();
+      return true;
+    });
+    expect(await s.notes.catchUp([msg('m1', 't1')])).toBe(0);
+    expect(s.deps.createFolder).not.toHaveBeenCalled();
+    expect(s.deps.saved.set).not.toHaveBeenCalled();
+    expect(s.deps.addFile).not.toHaveBeenCalled();
+  });
+});
+
 describe('catchUp()', () => {
+  it('is not used up by a call with no attachments', async () => {
+    const s = setup({ copies: ['t1'] });
+    expect(await s.notes.catchUp([])).toBe(0);
+    expect(await s.notes.catchUp([msg('m0')])).toBe(0);
+    expect(await s.notes.catchUp([msg('m1', 't1')])).toBe(1);
+  });
+
   it('files only what this PC holds and has no row, and counts it', async () => {
     const s = setup({ files: [fileRow('r1', 't1')], copies: ['t1', 't2'] });
     expect(await s.notes.catchUp([msg('m1', 't1', 't2'), msg('m2', 't3', 't2')])).toBe(1);
