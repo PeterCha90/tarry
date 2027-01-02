@@ -115,12 +115,6 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)}MB`;
 }
 
-/** Storage amounts the way the plan is sold: "320MB", "1GB", "1.5GB". */
-export function formatStorageSize(bytes: number): string {
-  const mb = Math.round(bytes / 1024 / 1024);
-  return mb < 1024 ? `${mb}MB` : `${Number((bytes / 1024 ** 3).toFixed(1))}GB`;
-}
-
 export function lastSeenText(iso: string | null, now: Date = new Date()): string {
   if (!iso) return t('format.neverSeen');
   const min = Math.floor((now.getTime() - Date.parse(iso)) / 60_000);

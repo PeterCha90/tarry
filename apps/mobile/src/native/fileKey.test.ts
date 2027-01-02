@@ -189,18 +189,5 @@ describe('relay adapter: kept files', () => {
     expect(a.calls.map((c) => `${c.method} ${c.url}`)).toEqual(['DELETE http://relay.test/files/t1']);
   });
 
-  it('asks which files are missing and what is used', async () => {
-    const a = adapter((_m, url) => (url.endsWith('/usage') ? json({ used_bytes: 7, quota_bytes: 9 }) : json({ missing: ['b'] })));
-    expect(await a.relay.missing!(['a', 'b'])).toEqual(['b']);
-    expect(await a.relay.usage!()).toEqual({ usedBytes: 7, quotaBytes: 9 });
-  });
 
-  it('encrypts a restored file like an upload', async () => {
-    const a = adapter(() => json({ id: 't1' }));
-    const plain = new Uint8Array([1, 2, 3, 4]);
-    expect(await a.relay.restore!('t1', { data: plain, fileName: 'a.png', retain: true })).toEqual({ id: 't1' });
-    expect(a.calls[0]).toMatchObject({ method: 'POST', url: 'http://relay.test/files/t1' });
-    const sent = new Uint8Array(a.calls[0]!.body as ArrayBuffer);
-    expect(await decryptBytes(key, sent, { provider: createReactNativeCryptoProvider() })).toEqual(plain);
-  });
 });

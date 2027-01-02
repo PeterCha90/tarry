@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
-import { createExtensions, IMAGE_RETRY_MS } from '../src/extensions.js';
+import type { PictureWait } from '../src/bridge.js';
+import { createExtensions, IMAGE_RETRY_MS, statusLines, type ResolveImage } from '../src/extensions.js';
 import { dragCrop } from '../src/crop.js';
 import { getMarkdown, makeEditor } from './helpers.js';
 
-const withResolver = (markdown: string, resolveImage: (src: string) => Promise<string | null>) =>
+/** A host that asked another device and got nothing. */
+const missed = async (_src: string, onWait?: (state: PictureWait) => void) => {
+  onWait?.('missed');
+  return null;
+};
+
+const withResolver = (markdown: string, resolveImage: ResolveImage) =>
   new Editor({ element: document.createElement('div'), extensions: createExtensions({ placeholder: 'Write', resolveImage }), content: markdown, contentType: 'markdown' });
 
 describe('pictures', () => {
@@ -36,6 +43,145 @@ describe('pictures', () => {
     expect(imgs()[1]!.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
     expect(imgs()[1]!.alt).toBe('b');
     expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
+  /** A host whose answers and reports the test drives: one entry per time the page asks. */
+  const driven = () => {
+    const asks: Array<{ answer: (url: string | null) => void; tell: (state: PictureWait) => void }> = [];
+    const resolve = (_src: string, onWait?: (state: PictureWait) => void) => new Promise<string | null>((r) => { asks.push({ answer: r, tell: onWait! }); });
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: resolve, pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
+      content: '![cat](tarry-file:1)',
+      contentType: 'markdown',
+    });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    const box = () => decodeURIComponent(img.src);
+    return { editor, img, box, asks };
+  };
+
+  it('shows only the name while a picture is looked for, and never a status for one that is here', async () => {
+    const { img, box, asks } = driven();
+    expect(img.dataset.state).toBe('loading');
+    expect(box()).toContain('cat');
+    expect(box()).not.toMatch(/WAIT|NONE/);
+    expect(img.getAttribute('aria-label')).toBe('cat');
+    asks[0]!.answer('blob:here');
+    await vi.waitFor(() => expect(img.dataset.state).toBe('ready'));
+    expect(img.getAttribute('src')).toBe('blob:here');
+  });
+
+  it('says it comes from another device once the host asked, and where to get it once that wait ended empty', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.tell('waiting');
+    expect(box()).toContain('cat');
+    expect(box()).toContain('WAIT');
+    expect(img.getAttribute('aria-label')).toBe('cat. WAIT');
+    asks[0]!.tell('missed');
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(box()).toContain('NONE');
+    expect(box()).not.toContain('WAIT');
+    expect(img.getAttribute('aria-label')).toBe('cat. NONE');
+  });
+
+  it('replaces a missing box with a picture that arrives on a later try', async () => {
+    const { img, asks } = driven();
+    asks[0]!.tell('missed');
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    window.dispatchEvent(new Event('focus'));
+    asks[1]!.answer('blob:late');
+    await vi.waitFor(() => expect(img.dataset.state).toBe('ready'));
+    expect(img.getAttribute('src')).toBe('blob:late');
+    expect(img.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('labels the box with the name alone for a host that has no status texts', async () => {
+    const editor = withResolver('![cat](tarry-file:1)', missed);
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(img.getAttribute('aria-label')).toBe('cat');
+    expect(decodeURIComponent(img.src)).toContain('width="260"');
+  });
+
+  it('keeps a picture that failed without a wait to its name', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(box()).toContain('cat');
+    expect(box()).not.toMatch(/WAIT|NONE/);
+    expect(img.getAttribute('aria-label')).toBe('cat');
+  });
+
+  it('drops the text when the wait ended with an upload that could not be fetched', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.tell('waiting');
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(box()).not.toMatch(/WAIT|NONE/);
+    expect(img.getAttribute('aria-label')).toBe('cat');
+  });
+
+  it('keeps saying where to get it while a retry waits again', async () => {
+    const { img, box, asks } = driven();
+    asks[0]!.tell('missed');
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    window.dispatchEvent(new Event('focus'));
+    asks[1]!.tell('waiting');
+    expect(box()).toContain('NONE');
+    expect(box()).not.toContain('WAIT');
+  });
+
+  it('shows each whole status text in the phone box, in as many lines as it needs', async () => {
+    const texts = ['다른 기기에서 가져오는 중이에요', 'Getting this from another device', '이 사진이 있는 기기에서 태리를 열면 가져와요', 'Open Tarry on the device that has this picture'];
+    for (const text of texts) {
+      const lines = statusLines(text);
+      expect(lines.join(' ')).toBe(text);
+      const editor = new Editor({
+        element: document.createElement('div'),
+        extensions: createExtensions({ placeholder: 'Write', resolveImage: missed, pictureStatus: () => ({ missing: text }) }),
+        content: '![cat](tarry-file:1)',
+        contentType: 'markdown',
+      });
+      const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+      await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+      const svg = decodeURIComponent(img.src);
+      expect(svg).toContain('width="300"');
+      for (const line of lines) expect(svg).toContain(line);
+    }
+  });
+
+  it('keeps a web picture to its name when it fails, since no device has it', async () => {
+    const resolve = vi.fn(missed);
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: resolve, pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
+      content: '![remote](https://example.com/x.png)',
+      contentType: 'markdown',
+    });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    expect(decodeURIComponent(img.src)).not.toContain('WAIT');
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(decodeURIComponent(img.src)).toContain('remote');
+    expect(decodeURIComponent(img.src)).not.toContain('NONE');
+    expect(img.getAttribute('aria-label')).toBe('remote');
+  });
+
+  it('keeps the status when the picture is renamed while it waits', async () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: missed, pictureStatus: () => ({ missing: 'NONE' }) }),
+      content: '![cat](tarry-file:1)',
+      contentType: 'markdown',
+    });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(1, undefined, { src: 'tarry-file:1', alt: 'dog', width: null }));
+    expect(decodeURIComponent(img.src)).toContain('dog');
+    expect(decodeURIComponent(img.src)).toContain('NONE');
+    expect(img.getAttribute('aria-label')).toBe('dog. NONE');
   });
 
   it('asks again for a picture that was not there yet, and stops once the note is closed', async () => {

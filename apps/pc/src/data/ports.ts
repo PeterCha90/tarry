@@ -11,7 +11,7 @@
  * `useSyncExternalStore`, plus async mutations. Row types are the `@tarry/shared` entities.
  */
 import type { SurfaceStore } from '@tarry/a2ui';
-import type { NotepadNote, NotepadNoteHead, StorageUsage } from '@tarry/client';
+import type { NotepadNote, NotepadNoteHead } from '@tarry/client';
 import type {
   AgentCatalog,
   AgentProfile,
@@ -245,8 +245,12 @@ export interface ChatPort {
    * file is deleted too. Rejects when the note cannot be deleted (it is back in the list then).
    */
   deleteMessage(id: string): Promise<void>;
-  /** Downloads one attachment (also one the user uploaded). Rejects with a readable message when it expired. */
-  fetchAttachment(a: AttachmentRef): Promise<{ bytes: Uint8Array; name: string }>;
+  /**
+   * Downloads one attachment (also one the user uploaded) and keeps it on this device. Rejects with a readable message
+   * when it cannot be had. `restore` (the user opened it): a stored file the server no longer has is asked from the
+   * other devices and waited for.
+   */
+  fetchAttachment(a: AttachmentRef, options?: { restore?: boolean }): Promise<{ bytes: Uint8Array; name: string }>;
   /** 보관소: deletes one file (from the relay and from the note). A note left with no text and no files goes away. */
   deleteAttachment(messageId: string, a: AttachmentRef): Promise<void>;
   /**
@@ -334,8 +338,10 @@ export interface StorageState {
   folders: StorageFolder[];
   /** Every file of every folder, newest first. */
   files: StorageFile[];
-  /** transfer ids that neither the server nor this PC has */
-  notFound: readonly string[];
+  /** ids of storage files with a pending request to the other devices that this device has no copy of */
+  fetching: readonly string[];
+  /** The folder of the note-to-self chat's files; null when there is none (yet). */
+  personalFolderId: string | null;
   loading: boolean;
 }
 
@@ -346,21 +352,21 @@ export interface StoragePort extends Store<StorageState> {
   /** Subfolders go with it; files inside move to the top level. */
   deleteFolder(id: string): Promise<void>;
   /**
-   * Uploads one file to the relay (kept until deleted), keeps a copy on this device and files it under `folderId`
+   * Uploads one file to the relay, keeps a copy on this device and files it under `folderId`
    * (null = top level). Rejects, leaving no entry behind, when the upload or the filing fails.
    */
   upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void, signal?: AbortSignal): Promise<StorageFile>;
   /**
-   * Files an upload that already exists (a 메모 attachment) under `folderId` without uploading again. Rejects when
-   * that transfer already has a storage entry.
+   * Files an upload that already exists (a 메모 attachment) under `folderId` without uploading again. One that has a
+   * storage entry already is moved there.
    */
   addExisting(file: { transferId: string; name: string; mime: string | null; size: number }, folderId: string | null): Promise<StorageFile>;
   moveFile(id: string, folderId: string | null): Promise<void>;
   renameFile(id: string, name: string): Promise<void>;
-  /** Removes the entry and the server's copy; copies already on devices stay. */
+  /** Removes the entry and the server's copy, and takes the file off its note-to-self message; copies already on devices stay. */
   deleteFile(id: string): Promise<void>;
-  /** Bytes the account keeps on the server and its limit. */
-  usage(): Promise<StorageUsage>;
+  /** Finds or creates the folder of the note-to-self chat's files; null when that fails. */
+  ensurePersonalFolder(): Promise<StorageFolder | null>;
 }
 
 // ---- 메모장 (notepad) -------------------------------------------------------------------

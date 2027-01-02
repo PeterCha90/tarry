@@ -83,8 +83,6 @@ export async function streamRequestToR2(
   key: string,
   maxBytes: number,
   customMetadata: Record<string, string>,
-  /** Refuse (409) to replace an object, and never delete one this request did not create. */
-  onlyIfAbsent = false,
 ): Promise<R2Object> {
   const ct = request.headers.get('content-type') ?? '';
   if (/^multipart\//i.test(ct)) {
@@ -110,22 +108,13 @@ export async function streamRequestToR2(
     },
   });
   const fixed = new FixedLengthStream(length);
-  const abort = new AbortController();
-  const piping = request.body.pipeThrough(counter).pipeTo(fixed.writable, { signal: abort.signal });
-  const putting = bucket
-    .put(key, fixed.readable, { customMetadata, ...(onlyIfAbsent ? { onlyIf: new Headers({ 'if-none-match': '*' }) } : {}) })
-    .then((object) => {
-      // A refused conditional put leaves the body unread, and the pipe would wait for a reader forever.
-      if (!object) abort.abort();
-      return object;
-    });
+  const piping = request.body.pipeThrough(counter).pipeTo(fixed.writable);
   // Settle both sides so neither rejection is left unhandled when the other one fails first.
-  const [put, pipe] = await Promise.allSettled([putting, piping]);
-  if (put.status === 'fulfilled' && put.value && pipe.status === 'fulfilled' && put.value.size === length) {
+  const [put, pipe] = await Promise.allSettled([bucket.put(key, fixed.readable, { customMetadata }), piping]);
+  if (put.status === 'fulfilled' && pipe.status === 'fulfilled' && put.value && put.value.size === length) {
     return put.value;
   }
-  if (put.status === 'fulfilled' && !put.value) throw new HttpError(409, 'already_exists', 'the file is already stored');
-  if (!onlyIfAbsent || put.status === 'fulfilled') await bucket.delete(key).catch(() => undefined);
+  await bucket.delete(key).catch(() => undefined);
   if (overflow) throw new HttpError(413, 'payload_too_large', `payload exceeds ${maxBytes} bytes`);
   throw new HttpError(400, 'bad_request', 'upload interrupted or body shorter than Content-Length');
 }

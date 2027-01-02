@@ -15,6 +15,7 @@ import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import { Marked, type marked } from 'marked';
+import type { PictureWait } from './bridge.js';
 import { cleanCrop, cropText, openCropFrame, parseCropText, splitCrop, type Crop, type CropFrame, type CropLabels } from './crop.js';
 import { NotepadHighlight } from './highlight.js';
 import { PageBreak } from './pageBreak.js';
@@ -220,7 +221,13 @@ export function refreshPlaceholder(editor: Editor): void {
 }
 
 /** Turns the `src` written in the note into something an `<img>` can show, or null when the picture is not available. */
-export type ResolveImage = (src: string) => Promise<string | null>;
+export type ResolveImage = (src: string, onWait?: (state: PictureWait) => void) => Promise<string | null>;
+
+/** The text under a picture's name for each state it can be in without bytes. */
+export interface PictureStatus {
+  loading?: string;
+  missing?: string;
+}
 
 /**
  * When to ask again for a picture that was not available. A note written on another device can arrive before its
@@ -231,21 +238,56 @@ export const IMAGE_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 /** Sources an `<img>` may load as they are. Anything else goes through the host's `resolveImage`. */
 const DIRECT_IMAGE = /^(data:image\/|blob:)/i;
 
+const escapeXml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Room for a status line in the 300px box: 16px margin each side, with a little to spare. */
+const STATUS_WIDTH = 250;
+
+/**
+ * Splits a status text into lines that fit the box. The widths are estimates at 13px (a Hangul or CJK character
+ * is about a full em, Latin about 6px), so the lines stay short of the real edge in every system font.
+ */
+export const statusLines = (text: string): string[] => {
+  const width = (s: string): number => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e7f ? 13 : 6.2), 0);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && width(next) > STATUS_WIDTH) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+};
+
 /**
  * What a picture without bytes shows: a dashed box with its name, drawn as an image of its own. An `<img>` without
  * a source lets the webview draw its own frame around the alt text, which looks different in every engine.
+ * With a status (what the picture waits for) the box is wider and grows a line under the name for each line of it.
  */
-const placeholderImage = (name: string): string => {
+const placeholderImage = (name: string, status?: string): string => {
   const chars = [...name];
-  const label = (chars.length > 26 ? `${chars.slice(0, 25).join('')}…` : name).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const label = escapeXml(chars.length > 26 ? `${chars.slice(0, 25).join('')}…` : name);
+  const lines = status?.trim() ? statusLines(status.trim()) : [];
+  const w = lines.length ? 300 : 260;
+  const h = lines.length ? 54 + 18 * lines.length : 56;
+  const text = lines.map((line, i) => `<text x="16" y="${52 + 18 * i}" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#888">${escapeXml(line)}</text>`).join('');
   const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="260" height="56">' +
-    '<rect x="1" y="1" width="258" height="54" rx="8" fill="none" stroke="#999" stroke-dasharray="4 4"/>' +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
+    `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="8" fill="none" stroke="#999" stroke-dasharray="4 4"/>` +
     '<path d="M16 18h22a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H16a2 2 0 0 1-2-2V20a2 2 0 0 1 2-2zm-2 16 7-7 5 5 4-4 10 9" fill="none" stroke="#999" stroke-width="1.5" stroke-linejoin="round"/>' +
     `<text x="52" y="33" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#888">${label}</text>` +
+    text +
     '</svg>';
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 };
+
+/** Pictures stored in Tarry: only these can be on another device, so only these say what they wait for. */
+const STORED_IMAGE = /^tarry-file:/i;
 
 const escapeAlt = (s: string): string => s.replace(/([\\[\]])/g, '\\$1').replace(/\s+/g, ' ');
 const markdownTarget = (src: string): string => (/[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, '')}>` : src);
@@ -270,7 +312,11 @@ const cleanWidth = (value: unknown): number | null => {
  * A cropped one says which part shows, in percent: `![alt|crop:10,0,80,50|320](src)` (see crop.ts).
  * Every other reader of the note still sees a plain Markdown image.
  */
-export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabels: () => CropLabels | undefined }>({
+export const NotepadImage = Node.create<{
+  resolve: ResolveImage | null;
+  cropLabels: () => CropLabels | undefined;
+  pictureStatus: () => PictureStatus;
+}>({
   name: 'image',
   group: 'inline',
   inline: true,
@@ -279,7 +325,7 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
   selectable: true,
 
   addOptions() {
-    return { resolve: null, cropLabels: () => undefined };
+    return { resolve: null, cropLabels: () => undefined, pictureStatus: () => ({}) };
   },
 
   addAttributes() {
@@ -450,16 +496,37 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
       });
       let shownWidth: number | null = null;
       let shown: string | null = null;
+      // only what the host reported about another device: a picture that is just being read says nothing
+      let waited: 'loading' | 'missing' | undefined;
+      // the box, with its status read out too: an <img> is spoken by its alt text, so the label carries the status
+      const showBox = () => {
+        const status = waited && shown && STORED_IMAGE.test(shown) ? this.options.pictureStatus()[waited] : undefined;
+        img.src = placeholderImage(img.alt, status);
+        img.setAttribute('aria-label', status ? `${img.alt}. ${status}` : img.alt);
+      };
       const set = (state: 'loading' | 'ready' | 'missing', url?: string) => {
         img.dataset.state = state;
-        img.src = url ?? placeholderImage(img.alt);
+        if (url) {
+          img.src = url;
+          img.removeAttribute('aria-label');
+        } else {
+          showBox();
+        }
       };
       let retry: ReturnType<typeof setTimeout> | undefined;
       const ask = (src: string, tries: number) => {
         clearTimeout(retry);
+        const stale = () => gone || shown !== src || img.dataset.state === 'ready';
+        const tell = (state: PictureWait) => {
+          // a retry that waits again keeps saying where to get it, or the box would flip at every try
+          if (stale() || (state === 'waiting' && waited === 'missing')) return;
+          waited = state === 'missed' ? 'missing' : 'loading';
+          showBox();
+        };
         const answer = (url: string | null) => {
-          if (gone || shown !== src || img.dataset.state === 'ready') return;
+          if (stale()) return;
           if (url) return set('ready', url);
+          if (waited === 'loading') waited = undefined;
           set('missing');
           const wait = IMAGE_RETRY_MS[tries];
           // a web address is never loaded, so there is nothing to wait for
@@ -467,7 +534,7 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
           clearTimeout(retry);
           retry = setTimeout(() => ask(src, tries + 1), wait);
         };
-        this.options.resolve?.(src).then(answer, () => answer(null));
+        this.options.resolve?.(src, tell).then(answer, () => answer(null));
       };
       // back at the window or back online: a good moment to look again, also after the last try
       const again = () => {
@@ -483,10 +550,11 @@ export const NotepadImage = Node.create<{ resolve: ResolveImage | null; cropLabe
         else img.removeAttribute('title');
         if (src === shown) {
           // the box carries the name
-          if (renamed && img.dataset.state !== 'ready') img.src = placeholderImage(alt);
+          if (renamed && img.dataset.state !== 'ready') showBox();
           return;
         }
         shown = src;
+        waited = undefined;
         clearTimeout(retry);
         img.setAttribute('data-np-src', src);
         if (DIRECT_IMAGE.test(src)) return set('ready', src);
@@ -552,9 +620,11 @@ export interface CreateExtensionsOptions {
   pageBreakLabel?: () => string;
   /** Texts of the crop frame. Without them a picture cannot be cropped here (it still shows as cropped elsewhere). */
   cropLabels?: () => CropLabels | undefined;
+  /** Texts under a picture's name while it has no bytes; without them the box shows the name alone. */
+  pictureStatus?: () => PictureStatus;
 }
 
-export function createExtensions({ placeholder, resolveImage, togglePlaceholder, toggleLabel, pageBreakLabel, cropLabels }: CreateExtensionsOptions = {}): Extensions {
+export function createExtensions({ placeholder, resolveImage, togglePlaceholder, toggleLabel, pageBreakLabel, cropLabels, pictureStatus }: CreateExtensionsOptions = {}): Extensions {
   return [
     // StarterKit v3 already brings: headings (# ), bullet/ordered lists, code block
     // (```), horizontal rule (---), bold/italic/strike/code, link (typed and pasted URLs), undo/redo,
@@ -593,7 +663,7 @@ export function createExtensions({ placeholder, resolveImage, togglePlaceholder,
     TableRow,
     NotepadTableHeader,
     NotepadTableCell,
-    NotepadImage.configure({ resolve: resolveImage ?? null, ...(cropLabels ? { cropLabels } : {}) }),
+    NotepadImage.configure({ resolve: resolveImage ?? null, ...(cropLabels ? { cropLabels } : {}), ...(pictureStatus ? { pictureStatus } : {}) }),
     Placeholder.configure({ placeholder: placeholder ?? '' }),
     // A parser of its own: TipTap registers our syntax on the instance it is given, and the default one is shared
     // with everything else on the page (and would collect another copy for every note opened).

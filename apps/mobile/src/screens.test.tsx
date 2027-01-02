@@ -865,15 +865,6 @@ describe('AI on or off', () => {
     expect(within(screen.getByTestId('open-devices')).getByText(`기기 ${count}대`)).toBeTruthy();
   });
 
-  it('shows how much of the server space is used, and no line when that cannot be read', async () => {
-    await renderScreen(<SettingsTab />, {}, (p) => (p.storage.usage = async () => ({ ok: true, value: { usedBytes: 335544320, quotaBytes: 1073741824 } })));
-    expect(await screen.findByText('사용 중 320MB / 1GB')).toBeTruthy();
-    await screen.unmount();
-    await renderScreen(<SettingsTab />, {}, (p) => (p.storage.usage = async () => ({ ok: false, error: 'boom' })));
-    await act(async () => {});
-    expect(screen.queryByText(/사용 중/)).toBeNull();
-  });
-
   it.each([
     ['to-do', <TodoTab key="t" />, '위 입력창에 적거나, 채팅으로 태리에게 맡겨 보세요', '위 입력창에 할 일을 적고 "추가"를 눌러 보세요'],
     ['bookmark', <BookmarkTab key="b" />, '채팅에 링크를 던져 두면 태리가 정리해 줄게요', '"링크 직접 추가"를 눌러 저장해 보세요'],

@@ -128,22 +128,6 @@ describe('settings without AI', () => {
     expect(set).toHaveBeenCalledWith(true);
   });
 
-  it('shows how much storage is used, and nothing when it cannot be asked', async () => {
-    const s = setup();
-    s.client.storage.usage = async () => ({ usedBytes: 335544320, quotaBytes: 1073741824 });
-    open(s);
-    expect(await within(section('s-general')).findByText('사용 중 320MB / 1GB')).toBeInTheDocument();
-  });
-
-  it('hides the storage line when the usage request fails', async () => {
-    const s = setup();
-    const usage = vi.fn(async () => Promise.reject(new Error('offline')));
-    s.client.storage.usage = usage;
-    open(s);
-    await waitFor(() => expect(usage).toHaveBeenCalled());
-    expect(screen.queryByText(/사용 중/)).toBeNull();
-  });
-
   it('connects Google for the calendar only', async () => {
     const s = setup('none', { googleConnected: false, gmail: 'disconnected' });
     const google = vi.spyOn(s.client.calendar, 'connectGoogle');

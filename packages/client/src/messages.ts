@@ -71,10 +71,6 @@ const MESSAGES = {
     en: 'You can use up to 10 devices per account. Sign out a device you no longer use',
   },
   e_device_revoked: { ko: '로그아웃된 기기예요. 다시 로그인해 주세요', en: 'This device was signed out. Please sign in again' },
-  e_quota_exceeded: {
-    ko: '보관 용량 1GB를 다 썼어요. 파일을 지우면 다시 올릴 수 있어요',
-    en: 'Your 1 GB of storage is full. Delete some files to upload again',
-  },
   e_unknown: {
     ko: '문제가 생겼어요. 잠시 후 다시 시도해 주세요',
     en: 'Something went wrong. Please try again in a moment',

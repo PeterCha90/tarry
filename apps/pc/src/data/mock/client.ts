@@ -3,7 +3,7 @@
  * Phase 2 replaces `createTarryClient()` with `@tarry/client`; nothing outside `src/data`
  * should import from this folder.
  */
-import { defaultAgentName, t as tr } from '../../i18n';
+import { LANGS, defaultAgentName, t as tr } from '../../i18n';
 import {
   DEFAULT_REMINDER_OFFSETS_MIN,
   MAX_REMINDERS_PER_ITEM,
@@ -27,6 +27,7 @@ import {
   type TodoCategory,
 } from '@tarry/shared';
 import { deriveAiEnabled, NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { createPersonalNotes, personalFolderOf } from '../live/personalNotes';
 import { solidPng } from './png';
 import { createMockWiki } from './wiki';
 import { cleanMemo, withReorder } from '../../screens/todo/todoLogic';
@@ -69,7 +70,6 @@ import {
 } from './seed';
 
 const MOCK_GMAIL = 'tarry.demo@gmail.com';
-const MOCK_QUOTA_BYTES = 1_073_741_824;
 
 const SAMPLE_AGENT_CATALOG: AgentCatalog = {
   v: 1,
@@ -234,7 +234,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const storageStore = createStore<StorageState>({
     folders: demo ? seedStorageFolders(now()) : [],
     files: demo ? seedStorageFiles(now()) : [],
-    notFound: [],
+    fetching: [],
+    personalFolderId: null,
     loading: false,
   });
   const byName = (a: StorageFolder, b: StorageFolder) => a.name.localeCompare(b.name);
@@ -250,11 +251,46 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const checkFolderName = (name: string, parentId: string | null, selfId: string | null) => {
     if (storageStore.getSnapshot().folders.some((f) => f.parent_id === parentId && f.id !== selfId && f.name === name)) throw new Error(tr('mock.storage.nameTaken'));
   };
+  /** The same module as the live client, over the in-memory rows. */
+  const folderNames = LANGS.map((lng) => tr('storage.personalFolder', { lng }));
+  let savedFolderId: string | null = null;
+  const personalNotes = createPersonalNotes({
+    names: {
+      get current() {
+        return tr('storage.personalFolder');
+      },
+      all: folderNames,
+    },
+    saved: { get: () => savedFolderId, set: (id) => void (savedFolderId = id) },
+    listFolders: async () => storageStore.getSnapshot().folders,
+    createFolder: (name) => storageApi.createFolder(name, null),
+    listFiles: async () => storageStore.getSnapshot().files,
+    async addFile(input) {
+      const t = ts();
+      const row: StorageFile = {
+        id: uid(), user_id: MOCK_USER_ID, folder_id: input.folderId, transfer_id: input.transferId, origin_transfer_id: input.transferId,
+        file_name: input.fileName, mime_type: input.mimeType, size: input.size, created_at: t, updated_at: t,
+      };
+      storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
+      return row;
+    },
+    deleteFile: (id) => storageApi.deleteFile(id),
+    hasCopy: async (id) => uploadedFiles.has(id),
+    removeAttachment: async () => undefined,
+  });
+  const syncPersonalFolder = () => {
+    const s = storageStore.getSnapshot();
+    const personalFolderId = personalFolderOf(s.folders, folderNames, savedFolderId)?.id ?? null;
+    if (personalFolderId !== s.personalFolderId) storageStore.update((x) => ({ ...x, personalFolderId }));
+  };
+  storageStore.subscribe(syncPersonalFolder);
+  syncPersonalFolder();
   const storageApi: TarryClient['storage'] = {
     ...storageStore,
-    async usage() {
-      await wait();
-      return { usedBytes: storageStore.getSnapshot().files.reduce((n, f) => n + f.size, 0), quotaBytes: MOCK_QUOTA_BYTES };
+    async ensurePersonalFolder() {
+      const folder = await personalNotes.folder().catch(() => null);
+      syncPersonalFolder();
+      return folder;
     },
     async createFolder(name, parentId) {
       await wait();
@@ -299,8 +335,9 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       if (signal?.aborted) throw new Error('upload cancelled');
       onProgress?.({ sent: file.size, total: file.size });
       const t = ts();
+      const transferId = uid();
       const row: StorageFile = {
-        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: uid(),
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: transferId, origin_transfer_id: transferId,
         file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
         mime_type: file.type || null, size: file.size, created_at: t, updated_at: t,
       };
@@ -314,7 +351,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) throw new Error(tr('mock.storage.alreadyStored'));
       const t = ts();
       const row: StorageFile = {
-        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: file.transferId,
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: file.transferId, origin_transfer_id: file.transferId,
         file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
         mime_type: file.mime, size: file.size, created_at: t, updated_at: t,
       };
@@ -905,7 +942,11 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         const first = st.getSnapshot().messages.length === 0;
         st.update((s) => ({ ...s, messages: [...s.messages, um] }));
         // 보관소: only store the note, the agent never answers
-        if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') return;
+        if (conversationStore.getSnapshot().find((c) => c.id === conversationId)?.kind === 'notes') {
+          (input.attachments ?? []).forEach((f, i) => uploadedFiles.set(um.attachments[(input.uploaded?.length ?? 0) + i]!.id, f));
+          await personalNotes.fileAttachments(um.attachments);
+          return;
+        }
         if (first) conversationStore.update((l) => l.map((c) => (c.id === conversationId && !c.title ? { ...c, title: text.slice(0, 24) || tr('chat.newConversation') } : c)));
         if (!coreStore.getSnapshot().coreOnline) {
           pendingReplies.push({ conversationId, text, engine: input.engine });
@@ -954,7 +995,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async hideAttachment(messageId, a) {
         if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
           const t = ts();
-          const row: StorageFile = { id: uid(), user_id: MOCK_USER_ID, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mime, size: a.size, created_at: t, updated_at: t };
+          const row: StorageFile = { id: uid(), user_id: MOCK_USER_ID, folder_id: null, transfer_id: a.id, origin_transfer_id: a.id, file_name: a.name, mime_type: a.mime, size: a.size, created_at: t, updated_at: t };
           storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
         for (const [, st] of chatStores) {

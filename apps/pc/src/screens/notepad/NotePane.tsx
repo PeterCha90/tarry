@@ -293,7 +293,8 @@ export function NotePane({
             value={value}
             onChange={change}
             placeholder={t('notepad.placeholder')}
-            autoFocus
+            // not while a tab has the focus: the arrow keys would then move the caret instead of the tab
+            autoFocus={!document.activeElement?.closest('[role="tab"]')}
             editable
             resolveImage={images.resolve}
             uploadImage={images.upload}
@@ -304,8 +305,7 @@ export function NotePane({
             cropLabels={cropLabels}
             onRejectedFiles={() => toast.show(t('notepad.imageOnly'), 'danger')}
             onImageError={(e, file) => {
-              const full = (e as { code?: unknown } | null)?.code === 'quota_exceeded';
-              toast.show(full ? t('storage.quotaExceeded') : t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger');
+              toast.show(t('notepad.imageFailed', { name: file.name, error: errMessage(e) }), 'danger');
             }}
           />
         )}

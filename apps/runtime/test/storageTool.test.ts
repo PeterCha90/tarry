@@ -112,7 +112,7 @@ describe('save_to_storage', () => {
     const { ctx, db, uploads, att } = setup();
     const r = await callTool(ctx, 'save_to_storage', { path: '할일앱' });
     expect(r.isError).toBeUndefined();
-    expect(parse(r)).toMatchObject({ name: '할일앱.zip', folder: '개발', zipped: true, files: 3 });
+    expect(parse(r)).toMatchObject({ name: '할일앱.zip', folder: '개발', where: 'PC의 저장소', zipped: true, files: 3 });
     expect(parse(r).skipped.sort()).toEqual(['.env', 'server.pem']);
     expect(uploads).toHaveLength(1);
     expect(uploads[0]).toMatchObject({ name: '할일앱.zip', mime: 'application/zip' });
@@ -120,7 +120,7 @@ describe('save_to_storage', () => {
     const folder = db.tables.storage_folders!.find((f: any) => f.name === '개발');
     expect(folder).toMatchObject({ user_id: USER, parent_id: null });
     expect(db.tables.storage_files).toEqual([
-      expect.objectContaining({ user_id: USER, folder_id: folder!.id, transfer_id: TID, file_name: '할일앱.zip', mime_type: 'application/zip', size: uploads[0]!.bytes.length }),
+      expect.objectContaining({ user_id: USER, folder_id: folder!.id, transfer_id: TID, origin_transfer_id: TID, file_name: '할일앱.zip', mime_type: 'application/zip', size: uploads[0]!.bytes.length }),
     ]);
     expect(readFileSync(join(att, TID, '할일앱.zip')).length).toBe(uploads[0]!.bytes.length);
   });
@@ -134,6 +134,24 @@ describe('save_to_storage', () => {
     expect(Buffer.from(uploads[0]!.bytes).toString()).toBe('# 메모');
     expect(db.tables.storage_folders).toHaveLength(1);
     expect(db.tables.storage_files![0]).toMatchObject({ folder_id: 'f-doc' });
+  });
+
+  it('fails when the copy on this PC cannot be written: no entry, and the relay blob goes', async () => {
+    const { ctx, db, removed, root } = setup();
+    // a file where the folder should be
+    const r = await callTool({ ...ctx, attachmentsDir: join(root, 'outside.txt') }, 'save_to_storage', { path: 'memo.md' });
+    expect(r.isError).toBe(true);
+    expect(db.tables.storage_files ?? []).toEqual([]);
+    expect(removed).toEqual([TID]);
+  });
+
+  it('needs no copy where there is no attachments folder', async () => {
+    const { ctx, db, removed } = setup();
+    const { attachmentsDir: _, ...bare } = ctx;
+    const r = await callTool(bare, 'save_to_storage', { path: 'memo.md' });
+    expect(r.isError).toBeUndefined();
+    expect(db.tables.storage_files).toHaveLength(1);
+    expect(removed).toEqual([]);
   });
 
   it('reuses 개발 the second time', async () => {

@@ -12,7 +12,10 @@ import { StorageView } from '@/features/storage/StorageView';
 
 type ArchiveTab = 'notepad' | 'storage';
 
-/** 보관함: the notepad and the file drawer, one at a time. */
+/** The file drawer is off while files stay on the user's devices; kept for when it comes back. */
+const SHOW_STORAGE: boolean = false;
+
+/** 메모장. With the drawer shown: the notepad and the file drawer, one at a time. */
 export default function ArchiveTab() {
   const t = useTheme();
   const tr = useTr();
@@ -26,18 +29,20 @@ export default function ArchiveTab() {
       {/* the notepad's editor is an in-flow child: it has to end above the keyboard */}
       <KeyboardAvoidingView testID="archive-keyboard" style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScreenHeader title={tr('archive.title')} />
-        <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm }}>
-          <Segmented<ArchiveTab>
-            kind="tab"
-            label={tr('storage.tabsLabel')}
-            value={tab}
-            onChange={setTab}
-            items={[
-              { id: 'notepad', label: tr('storage.tabNotepad'), testID: 'archive-tab-notepad' },
-              { id: 'storage', label: tr('storage.tabStorage'), testID: 'archive-tab-storage' },
-            ]}
-          />
-        </View>
+        {SHOW_STORAGE ? (
+          <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.sm }}>
+            <Segmented<ArchiveTab>
+              kind="tab"
+              label={tr('storage.tabsLabel')}
+              value={tab}
+              onChange={setTab}
+              items={[
+                { id: 'notepad', label: tr('storage.tabNotepad'), testID: 'archive-tab-notepad' },
+                { id: 'storage', label: tr('storage.tabStorage'), testID: 'archive-tab-storage' },
+              ]}
+            />
+          </View>
+        ) : null}
         {tab === 'notepad' ? (
           <NotepadView />
         ) : notesId ? (

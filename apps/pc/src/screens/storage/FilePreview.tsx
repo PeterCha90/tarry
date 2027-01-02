@@ -44,7 +44,7 @@ export function FilePreview({ name, mime, file, kind, downloading, onDownload, o
     if (!kind) return;
     let alive = true;
     setLoad({ status: 'loading' });
-    client.chat.fetchAttachment(file).then(
+    client.chat.fetchAttachment(file, { restore: true }).then(
       (f) => alive && setLoad({ status: 'ready', bytes: f.bytes }),
       (e) => alive && setLoad({ status: 'error', message: errMessage(e, t('storage.previewFailed')) }),
     );

@@ -1,11 +1,10 @@
-import { TarryError } from '@tarry/client';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders, type RenderAppOptions } from '../../test/render';
 import { createBrowserNative } from '../../native/bridge';
 import { AUTOSAVE_MS } from './NotePane';
-import { NotepadScreen } from './NotepadScreen';
+import { NotepadView } from './NotepadView';
 
 // The real editor is tested in @tarry/notepad-editor and needs a layout engine; here it is a plain textarea that
 // reports its text through onChange, which is all the notepad view depends on.
@@ -27,7 +26,7 @@ async function openNotepad(opts: Omit<RenderAppOptions, 'route'> = {}, list = tr
   if (!opts.keepStorage) localStorage.clear();
   const r = renderWithProviders(
     <Routes>
-      <Route path="/" element={<NotepadScreen />} />
+      <Route path="/" element={<NotepadView />} />
       <Route path="/chat/:conversationId" element={<p>채팅 화면</p>} />
     </Routes>,
     opts,
@@ -399,11 +398,11 @@ describe('small chat without AI', () => {
 });
 
 describe('메모장 사진 upload', () => {
-  it('says the storage is full when a picture is over the limit', async () => {
+  it('says which picture could not be added', async () => {
     await openNotepad();
     await editor();
-    act(() => tools.imageError(new TarryError('quota_exceeded', 'quota_exceeded'), new File(['x'], 'a.png')));
-    expect(await screen.findByText(/저장 공간이 가득 찼어요/)).toBeInTheDocument();
+    act(() => tools.imageError(new Error('offline'), new File(['x'], 'a.png')));
+    expect(await screen.findByText(/a\.png/)).toBeInTheDocument();
   });
 });
 

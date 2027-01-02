@@ -72,7 +72,7 @@ describe('기억 screen', () => {
     const panel = await screen.findByTestId('wiki-panel');
     await user.click(within(panel).getByRole('button', { name: '잊기' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('보관소에 그대로 두고, 기억에서만 빼요');
+    expect(dialog).toHaveTextContent('저장소에 그대로 두고, 기억에서만 빼요');
     await user.click(within(dialog).getByRole('button', { name: '잊기' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /^모모 신메뉴, 메모/ })).not.toBeInTheDocument());
     expect(screen.queryByTestId('wiki-panel')).not.toBeInTheDocument();
@@ -116,7 +116,7 @@ describe('기억 screen', () => {
   it('explains an empty wiki', async () => {
     renderApp({ route: '/memory', mock: { demo: false } });
     expect(await screen.findByText('아직 정리된 기억이 없어요')).toBeInTheDocument();
-    expect(screen.getByText(/보관소와 대화를 읽고/)).toBeInTheDocument();
+    expect(screen.getByText(/저장소와 대화를 읽고/)).toBeInTheDocument();
   });
 
   it('is read-disabled with an explanation while the Core is offline', async () => {

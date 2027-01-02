@@ -74,22 +74,22 @@ async function keepLocal(dir: string, transferId: string, name: string, bytes: U
 
 /**
  * Puts one file into 저장소: the bytes on the relay, a plain copy on this PC, and the entry the apps list.
- * Answers with the entry's id. When the entry cannot be made the blob is taken off the relay again.
+ * Answers with the entry's id. When the copy or the entry cannot be made the blob is taken off the relay again.
  */
 export async function storeFile(ctx: ToolContext, f: { bytes: Uint8Array; fileName: string; mime: string | null; folderId: string }): Promise<string> {
   if (!ctx.storage) throw new Error('no storage');
   const transferId = await ctx.storage.upload(f.bytes, f.fileName, f.mime);
   try {
-    if (ctx.attachmentsDir) await keepLocal(ctx.attachmentsDir, transferId, f.fileName, f.bytes).catch(() => undefined);
+    if (ctx.attachmentsDir) await keepLocal(ctx.attachmentsDir, transferId, f.fileName, f.bytes);
     const { data, error } = await ctx.sb
       .from('storage_files')
-      .insert({ id: randomUUID(), user_id: ctx.userId, folder_id: f.folderId, transfer_id: transferId, file_name: f.fileName, mime_type: f.mime, size: f.bytes.length })
+      .insert({ id: randomUUID(), user_id: ctx.userId, folder_id: f.folderId, transfer_id: transferId, origin_transfer_id: transferId, file_name: f.fileName, mime_type: f.mime, size: f.bytes.length })
       .select('id')
       .single();
     if (error || !data) throw new Error(error?.message ?? 'no row');
     return data.id;
   } catch (e) {
-    // no entry was made: do not leave the blob on the relay either
+    // no entry was made: do not leave the blob on the relay either (the copy is the original, so it is required)
     await ctx.storage.remove(transferId).catch(() => undefined);
     throw e;
   }
@@ -98,7 +98,7 @@ export async function storeFile(ctx: ToolContext, f: { bytes: Uint8Array; fileNa
 const saveToStorage = defineTool({
   name: 'save_to_storage',
   description:
-    '작업 폴더나 사용자가 허용한 폴더 안의 파일이나 폴더를 사용자의 보관소 저장소에 넣는다 (사용자의 모든 기기에서 보인다). 폴더는 하나의 .zip으로 묶고 node_modules, .git, 빌드 결과물은 뺀다. .env, 키, 인증서 같은 비밀 파일은 넣지 않는다. folder를 비우면 저장소의 "개발" 폴더(없으면 만든다)에 들어간다. 사용자가 저장소에 넣어 달라고 했을 때만 쓴다.',
+    '작업 폴더나 사용자가 허용한 폴더 안의 파일이나 폴더를 사용자의 보관소 저장소에 넣는다 (사용자의 PC 저장소에서 보인다). 폴더는 하나의 .zip으로 묶고 node_modules, .git, 빌드 결과물은 뺀다. .env, 키, 인증서 같은 비밀 파일은 넣지 않는다. folder를 비우면 저장소의 "개발" 폴더(없으면 만든다)에 들어간다. 사용자가 저장소에 넣어 달라고 했을 때만 쓴다.',
   schema: z.object({
     path: z.string().trim().min(1).max(1000).describe('작업 폴더 기준 상대 경로 또는 작업 폴더나 허용한 폴더 안의 절대 경로'),
     folder: z.string().trim().min(1).max(60).optional().describe('넣을 저장소 최상위 폴더 이름 (없으면 만든다). 기본 "개발"'),
@@ -149,7 +149,7 @@ const saveToStorage = defineTool({
     const mime = MIME[extname(fileName).toLowerCase()] ?? null;
     try {
       const id = await storeFile(ctx, { bytes, fileName, mime, folderId: folder.id });
-      return ok(json({ id, name: fileName, folder: folder.name, size: bytes.length, ...(zipped ? { zipped: true, files: zipped.files, skipped: zipped.skipped } : {}) }));
+      return ok(json({ id, name: fileName, folder: folder.name, where: t('storageWhere'), size: bytes.length, ...(zipped ? { zipped: true, files: zipped.files, skipped: zipped.skipped } : {}) }));
     } catch (e) {
       return fail(t('storageSaveFailed', { error: e instanceof Error ? e.message : String(e) }));
     }

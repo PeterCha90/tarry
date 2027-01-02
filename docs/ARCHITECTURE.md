@@ -36,7 +36,7 @@ skills, Gmail, work folders and 정부24 exist only with AI on.
   (kept if another active device shares it).
 - Kept on the server for older apps, not used by new code: `register_device`, `create_pairing_code`,
   `claim_pairing_code`, `revoke_device`, edge functions `pair-device` and `force-release-core`, `is_core`
-  semantics for them, `restore_requested_at` and `restored_at`.
+  semantics for them.
 
 ## Bookmark preview
 
@@ -147,10 +147,8 @@ dropped into chat; links added by hand are not sorted.
 ## File relay (Cloudflare)
 
 - Worker routes: `POST /files` (multipart or stream, max 100 MB, client-encrypted
-  AES-GCM blob), `GET /files/:id`, `POST /files/:id/ack`, `DELETE /files/:id`,
-  `POST /files/exists` (which of these ids are missing), `POST /files/:id` (upload a
-  missing file again under the same id), `GET /usage`, `POST /backups`, `GET /backups`,
-  `GET /backups/:id`, `DELETE /backups/:id`.
+  AES-GCM blob), `GET /files/:id`, `POST /files/:id/ack`, `DELETE /files/:id`, `POST /backups`,
+  `GET /backups`, `GET /backups/:id`, `DELETE /backups/:id`.
 - The file key is `file_key` in the account's `auth.users` metadata, so this is not
   end-to-end encryption against the operator.
 - Auth: `Authorization: Bearer <relay token>` minted by Supabase edge fn `relay-token`
@@ -158,24 +156,19 @@ dropped into chat; links added by hand are not sorted.
 - Buckets: `tarry-relay` (file transfers) and `tarry-memory-backups` (never auto-deleted
   by relay rules; keep last 7 per user).
 - Durable Object per transfer tracks target device ids captured at upload time and
-  acked ids. A transfer without `retain` (chat attachment) is deleted when all acked,
-  and after 48 h at the latest.
-- A `retain` transfer (보관소 file) has no expiry: `expires_at` is `9999-12-31`.
-- Quota: 1 GB per account, counted from the sizes of the R2 objects under the user's
-  prefix (`quota_exceeded`), not from `storage_files.size`.
-- Hourly cleanup deletes non-retained transfers older than 48 h, and retained ones that
-  nothing references for over 24 h (`unreferenced_transfers`: `storage_files.transfer_id`
-  and `messages.attachment_transfer_ids`). If that lookup fails, nothing retained is deleted.
-- Deleting a 보관소 file also deletes its blob, unless a message still uses it.
-- After updating, each app re-uploads files the server no longer has from its local copy
-  (`/files/exists`, `POST /files/:id`). Only transfers older than `BACKFILL_BEFORE` skip the quota.
+  acked ids; deletes object when all acked; Cron Trigger hourly deletes > 48 h.
+- Originals stay on the devices. A device that needs a file the relay no longer has sets
+  `storage_files.restore_requested_at`; any device that holds a copy, phones included (while the app is
+  running), uploads it as a new transfer and points the row at it (`completeRestore`), which closes the request.
+  `storage_files.origin_transfer_id` is the transfer a file was first uploaded as; it ties a note-to-self chat
+  file to its storage row and is unique per user when set.
 - Worker mirrors state to Supabase `file_transfers` via service role key.
 
 ## Clients
 
 - Shared screens on both PC and mobile: sign up / sign in (email+password, email OTP),
   chat (AI on only: streaming, A2UI surfaces, engine picker, Core online badge, offline
-  queue notice, file attach), notepad, storage (with usage), Todo (category tabs incl. "전체", due date, reminders),
+  queue notice, file attach), notepad, storage (PC only), Todo (category tabs incl. "전체", due date, reminders),
   Bookmark (category list, search, read/unread), Calendar (Google connect on first
   entry, month/week/day), Memory (AI on only: list/search/delete via jobs), Settings (devices
   and sign-out, profile 11 dog presets, agent name,

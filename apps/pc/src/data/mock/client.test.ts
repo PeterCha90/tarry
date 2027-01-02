@@ -147,13 +147,13 @@ describe('보관소 (notes conversation)', () => {
   it('exists first in the list, is never opened by ensureConversation and cannot be deleted', async () => {
     const c = mk();
     const list = c.chat.conversations.getSnapshot();
-    expect(list[0]).toMatchObject({ kind: 'notes', title: '보관소' });
+    expect(list[0]).toMatchObject({ kind: 'notes', title: '저장소' });
     const opened = await c.chat.ensureConversation();
     expect(opened.kind).toBe('chat');
     const created = await c.chat.createConversation();
     expect(c.chat.conversations.getSnapshot()[0]!.kind).toBe('notes');
     expect(c.chat.conversations.getSnapshot()[1]!.id).toBe(created.id);
-    await expect(c.chat.deleteConversation(list[0]!.id)).rejects.toThrow('보관소');
+    await expect(c.chat.deleteConversation(list[0]!.id)).rejects.toThrow('저장소');
     expect(c.chat.conversations.getSnapshot().some((x) => x.kind === 'notes')).toBe(true);
   });
 
@@ -185,7 +185,7 @@ describe('보관소 (notes conversation)', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(store.getSnapshot().messages.map((m) => m.role)).toEqual(['user']);
     expect(store.getSnapshot().streaming).toBe(false);
-    expect(c.chat.conversations.getSnapshot()[0]!.title).toBe('보관소');
+    expect(c.chat.conversations.getSnapshot()[0]!.title).toBe('저장소');
   });
 });
 

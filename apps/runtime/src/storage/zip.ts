@@ -11,7 +11,7 @@ export const SKIP_DIRS = new Set([
 
 /**
  * Files that hold secrets (keys, tokens, signing material). They are never put into 저장소, alone or inside a zip:
- * 저장소 syncs to every device of the account, and a project copy is not where a key should travel.
+ * any device of the account can ask for a 저장소 file, and a project copy is not where a key should travel.
  */
 export function isSecretFile(name: string): boolean {
   const n = name.toLowerCase();

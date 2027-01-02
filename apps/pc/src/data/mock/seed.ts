@@ -184,9 +184,10 @@ export function seedStorageFolders(now: Date): StorageFolder[] {
 }
 
 export function seedStorageFiles(now: Date): StorageFile[] {
+  const transfer = (n: number) => `f7000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   const mk = (n: number, folder: number | null, name: string, mime: string, size: number, hAgo: number): StorageFile => ({
     id: SF(n), user_id: MOCK_USER_ID, folder_id: folder === null ? null : F(folder),
-    transfer_id: `f7000000-0000-4000-8000-${String(n).padStart(12, '0')}`, file_name: name, mime_type: mime, size,
+    transfer_id: transfer(n), origin_transfer_id: transfer(n), file_name: name, mime_type: mime, size,
     created_at: iso(addH(now, -hAgo)), updated_at: iso(addH(now, -hAgo)),
   });
   // newest first, as the server returns them

@@ -1,13 +1,14 @@
 import { TarryError, unwrap, unwrapMaybe, unwrapVoid } from './errors.js';
 import { tr } from './messages.js';
 import type { ClientContext } from './types.js';
+import { allRows } from './util.js';
 
 /** Same cap as the `notepad_notes.content` check constraint. Counted in characters, like Postgres `char_length`. */
 export const NOTEPAD_MAX_CHARS = 200000;
 
 /**
  * A picture in a note is written `![name](tarry-file:<storage file id>)`: the note holds the reference, the bytes
- * are a 저장소 file (on the relay until deleted, a copy on the device that added it and on the Core PC).
+ * are a 저장소 file (copies on devices; the relay keeps an upload for 48 hours).
  */
 export const NOTE_IMAGE_PREFIX = 'tarry-file:';
 const NOTE_IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -117,6 +118,8 @@ export interface NotepadApi {
    */
   update(id: string, content: string): Promise<NotepadNote>;
   remove(id: string): Promise<void>;
+  /** The storage files any note shows, each once, ids in lowercase. */
+  pictureFileIds(): Promise<string[]>;
 }
 
 // One Markdown line as plain text: the block marker in front (heading, quote, bullet, number, checkbox) and the
@@ -212,6 +215,14 @@ export function createNotepadApi(ctx: ClientContext): NotepadApi {
 
     async remove(id) {
       unwrapVoid(await supabase.from('notepad_notes').delete().eq('id', id));
+    },
+
+    async pictureFileIds() {
+      const rows = await allRows<{ id: string; content: string }>((from, to) =>
+        supabase.from('notepad_notes').select('id, content').like('content', `%${NOTE_IMAGE_PREFIX}%`).order('id').range(from, to),
+      );
+      const ids = rows.flatMap((r) => noteImageRefs(r.content).map(noteImageFileId));
+      return [...new Set(ids.filter((id): id is string => id !== null))];
     },
   };
 }

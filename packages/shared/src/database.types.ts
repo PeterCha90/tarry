@@ -931,6 +931,7 @@ export type Database = {
           folder_id: string | null
           id: string
           mime_type: string | null
+          origin_transfer_id: string | null
           restore_requested_at: string | null
           restored_at: string | null
           size: number
@@ -944,6 +945,7 @@ export type Database = {
           folder_id?: string | null
           id?: string
           mime_type?: string | null
+          origin_transfer_id?: string | null
           restore_requested_at?: string | null
           restored_at?: string | null
           size?: number
@@ -957,6 +959,7 @@ export type Database = {
           folder_id?: string | null
           id?: string
           mime_type?: string | null
+          origin_transfer_id?: string | null
           restore_requested_at?: string | null
           restored_at?: string | null
           size?: number
@@ -1502,7 +1505,6 @@ export type Database = {
           status: string
         }[]
       }
-      unreferenced_transfers: { Args: { p_ids: string[] }; Returns: string[] }
     }
     Enums: {
       [_ in never]: never

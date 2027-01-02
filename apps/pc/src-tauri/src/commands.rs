@@ -250,7 +250,8 @@ pub fn memory_status(mem: State<MemoryManager>) -> MemorySnapshot {
 pub fn safe_file_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = last.chars().filter(|c| !c.is_control()).collect();
-    let cleaned = cleaned.trim().trim_start_matches('.').trim();
+    // dots and spaces together: ". .keep" must not come out as the dotfile ".keep"
+    let cleaned = cleaned.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end();
     if cleaned.is_empty() {
         "file".to_string()
     } else {
@@ -329,7 +330,8 @@ pub fn existing_copy(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Option<
 
 // Chat attachments are also kept in `~/.tarry/attachments/<transfer id>/<name>`: the runtime hands that path
 // to the engine so the agent can read the file, and the chat shows the file from there once the relay has
-// deleted its copy. The runtime prunes directories older than 30 days.
+// deleted its copy. The runtime prunes directories older than 30 days, except those holding the marker.
+const KEEP_MARKER: &str = ".keep";
 
 /// A transfer id is a UUID. It becomes a directory name, so nothing else is accepted.
 pub fn is_transfer_id(id: &str) -> bool {
@@ -351,11 +353,11 @@ pub fn store_attachment(root: &std::path::Path, id: &str, name: &str, bytes: &[u
     let name = safe_file_name(name);
     let part = dir.join(format!(".{name}.part"));
     std::fs::write(&part, bytes).map_err(|e| TarryError::Other(e.to_string()))?;
-    // one file per transfer: a copy saved earlier under another name goes away
+    // one file per transfer: a copy saved earlier under another name goes away, the marker stays
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
             let p = e.path();
-            if p != part && p.is_file() {
+            if p != part && p.is_file() && e.file_name() != KEEP_MARKER {
                 let _ = std::fs::remove_file(&p);
             }
         }
@@ -363,6 +365,26 @@ pub fn store_attachment(root: &std::path::Path, id: &str, name: &str, bytes: &[u
     let path = dir.join(&name);
     std::fs::rename(&part, &path).map_err(|e| TarryError::Other(e.to_string()))?;
     Ok(path)
+}
+
+/// Creates the empty `root/<id>/.keep`, so the runtime's cleanup never removes this copy.
+pub fn keep_attachment(root: &std::path::Path, id: &str) -> Result<()> {
+    if !is_transfer_id(id) {
+        return Err(TarryError::Invalid("not a transfer id".into()));
+    }
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir).map_err(|e| TarryError::Other(e.to_string()))?;
+    // a linked folder would put the marker outside the attachments directory
+    if !std::fs::symlink_metadata(&dir).map_err(|e| TarryError::Other(e.to_string()))?.is_dir() {
+        return Err(TarryError::Invalid("not an attachment folder".into()));
+    }
+    let marker = dir.join(KEEP_MARKER);
+    // create_new never follows a link or truncates what is there
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&marker) {
+        Ok(_) => Ok(()),
+        Err(_) if std::fs::symlink_metadata(&marker).map(|m| m.is_file()).unwrap_or(false) => Ok(()),
+        Err(e) => Err(TarryError::Other(e.to_string())),
+    }
 }
 
 /// The file `store_attachment` kept for `id`, if any.
@@ -414,6 +436,12 @@ pub fn attachment_read(app: AppHandle, transfer_id: String) -> Result<tauri::ipc
         .ok_or_else(|| TarryError::Invalid("no local copy of this file".into()))?;
     let bytes = std::fs::read(&path).map_err(|e| TarryError::Other(e.to_string()))?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Mark the kept copy as an original that the cleanup must never remove.
+#[tauri::command]
+pub fn attachment_keep(app: AppHandle, transfer_id: String) -> Result<()> {
+    keep_attachment(&attachments_root(&app)?, &transfer_id)
 }
 
 /// Show a downloaded file selected in Finder / Explorer. Only paths inside `~/Downloads/Tarry` are accepted.
@@ -545,6 +573,91 @@ mod tests {
         assert_eq!(stored_attachment(root.path(), TID), None);
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     }
+    #[test]
+    fn saving_again_leaves_the_keep_marker() {
+        let root = tempfile::tempdir().unwrap();
+        let first = store_attachment(root.path(), TID, "a.txt", b"one").unwrap();
+        let marker = root.path().join(TID).join(".keep");
+        std::fs::write(&marker, b"").unwrap();
+        let second = store_attachment(root.path(), TID, "b.txt", b"two").unwrap();
+        assert!(!first.exists());
+        assert!(marker.is_file());
+        assert_eq!(std::fs::read(&second).unwrap(), b"two");
+    }
+
+    #[test]
+    fn no_saved_file_can_take_the_marker_name() {
+        assert_eq!(safe_file_name(".keep"), "keep");
+        assert_eq!(safe_file_name("../.keep"), "keep");
+        assert_eq!(safe_file_name(" ..keep"), "keep");
+        assert_eq!(safe_file_name(". .keep"), "keep");
+        assert_eq!(safe_file_name("\u{1}.keep"), "keep");
+    }
+
+    #[test]
+    fn the_marker_is_never_read_as_the_attachment() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join(TID)).unwrap();
+        std::fs::write(root.path().join(TID).join(".keep"), b"").unwrap();
+        assert_eq!(stored_attachment(root.path(), TID), None);
+        let path = store_attachment(root.path(), TID, "a.txt", b"one").unwrap();
+        assert_eq!(stored_attachment(root.path(), TID), Some(path));
+    }
+
+    #[test]
+    fn keeping_creates_an_empty_marker_once() {
+        let root = tempfile::tempdir().unwrap();
+        let attachments = root.path().join("attachments");
+        keep_attachment(&attachments, TID).unwrap();
+        let marker = attachments.join(TID).join(".keep");
+        assert!(marker.is_file());
+        assert_eq!(std::fs::read(&marker).unwrap(), b"");
+
+        // an existing marker is left as it is
+        std::fs::write(&marker, b"x").unwrap();
+        keep_attachment(&attachments, TID).unwrap();
+        assert_eq!(std::fs::read(&marker).unwrap(), b"x");
+    }
+
+    #[test]
+    fn keeping_rejects_anything_but_a_uuid() {
+        let root = tempfile::tempdir().unwrap();
+        let attachments = root.path().join("attachments");
+        for id in ["", "..", "../escape", "a/b", "a\\b", "0b7e3c1a/9f2d-4c55-8a10-3e5d7f9b2c44"] {
+            assert!(keep_attachment(&attachments, id).is_err(), "{id}");
+        }
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn keeping_fails_when_something_else_sits_at_the_marker() {
+        let root = tempfile::tempdir().unwrap();
+        let marker = root.path().join(TID).join(".keep");
+        std::fs::create_dir_all(&marker).unwrap();
+        assert!(keep_attachment(root.path(), TID).is_err());
+        assert!(marker.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeping_never_writes_through_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+
+        // a linked marker
+        std::fs::create_dir(root.path().join(TID)).unwrap();
+        let marker = root.path().join(TID).join(".keep");
+        std::os::unix::fs::symlink(outside.path().join("target"), &marker).unwrap();
+        assert!(keep_attachment(root.path(), TID).is_err());
+
+        // a linked transfer folder
+        let other = "1b7e3c1a-9f2d-4c55-8a10-3e5d7f9b2c44";
+        std::os::unix::fs::symlink(outside.path(), root.path().join(other)).unwrap();
+        assert!(keep_attachment(root.path(), other).is_err());
+
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
     use crate::ai_memory::MemoryStatus;
     use crate::keychain::MemoryStore;
 

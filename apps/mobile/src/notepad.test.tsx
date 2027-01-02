@@ -9,6 +9,12 @@ import { getMockRouter, renderScreen, webViewMock } from '@/test/utils';
 import { sharePdf, shareTextFile } from '@/native/noteFiles';
 import type { NotepadHead, NotepadNote, TarryPorts } from '@/data/ports';
 
+// where an attachment is on this phone; null is a phone that cannot fetch files (sample data)
+const mockLocate: { fn: jest.Mock | null } = { fn: null };
+jest.mock('@/native/openAttachment', () => ({
+  ...jest.requireActual('@/native/openAttachment'),
+  useAttachmentFile: () => mockLocate.fn,
+}));
 jest.mock('@/native/noteFiles', () => ({ fileToDataUrl: jest.fn(async () => 'data:image/png;base64,AA'), shareTextFile: jest.fn(async () => undefined), sharePdf: jest.fn(async () => undefined), PRINT_ZOOM: 0.9375 }));
 
 const list = (ports: TarryPorts): NotepadHead[] => ports.notepad.state.getSnapshot().notes;
@@ -19,7 +25,7 @@ const stored = async (ports: TarryPorts, id: string): Promise<NotepadNote> => {
   return res.value;
 };
 
-/** 보관함, which opens on the 메모장 tab. */
+/** The 메모장 tab. */
 async function openNotepad(prepare?: (ports: TarryPorts) => void, options: Parameters<typeof renderScreen>[1] = {}) {
   const view = await renderScreen(<ArchiveTab />, options, prepare);
   await screen.findByTestId('notepad-view');
@@ -45,17 +51,44 @@ const type = (content: string) => act(async () => webViewMock.post({ type: 'chan
 const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
 
 afterEach(() => {
+  mockLocate.fn = null;
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
 describe('the notepad tab', () => {
-  it('is the first and default tab of 보관함', async () => {
+  it('is all there is: no switcher above it', async () => {
     await openNotepad();
-    const tab = screen.getByTestId('archive-tab-notepad');
-    expect(tab.props.accessibilityRole).toBe('tab');
-    expect(tab.props.accessibilityState).toEqual({ selected: true });
-    expect(screen.getAllByRole('tab').map((n) => n.props.testID)).toEqual(['archive-tab-notepad', 'archive-tab-storage']);
+    expect(screen.queryByTestId('archive-tab-notepad')).toBeNull();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+  });
+
+  it('gives the editor the words for a picture that is on its way or missing', async () => {
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    expect(sentOf('init')[0]!.labels).toEqual(
+      expect.objectContaining({ pictureLoading: '다른 기기에서 가져오는 중이에요', pictureMissing: '이 사진이 있는 기기에서 태리를 열면 가져와요' }),
+    );
+  });
+});
+
+describe('a picture only another device has', () => {
+  it('tells the page when the phone starts waiting for it, and when that wait ends empty', async () => {
+    mockLocate.fn = jest.fn(async (_a: unknown, opts?: { onExpired?: () => void }) => {
+      opts?.onExpired?.();
+      return null;
+    });
+    const { ports } = await openNotepad();
+    await openNote(ports, '회의');
+    const src = `tarry-file:${ports.storage.state.getSnapshot().files[0]!.id}`;
+    jest.useFakeTimers();
+    await act(async () => webViewMock.post({ type: 'image', src }));
+    await wait(0);
+    expect(sentOf('imageWait')).toEqual([{ type: 'imageWait', src, state: 'waiting' }]);
+    expect(sentOf('image')).toEqual([]);
+    await wait(20_000);
+    expect(sentOf('imageWait')[1]).toEqual({ type: 'imageWait', src, state: 'missed' });
+    expect(sentOf('image')).toEqual([{ type: 'image', src, url: null }]);
   });
 });
 
@@ -198,11 +231,11 @@ describe('saving', () => {
     expect(await screen.findByText('새 제목')).toBeTruthy();
   });
 
-  it('flushes when the tab is switched', async () => {
-    const { ports } = await openNotepad();
+  it('flushes when the note goes away without the back button', async () => {
+    const { ports, unmount } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('탭 바꾸기 전에 쓴 글');
-    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
+    await unmount();
     await waitFor(async () => expect((await stored(ports, note.id)).content).toBe('탭 바꾸기 전에 쓴 글'));
   });
 
@@ -322,11 +355,11 @@ describe('leaving and deleting', () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it('a note emptied by the user is deleted too, and leaving the tab does the same', async () => {
-    const { ports } = await openNotepad();
+  it('a note emptied by the user is deleted too, and closing the screen does the same', async () => {
+    const { ports, unmount } = await openNotepad();
     const note = await openNote(ports, '회의');
     await type('');
-    await fireEvent.press(screen.getByTestId('archive-tab-storage'));
+    await unmount();
     await waitFor(() => expect(list(ports).some((n) => n.id === note.id)).toBe(false));
   });
 

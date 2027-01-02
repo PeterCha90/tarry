@@ -256,7 +256,7 @@ describe('기억 screen: forget', () => {
 
   it.each([
     ['sources/chat/d1', '"제주도 렌터카 추천" 대화가 기억에서 지워져요. 지운 뒤에는 태리가 이 대화를 떠올리지 못해요.'],
-    [memo, '"제주 여행 아이디어"은(는) 보관소에 그대로 남고, 기억에서만 빠져요. 태리는 더 이상 이 내용을 바탕으로 답하지 않아요.'],
+    [memo, '"제주 여행 아이디어"은(는) 원래 있던 곳에 그대로 남고, 기억에서만 빠져요. 태리는 더 이상 이 내용을 바탕으로 답하지 않아요.'],
     [jeju, '"제주도" 주제가 기억에서 사라져요. 이 주제를 언급한 메모와 대화는 그대로 남아요.'],
   ])('asks first, in words that fit %s', async (id, body) => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);

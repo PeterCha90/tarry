@@ -241,6 +241,8 @@ export const StorageFileSchema = z.object({
   user_id: UuidSchema,
   folder_id: UuidSchema.nullable(),
   transfer_id: UuidSchema,
+  /** The transfer id the row was created with; `transfer_id` moves each time the file is sent again. */
+  origin_transfer_id: UuidSchema.nullable(),
   file_name: z.string(),
   mime_type: z.string().nullable(),
   size: z.number(),
@@ -254,13 +256,6 @@ export type StorageFile = z.infer<typeof StorageFileSchema>;
 
 /** Active devices one account may have; the server enforces it. */
 export const DEVICE_LIMIT = 10;
-
-/** Any expiry past this moment means "kept until deleted". */
-export const RETAINED_AFTER_MS = Date.parse('9000-01-01T00:00:00.000Z');
-
-export function isRetainedTransfer(t: Pick<FileTransfer, 'expires_at'>): boolean {
-  return Date.parse(t.expires_at) > RETAINED_AFTER_MS;
-}
 
 export const CalendarEventSchema = z.object({
   id: UuidSchema,

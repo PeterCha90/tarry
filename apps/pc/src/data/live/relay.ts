@@ -129,16 +129,7 @@ export function createEncryptedRelay(opts: EncryptedRelayOptions): EncryptedRela
       const info = await http.uploadFile(await seal(input.data), uploadOptions(input));
       return { id: info.id };
     },
-    async restore(transferId, input) {
-      const info = await http.restoreFile(transferId, await seal(input.data), uploadOptions(input));
-      return { id: info.id };
-    },
     remove: (transferId) => http.deleteFile(transferId),
-    missing: (transferIds) => http.missingFiles(transferIds),
-    async usage() {
-      const u = await http.usage();
-      return { usedBytes: u.used_bytes, quotaBytes: u.quota_bytes };
-    },
     async download(transferId) {
       return (await fetchFile(transferId)).bytes;
     },

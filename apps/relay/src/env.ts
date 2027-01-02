@@ -19,9 +19,6 @@ export interface Env {
   /** Optional numeric overrides (strings, as Wrangler vars). */
   MAX_FILE_BYTES?: string;
   MAX_BACKUP_BYTES?: string;
-  QUOTA_BYTES?: string;
-  /** ISO date. Transfers created before it may be sent again even over quota; unset means none. */
-  BACKFILL_BEFORE?: string;
 }
 
 export function intVar(value: string | undefined, fallback: number): number {

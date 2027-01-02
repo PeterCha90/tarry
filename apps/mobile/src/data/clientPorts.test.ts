@@ -1,16 +1,23 @@
 /** The registration, AI, storage and bookmark wiring of the real ports, on a stubbed client. */
 import { QueryClient } from '@tanstack/react-query';
-import { TarryError, createChatApi, createStorageApi, type TarryClient } from '@tarry/client';
+import { TarryError, createChatApi, createFilesApi, createStorageApi, type TarryClient } from '@tarry/client';
 import { qk } from '@tarry/client/react';
 import { createClientPorts } from './clientPorts';
 import { registerForPush } from '@/native/push';
+import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
 
 const push = jest.requireMock('expo-notifications') as { getDevicePushTokenAsync: jest.Mock; unregisterForNotificationsAsync: jest.Mock };
 
+/** The phone's received files, in memory. */
+const mockReceived: { name: string; uri: string; size: number }[] = [];
+const received = (id: string, size: number, name = 'a.png') => ({ name, uri: `file:///doc/Tarry/${id.slice(0, 8)}-${name}`, size });
 jest.mock('@/native/fileTransfer', () => ({
   ...jest.requireActual('@/native/fileTransfer'),
-  listReceivedFiles: jest.fn(() => [{ name: 'a.png', uri: 'file:///doc/Tarry/aaaaaaaa-a.png', size: 3 }]),
+  listReceivedFiles: jest.fn(() => [...mockReceived]),
   readLocalFile: jest.fn(async () => new Uint8Array([1, 2, 3])),
+  writeReceivedFile: jest.fn(async (id: string, name: string, bytes: Uint8Array) => {
+    mockReceived.push({ name, uri: `file:///doc/Tarry/${id.slice(0, 8)}-${name}`, size: bytes.length });
+  }),
 }));
 
 const store = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
@@ -18,7 +25,21 @@ const flush = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
 };
 const device = (id: string, over: object = {}) => ({ id, user_id: 'u1', is_core: false, revoked_at: null, ...over });
-const file = (transfer_id: string) => ({ id: transfer_id, transfer_id, size: 3, file_name: 'a.png', mime_type: 'image/png' });
+const file = (transfer_id: string, over: object = {}) => ({
+  id: transfer_id,
+  transfer_id,
+  origin_transfer_id: null as string | null,
+  size: 3,
+  file_name: 'a.png',
+  mime_type: 'image/png',
+  restore_requested_at: null as string | null,
+  restored_at: null as string | null,
+  ...over,
+});
+
+beforeEach(() => {
+  mockReceived.splice(0, mockReceived.length, received('aaaaaaaa-1', 3));
+});
 
 const clients: QueryClient[] = [];
 const offs: (() => void)[] = [];
@@ -39,9 +60,6 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
     getThisDevice: jest.fn(async () => device('d1') as ReturnType<typeof device> | null),
     signOutDevice: jest.fn(async () => device('d1')),
     localSignOut: jest.fn(async () => ({ error: null })),
-    missing: jest.fn(async (ids: readonly string[]) => [...ids]),
-    restore: jest.fn(async (id: string) => ({ id })),
-    usage: jest.fn(async () => ({ usedBytes: 5, quotaBytes: 10 })),
     create: jest.fn(async () => ({ id: 'b1', url: 'https://a.co', title: null })),
     fillPreview: jest.fn(() => new Promise<unknown>(() => undefined)),
     listBookmarks: jest.fn(async () => []),
@@ -49,14 +67,21 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
     // an entry past the server's row cap: the drawer holds it although `listFiles` does not show it
     isFileStored: jest.fn(async (id: string) => ['aaaaaaaa-1', 'bbbbbbbb-2', 'eeeeeeee-5'].includes(id)),
     addFile: jest.fn(async () => file('cccccccc-3')),
-    send: jest.fn(async () => ({ transferId: 'cccccccc-3' })),
+    upload: jest.fn(async (_input: object) => ({ id: 'cccccccc-3' })),
+    remove: jest.fn(async () => undefined),
+    listTransfers: jest.fn(async () => [] as object[]),
+    completeRestore: jest.fn(async (id: string, transferId: string) => file(transferId, { id })),
+    requestRestore: jest.fn(async (id: string) => file(id)),
+    requestRestores: jest.fn(async (_ids: readonly string[]) => undefined),
+    pictureFileIds: jest.fn(async () => [] as string[]),
     removeAttachment: jest.fn(async () => undefined),
     update: jest.fn(async (_id: string, _patch: object) => device('d1')),
     signOut: jest.fn(async () => undefined),
     sessionUser: jest.fn(async () => 'u1'),
   };
+  const ctx = { newId: () => 'id1', userId: spies.sessionUser, relay: { upload: spies.upload, remove: spies.remove }, keyStore: { getDeviceKey: () => Promise.resolve(null) } };
   const client = {
-    ctx: { newId: () => 'id1', userId: spies.sessionUser, relay: { missing: spies.missing, restore: spies.restore } },
+    ctx,
     auth: {
       signOut: spies.signOut,
       getSession: () => Promise.resolve({ user: { id: 'u1', email: 'a@b.co' } }),
@@ -72,16 +97,16 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
       signOutDevice: spies.signOutDevice,
       update: spies.update,
     }),
-    storage: namespace({ listFiles: spies.listFiles, isFileStored: spies.isFileStored, addFile: spies.addFile, usage: spies.usage }),
+    storage: namespace({ listFiles: spies.listFiles, isFileStored: spies.isFileStored, addFile: spies.addFile, completeRestore: spies.completeRestore, requestRestore: spies.requestRestore, requestRestores: spies.requestRestores }),
     bookmarks: namespace({ create: spies.create, fillPreview: spies.fillPreview, list: spies.listBookmarks }),
     live: { getSnapshot: () => ({ shared: {}, runs: {}, order: [] }), subscribe: () => () => undefined },
-    keyStore: { getDeviceKey: () => Promise.resolve(null) },
+    keyStore: ctx.keyStore,
     realtime: { addListener: () => () => undefined },
     supabase: { auth: { signOut: spies.localSignOut } },
-    files: namespace({ send: spies.send }),
+    files: { ...createFilesApi(ctx as never), listTransfers: spies.listTransfers },
     chat: namespace({ removeAttachment: spies.removeAttachment }),
     todos: namespace(),
-    notepad: namespace(),
+    notepad: namespace({ pictureFileIds: spies.pictureFileIds }),
     jobs: namespace(),
     calendar: namespace(),
     reminders: namespace(),
@@ -97,17 +122,13 @@ function setup(options: { devices?: () => Promise<unknown[]>; deleteRelayFile?: 
 }
 
 describe('registration through the ports', () => {
-  it('records this phone, then copies missing files up once', async () => {
+  it('records this phone', async () => {
     const s = setup();
     await flush();
     expect(s.ports.devices.state.getSnapshot().registration).toBe('pending');
     await s.ports.devices.ensureRegistered();
     await flush();
     expect(s.ports.devices.state.getSnapshot()).toMatchObject({ registration: 'ready', thisDeviceId: 'd1' });
-    expect(s.spies.restore).toHaveBeenCalledTimes(1);
-    expect(s.spies.restore).toHaveBeenCalledWith('aaaaaaaa-1', expect.objectContaining({ retain: true }));
-    expect(s.ports.storage.state.getSnapshot().notFound).toEqual(['bbbbbbbb-2']);
-    expect(await s.ports.storage.usage()).toEqual({ ok: true, value: { usedBytes: 5, quotaBytes: 10 } });
   });
 
   it('knows whether AI is on, and remembers it', async () => {
@@ -373,54 +394,12 @@ describe('files are kept until deleted', () => {
     expect(deleteRelayFile).not.toHaveBeenCalled();
   });
 
-  it('does not file a second entry for a file the drawer holds past the row cap', async () => {
+  it('does not file a second entry for a file the drawer already holds', async () => {
     const s = setup();
+    s.spies.listFiles.mockResolvedValue([file('eeeeeeee-5')]);
     expect(await s.ports.chat.hideAttachment('m1', { id: 'eeeeeeee-5', name: 'a.png', mimeType: 'image/png', size: 3, kind: 'image', uri: null, transfer: 'ready' })).toMatchObject({ ok: true });
     expect(s.spies.addFile).not.toHaveBeenCalled();
     expect(s.spies.removeAttachment).toHaveBeenCalledWith('m1', 'eeeeeeee-5');
-  });
-
-  it('stops calling a file missing once the server has it again', async () => {
-    const s = setup();
-    await flush();
-    await s.ports.devices.ensureRegistered();
-    await flush();
-    const notFound = () => s.ports.storage.state.getSnapshot().notFound;
-    expect(notFound()).toEqual(['bbbbbbbb-2']);
-    // still missing
-    await s.qc.invalidateQueries();
-    await flush();
-    expect(notFound()).toEqual(['bbbbbbbb-2']);
-    // another device uploaded it again
-    s.spies.missing.mockResolvedValue([]);
-    await s.qc.invalidateQueries();
-    await flush();
-    expect(notFound()).toEqual([]);
-  });
-
-  it('a restore by another device shows in the transfers list alone', async () => {
-    const s = setup();
-    await flush();
-    await s.ports.devices.ensureRegistered();
-    await flush();
-    expect(s.ports.storage.state.getSnapshot().notFound).toEqual(['bbbbbbbb-2']);
-    s.spies.missing.mockResolvedValue([]);
-    // the same transfer id comes back, so the storage row does not change
-    s.qc.setQueryData([...qk.files, 'list'], []);
-    await flush();
-    expect(s.ports.storage.state.getSnapshot().notFound).toEqual([]);
-  });
-
-  it('asks again when the drawer is opened', async () => {
-    const s = setup();
-    await flush();
-    await s.ports.devices.ensureRegistered();
-    await flush();
-    expect(s.ports.storage.state.getSnapshot().notFound).toEqual(['bbbbbbbb-2']);
-    s.spies.missing.mockResolvedValue([]);
-    s.watch(s.ports.storage.state);
-    await flush();
-    expect(s.ports.storage.state.getSnapshot().notFound).toEqual([]);
   });
 
   describe('an upload cancelled while its entry was being made', () => {
@@ -451,13 +430,162 @@ describe('files are kept until deleted', () => {
       expect(await cancelled(() => Promise.reject(new Error('offline')))).not.toHaveBeenCalled();
     });
   });
+});
 
-  it('says the drawer is full and files nothing', async () => {
+describe('files this phone sends back to other devices', () => {
+  const T1 = '11111111-1111-4111-8111-111111111111';
+  const T2 = '22222222-2222-4222-8222-222222222222';
+  const asked = '2027-01-02T00:00:00.000Z';
+
+  async function registered(prepare: (s: ReturnType<typeof setup>) => void) {
     const s = setup();
-    s.spies.send.mockRejectedValue(new TarryError('quota_exceeded', 'quota_exceeded'));
-    const res = await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null);
-    expect(res).toEqual({ ok: false, error: '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요.' });
+    prepare(s);
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    return s;
+  }
+
+  it('answers a pending request after registration', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3, 'a.jpg'));
+    const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]));
+    expect(s.spies.upload).toHaveBeenCalledTimes(1);
+    expect(s.spies.upload).toHaveBeenCalledWith(expect.objectContaining({ retain: true }));
+    expect(writeReceivedFile).toHaveBeenCalledWith('cccccccc-3', 'a.png', new Uint8Array([1, 2, 3]));
+    expect(s.spies.completeRestore).toHaveBeenCalledWith(T1, 'cccccccc-3');
+    await s.ports.storage.syncRestores();
+    expect(s.spies.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not upload a copy that only shares the prefix or size', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T2, 3), received(T1, 2));
+    const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]));
+    await s.ports.storage.syncRestores({ retry: true });
+    expect(s.spies.upload).not.toHaveBeenCalled();
+  });
+
+  it('answers nothing before this phone is registered', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    const s = setup();
+    s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]);
+    await flush();
+    await s.ports.storage.syncRestores();
+    expect(s.spies.upload).not.toHaveBeenCalled();
+  });
+
+  it('answers a request that arrives later', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1)]));
+    s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]);
+    await s.qc.invalidateQueries({ queryKey: qk.storage });
+    await flush();
+    expect(s.spies.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('never answers for the previous account', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    let finish: (bytes: Uint8Array) => void = () => undefined;
+    jest.mocked(readLocalFile).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]));
+    s.authChange(null);
+    s.authChange({ user: { id: 'u2', email: 'c@d.co' } });
+    finish(new Uint8Array([1, 2, 3]));
+    await flush();
+    expect(s.spies.upload).not.toHaveBeenCalled();
+  });
+
+  it('takes back an upload nobody needs any more', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    const s = await registered((s) => {
+      s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]);
+      s.spies.completeRestore.mockResolvedValue(null as never);
+    });
+    expect(s.spies.remove).toHaveBeenCalledWith('cccccccc-3');
+  });
+
+  it('aborts an upload under way when the account signs out', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    let finish: (v: { id: string }) => void = () => undefined;
+    const s = await registered((s) => {
+      s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]);
+      s.spies.upload.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    });
+    const { signal } = s.spies.upload.mock.calls[0]![0] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    s.authChange(null);
+    expect(signal.aborted).toBe(true);
+    finish({ id: 'cccccccc-3' });
+    await flush();
+    expect(s.spies.completeRestore).not.toHaveBeenCalled();
+  });
+
+  it('does not complete a request while its copy cannot be written, and tries again later', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    jest.mocked(writeReceivedFile).mockRejectedValueOnce(new Error('disk full'));
+    const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]));
+    expect(s.spies.completeRestore).not.toHaveBeenCalled();
+    expect(s.spies.remove).toHaveBeenCalledWith('cccccccc-3');
+    await s.ports.storage.syncRestores({ retry: true });
+    expect(s.spies.completeRestore).toHaveBeenCalledWith(T1, 'cccccccc-3');
+  });
+
+  it('fails an upload whose own copy cannot be written, and takes the relay blob back', async () => {
+    jest.mocked(writeReceivedFile).mockRejectedValueOnce(new Error('disk full'));
+    const dropped = jest.fn(async (_id: string) => undefined);
+    const s = setup({ deleteRelayFile: dropped });
+    expect(await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null)).toMatchObject({ ok: false });
     expect(s.spies.addFile).not.toHaveBeenCalled();
+    expect(dropped).toHaveBeenCalledWith('cccccccc-3');
+  });
+
+  it('asks for missing note pictures once per launch, after registration', async () => {
+    mockReceived.splice(0, mockReceived.length);
+    const ids = Array.from({ length: 201 }, (_, i) => `p${i}`);
+    const s = setup();
+    s.spies.listFiles.mockResolvedValue(ids.map((id) => file(id)));
+    s.spies.pictureFileIds.mockResolvedValue(ids);
+    await flush();
+    expect(s.spies.requestRestores).not.toHaveBeenCalled();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.spies.requestRestores).toHaveBeenCalledTimes(1);
+    expect(s.spies.requestRestores).toHaveBeenCalledWith(ids.slice(0, 200));
+    s.authChange(null);
+    s.authChange({ user: { id: 'u1', email: 'a@b.co' } });
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.spies.ensureRegistered).toHaveBeenCalledTimes(2);
+    expect(s.spies.requestRestores).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for note pictures again after a failed ask', async () => {
+    const s = setup();
+    s.spies.listFiles.mockResolvedValue([file('p1')]);
+    s.spies.pictureFileIds.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(['p1']);
+    await flush();
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.spies.requestRestores).not.toHaveBeenCalled();
+    s.authChange(null);
+    s.authChange({ user: { id: 'u1', email: 'a@b.co' } });
+    await s.ports.devices.ensureRegistered();
+    await flush();
+    expect(s.spies.requestRestores).toHaveBeenCalledWith(['p1']);
+  });
+
+  it('a copy under an older id is still a copy', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1, { id: 'f1' })]));
+    await s.ports.storage.syncRestores();
+    const moved = file(T2, { id: 'f1' });
+    expect(await s.ports.storage.heldCopyUri(moved as never)).toBe(received(T1, 3).uri);
+    expect(await s.ports.storage.heldCopyUri({ ...moved, id: 'other' } as never)).toBeNull();
+  });
+
+  it('asks another device for a file', async () => {
+    const s = setup();
+    expect(await s.ports.storage.requestRestore(T1)).toMatchObject({ ok: true });
+    expect(s.spies.requestRestore).toHaveBeenCalledWith(T1);
   });
 });
 
@@ -472,13 +600,14 @@ describe('a memo file moved into the drawer', () => {
       storage_files: [],
     };
     const fail = new Set<string>();
+    const errors: Record<string, object> = {};
     const from = (name: keyof typeof tables) => {
       let verb = 'select';
       let payload: Row = {};
       let one = false;
       const filters: ((r: Row) => boolean)[] = [];
       const run = () => {
-        if (fail.has(`${name}.${verb}`)) return { data: null, error: { message: 'offline' } };
+        if (fail.has(`${name}.${verb}`)) return { data: null, error: errors[`${name}.${verb}`] ?? { message: 'offline' } };
         if (verb === 'insert') tables[name].push({ ...payload });
         const hit = verb === 'insert' ? [payload] : tables[name].filter((r) => filters.every((f) => f(r)));
         if (verb === 'update') hit.forEach((r) => Object.assign(r, payload));
@@ -488,6 +617,7 @@ describe('a memo file moved into the drawer', () => {
       const q: Record<string, unknown> = {
         select: () => q,
         order: () => q,
+        range: () => q,
         limit: () => q,
         insert: (row: Row) => ((verb = 'insert'), (payload = row), q),
         update: (row: Row) => ((verb = 'update'), (payload = row), q),
@@ -515,7 +645,7 @@ describe('a memo file moved into the drawer', () => {
     } as unknown as TarryClient;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     clients.push(qc);
-    return { tables, fail, remove, client, ports: createClientPorts({ client, queryClient: qc, initialDeviceId: null }) };
+    return { tables, fail, errors, remove, client, ports: createClientPorts({ client, queryClient: qc, initialDeviceId: null }) };
   }
 
   const attachment = { id: TRANSFER, name: 'a.png', mimeType: 'image/png', size: 3, kind: 'image' as const, uri: null, transfer: 'ready' as const };
@@ -530,6 +660,23 @@ describe('a memo file moved into the drawer', () => {
     expect(await w.ports.storage.deleteFile('f1')).toMatchObject({ ok: true });
     expect(w.remove).toHaveBeenCalledTimes(1);
     expect(w.remove).toHaveBeenCalledWith(TRANSFER);
+  });
+
+  it('is not filed again when its entry has moved on to a newer upload', async () => {
+    const w = world();
+    w.tables.storage_files.push({ id: 'f0', transfer_id: '22222222-2222-4222-8222-222222222222', origin_transfer_id: TRANSFER, folder_id: null });
+    w.fail.add('storage_files.insert');
+    expect(await w.ports.chat.hideAttachment('m1', attachment, 'folder-1')).toMatchObject({ ok: true });
+    expect(w.tables.storage_files).toHaveLength(1);
+    expect(referenced(w)).toBe(false);
+  });
+
+  it('counts as filed when the server says an entry already exists', async () => {
+    const w = world();
+    w.fail.add('storage_files.insert');
+    w.errors['storage_files.insert'] = { code: '23505', message: 'duplicate key value violates unique constraint' };
+    expect(await w.ports.chat.hideAttachment('m1', attachment, 'folder-1')).toMatchObject({ ok: true });
+    expect(referenced(w)).toBe(false);
   });
 
   it('stays in the drawer and the memo when taking it off the memo fails', async () => {

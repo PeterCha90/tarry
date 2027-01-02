@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultDueDate, defaultDueTime, formatStorageSize } from './format';
+import { defaultDueDate, defaultDueTime } from './format';
 
 describe('due defaults', () => {
   it('a date picked without a time gets the next full hour, staying on that day', () => {
@@ -13,13 +13,5 @@ describe('due defaults', () => {
     expect(defaultDueDate('18:00', now)).toBe('2031-05-31');
     expect(defaultDueDate('09:30', now)).toBe('2031-06-01');
     expect(defaultDueDate('13:38', now)).toBe('2031-06-01');
-  });
-});
-
-describe('storage sizes', () => {
-  it('reads as MB below one gigabyte and as GB from there', () => {
-    expect(formatStorageSize(335544320)).toBe('320MB');
-    expect(formatStorageSize(1073741824)).toBe('1GB');
-    expect(formatStorageSize(1610612736)).toBe('1.5GB');
   });
 });

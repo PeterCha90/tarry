@@ -24,6 +24,8 @@ export function useNoteImageResolver(): NoteImageResolver {
         return latest.current.locate;
       },
       toDataUrl: fileToDataUrl,
+      requestRestore: (id) => latest.current.storage.requestRestore(id),
+      held: (file) => latest.current.storage.heldCopyUri(file),
     });
   }
   const resolver = ref.current;

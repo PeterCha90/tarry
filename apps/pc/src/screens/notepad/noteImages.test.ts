@@ -86,6 +86,18 @@ describe('note pictures on the PC', () => {
     expect(fetchAttachment).toHaveBeenCalledTimes(1);
   });
 
+  it('asks other devices for a missing picture only when it is shown, never for an export', async () => {
+    const c = mk();
+    const { src } = await images(c).upload(png());
+    const fetchAttachment = vi.spyOn(c.chat, 'fetchAttachment').mockRejectedValue(new Error('not found'));
+    await images(c).exportFile(`![cat](${src})`, '기록');
+    await images(c).embed(`![cat](${src})`);
+    expect(fetchAttachment).toHaveBeenCalledTimes(2);
+    for (const call of fetchAttachment.mock.calls) expect(call[1]?.restore).toBeFalsy();
+    await images(c).resolve(src);
+    expect(fetchAttachment.mock.calls[2]![1]).toEqual({ restore: true });
+  });
+
   it('waits for a picture that arrives after the note that shows it', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:tarry/late' }));
     const c = mk();

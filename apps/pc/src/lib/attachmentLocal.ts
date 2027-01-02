@@ -142,7 +142,7 @@ export function useAttachmentDownload(): { busy: boolean; download: (a: Attachme
     async (a: AttachmentRef) => {
       setBusy(true);
       try {
-        const file = await client.chat.fetchAttachment(a);
+        const file = await client.chat.fetchAttachment(a, { restore: true });
         const path = await native.saveDownload(file.name, file.bytes);
         toast.show(t('chat.fileSaved', { name: file.name }));
         // a toast alone looked like nothing happened: point at the file

@@ -15,8 +15,6 @@ const mockRuntime = {
   fileKey: {},
   client: { files: { getTransfer: jest.fn(async () => ({ id: 't', expires_at: new Date(Date.now() + 60_000).toISOString() })) } },
 };
-const mockToast = { show: jest.fn() };
-jest.mock('@/ui/Toast', () => ({ useToast: () => mockToast }));
 jest.mock('@/data/provider', () => ({
   ...jest.requireActual('@/data/provider'),
   useClientRuntime: () => mockRuntime,
@@ -127,29 +125,6 @@ describe('opening a chat file', () => {
     const { result } = await renderHook(() => useOpenAttachment());
     await act(async () => result.current!(file('견적서.pdf')));
     expect(receiving.getNotice()).toMatchObject({ kind: 'failed', undecryptable: true });
-    expect(mockShare).not.toHaveBeenCalled();
-  });
-});
-
-describe('a kept file', () => {
-  const getTransfer = mockRuntime.client.files.getTransfer as jest.Mock;
-  beforeEach(() => {
-    mockToast.show.mockClear();
-    getTransfer.mockResolvedValueOnce({ id: 't', expires_at: '9999-12-31T00:00:00.000Z' });
-  });
-
-  it('is downloaded when asked for', async () => {
-    const { result } = await renderHook(() => useOpenAttachment());
-    await act(async () => result.current!(file('견적서.pdf')));
-    expect(mockReceive).toHaveBeenCalledTimes(1);
-    expect(mockShare).toHaveBeenCalledWith('file:///doc/Tarry/t');
-  });
-
-  it('says it was not found when this phone has no copy and the server answers 410', async () => {
-    mockReceive.mockRejectedValue(Object.assign(new Error('gone'), { status: 410 }));
-    const { result } = await renderHook(() => useOpenAttachment());
-    await act(async () => result.current!(file('견적서.pdf')));
-    expect(mockToast.show).toHaveBeenCalledWith({ message: '서버에서 파일을 찾지 못했어요', tone: 'warning' });
     expect(mockShare).not.toHaveBeenCalled();
   });
 });
