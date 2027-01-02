@@ -46,7 +46,7 @@
 | 4 | 11 PC home, side menu, floor, licences; 12 phone licences | 11 Frontend Developer, sonnet. 12 haiku |
 | 5 | 13 gate and checks by hand | main session |
 
-Files edited by more than one task, always in different waves: `apps/mobile/src/state/app.ts` (8, 10), `apps/mobile/src/app/_layout.tsx` (5, 8, 12), `apps/mobile/src/app/(tabs)/settings.tsx` (10, 12), `apps/mobile/src/i18n/*` (10, 12), `apps/pc/src/i18n/*` (7, 9, 11), `apps/pc/src/screens/settings/SettingsScreen.tsx` (9, 11), `apps/mobile/src/features/pet/PetHomeScreen.tsx` (5, 10), `apps/pc/src/app/App.tsx` (9, 11).
+Files edited by more than one task, always in different waves: `apps/mobile/src/state/app.ts` (8, 10), `apps/mobile/src/app/_layout.tsx` (5, 8, 12), `apps/mobile/src/app/(tabs)/settings.tsx` (10, 12), `apps/mobile/src/i18n/*` (10, 12), `apps/pc/src/i18n/*` (7, 9, 11), `apps/pc/src/screens/settings/SettingsScreen.tsx` (9, 11), `apps/mobile/src/features/pet/{PetHomeScreen,Pet3DGLView}.tsx` (5, 8, 10), `PetWalkStrip.tsx` (8, 10), `apps/pc/src/app/App.tsx` (9, 11).
 
 ---
 
@@ -205,7 +205,7 @@ select is((select (public.pet_import('dog-05', '2020-01-01', 180, '2027-01-04', 
 **Files**
 - Create: `apps/pc/src-tauri/src/pet/mod.rs`, `pet/macos.rs`, `pet/windows.rs`, `pet/other.rs`, `apps/pc/src-tauri/capabilities/pet.json`
 - Move: `apps/pc/src-tauri/src/window_rects.rs` to `apps/pc/src-tauri/src/pet/rects.rs`
-- Modify: `apps/pc/src-tauri/src/lib.rs`, `apps/pc/src-tauri/src/commands.rs` (remove lines 525-621), `apps/pc/src-tauri/Cargo.toml`
+- Modify: `apps/pc/src-tauri/src/lib.rs`, `apps/pc/src-tauri/src/commands.rs` (remove lines 526-620), `apps/pc/src-tauri/Cargo.toml`
 - Delete: `apps/pc/src-tauri/capabilities/pet-spike.json`
 
 **Interfaces.** Consumes nothing. Produces:
@@ -252,7 +252,7 @@ Platform files each export exactly `set_frame(window, x, y, width, height) -> Re
 ```
 
 - [ ] `pnpm --filter ./apps/pc run test:rust` fails.
-- [ ] Implement. `pet_open` keeps every builder option of `open_pet_spike` (`commands.rs:566-588`) with title `Tarry` and page `pet.html`. Drop the `TARRY_PET_SPIKE*` variables. On macOS `set_frame` is the block at `commands.rs:598-613`. On Windows it is one `SetWindowPos(hwnd, None, ..., SWP_NOZORDER | SWP_NOACTIVATE)` with `physical_frame`; `hidden_by_app` is `SHQueryUserNotificationState`. Add to `windows` in `Cargo.toml` the features `Win32_UI_WindowsAndMessaging` and `Win32_UI_Shell`, same pinned version.
+- [ ] Implement. `pet_open` keeps every builder option of `open_pet_spike` (`commands.rs:567-588`) with title `Tarry` and page `pet.html`. Drop the `TARRY_PET_SPIKE*` variables. On macOS `set_frame` is the block at `commands.rs:598-613`. On Windows it is one `SetWindowPos(hwnd, None, ..., SWP_NOZORDER | SWP_NOACTIVATE)` with `physical_frame`; `hidden_by_app` is `SHQueryUserNotificationState`. Add to `windows` in `Cargo.toml` the features `Win32_UI_WindowsAndMessaging` and `Win32_UI_Shell`, same pinned version.
 - [ ] `lib.rs`: remove every `cfg(debug_assertions)` of the pet; `CloseRequested` hides only when `hides_on_close(window.label())`, otherwise it does nothing and the window closes; `Reopen { .. }` shows main when `should_show_main(main.is_visible())`.
 - [ ] `capabilities/pet.json`: windows `["pet"]`, the seven permissions of `pet-spike.json` plus `core:event:allow-emit-to`.
 - [ ] `pnpm --filter ./apps/pc run test:rust` passes. Compile for Windows: `cd apps/pc/src-tauri && cargo xwin check --target x86_64-pc-windows-msvc` has no error and no new warning.
@@ -453,7 +453,7 @@ it('moves to the new floor when the work area changes');
 
 **Files**
 - Create: `apps/mobile/src/features/pet/petPrefs.ts`, `petPrefs.test.ts`, `apps/mobile/src/features/pet/petFloor.ts`, `petFloor.test.tsx`
-- Modify: `apps/mobile/src/app/(tabs)/_layout.tsx`, `apps/mobile/src/app/_layout.tsx` (bootstrap), `apps/mobile/src/app/pet.tsx`, `apps/mobile/src/features/pet/PetWalkStrip.tsx` and its two tests, `apps/mobile/src/features/pet/PetHomeScreen.tsx` is **not** touched here (it keeps reading `petWalks` through the re-export below), `apps/mobile/src/state/app.ts`, `apps/mobile/src/state/app.pet.test.tsx`, `apps/mobile/src/tabs.test.tsx`, `apps/mobile/src/test/utils.tsx`
+- Modify: `apps/mobile/src/app/(tabs)/_layout.tsx`, `apps/mobile/src/app/_layout.tsx` (bootstrap), `apps/mobile/src/app/pet.tsx`, `apps/mobile/src/features/pet/PetWalkStrip.tsx` and its two tests, `apps/mobile/src/features/pet/PetHomeScreen.tsx` and its test (the switch only: `usePetPrefs().shown`, `setPetShown`), `apps/mobile/src/features/pet/Pet3DGLView.tsx`, `apps/mobile/src/state/app.ts`, `apps/mobile/src/state/app.pet.test.tsx`, `apps/mobile/src/tabs.test.tsx`, `apps/mobile/src/test/utils.tsx`
 - Modify (remove `useDogClearance`): `app/(tabs)/todo.tsx:25,175`, `app/(tabs)/bookmark.tsx:24,110`, `app/(tabs)/calendar.tsx:29,122`, `features/calendar/WeekTimeGrid.tsx:38,186`, `features/storage/StorageView.tsx:79,558`, `features/notepad/NotepadView.tsx:41,93`
 
 **Interfaces.** Consumes nothing new. Produces:
@@ -472,8 +472,7 @@ export function resetPetPrefs(prefs?: PetPrefs): void;     // tests
 export const DOG_FLOOR = 72;
 export const DOG_TABS: ReadonlySet<string>;                // todo, bookmark, calendar, archive
 export function usePetFloor(tab: string): number;          // DOG_FLOOR or 0; depends on the switch, the tab, the keyboard and `petFailed`
-// state/app.ts: gains petFailed: boolean and setPetFailed(failed); loses petWalks, DOG_CLEARANCE, useDogClearance;
-//   setPetWalks(x) stays as a call to setPetShown until Task 10 removes it
+// state/app.ts: gains petFailed: boolean and setPetFailed(failed); loses petWalks, setPetWalks, DOG_CLEARANCE, useDogClearance
 // PetScene: ({ tab, children }: { tab: string; children: ReactNode })
 ```
 
@@ -574,7 +573,7 @@ export function createPetPort(deps: { keeper: PetKeeper; userId: Store<string | 
 export function usePet(): { view: PetView | null; online: boolean; care(action: PetAction): Promise<Result<void>> };
 export function useFlags(): ReleaseFlags;
 // Pet3DGLView gains: scale?: number (dog.root.scale)
-// state/app.ts loses petHome, petOwner, updatePetHome, refreshPetDay, ownPetHome, usePetOwner, setPetWalks
+// state/app.ts loses petHome, petOwner, updatePetHome, refreshPetDay, ownPetHome, usePetOwner
 ```
 
 - [ ] Failing tests:
@@ -602,7 +601,7 @@ it('with petSync off nothing is asked of the server');
 
 **Files**
 - Create: `apps/pc/src/screens/pet/{PetHomeScreen.tsx,PetHomeScreen.test.tsx,RoomCanvas.tsx,roomPlay.ts,roomPlay.test.ts,pet.css}`, `apps/pc/src/pet/{petFloor.ts,petFloor.test.ts}`, `apps/pc/src/screens/settings/NoticesSection.tsx`
-- Modify: `apps/pc/src/app/{App.tsx,AppShell.tsx,app-routes.test.tsx}`, `apps/pc/src/styles/app.css:15` (`.shell`), `apps/pc/src/components/Icon.tsx` (icon `paw`), `apps/pc/src/screens/settings/SettingsScreen.tsx`, `apps/pc/src/i18n/{ko,en}.ts`
+- Modify: `apps/pc/src/app/{App.tsx,AppShell.tsx,app-routes.test.tsx}`, `apps/pc/src/styles/app.css:556` (`.shell`), `apps/pc/src/styles/base.css`, `apps/pc/src/components/Icon.tsx` (icon `paw`), `apps/pc/src/screens/settings/SettingsScreen.tsx`, `apps/pc/src/i18n/{ko,en}.ts`
 
 **Interfaces.** Consumes `usePet`, `petSwitch`, `petArea` (9), `Pet3DCanvas`, `DogRig` (7), `NOTICES` (4). Produces:
 
@@ -633,11 +632,11 @@ expect(floorOverlap({ x: 0, y: 25, width: 1440, height: 900 }, area, 160)).toBe(
 it('내 강아지 is in the side menu with AI on and off and opens /pet');
 it('feeds, treats and plays, and shows the day’s checks');            // mock: 밥 주기 -> 했어요
 it('the home and Settings move the same switch');
-it('the shell leaves the floor free');                                // petArea and window box stubbed -> .shell style '--pet-floor: 160px'
+it('the shell leaves the floor free');                                // petArea and window box stubbed -> documentElement style '--pet-floor: 160px'
 it('shows the three.js licence and that the dog is not MIT');
 ```
 
-- [ ] `/pet` is `lazy(() => import(...))` inside `Suspense`; `useOpenScreen` knows `pet`. `.shell` gets `box-sizing: border-box; padding-bottom: var(--pet-floor, 0px)`. Moving and resizing of the window update the floor at most every 100 ms.
+- [ ] `/pet` is `lazy(() => import(...))` inside `Suspense`; `useOpenScreen` knows `pet`. `.shell` (`app.css:556`, already `border-box` with a top padding) gets `padding-bottom: var(--pet-floor, 0px)`; the variable is set on `document.documentElement`, because dialogs, toasts and the floating chat are `position: fixed` and do not sit inside `.shell`: each fixed element that reaches the lower edge adds it to its own `bottom` or `padding-bottom`, and `.modal`'s `max-height` (`base.css:172`) subtracts it. A test reads the style files and fails for a `position: fixed` rule that neither uses the variable nor is on a short list of full-screen backdrops with a reason. Moving and resizing of the window update the floor at most every 100 ms.
 - [ ] After `pnpm --filter ./apps/pc build`, the entry chunk of `index.html` does not contain `WebGLRenderer`.
 - [ ] Commit `feat(pc): the puppy's home, and a floor of its own under Tarry`.
 
@@ -659,7 +658,7 @@ it('shows the three.js licence and that the dog is not MIT');
 **Files:** none, unless a check finds a fault (then a fix task of its own, with a test).
 
 - [ ] The whole gate from "Global constraints".
-- [ ] `pnpm --filter @tarry/mobile build` and `expo export --platform android`, `pnpm --filter ./apps/pc build`; `pnpm check:pet-bundle` on the three output folders: no problem.
+- [ ] `pnpm --filter @tarry/mobile build` and, in `apps/mobile`, `pnpm exec expo export --platform android --output-dir dist-android`, `pnpm --filter ./apps/pc build`; `pnpm check:pet-bundle` on the three output folders: no problem.
 - [ ] macOS release build, installed: switch on, restart, sign out and in; drag onto another app's window; Tarry in front of that window (the dog leaves); close Tarry's window and click the Dock icon; quit. CPU of all Tarry processes with the dog resting and walking over 5 minutes: write both numbers into the PR. Target: resting no more than 5% of one core above the switch-off value. If missed, lower the resting frame rate before the release.
 - [ ] `sh apps/pc/scripts/release-windows.sh` without `--publish` makes an installer. Hand it to the owner with the list below.
 - [ ] iPhone (after `expo prebuild --clean`) and one Android phone: switch on, four tabs, notepad button, keyboard, play, 10 minutes of use.
