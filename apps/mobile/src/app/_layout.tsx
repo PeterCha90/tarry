@@ -87,6 +87,7 @@ function RootNavigator() {
           <Stack.Screen name="memory" />
           <Stack.Screen name="devices" />
           <Stack.Screen name="support" />
+          <Stack.Screen name="notices" />
           <Stack.Screen name="profile" />
           <Stack.Screen name="reminder-settings" />
           {/* drawer over the chat: the chat stays rendered underneath (blurred), the screen animates itself */}

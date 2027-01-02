@@ -575,6 +575,11 @@ const ko = {
     versionCheck: '새 버전 확인하기',
     versionCheckFailed: '새 버전을 확인하지 못했어요',
     privacyPolicy: '개인정보처리방침',
+    notices: '오픈소스 라이선스',
+  },
+  notices: {
+    title: '오픈소스 라이선스',
+    artwork: '강아지 그림과 3D 모델은 MIT 라이선스가 아니에요.',
   },
   update: {
     title: '새 버전이 나왔어요',

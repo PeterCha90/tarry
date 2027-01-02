@@ -230,6 +230,8 @@ export default function SettingsTab() {
               onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL[language], { controlsColor: t.colors.primary })}
               testID="open-privacy"
             />
+            <Separator />
+            <ListRow icon="document-text-outline" title={tr('settings.notices')} onPress={() => router.push('/notices')} testID="open-notices" />
           </Card>
         </View>
       </ScrollView>
