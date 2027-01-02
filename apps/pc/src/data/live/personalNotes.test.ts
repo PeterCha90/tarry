@@ -216,6 +216,18 @@ describe('catchUp()', () => {
     expect(filedIds(s)).toEqual(['t2']);
   });
 
+  it('says whether it still has to run', async () => {
+    const s = setup({ copies: ['t1'] });
+    expect(s.notes.due()).toBe(true);
+    s.deps.addFile.mockRejectedValueOnce(new Error('offline'));
+    await s.notes.catchUp([msg('m1', 't1')]);
+    expect(s.notes.due()).toBe(true);
+    await s.notes.catchUp([msg('m1', 't1')]);
+    expect(s.notes.due()).toBe(false);
+    s.notes.reset();
+    expect(s.notes.due()).toBe(true);
+  });
+
   it('runs once until reset', async () => {
     const s = setup({ copies: ['t1', 't2'] });
     await s.notes.catchUp([msg('m1', 't1')]);

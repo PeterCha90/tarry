@@ -27,6 +27,8 @@ export interface PersonalNotes {
   fileAttachments(attachments: readonly AttachmentRef[]): Promise<void>;
   /** Returns how many were filed. */
   catchUp(messages: readonly ChatMessage[]): Promise<number>;
+  /** Whether `catchUp` has still to run: not since `reset()`, or its last run failed. */
+  due(): boolean;
   chatDeleted(attachments: readonly AttachmentRef[]): Promise<void>;
   storageDeleted(file: StorageFile, messages: readonly ChatMessage[]): Promise<void>;
   /** Call on an account change. */
@@ -125,6 +127,8 @@ export function createPersonalNotes(deps: PersonalNotesDeps): PersonalNotes {
     async fileAttachments(attachments) {
       await file(attachments, async () => true);
     },
+
+    due: () => !caughtUp,
 
     async catchUp(messages) {
       const attachments = messages.flatMap((m) => m.attachments);

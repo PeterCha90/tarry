@@ -354,9 +354,14 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   let cachedUserId: string | null = null;
   let personal: PersonalNotes | null = null;
   let sessionUser: string | null = null;
+  /** The signed-in user's catch-up of note files is done: no reason to read the note history again. */
+  let caughtUp = false;
   const applySession = (session: { user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } } | null) => {
     const next = session?.user.id ?? null;
-    if (next !== sessionUser) personal?.reset();
+    if (next !== sessionUser) {
+      personal?.reset();
+      caughtUp = false;
+    }
     sessionUser = next;
     if (!session) {
       registration.setUser(null);
@@ -642,25 +647,27 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const bareRef = (id: string): AttachmentRef => ({ id, name: tr('chat.attachment'), size: 0, mime: null });
 
   let catchingUp = false;
-  /** Files the note attachments this PC holds that have no row. The module does it once per account; a failed run is tried again. */
+  /** Files the note attachments this PC holds that have no row, once per account; a failed run is tried again. */
   async function catchUpPersonalNotes(): Promise<void> {
-    if (catchingUp) return;
+    if (caughtUp || catchingUp) return;
     catchingUp = true;
     const user = userIdNow();
     try {
       const messages = await noteMessages();
       const rows = await sdk.storage.listFiles();
       // the relay may have forgotten the file: its name and size are those of the copy here
-      const held = new Map<string, AttachmentRef>();
-      for (const id of messages.flatMap((m) => m.attachment_transfer_ids ?? [])) {
+      const held: AttachmentRef[] = [];
+      for (const id of new Set(messages.flatMap((m) => m.attachment_transfer_ids ?? []))) {
         if (storageFileOf(id, rows) || !(await copies.has(id))) continue;
-        const copy = await nativeRaw.readAttachment(id);
+        // one copy that cannot be read does not hold back the others
+        const copy = await nativeRaw.readAttachment(id).catch(() => null);
         if (!copy) continue;
         const mime = imageMime(copy.name, null);
-        held.set(id, { id, name: copy.name, size: copy.bytes.length, mime: mime === 'application/octet-stream' ? null : mime });
+        held.push({ id, name: copy.name, size: copy.bytes.length, mime: mime === 'application/octet-stream' ? null : mime });
       }
       if (userIdNow() !== user) return;
-      await personalNotes.catchUp(asChatMessages(messages, (id) => held.get(id) ?? bareRef(id)));
+      if (held.length > 0) await personalNotes.catchUp([{ attachments: held } as ChatMessage]);
+      if (userIdNow() === user) caughtUp = held.length === 0 || !personalNotes.due();
     } catch {
       /* tried again on the next connection */
     } finally {
@@ -781,25 +788,32 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate(qk.chat);
     },
     async deleteBefore(before) {
+      // old note-to-self messages go too, and their files with them; collected while they are still there
+      const notes = await noteMessages().catch(() => []);
+      const ids = notes.filter((m) => Date.parse(m.created_at) <= before.getTime()).flatMap((m) => m.attachment_transfer_ids ?? []);
       const n = await sdk.chat.deleteMessagesBetween({ from: new Date(0), to: before });
+      await noteFilesDeleted(ids);
       await invalidate(qk.chat);
       return n;
     },
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
+      const user = userIdNow();
       // 보관소 files stay on the relay until deleted; every upload also stays on this PC, for the agent
       const uploaded = await attachmentIds(input.attachments, input.onUploadProgress, isNotes, true);
       const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...uploaded];
       if (isNotes) {
         // 보관소: just store the note (no job, no engine); the agent never answers here
         await sdk.chat.sendNote({ conversationId, text: input.text, ...(transferIds.length > 0 ? { attachmentTransferIds: transferIds } : {}) });
-        // not awaited: the note is sent whether or not its files can be filed
-        void personalNotes
-          .fileAttachments([
-            ...(input.uploaded ?? []),
-            ...(input.attachments ?? []).map((file, i) => ({ id: uploaded[i]!, name: file.name, size: file.size, mime: file.type || null })),
-          ])
-          .then(() => invalidate(qk.storage));
+        // not awaited: the note is sent whether or not its files can be filed. Not under another account.
+        if (userIdNow() === user) {
+          void personalNotes
+            .fileAttachments([
+              ...(input.uploaded ?? []),
+              ...(input.attachments ?? []).map((file, i) => ({ id: uploaded[i]!, name: file.name, size: file.size, mime: file.type || null })),
+            ])
+            .then(() => invalidate(qk.storage));
+        }
         await invalidate([...qk.chat, 'pc', conversationId], qk.conversations);
         return;
       }
@@ -1150,17 +1164,21 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate(qk.storage);
     },
     async deleteFile(id) {
-      // looked up before it goes: its ids say which note held it
-      const row = (await storageRows()).find((f) => f.id === id);
+      // looked up before it goes: its ids say which note holds it
+      const row = (await sdk.storage.listFiles()).find((f) => f.id === id);
+      // off its note first: a dead attachment would be filed again by a PC with a copy, and a note that still names
+      // the transfer keeps the relay's blob. Notes that cannot be read fail the delete with nothing changed.
+      if (row) await personalNotes.storageDeleted(row, asChatMessages(await noteMessages(), bareRef));
       await sdk.storage.deleteFile(id);
-      await invalidate(qk.storage);
-      if (!row) return;
-      try {
-        await personalNotes.storageDeleted(row, asChatMessages(await noteMessages(), bareRef));
-        await invalidate([...qk.chat, 'pc']);
-      } catch {
-        /* the file is deleted; its note keeps a dead file */
+      if (row && relay) {
+        // best effort; the relay drops it after 48 hours anyway
+        try {
+          if (!(await sdk.storage.isFileStored(row.transfer_id))) await relay.deleteFile(row.transfer_id);
+        } catch {
+          /* already gone, or not answered */
+        }
       }
+      await invalidate(qk.storage, [...qk.chat, 'pc']);
     },
     ensurePersonalFolder: () => personalNotes.folder().catch(() => null),
   };
