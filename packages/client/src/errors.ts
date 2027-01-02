@@ -18,6 +18,8 @@ export type TarryErrorCode =
   | 'conversation_not_found'
   | 'note_not_found'
   | 'pet_offline'
+  | 'pet_wrong_user'
+  | 'pet_sync_off'
   | 'invalid_day'
   | 'reminder_limit_exceeded'
   | 'subscription_expired'

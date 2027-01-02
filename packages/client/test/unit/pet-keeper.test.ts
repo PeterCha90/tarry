@@ -1,5 +1,5 @@
 import { newPet, type PetRecord } from '@tarry/shared';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TarryError, describeError } from '../../src/errors.js';
 import type { PetApi } from '../../src/pet.js';
 import { createPetKeeper, petVaultKey, type PetVault } from '../../src/petKeeper.js';
@@ -58,7 +58,7 @@ describe('pet keeper, on the device', () => {
     expect((await k.load('a')).record).toEqual(first);
   });
 
-  it('two quick taps are one meal', async () => {
+  it('two quick taps are counted one after the other', async () => {
     const k = createPetKeeper({ vault, server: null, now });
     await Promise.all([k.care('a', 'treat'), k.care('a', 'treat')]);
     expect((await k.load('a')).record.treats).toBe(1);
@@ -177,5 +177,128 @@ describe('pet keeper, with a server', () => {
     expect(stored().shared).toBe(true);
     await createPetKeeper({ vault, server: null, now }).care('a', 'feed');
     expect(stored().shared).toBe(false);
+  });
+});
+
+/** A promise the test settles when it likes. */
+const held = <T,>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+describe('pet keeper, when the account on the device changes', () => {
+  let signedIn: string | null;
+  const keeper = () => createPetKeeper({ vault, server, now, sessionUserId: () => signedIn });
+  beforeEach(() => {
+    signedIn = 'a';
+  });
+
+  it('a call still waiting its turn does nothing for the user who left', async () => {
+    vault.write(petVaultKey('a'), unshared());
+    const first = held<PetRecord>();
+    server.share.mockReturnValueOnce(first.promise);
+    const k = keeper();
+    const running = k.load('a').catch((e: unknown) => e);
+    const queued = k.care('a', 'feed').catch((e: unknown) => e);
+    await vi.waitFor(() => expect(server.share).toHaveBeenCalledTimes(1));
+    signedIn = 'b';
+    first.resolve({ ...record, careDays: 99 });
+    expect(await running).toMatchObject({ code: 'pet_wrong_user' });
+    expect(await queued).toMatchObject({ code: 'pet_wrong_user' });
+    expect(server.share).toHaveBeenCalledTimes(1);
+    expect(server.care).not.toHaveBeenCalled();
+    expect(server.get).not.toHaveBeenCalled();
+    expect(map.get(petVaultKey('a'))).toBe(unshared());
+    expect(map.size).toBe(1);
+  });
+
+  it('a switch between share and care counts nothing and writes nothing', async () => {
+    vault.write(petVaultKey('a'), unshared());
+    server.share.mockImplementation(async () => {
+      signedIn = 'b';
+      return record;
+    });
+    await expect(keeper().care('a', 'feed')).rejects.toMatchObject({ code: 'pet_wrong_user' });
+    expect(server.care).not.toHaveBeenCalled();
+    expect(map.get(petVaultKey('a'))).toBe(unshared());
+    expect(map.size).toBe(1);
+  });
+
+  it('an answer that arrives after a switch is not written', async () => {
+    server.get.mockImplementation(async () => {
+      signedIn = null;
+      return record;
+    });
+    await expect(keeper().load('a')).rejects.toMatchObject({ code: 'pet_wrong_user' });
+    expect(map.size).toBe(0);
+  });
+
+  it('when who is signed in cannot be told, it is offline and the server is not called', async () => {
+    vault.write(petVaultKey('a'), unshared());
+    const k = createPetKeeper({ vault, server, now, sessionUserId: async () => Promise.reject(new Error('network')) });
+    expect(await k.load('a')).toMatchObject({ online: false, record: { careDays: 5 } });
+    await expect(k.care('a', 'feed')).rejects.toMatchObject({ code: 'pet_offline' });
+    expect(server.share).not.toHaveBeenCalled();
+  });
+
+  it('a record only on the device needs no session', async () => {
+    signedIn = null;
+    const k = createPetKeeper({ vault, server: null, now, sessionUserId: () => signedIn });
+    expect((await k.care('a', 'feed')).record.fullness).toBe(100);
+  });
+});
+
+describe('pet keeper, with a server that does not answer', () => {
+  const never = () => new Promise<never>(() => {});
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('load gives the cached record after 10 seconds, and the calls behind it run', async () => {
+    vault.write(petVaultKey('a'), JSON.stringify({ v: 1, record: { ...record, careDays: 4 }, shared: true }));
+    server.get.mockImplementation(never);
+    const k = createPetKeeper({ vault, server, now });
+    const loaded = k.load('a');
+    const forgotten = k.forget('a');
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(map.size).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await loaded).toMatchObject({ online: false, record: { careDays: 4 } });
+    await forgotten;
+    expect(map.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('care and share that hang are offline', async () => {
+    server.care.mockImplementation(never);
+    const k = createPetKeeper({ vault, server, now });
+    const cared = k.care('a', 'feed').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await cared).toMatchObject({ code: 'pet_offline' });
+    vault.write(petVaultKey('b'), unshared());
+    server.share.mockImplementation(never);
+    const shared = k.care('b', 'feed').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await shared).toMatchObject({ code: 'pet_offline' });
+    expect(stored('b').shared).toBe(false);
+  });
+
+  it('a session check that hangs does not hold the queue either', async () => {
+    const k = createPetKeeper({ vault, server, now, sessionUserId: never });
+    const loaded = k.load('a');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await loaded).toMatchObject({ online: false });
+  });
+});
+
+describe('pet keeper, days that are not days', () => {
+  it.each(['bornOn', 'lastCareDay', 'fedOn', 'playedOn', 'treatsOn'] as const)('a bad %s starts over', async (field) => {
+    vault.write(petVaultKey('a'), unshared({ [field]: 'abc' }));
+    const k = createPetKeeper({ vault, server: null, now });
+    expect((await k.load('a')).record.careDays).toBe(0);
   });
 });

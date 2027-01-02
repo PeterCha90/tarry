@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createTarryClient } from '../../src/client.js';
 import { describeError } from '../../src/errors.js';
 import { createPetApi } from '../../src/pet.js';
+import { createClientPetKeeper, createPetKeeper, type PetVault } from '../../src/petKeeper.js';
 import { invalidationKeysFor, qk } from '../../src/react/keys.js';
 import { WATCHED_TABLES, watchedTables } from '../../src/realtime.js';
 import { fakeSupabase, makeCtx, memoryKeyStore, op } from '../helpers/fake-supabase.js';
@@ -105,5 +106,72 @@ describe('the pet table and the release flags', () => {
     const all = await listened(ALL_FLAGS);
     expect(all.flags).toEqual(ALL_FLAGS);
     expect(all.tables.has('pets')).toBe(true);
+  });
+});
+
+describe('a client and its puppy', () => {
+  const setup = (flags?: typeof ALL_FLAGS) => {
+    const fake = fakeSupabase(() => ({ data: ROW }));
+    const client = createTarryClient({
+      supabaseUrl: 'http://127.0.0.1:54321',
+      anonKey: 'anon',
+      storage: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
+      keyStore: memoryKeyStore(),
+      relayUrl: '',
+      supabase: fake.client,
+      ...(flags ? { flags } : {}),
+    });
+    const map = new Map<string, string>();
+    const vault: PetVault = {
+      read: async (k) => map.get(k) ?? null,
+      write: async (k, v) => void map.set(k, v),
+      remove: async (k) => void map.delete(k),
+    };
+    const signIn = (id: string | null) =>
+      fake.auth.getSession!.mockResolvedValue({ data: { session: id ? { user: { id }, access_token: 'tok' } : null }, error: null });
+    return { fake, client, map, vault, signIn };
+  };
+  const petCalls = (fake: ReturnType<typeof setup>['fake']) => fake.calls.filter((c) => c.name.startsWith('pet'));
+
+  it('with petSync off client.pet calls nothing', async () => {
+    const { fake, client } = setup();
+    await expect(client.pet.get('dog-03')).rejects.toMatchObject({ code: 'pet_sync_off' });
+    await expect(client.pet.care('dog-03', 'feed', '2027-01-02')).rejects.toMatchObject({ code: 'pet_sync_off' });
+    await expect(client.pet.share(RECORD)).rejects.toMatchObject({ code: 'pet_sync_off' });
+    expect(fake.calls).toHaveLength(0);
+    await client.dispose();
+  });
+
+  it('createClientPetKeeper keeps the record on the device while petSync is off', async () => {
+    const { fake, client, map, vault } = setup();
+    const k = createClientPetKeeper(client, vault);
+    expect((await k.care('user-1', 'feed')).record.fullness).toBe(100);
+    expect(map.size).toBe(1);
+    expect(petCalls(fake)).toHaveLength(0);
+    await client.dispose();
+  });
+
+  it('createClientPetKeeper uses the server with petSync on, for the signed-in user only', async () => {
+    const { fake, client, map, vault, signIn } = setup(ALL_FLAGS);
+    const k = createClientPetKeeper(client, vault);
+    expect(await k.care('user-1', 'feed')).toEqual({ record: RECORD, online: true });
+    expect(petCalls(fake)).toHaveLength(1);
+    signIn('user-2');
+    await expect(k.care('user-1', 'feed')).rejects.toMatchObject({ code: 'pet_wrong_user' });
+    signIn(null);
+    await expect(k.load('user-1')).rejects.toMatchObject({ code: 'pet_wrong_user' });
+    expect(petCalls(fake)).toHaveLength(1);
+    expect(map.size).toBe(1);
+    await client.dispose();
+  });
+
+  it('a keeper built by hand from client.pet checks the session too', async () => {
+    const { fake, client, map, vault, signIn } = setup(ALL_FLAGS);
+    signIn('user-2');
+    const k = createPetKeeper({ vault, server: client.flags.petSync ? client.pet : null });
+    await expect(k.care('user-1', 'feed')).rejects.toMatchObject({ code: 'pet_wrong_user' });
+    expect(petCalls(fake)).toHaveLength(0);
+    expect(map.size).toBe(0);
+    await client.dispose();
   });
 });

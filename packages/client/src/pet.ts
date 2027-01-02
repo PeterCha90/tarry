@@ -1,5 +1,6 @@
 import type { Database, PetAction, PetRecord } from '@tarry/shared';
 import { unwrap, unwrapMaybe } from './errors.js';
+import { petSessions, signedInUser } from './petSession.js';
 import type { ClientContext } from './types.js';
 
 /**
@@ -35,7 +36,7 @@ const toRecord = (r: PetRow): PetRecord => ({
 export function createPetApi(ctx: ClientContext): PetApi {
   const { supabase } = ctx;
 
-  return {
+  const api: PetApi = {
     async get(presetId) {
       // RLS leaves only the signed-in user's rows
       const res = await supabase.from('pets').select('*').eq('preset_id', presetId).maybeSingle();
@@ -61,4 +62,6 @@ export function createPetApi(ctx: ClientContext): PetApi {
       return toRecord(unwrap(res) as unknown as PetRow);
     },
   };
+  petSessions.set(api, () => signedInUser(ctx));
+  return api;
 }

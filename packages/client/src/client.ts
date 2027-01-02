@@ -90,6 +90,12 @@ export interface TarryClient {
   dispose(): Promise<void>;
 }
 
+/** `client.pet` while `petSync` is off: production does not have the table or its functions, so nothing is asked of it. */
+function petSyncOff(): PetApi {
+  const off = () => Promise.reject(new TarryError('pet_sync_off'));
+  return { get: off, care: off, share: off };
+}
+
 export function createTarryClient(options: CreateTarryClientOptions): TarryClient {
   const supabase: TarryDb =
     options.supabase ??
@@ -202,8 +208,8 @@ export function createTarryClient(options: CreateTarryClientOptions): TarryClien
   const notepad = createNotepadApi(ctx);
   const calendar = createCalendarApi(ctx, reminders);
   const profile = createProfileApi(ctx);
-  const pet = createPetApi(ctx);
   const flags = options.flags ?? SHIPPED_FLAGS;
+  const pet = flags.petSync ? createPetApi(ctx) : petSyncOff();
   const memory = createMemoryApi(ctx, jobs);
   const wiki = createWikiApi(ctx, jobs);
   const subscription = createSubscriptionApi(ctx);

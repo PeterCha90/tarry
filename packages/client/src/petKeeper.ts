@@ -1,6 +1,8 @@
 import { PET_PRESET_ID, applyCare, localDay, newPet, type PetAction, type PetRecord } from '@tarry/shared';
+import type { TarryClient } from './client.js';
 import { TarryError, toTarryError } from './errors.js';
 import type { PetApi } from './pet.js';
+import { petSessions, signedInUser, type SessionUserId } from './petSession.js';
 
 /** Where a device keeps its copy of the record (localStorage, AsyncStorage...). */
 export interface PetVault {
@@ -16,6 +18,7 @@ export interface PetSnapshot {
 }
 
 export interface PetKeeper {
+  /** With a server, rejects with `pet_wrong_user` when `userId` is not the one signed in; so does `care`. */
   load(userId: string): Promise<PetSnapshot>;
   /** Rejects with `TarryError` code `pet_offline` when the server cannot be reached: nothing is counted then. */
   care(userId: string, action: PetAction): Promise<PetSnapshot>;
@@ -31,12 +34,28 @@ interface Kept {
   shared: boolean;
 }
 
+/** A server call that takes longer counts as offline, so that it does not hold up the calls behind it. */
+const SERVER_TIMEOUT_MS = 10_000;
+
+async function within<T>(work: T | Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new TarryError('pet_offline', 'the server did not answer in time')), SERVER_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const isText = (v: unknown): boolean => typeof v === 'string';
-const isDay = (v: unknown): boolean => v === null || typeof v === 'string';
+const isDate = (v: unknown): boolean => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isDay = (v: unknown): boolean => v === null || isDate(v);
 const isNumber = (v: unknown): boolean => Number.isFinite(v);
 const FIELDS: Record<keyof PetRecord, (v: unknown) => boolean> = {
   presetId: isText,
-  bornOn: isText,
+  bornOn: isDate,
   careDays: isNumber,
   lastCareDay: isDay,
   fedOn: isDay,
@@ -71,10 +90,13 @@ export function createPetKeeper(deps: {
   server: PetApi | null;
   presetId?: string;
   now?: () => Date;
+  /** Who is signed in. The server acts for that account, whatever `userId` says. A `PetApi` of a client brings its own. */
+  sessionUserId?: SessionUserId;
 }): PetKeeper {
   const { vault, server } = deps;
   const presetId = deps.presetId ?? PET_PRESET_ID;
   const now = deps.now ?? (() => new Date());
+  const session = deps.sessionUserId ?? (server ? petSessions.get(server) : undefined);
 
   // Calls for one user run one after another, so that two quick taps do not both start from the same record
   const turns = new Map<string, Promise<unknown>>();
@@ -89,8 +111,19 @@ export function createPetKeeper(deps: {
   const write = (userId: string, record: PetRecord, shared: boolean) =>
     vault.write(petVaultKey(userId), JSON.stringify({ v: 1, record, shared } satisfies Kept));
 
+  // Checked around every server call: after a switch of account, one user's days must reach neither the other's
+  // account on the server nor the other's key here
+  async function sameUser(userId: string): Promise<void> {
+    if (session && (await within(session())) !== userId) throw new TarryError('pet_wrong_user');
+  }
+  async function ask<T>(userId: string, call: () => Promise<T>): Promise<T> {
+    await sameUser(userId);
+    return within(call());
+  }
+
   /** Keeps the server's answer. Only a copy, so a failure to write it is not a failure of the call. */
   async function cache(userId: string, record: PetRecord): Promise<PetSnapshot> {
+    await sameUser(userId);
     await write(userId, record, true).catch(() => undefined);
     return { record, online: true };
   }
@@ -104,11 +137,12 @@ export function createPetKeeper(deps: {
       return { record, online: true };
     }
     try {
-      if (kept && !kept.shared) return await cache(userId, await server.share(kept.record));
-      const record = await server.get(presetId);
+      if (kept && !kept.shared) return await cache(userId, await ask(userId, () => server.share(kept.record)));
+      const record = await ask(userId, () => server.get(presetId));
       // no row yet: the first care makes it
       return await cache(userId, record ?? newPet(presetId, now()));
-    } catch {
+    } catch (e) {
+      if (e instanceof TarryError && e.code === 'pet_wrong_user') throw e;
       return { record: kept?.record ?? newPet(presetId, now()), online: false };
     }
   }
@@ -124,8 +158,8 @@ export function createPetKeeper(deps: {
     }
     try {
       // the server's answer replaces the device's record, so that record has to be there first
-      if (kept && !kept.shared) await cache(userId, await server.share(kept.record));
-      return await cache(userId, await server.care(presetId, action, localDay(at)));
+      if (kept && !kept.shared) await cache(userId, await ask(userId, () => server.share(kept.record)));
+      return await cache(userId, await ask(userId, () => server.care(presetId, action, localDay(at))));
     } catch (e) {
       const err = toTarryError(e);
       throw err.code === 'unknown' ? new TarryError('pet_offline', err.message, e) : err;
@@ -137,4 +171,16 @@ export function createPetKeeper(deps: {
     care: (userId, action) => inTurn(userId, () => care(userId, action)),
     forget: (userId) => inTurn(userId, () => vault.remove(petVaultKey(userId))),
   };
+}
+
+/**
+ * The keeper of an app: on the server only when the client's `petSync` flag is on, and only for the account that is
+ * signed in.
+ */
+export function createClientPetKeeper(client: Pick<TarryClient, 'flags' | 'pet' | 'ctx'>, vault: PetVault): PetKeeper {
+  return createPetKeeper({
+    vault,
+    server: client.flags.petSync ? client.pet : null,
+    sessionUserId: () => signedInUser(client.ctx),
+  });
 }
