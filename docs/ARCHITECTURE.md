@@ -160,6 +160,8 @@ dropped into chat; links added by hand are not sorted.
 - Originals stay on the devices. A device that needs a file the relay no longer has sets
   `storage_files.restore_requested_at`; any device that holds a copy, phones included (while the app is
   running), uploads it as a new transfer and points the row at it (`completeRestore`), which closes the request.
+  `storage_files.origin_transfer_id` is the transfer a file was first uploaded as; it ties a note-to-self chat
+  file to its storage row and is unique per user when set.
 - Worker mirrors state to Supabase `file_transfers` via service role key.
 
 ## Clients
