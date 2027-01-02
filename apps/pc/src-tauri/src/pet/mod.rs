@@ -119,7 +119,7 @@ fn settle(app: &AppHandle) -> Result<()> {
 
 fn build(app: &AppHandle) -> Result<()> {
     let area = area(app)?;
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("pet.html".into()))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("pet.html".into()))
         .title("Tarry")
         .inner_size(SIZE, SIZE)
         .position(area.x + (area.width - SIZE) / 2.0, area.y + area.height - SIZE)
@@ -137,8 +137,13 @@ fn build(app: &AppHandle) -> Result<()> {
         .accept_first_mouse(true)
         .focused(false)
         .build()
-        .map(drop)
-        .map_err(other)
+        .map_err(other)?;
+    // Clicks go through the square until the page, which knows where the dog is drawn, says otherwise: until it has
+    // mounted, or if it never loads, they are meant for what is underneath. The builder has no option for this.
+    if let Err(e) = window.set_ignore_cursor_events(true) {
+        eprintln!("[pet] the window takes clicks until its page is there: {e}");
+    }
+    Ok(())
 }
 
 /// The dog's window is gone. If it was asked for again while it was going, it is made now: until this moment the
