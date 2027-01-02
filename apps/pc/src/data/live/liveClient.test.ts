@@ -751,15 +751,31 @@ describe('live client, files of the note-to-self chat', () => {
     return { fetch: fetchImpl as typeof fetch, deletes };
   };
 
-  it('takes the file off its note, then deletes the row, then the relay blob', async () => {
+  it('takes the file off its note, then deletes the row, and leaves the blob to the client', async () => {
     const relay = relayDeletes();
     const s = await account({ files: [row()], pages: [[note('m1', ['t1'])]], fetch: relay.fetch });
     await s.client.storage.deleteFile('f1');
-    const stripped = s.sdk.chat.removeAttachment.mock.invocationCallOrder[0]!;
-    const deleted = s.storage.deleteFile.mock.invocationCallOrder[0]!;
-    expect(stripped).toBeLessThan(deleted);
-    expect(relay.deletes().map((d) => d.url)).toEqual(['http://relay.test/files/t1']);
-    expect(deleted).toBeLessThan(relay.deletes()[0]!.order);
+    expect(s.sdk.chat.removeAttachment.mock.invocationCallOrder[0]!).toBeLessThan(s.storage.deleteFile.mock.invocationCallOrder[0]!);
+    // `sdk.storage.deleteFile` removes the blob, once nothing else uses it
+    expect(relay.deletes()).toEqual([]);
+  });
+
+  it('leaves the blob of a chat attachment that was also in storage', async () => {
+    const relay = relayDeletes();
+    // filed from an agent chat, whose message the notes do not show
+    const s = await account({ files: [row({ folder_id: 'other' })], fetch: relay.fetch });
+    await s.client.storage.deleteFile('f1');
+    expect(s.storage.deleteFile).toHaveBeenCalledWith('f1');
+    expect(relay.deletes()).toEqual([]);
+  });
+
+  it('deletes nothing when the file cannot be taken off its note, and does on a retry', async () => {
+    const s = await account({ files: [row()], pages: [[note('m1', ['t1'])]] });
+    s.sdk.chat.removeAttachment.mockRejectedValueOnce(new Error('offline'));
+    await expect(s.client.storage.deleteFile('f1')).rejects.toThrow();
+    expect(s.storage.deleteFile).not.toHaveBeenCalled();
+    await s.client.storage.deleteFile('f1');
+    expect(s.storage.deleteFile).toHaveBeenCalledWith('f1');
   });
 
   it('deletes a file that is in no note as before, and keeps a blob another row points at', async () => {

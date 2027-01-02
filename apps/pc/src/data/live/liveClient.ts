@@ -1167,17 +1167,12 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       // looked up before it goes: its ids say which note holds it
       const row = (await sdk.storage.listFiles()).find((f) => f.id === id);
       // off its note first: a dead attachment would be filed again by a PC with a copy, and a note that still names
-      // the transfer keeps the relay's blob. Notes that cannot be read fail the delete with nothing changed.
-      if (row) await personalNotes.storageDeleted(row, asChatMessages(await noteMessages(), bareRef));
-      await sdk.storage.deleteFile(id);
-      if (row && relay) {
-        // best effort; the relay drops it after 48 hours anyway
-        try {
-          if (!(await sdk.storage.isFileStored(row.transfer_id))) await relay.deleteFile(row.transfer_id);
-        } catch {
-          /* already gone, or not answered */
-        }
+      // the transfer keeps the relay's blob. A note that cannot be read or changed fails the delete.
+      if (row && !(await personalNotes.storageDeleted(row, asChatMessages(await noteMessages(), bareRef)))) {
+        await invalidate([...qk.chat, 'pc']);
+        throw new Error(tr('common.genericError'));
       }
+      await sdk.storage.deleteFile(id);
       await invalidate(qk.storage, [...qk.chat, 'pc']);
     },
     ensurePersonalFolder: () => personalNotes.folder().catch(() => null),

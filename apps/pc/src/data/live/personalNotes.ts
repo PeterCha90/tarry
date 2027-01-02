@@ -30,7 +30,8 @@ export interface PersonalNotes {
   /** Whether `catchUp` has still to run: not since `reset()`, or its last run failed. */
   due(): boolean;
   chatDeleted(attachments: readonly AttachmentRef[]): Promise<void>;
-  storageDeleted(file: StorageFile, messages: readonly ChatMessage[]): Promise<void>;
+  /** False when the file is still on a note, so that the caller does not delete it. Never rejects. */
+  storageDeleted(file: StorageFile, messages: readonly ChatMessage[]): Promise<boolean>;
   /** Call on an account change. */
   reset(): void;
 }
@@ -159,13 +160,15 @@ export function createPersonalNotes(deps: PersonalNotesDeps): PersonalNotes {
 
     async storageDeleted(file, messages) {
       const started = epoch;
+      let removed = true;
       for (const m of messages) {
         for (const a of m.attachments) {
-          if (started !== epoch) return;
+          if (started !== epoch) return false;
           if (a.id !== file.transfer_id && a.id !== file.origin_transfer_id) continue;
-          await deps.removeAttachment(m.id, a.id).catch(() => undefined);
+          await deps.removeAttachment(m.id, a.id).catch(() => void (removed = false));
         }
       }
+      return removed;
     },
 
     reset() {

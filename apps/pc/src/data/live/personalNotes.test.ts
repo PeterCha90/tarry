@@ -313,10 +313,23 @@ describe('storageDeleted()', () => {
     expect(s.deps.removeAttachment.mock.calls).toEqual([['m1', 'now']]);
   });
 
-  it('goes on after a failure and never throws', async () => {
+  it('goes on after a failure, never throws, and says that one was left', async () => {
     const s = setup();
     s.deps.removeAttachment.mockRejectedValueOnce(new Error('offline'));
-    await expect(s.notes.storageDeleted(fileRow('r', 't1'), [msg('m1', 't1'), msg('m2', 't1')])).resolves.toBeUndefined();
+    await expect(s.notes.storageDeleted(fileRow('r', 't1'), [msg('m1', 't1'), msg('m2', 't1')])).resolves.toBe(false);
     expect(s.deps.removeAttachment).toHaveBeenCalledTimes(2);
+  });
+
+  it('says true when all are off their notes, or none was on one', async () => {
+    const s = setup();
+    await expect(s.notes.storageDeleted(fileRow('r', 't1'), [msg('m1', 't1')])).resolves.toBe(true);
+    await expect(s.notes.storageDeleted(fileRow('r', 't1'), [msg('m1', 'x')])).resolves.toBe(true);
+  });
+
+  it('says false when the account changed before it finished', async () => {
+    const s = setup();
+    const done = s.notes.storageDeleted(fileRow('r', 't1'), [msg('m1', 't1'), msg('m2', 't1')]);
+    s.notes.reset();
+    await expect(done).resolves.toBe(false);
   });
 });
