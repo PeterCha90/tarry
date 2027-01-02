@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react
 import { OPEN_SCREEN_EVENT } from '../data/live/events';
 import { useAuth, useCoreStatus, useDevices } from '../data/hooks';
 import { useAppIconSync } from '../native/useAppIconSync';
+import { PetDesktop } from '../pet/PetDesktop';
 import { useZoomShortcuts } from '../native/useZoomShortcuts';
 import { AuthScreen } from '../screens/auth/AuthScreen';
 import { BookmarkScreen } from '../screens/bookmark/BookmarkScreen';
@@ -25,7 +26,12 @@ function RequireAuth() {
   if (state.status === 'loading') return <Loading />;
   // Remember where the user was heading so sign-in can send them back there.
   if (state.status === 'signedOut') return <Navigate to="/auth" replace state={{ from: location.pathname + location.search }} />;
-  return <Outlet />;
+  return (
+    <>
+      <PetDesktop />
+      <Outlet />
+    </>
+  );
 }
 
 /** A PC that was just added to the account goes through the first-run steps. Nothing else gates the app. */
@@ -90,6 +96,8 @@ export function App() {
         <Route element={<RequireOnboarded />}>
           <Route element={<AppShell />}>
             <Route index element={<Home />} />
+            {/* the puppy's home has no screen yet; a redirect out of here would close the dog's window */}
+            <Route path="/pet" element={<Home />} />
             <Route element={<RequireAi />}>
               <Route path="/chat/:conversationId?" element={<ChatScreen />} />
               <Route path="/memory" element={<MemoryScreen />} />

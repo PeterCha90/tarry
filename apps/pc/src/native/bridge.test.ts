@@ -54,3 +54,16 @@ describe('tray Core line', () => {
     await expect(createBrowserNative().setTrayCoreVisible(true)).resolves.toBeUndefined();
   });
 });
+
+describe('the dog’s window outside the app', () => {
+  it('does nothing, and there is no work area', async () => {
+    const n = createBrowserNative();
+    await n.petOpen();
+    await n.petLook({ scale: 1, feed: null, wearing: [] });
+    const off = await n.onPetDid(() => undefined);
+    off();
+    await n.showMain();
+    await n.petClose();
+    expect(await n.petArea()).toBeNull();
+  });
+});

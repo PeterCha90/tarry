@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { MAX_REMINDERS_PER_ITEM, type CatalogView, type Reminder, type WikiGraph, type WikiNode, type WikiPage } from '@tarry/shared';
+import { MAX_REMINDERS_PER_ITEM, petView, type CatalogView, type PetAction, type PetView, type ReleaseFlags, type Reminder, type WikiGraph, type WikiNode, type WikiPage } from '@tarry/shared';
 import { t as tr } from '../i18n';
 import { useTarryClient } from './provider';
 import type {
@@ -516,6 +516,24 @@ export async function connectGoogleWithMail(
   } catch {
     return 'failed';
   }
+}
+
+/** The puppy as it stands now: worked out again every minute. */
+export function usePet(): { view: PetView | null; online: boolean; care(action: PetAction): Promise<void> } {
+  const c = useTarryClient();
+  const { record, online } = useStore(c.pet);
+  const [minute, setMinute] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setMinute((n) => n + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const view = useMemo(() => (record ? petView(record, new Date()) : null), [record, minute]);
+  return { view, online, care: c.pet.care };
+}
+
+export function useFlags(): ReleaseFlags {
+  return useTarryClient().flags;
 }
 
 export function useMockControls(): TarryClient['mockControls'] {

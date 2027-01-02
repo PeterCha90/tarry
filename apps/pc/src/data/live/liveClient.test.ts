@@ -1,8 +1,9 @@
 /** The wiring of registration, the AI switch and the tray, on the real live client over a fake SDK. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TarryError } from '@tarry/client';
-import type { Device } from '@tarry/shared';
+import { SHIPPED_FLAGS, type Device, type ReleaseFlags } from '@tarry/shared';
 import { createBrowserNative, type RuntimeEvent } from '../../native/bridge';
+import { qk } from '@tarry/client/react';
 import { createLiveClient, type LiveHandle } from './liveClient';
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -14,7 +15,7 @@ const row = (over: Partial<Device> = {}) => ({ id: 'pc1', type: 'pc', is_core: f
 let handle: LiveHandle | null = null;
 afterEach(() => handle?.dispose());
 
-function setup(opts: { relayUrl?: string; fetch?: typeof fetch } = {}) {
+function setup(opts: { relayUrl?: string; fetch?: typeof fetch; flags?: ReleaseFlags } = {}) {
   let devices: Device[] = [];
   let session: unknown = { user: { id: 'u1', email: 'a@b.co' }, access_token: 'a', refresh_token: 'r' };
   const listeners: ((event: string, s: unknown) => void)[] = [];
@@ -27,8 +28,14 @@ function setup(opts: { relayUrl?: string; fetch?: typeof fetch } = {}) {
     return { error: null };
   });
   const authSignOut = vi.fn(async () => void (await signOut()));
+  const rpc = vi.fn(async () => ({ data: null, error: { message: 'no server' } }));
+  const from = vi.fn((_table: string) => query);
+  const pet = { get: vi.fn(async () => null), care: vi.fn(), share: vi.fn() };
   const sdk = {
-    supabase: { auth: { getSession: async () => ({ data: { session } }), signOut }, from: () => query, functions: { invoke: async () => ({ data: { token: 't' }, error: null }) } },
+    flags: opts.flags ?? SHIPPED_FLAGS,
+    pet,
+    ctx: { userId: async () => 'u1' },
+    supabase: { auth: { getSession: async () => ({ data: { session } }), signOut }, from, rpc, functions: { invoke: async () => ({ data: { token: 't' }, error: null }) } },
     auth: {
       getSession: async () => session,
       signOut: authSignOut,
@@ -82,7 +89,7 @@ function setup(opts: { relayUrl?: string; fetch?: typeof fetch } = {}) {
     session = { user: { id: 'u1', email: 'a@b.co' }, access_token: 'a', refresh_token: 'r' };
     listeners.forEach((l) => l('SIGNED_IN', session));
   };
-  return { client, sdk, map, native, signInAgain, emit: (e: RuntimeEvent) => runtimeEvent(e), runtime: handle.runtime, signOut, setTrayCoreVisible, setDevices: (d: Device[]) => (devices = d), qc: handle.queryClient };
+  return { client, sdk, rpc, from, map, native, signInAgain, emit: (e: RuntimeEvent) => runtimeEvent(e), runtime: handle.runtime, signOut, setTrayCoreVisible, setDevices: (d: Device[]) => (devices = d), qc: handle.queryClient };
 }
 
 describe('live client without a Core', () => {
@@ -816,5 +823,48 @@ describe('live client, files of the note-to-self chat', () => {
     s.storage.listFolders.mockRejectedValue(new Error('offline'));
     await expect(s.client.storage.ensurePersonalFolder()).resolves.toBeNull();
     expect(s.storage.createFolder).not.toHaveBeenCalled();
+  });
+});
+
+describe('the puppy on the live client', () => {
+  it('with petSync off the live client never calls the server for the pet', async () => {
+    const s = setup();
+    s.client.pet.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.pet.getSnapshot().record).not.toBeNull());
+    await s.client.pet.care('feed');
+    expect(s.client.pet.getSnapshot()).toMatchObject({ online: true, record: { fedOn: expect.any(String) } });
+    expect(s.map.has('tarry.pet.record.u1')).toBe(true);
+    expect(s.client.flags.petSync).toBe(false);
+    expect(s.sdk.pet.get).not.toHaveBeenCalled();
+    expect(s.sdk.pet.care).not.toHaveBeenCalled();
+    expect(s.sdk.pet.share).not.toHaveBeenCalled();
+    expect(s.rpc).not.toHaveBeenCalledWith('pet_care', expect.anything());
+    expect(s.from).not.toHaveBeenCalledWith('pets');
+  });
+
+  it('shows nothing of the puppy after sign-out', async () => {
+    const s = setup();
+    s.client.pet.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.pet.getSnapshot().record).not.toBeNull());
+    await s.client.auth.signOut();
+    expect(s.client.pet.getSnapshot().record).toBeNull();
+    await s.client.pet.care('play');
+    expect(JSON.parse(s.map.get('tarry.pet.record.u1')!).record.playedOn).toBeNull();
+  });
+
+  it('with petSync on an invalidation reads the server again', async () => {
+    const s = setup({ flags: { petSync: true, gems: false, paidGems: false } });
+    s.client.pet.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.sdk.pet.get).toHaveBeenCalledTimes(1));
+    await s.qc.invalidateQueries({ queryKey: qk.pet });
+    await vi.waitFor(() => expect(s.sdk.pet.get).toHaveBeenCalledTimes(2));
+  });
+
+  it('deleting the account removes the record of this PC', async () => {
+    const s = setup();
+    s.client.pet.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.map.has('tarry.pet.record.u1')).toBe(true));
+    await s.client.auth.deleteAccount();
+    expect(s.map.has('tarry.pet.record.u1')).toBe(false);
   });
 });

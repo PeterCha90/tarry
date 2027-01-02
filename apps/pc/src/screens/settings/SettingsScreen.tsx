@@ -21,6 +21,7 @@ import { SUPPORT_URL } from '../../lib/support';
 import { formatDate, formatTime } from '../../lib/format';
 import { AiSection } from './AiSection';
 import { GeneralSection } from './GeneralSection';
+import { PetSection } from './PetSection';
 import { ModelSelect } from './ModelSelect';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
@@ -44,6 +45,7 @@ function Section({ icon, title, desc, children, id }: { icon: IconName; title: s
 const NAV = [
   { id: 's-ai', label: 'settings.nav.ai' },
   { id: 's-profile', label: 'settings.nav.profile' },
+  { id: 's-pet', label: 'settings.pet.title' },
   { id: 's-devices', label: 'settings.nav.devices' },
   { id: 's-engine', label: 'settings.nav.engine' },
   { id: 's-core', label: 'settings.nav.core' },
@@ -91,6 +93,7 @@ export function SettingsScreen() {
         <div className="settings-main">
           <Section id="s-ai" icon="sparkle" title={t('settings.ai.title')} desc={t('settings.ai.desc')}><AiSection /></Section>
           <Section id="s-profile" icon="user" title={t('settings.profile.title')} desc={t('settings.profile.desc')}><ProfileSection /></Section>
+          <Section id="s-pet" icon="heart" title={t('settings.pet.title')}><PetSection /></Section>
           <Section id="s-devices" icon="device" title={t('settings.devices.title')}><DevicesSection /></Section>
           {aiHere && <Section id="s-engine" icon="sparkle" title={t('settings.engine.title')} desc={t('settings.engine.desc')}><EngineSection /></Section>}
           {aiHere && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}

@@ -5,7 +5,12 @@
  */
 import { LANGS, defaultAgentName, t as tr } from '../../i18n';
 import {
+  ALL_FLAGS,
   DEFAULT_REMINDER_OFFSETS_MIN,
+  PET_PRESET_ID,
+  newPet,
+  type PetRecord,
+  type ReleaseFlags,
   MAX_REMINDERS_PER_ITEM,
   planReminders,
   type AgentCatalog,
@@ -26,8 +31,9 @@ import {
   type Todo,
   type TodoCategory,
 } from '@tarry/shared';
-import { deriveAiEnabled, NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { createPetKeeper, deriveAiEnabled, petVaultKey, type PetSnapshot, NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { createPersonalNotes, personalFolderOf } from '../live/personalNotes';
+import { createPetVault } from '../petVault';
 import { solidPng } from './png';
 import { createMockWiki } from './wiki';
 import { cleanMemo, withReorder } from '../../screens/todo/todoLogic';
@@ -51,6 +57,8 @@ import type {
   TodosState,
   GmailStatus,
   ModelsState,
+  PetPort,
+  PetState,
 } from '../ports';
 import { createStore } from '../store';
 import {
@@ -110,6 +118,10 @@ export interface MockOptions {
   password?: string;
   /** Sources the mock Core still has to read for the wiki (shows the "organizing" indicator). */
   wikiPending?: number;
+  /** Release flags (default: everything on). */
+  flags?: ReleaseFlags;
+  /** Seeds this PC's puppy record with these values. */
+  pet?: Partial<PetRecord>;
 }
 
 const iso = (d: Date) => d.toISOString();
@@ -799,8 +811,60 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
   };
 
+  // ---- the puppy ------------------------------------------------------------------------
+  // the mock has no server: the record is this PC's, as with `petSync` off
+  const petKeeper = createPetKeeper({ vault: createPetVault(), server: null, now });
+  if (opts.pet) {
+    const record = { ...newPet(PET_PRESET_ID, now()), ...opts.pet };
+    localStorage.setItem(petVaultKey(MOCK_USER_ID), JSON.stringify({ v: 1, record, shared: false }));
+  }
+  const NO_PET: PetState = { record: null, online: true };
+  const petStore = createStore<PetState>(NO_PET);
+  const petUser = () => {
+    const a = authStore.getSnapshot();
+    return a.status === 'signedIn' ? a.user.id : null;
+  };
+  const showPet = (id: string, { record, online }: PetSnapshot) => {
+    if (petUser() === id) petStore.set({ record, online });
+  };
+  const loadPet = () => {
+    const id = petUser();
+    if (!id) return petStore.set(NO_PET);
+    void petKeeper.load(id).then((s) => showPet(id, s), () => undefined);
+  };
+  const pet: PetPort = {
+    getSnapshot: () => (petUser() ? petStore.getSnapshot() : NO_PET),
+    // nothing is read, and no record made, until someone looks
+    subscribe(listener) {
+      const off = petStore.subscribe(listener);
+      let user = petUser();
+      const offAuth = authStore.subscribe(() => {
+        if (petUser() === user) return;
+        user = petUser();
+        loadPet();
+      });
+      loadPet();
+      return () => {
+        off();
+        offAuth();
+      };
+    },
+    async care(action) {
+      const id = petUser();
+      if (id) showPet(id, await petKeeper.care(id, action));
+    },
+    async forget() {
+      const id = petUser();
+      if (!id) return;
+      await petKeeper.forget(id);
+      petStore.set(NO_PET);
+    },
+  };
+
   const client: TarryClient = {
     mode: 'mock',
+    pet,
+    flags: opts.flags ?? ALL_FLAGS,
     auth: {
       ...authStore,
       async signInWithPassword(email, password) {
@@ -843,7 +907,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       },
       async deleteAccount(_opts) {
         await wait();
+        const id = petUser();
         authStore.set({ status: 'signedOut' });
+        // after the sign-out, so that nothing makes a new record in its place
+        if (id) await petKeeper.forget(id);
       },
     },
     core: {

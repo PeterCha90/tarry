@@ -476,6 +476,7 @@ export const en: Messages = {
     feed: 'Feed',
     home: 'Send home',
     menu: 'Puppy menu',
+    offline: 'You can care for it once connected',
     open: "Open the puppy's home",
     play: 'Play',
   },
@@ -715,6 +716,13 @@ export const en: Messages = {
       testHint: 'If nothing shows, allow Tarry in System Settings > Notifications.',
       testTitle: 'Tarry notification',
       title: 'Default reminders',
+    },
+    pet: {
+      failed: 'The puppy could not come out',
+      hint: 'Stays this way after a restart',
+      openHome: "Open the puppy's home",
+      show: 'Show the puppy on the desktop',
+      title: 'Puppy',
     },
     profile: {
       desc: 'Looks the same on all your devices',

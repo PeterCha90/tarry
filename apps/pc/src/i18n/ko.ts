@@ -475,6 +475,7 @@ export const ko = {
     feed: '밥 주기',
     home: '집에 들여보내기',
     menu: '강아지 메뉴',
+    offline: '연결되면 돌볼 수 있어요',
     open: '강아지 집 열기',
     play: '놀아 주기',
   },
@@ -714,6 +715,13 @@ export const ko = {
       testHint: '아무것도 안 뜨면 시스템 설정 > 알림에서 Tarry를 허용해 주세요.',
       testTitle: 'Tarry 알림',
       title: '알림 기본값',
+    },
+    pet: {
+      failed: '강아지를 부르지 못했어요',
+      hint: '태리를 다시 켜도 그대로예요',
+      openHome: '강아지 집 열기',
+      show: '바탕화면에 강아지 보이기',
+      title: '강아지',
     },
     profile: {
       desc: '모든 기기에 똑같이 보여요',

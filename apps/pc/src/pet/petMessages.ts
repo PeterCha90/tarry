@@ -11,7 +11,9 @@ export interface PetLook {
 }
 
 /** From the dog to Tarry. */
-export type PetDid = 'ready' | 'feed' | 'treat' | 'play' | 'open' | 'home';
+const DID = ['ready', 'feed', 'treat', 'play', 'open', 'home', 'failed'] as const;
+/** `failed`: the dog could not start (no model or no WebGL). */
+export type PetDid = (typeof DID)[number];
 
 export const PET_LOOK_EVENT = 'pet-look';
 export const PET_DID_EVENT = 'pet-did';
@@ -27,3 +29,6 @@ export function readLook(value: unknown): PetLook {
     wearing: Array.isArray(wearing) ? wearing.filter((id): id is string => typeof id === 'string') : [],
   };
 }
+
+/** A report as it arrived, or null when it is none of the dog's words. */
+export const readDid = (value: unknown): PetDid | null => DID.find((did) => did === value) ?? null;

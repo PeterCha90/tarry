@@ -6,6 +6,8 @@
  */
 import { t as tr } from '../i18n';
 import { generateKeyPair, isOfferedEngine, publicKeyFromSecret, type Engine, type MemoryStatus } from '@tarry/shared';
+import { PET_DID_EVENT, PET_LOOK_EVENT, type PetDid, type PetLook } from '../pet/petMessages';
+import type { PetArea } from '../pet/workArea';
 
 export interface EngineInfo {
   id: Engine;
@@ -133,6 +135,19 @@ export interface NativeApi {
   /** Shows or hides the tray's Core status line (only while AI is on). */
   setTrayCoreVisible(visible: boolean): Promise<void>;
 
+  // the dog on the desktop (no-ops in a browser)
+  /** Makes the dog's window, once. Rejects when it cannot. */
+  petOpen(): Promise<void>;
+  petClose(): Promise<void>;
+  /** The part of the screen the dog walks on; null where there is none. */
+  petArea(): Promise<PetArea | null>;
+  /** Tells the dog's window how the dog looks. */
+  petLook(look: PetLook): Promise<void>;
+  /** What the dog's window reports. Check the value: it comes from another page. */
+  onPetDid(listener: (did: PetDid) => void): Promise<NativeUnsubscribe>;
+  /** Brings Tarry's window to the front, also from the tray. */
+  showMain(): Promise<void>;
+
   // app updates
   /** This app's version (tauri.conf.json). */
   appVersion(): Promise<string>;
@@ -164,7 +179,7 @@ export function isTauri(): boolean {
 
 export async function createTauriNative(): Promise<NativeApi> {
   const { invoke } = await import('@tauri-apps/api/core');
-  const { listen } = await import('@tauri-apps/api/event');
+  const { listen, emitTo } = await import('@tauri-apps/api/event');
 
   const slot = (e: Engine) => `engine-key:${e}`;
   // the update the last check found: installing needs the same object
@@ -258,6 +273,20 @@ export async function createTauriNative(): Promise<NativeApi> {
     resetAppIcon: () => invoke('reset_app_icon'),
     setTrayLanguage: (lang) => invoke('set_tray_language', { lang }),
     setTrayCoreVisible: (visible) => invoke('set_tray_core_visible', { visible }),
+    petOpen: async () => {
+      await invoke('pet_open');
+    },
+    petClose: () => invoke('pet_close'),
+    petArea: () => invoke<PetArea>('pet_area'),
+    petLook: (look) => emitTo('pet', PET_LOOK_EVENT, look),
+    onPetDid: (listener) => listen<PetDid>(PET_DID_EVENT, (e) => listener(e.payload)),
+    showMain: async () => {
+      const main = (await import('@tauri-apps/api/window')).getCurrentWindow();
+      await main.show();
+      // needs `core:window:allow-unminimize` (capabilities/default.json); without it a minimised Tarry stays down
+      await main.unminimize().catch(() => undefined);
+      await main.setFocus();
+    },
     appVersion: async () => (await import('@tauri-apps/api/app')).getVersion(),
     checkUpdate: async () => {
       const { check } = await import('@tauri-apps/plugin-updater');
@@ -496,6 +525,12 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
     },
     setTrayLanguage: async () => {},
     setTrayCoreVisible: async () => {},
+    petOpen: async () => {},
+    petClose: async () => {},
+    petArea: async () => null,
+    petLook: async () => {},
+    onPetDid: async () => () => {},
+    showMain: async () => {},
     appVersion: async () => opts.version ?? '0.1.0',
     checkUpdate: async () => opts.update ?? null,
     installUpdate: async (onProgress) => {
