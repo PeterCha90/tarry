@@ -11,8 +11,8 @@ export interface AppState {
   lastChatId: string | null;
   /** A message the chat screen should bring to the middle of its list (picked in the search); cleared once handled. */
   focusMessage: FocusMessage | null;
-  /** The puppy walks above the tab bar (development builds only for now). */
-  petWalks: boolean;
+  /** The dog could not be drawn: the tabs take its floor back. */
+  petFailed: boolean;
   /** The puppy's care today, shared by the walk above the tabs and its home. In memory only. */
   petHome: PetHome;
   /** Whose puppy `petHome` is about; null before anyone has signed in. */
@@ -28,11 +28,8 @@ export interface FocusMessage {
   createdAt: string;
 }
 
-/** How much room a list leaves under its last row, so that it can be scrolled clear of the walking dog. */
-export const DOG_CLEARANCE = 72;
-
 function initial(): AppState {
-  return { activeConversationId: null, lastChatId: null, focusMessage: null, petWalks: true, petHome: START, petOwner: null, petCovers: false };
+  return { activeConversationId: null, lastChatId: null, focusMessage: null, petFailed: false, petHome: START, petOwner: null, petCovers: false };
 }
 
 export const appStateStore = createStore<AppState>(initial());
@@ -49,8 +46,8 @@ export function setFocusMessage(target: FocusMessage | null): void {
   appStateStore.update((s) => ({ ...s, focusMessage: target }));
 }
 
-export function setPetWalks(petWalks: boolean): void {
-  appStateStore.update((s) => ({ ...s, petWalks }));
+export function setPetFailed(petFailed: boolean): void {
+  if (appStateStore.getSnapshot().petFailed !== petFailed) appStateStore.update((s) => ({ ...s, petFailed }));
 }
 
 export function updatePetHome(change: (home: PetHome) => PetHome): void {
@@ -80,12 +77,6 @@ export function usePetOwner(): void {
 
 export function setPetCovers(petCovers: boolean): void {
   if (appStateStore.getSnapshot().petCovers !== petCovers) appStateStore.update((s) => ({ ...s, petCovers }));
-}
-
-/** Bottom padding for a tab's list while the dog walks under it (development builds only, as the walk). */
-export function useDogClearance(): number {
-  const { petWalks } = useAppState();
-  return __DEV__ && petWalks ? DOG_CLEARANCE : 0;
 }
 
 export function resetAppState(): void {

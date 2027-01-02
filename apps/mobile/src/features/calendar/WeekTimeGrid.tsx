@@ -5,7 +5,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 import type { CalendarEvent } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
-import { useDogClearance } from '@/state/app';
 import { AppText } from '@/ui/primitives';
 import { formatEventRange, formatTime, monthName, sameDay, startOfDay, weekdayLong, weekdayShort } from '@/lib/format';
 import { tint } from './calendarColor';
@@ -35,7 +34,6 @@ interface Props {
 
 export function WeekTimeGrid({ first, onFirstChange, events, onEvent, onSlot, colorOf }: Props) {
   const t = useTheme();
-  const dogClearance = useDogClearance();
   const tr = useTr();
   const reduced = useReducedMotion();
   const { width: screenW } = useWindowDimensions();
@@ -183,7 +181,7 @@ export function WeekTimeGrid({ first, onFirstChange, events, onEvent, onSlot, co
         </View>
       ) : null}
 
-      <ScrollView ref={scroller as never} style={{ flex: 1 }} onLayout={onLayout} showsVerticalScrollIndicator={false} directionalLockEnabled testID="week-scroll" contentContainerStyle={dogClearance ? { paddingBottom: dogClearance } : undefined}>
+      <ScrollView ref={scroller as never} style={{ flex: 1 }} onLayout={onLayout} showsVerticalScrollIndicator={false} directionalLockEnabled testID="week-scroll">
         <View style={{ flexDirection: 'row', height: 24 * HOUR_PX }}>
           <View style={{ width: GUTTER }}>
             {Array.from({ length: 24 }, (_, h) => (

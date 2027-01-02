@@ -3,6 +3,7 @@ import { PixelRatio, StyleSheet, Text, View, type ViewStyle } from 'react-native
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import type { Mesh, MeshStandardMaterial, Object3D, WebGLRenderer } from 'three';
 import { applyDogLook, createDog3D } from '@tarry/pet/dog3d';
+import { setPetFailed } from '@/state/app';
 import { createDogPlay, type DogPlay, type PlayEvent } from './dogPlay';
 import type { Command } from './dogShow';
 import { createRenderer, createStage, disposeModel } from './dogStage';
@@ -85,6 +86,8 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
     const fail = (e: unknown) => {
       stop.current();
       setError((e as Error).message);
+      // no dog, so the tabs take its floor back
+      setPetFailed(true);
     };
     try {
       const began = performance.now();
@@ -168,6 +171,7 @@ export function Pet3DGLView({ command = 'auto', style, stage = createStage, onMo
             loadMs = after - began;
             // only now is there a dog to touch
             playable.current?.(play!);
+            setPetFailed(false);
             console.log(
               `dog3d load ${Math.round(loadMs)} ms: file ${Math.round(loaded.timings.file)}, parse ${Math.round(loaded.timings.parse)}, ` +
                 `pixels ${Math.round(readMs)}, look ${Math.round(lookMs)}, rig ${Math.round(rigMs)}, first frame ${Math.round(after - before)}; buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,

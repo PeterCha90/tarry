@@ -1,10 +1,10 @@
 /**
- * Development only for now (see app/(tabs)/_layout.tsx): the puppy walks along the top edge of the tab bar.
+ * The puppy walks along the top edge of the tab bar, on the floor the tabs leave for it (petFloor.ts).
  * Only the dog takes touches; the rest of the strip lets them through to the tab's content. Holding the dog opens
  * its menu, and play mode makes the same picture taller (there is never a second one).
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Animated, AppState, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Animated, AppState, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTr } from '@/i18n';
 import { setPetCovers, useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
@@ -12,15 +12,15 @@ import type { Command } from './dogShow';
 import { createStripStage, STRIP } from './dogStage';
 import { Pet3DGLView } from './Pet3DGLView';
 import { menuLeft, PetMenu } from './PetMenu';
+import { DOG_FLOOR, DOG_TABS, useKeyboardShown } from './petFloor';
+import { usePetPrefs } from './petPrefs';
 import { PlaySurface } from './PlaySurface';
 import { useDogTouch } from './useDogTouch';
 import { usePetDay } from './usePetDay';
 import { usePetPlay } from './usePetPlay';
 
-// `index` is the chat: the dog stays off it, as it would stand over the composer
-const TABS = new Set(['todo', 'bookmark', 'calendar', 'archive']);
-/** The dog's touch target, in points. */
-export const TARGET = 72;
+/** The dog's touch target, in points: as high as its floor. */
+export const TARGET = DOG_FLOOR;
 /** How long a tap keeps it happy, as on the puppy home. */
 const HAPPY_MS = 2500;
 /** Play mode's share of the window's height, above the tab bar. */
@@ -35,11 +35,12 @@ interface Props {
 
 /** Nothing is drawn, and so no frame loop runs, whenever the dog cannot be seen. */
 export function PetWalkStrip({ tab, focused }: Props) {
-  const { petWalks } = useAppState();
+  const { shown } = usePetPrefs();
+  const { petFailed } = useAppState();
   usePetDay();
   const keyboard = useKeyboardShown();
   const background = useSyncExternalStore(watchAppState, () => AppState.currentState === 'background');
-  if (!petWalks || !focused || keyboard || background || !TABS.has(tab)) return null;
+  if (!shown || petFailed || !focused || keyboard || background || !DOG_TABS.has(tab)) return null;
   return (
     // no height of its own: it marks the tab bar's top edge, and the strip stands on it
     <View pointerEvents="box-none" style={styles.edge}>
@@ -48,34 +49,9 @@ export function PetWalkStrip({ tab, focused }: Props) {
   );
 }
 
-/** Around each tab's screen: a screen reader stays out of it while the dog's menu or play mode is over it. */
-export function PetScene({ children }: { children: ReactNode }) {
-  const { petCovers } = useAppState();
-  return (
-    // never flattened: the screen must not be put together anew when this changes
-    <View collapsable={false} style={styles.fill} accessibilityElementsHidden={petCovers} importantForAccessibility={petCovers ? 'no-hide-descendants' : 'auto'}>
-      {children}
-    </View>
-  );
-}
-
 function watchAppState(changed: () => void) {
   const subscription = AppState.addEventListener('change', changed);
   return () => subscription.remove();
-}
-
-function useKeyboardShown() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    // Android has no "will" events
-    const when = Platform.OS === 'ios' ? 'Will' : 'Did';
-    const subscriptions = [
-      Keyboard.addListener(`keyboard${when}Show`, () => setShown(true)),
-      Keyboard.addListener(`keyboard${when}Hide`, () => setShown(false)),
-    ];
-    return () => subscriptions.forEach((s) => s.remove());
-  }, []);
-  return shown;
 }
 
 function WalkingDog({ tab }: { tab: string }) {

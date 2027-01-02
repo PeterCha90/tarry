@@ -10,6 +10,7 @@ import { LogBox, Platform, StyleSheet } from 'react-native';
 import { TarryDataProvider, useAuth, useCoreStatus } from '@/data/hooks';
 import { bootstrapCalendarView } from '@/features/calendar/viewPref';
 import { bootstrapListPrefs } from '@/features/listPrefs';
+import { bootstrapPetPrefs } from '@/features/pet/petPrefs';
 import { ThemeProvider, useTheme, bootstrapThemePref } from '@/theme';
 import { loadFonts } from '@/theme/fonts';
 import { ToastProvider } from '@/ui/Toast';
@@ -92,7 +93,6 @@ function RootNavigator() {
           <Stack.Screen name="reminder-settings" />
           {/* drawer over the chat: the chat stays rendered underneath (blurred), the screen animates itself */}
           <Stack.Screen name="conversations" options={{ presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }} />
-          {/* development only for now: it redirects home in a release build */}
           <Stack.Screen name="pet" />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
@@ -107,7 +107,7 @@ export default function RootLayout() {
   // the saved theme and the fonts load before the first frame; the native splash stays up until LaunchSplash draws
   const [themeReady, setThemeReady] = useState(false);
   useEffect(() => {
-    void Promise.all([bootstrapThemePref(), bootstrapCalendarView(), bootstrapListPrefs(), loadFonts()]).finally(() => setThemeReady(true));
+    void Promise.all([bootstrapThemePref(), bootstrapCalendarView(), bootstrapListPrefs(), bootstrapPetPrefs(), loadFonts()]).finally(() => setThemeReady(true));
   }, []);
   if (!themeReady) return null;
   return (

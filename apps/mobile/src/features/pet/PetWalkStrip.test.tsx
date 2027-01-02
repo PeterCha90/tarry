@@ -1,8 +1,9 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AppState, Keyboard, StyleSheet, type AppStateStatus } from 'react-native';
-import { setPetWalks } from '@/state/app';
+import { setPetFailed } from '@/state/app';
 import { renderScreen } from '@/test/utils';
 import { createStripStage, STRIP } from './dogStage';
+import { resetPetPrefs, setPetShown } from './petPrefs';
 import { PetWalkStrip, TARGET } from './PetWalkStrip';
 import * as THREE from 'three';
 
@@ -90,10 +91,21 @@ test('hidden while the app is in the background', async () => {
 
 test('the switch turns the walking dog off and on', async () => {
   await show();
-  await act(async () => setPetWalks(false));
+  await act(async () => setPetShown(false));
   expect(dog()).toBeNull();
-  await act(async () => setPetWalks(true));
+  await act(async () => setPetShown(true));
   expect(dog()).toBeOnTheScreen();
+});
+
+test('no dog once it could not be drawn: there is no floor for it to stand on', async () => {
+  await show();
+  await act(async () => setPetFailed(true));
+  expect(dog()).toBeNull();
+});
+
+test('switched off, there is no dog from the start', async () => {
+  await renderScreen(<PetWalkStrip tab="todo" focused />, {}, () => resetPetPrefs({ shown: false }));
+  expect(dog()).toBeNull();
 });
 
 test('the touch target follows the dog across the screen', async () => {

@@ -1,10 +1,11 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { appStateStore, refreshPetDay } from '@/state/app';
+import { appStateStore, refreshPetDay, setPetFailed } from '@/state/app';
 import { fakes, finger } from '@/test/petMocks';
 import { getMockRouter, renderScreen } from '@/test/utils';
 import { PetHomeScreen } from './PetHomeScreen';
+import { bootstrapPetPrefs, resetPetPrefs } from './petPrefs';
 
 jest.mock('@tarry/pet/dog3d', () => require('@/test/petMocks').fakeDog3D(jest.requireActual('@tarry/pet/dog3d')));
 jest.mock('./Pet3DGLView', () => ({ Pet3DGLView: require('@/test/petMocks').FakePet3DGLView }));
@@ -131,8 +132,19 @@ test('the walk above the tabs is on at first and can be turned off', async () =>
   const walk = screen.getByRole('switch', { name: '탭 위에서 산책하기' });
   expect(walk.props.value).toBe(true);
   await fireEvent(walk, 'valueChange', false);
-  expect(appStateStore.getSnapshot().petWalks).toBe(false);
   expect(screen.getByTestId('pet-walk-switch').props.value).toBe(false);
+  // remembered on the phone
+  jest.useRealTimers();
+  await act(async () => {});
+  resetPetPrefs({ shown: true });
+  expect(await act(async () => bootstrapPetPrefs())).toEqual({ shown: false });
+});
+
+test('turning the switch gives a dog that could not be drawn another try', async () => {
+  await show();
+  await act(async () => setPetFailed(true));
+  await fireEvent(screen.getByTestId('pet-walk-switch'), 'valueChange', true);
+  expect(appStateStore.getSnapshot().petFailed).toBe(false);
 });
 
 test('until the dog is drawn there is nothing to touch or press', async () => {

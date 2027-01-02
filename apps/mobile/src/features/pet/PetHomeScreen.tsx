@@ -1,14 +1,15 @@
-/** Development only for now (see app/pet.tsx): the puppy's home, a preview whose state lasts as long as the app. */
+/** The puppy's home. For now its care state lasts as long as the app. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Pressable, ScrollView, StyleSheet, Switch, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
 import { useTr } from '@/i18n';
-import { setPetWalks, useAppState } from '@/state/app';
+import { setPetFailed, useAppState } from '@/state/app';
 import { useTheme } from '@/theme';
 import { AppText, Button, Card, Icon, IconButton, Screen, ScreenHeader } from '@/ui/primitives';
 import type { Command, Step } from './dogShow';
 import { Pet3DGLView } from './Pet3DGLView';
 import { menuLeft, PetMenu } from './PetMenu';
+import { setPetShown, usePetPrefs } from './petPrefs';
 import { PlaySurface } from './PlaySurface';
 import { useDogTouch } from './useDogTouch';
 import { usePetDay } from './usePetDay';
@@ -27,7 +28,8 @@ export function PetHomeScreen() {
   const t = useTheme();
   const tr = useTr();
   const { height } = useWindowDimensions();
-  const { petWalks, petHome: home } = useAppState();
+  const { petHome: home } = useAppState();
+  const { shown } = usePetPrefs();
   const { dog, drawn, mode, menu, attach, onEvent, openMenu, closeMenu, toss, startPlay, stopPlay, cancel, interrupt } = usePetPlay();
   const [command, setCommand] = useState<Command>('auto');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -215,8 +217,12 @@ export function PetHomeScreen() {
           <Switch
             testID="pet-walk-switch"
             accessibilityLabel={tr('pet.walkTabs')}
-            value={petWalks}
-            onValueChange={setPetWalks}
+            value={shown}
+            onValueChange={(on) => {
+              // a dog that could not be drawn gets another try
+              setPetFailed(false);
+              void setPetShown(on);
+            }}
             trackColor={{ true: t.colors.primary }}
           />
         </Card>

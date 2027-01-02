@@ -6,6 +6,8 @@ import { useCoreStatus } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { haptic } from '@/native/haptics';
 import { TabIcon, type TabIconName } from '@/ui/TabIcon';
+import { usePetPrefs } from '@/features/pet/petPrefs';
+import { PetScene } from '@/features/pet/PetScene';
 
 interface Tab {
   name: string;
@@ -32,38 +34,35 @@ function chatTabOptions(ai: boolean | null) {
   return {};
 }
 
-// Development only for now, as app/pet.tsx: the puppy walks on the tab bar's top edge, and a release bundle has
-// neither it nor its files. `focused` is false while another screen is over the tabs.
-function tabBarWithPet(props: BottomTabBarProps, focused: boolean) {
-  if (__DEV__) {
+// `focused` is false while another screen is over the tabs
+function tabBarWithPet(props: BottomTabBarProps, shown: boolean, focused: boolean) {
+  let walk = null;
+  if (shown) {
+    // on first use: with the switch off, three.js is never loaded
     const { PetWalkStrip } = require('@/features/pet/PetWalkStrip') as typeof import('@/features/pet/PetWalkStrip');
-    return (
-      <>
-        <PetWalkStrip tab={props.state.routes[props.state.index]!.name} focused={focused} />
-        <BottomTabBar {...props} />
-      </>
-    );
+    walk = <PetWalkStrip tab={props.state.routes[props.state.index]!.name} focused={focused} />;
   }
-  return <BottomTabBar {...props} />;
+  return (
+    <>
+      {walk}
+      <BottomTabBar {...props} />
+    </>
+  );
 }
 
-// as the walk itself: a release bundle has no wrapper around its screens
-const petScreenLayout = __DEV__
-  ? ({ children }: { children: ReactNode }) => {
-      const { PetScene } = require('@/features/pet/PetWalkStrip') as typeof import('@/features/pet/PetWalkStrip');
-      return <PetScene>{children}</PetScene>;
-    }
-  : undefined;
+// by the screen's own route, not by which tab is in front
+const petScreenLayout = ({ route, children }: { route: { name: string }; children: ReactNode }) => <PetScene tab={route.name}>{children}</PetScene>;
 
 export default function TabsLayout() {
   const focused = useIsFocused();
+  const { shown } = usePetPrefs();
   const t = useTheme();
   const tr = useTr();
   const ai = useCoreStatus().aiEnabled;
 
   return (
     <Tabs
-      tabBar={(props) => tabBarWithPet(props, focused)}
+      tabBar={(props) => tabBarWithPet(props, shown, focused)}
       screenLayout={petScreenLayout}
       screenListeners={{ tabPress: () => haptic.tap() }}
       screenOptions={{

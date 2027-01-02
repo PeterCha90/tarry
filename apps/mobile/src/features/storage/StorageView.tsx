@@ -12,7 +12,6 @@ import { listReceivedFiles, shareReceivedFile } from '@/native/fileTransfer';
 import { haptic } from '@/native/haptics';
 import { attachmentIcon, confirmPhoneDownload, onThisPhone, useAttachmentFile } from '@/native/openAttachment';
 import { useTheme } from '@/theme';
-import { useDogClearance } from '@/state/app';
 import { AppText, EmptyState, Icon, IconButton, ListRow, PressableScale, Separator } from '@/ui/primitives';
 import { Sheet, afterSheetsClose } from '@/ui/Sheet';
 import { useToast } from '@/ui/Toast';
@@ -76,7 +75,6 @@ function useLocalCopies(dep: unknown): ReadonlyMap<string, string> {
  */
 export function StorageView({ conversationId, active = true }: { conversationId: string; active?: boolean }) {
   const t = useTheme();
-  const dogClearance = useDogClearance();
   const tr = useTr();
   const toast = useToast();
   const storage = useStorage();
@@ -555,7 +553,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
         keyExtractor={(r) => r.key}
         renderItem={renderRow}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: t.spacing.xl + dogClearance }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: t.spacing.xl }}
         ListHeaderComponent={
           rows.length > 0 ? (
             <>

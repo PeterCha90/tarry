@@ -9,7 +9,8 @@ import { fakes, finger } from '@/test/petMocks';
 import { renderScreen } from '@/test/utils';
 import { FLICK_POINTS_PER_UNIT } from './dogPlay';
 import { STRIP } from './dogStage';
-import { PetScene, PetWalkStrip } from './PetWalkStrip';
+import { PetScene } from './PetScene';
+import { PetWalkStrip } from './PetWalkStrip';
 
 jest.mock('@tarry/pet/dog3d', () => require('@/test/petMocks').fakeDog3D(jest.requireActual('@tarry/pet/dog3d')));
 jest.mock('./Pet3DGLView', () => ({ Pet3DGLView: require('@/test/petMocks').FakePet3DGLView }));
@@ -364,7 +365,7 @@ test('a screen reader stays out of the tab behind the menu and behind play mode'
 
 test('the tab\'s screen is hidden from a screen reader while it is covered', async () => {
   await renderScreen(
-    <PetScene>
+    <PetScene tab="todo">
       <Text>the list</Text>
     </PetScene>,
   );

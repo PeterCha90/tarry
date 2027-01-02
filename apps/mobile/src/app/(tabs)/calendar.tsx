@@ -6,7 +6,6 @@ import type { CalendarEvent } from '@tarry/shared';
 import { useTr } from '@/i18n';
 import { useCalendar, useCoreStatus } from '@/data/hooks';
 import { useTheme } from '@/theme';
-import { useDogClearance } from '@/state/app';
 import { AppText, Banner, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
 import { Dropdown } from '@/ui/Dropdown';
@@ -26,7 +25,6 @@ const VIEWS: { key: CalendarView; label: 'calendar.month' | 'calendar.week' | 'c
 
 export default function CalendarTab() {
   const t = useTheme();
-  const dogClearance = useDogClearance();
   const tr = useTr();
   const toast = useToast();
   const cal = useCalendar();
@@ -119,7 +117,7 @@ export default function CalendarTab() {
       {view === 'week' ? (
         <WeekTimeGrid first={cursor} onFirstChange={setCursor} events={events} onEvent={openEvent} onSlot={addEventAt} colorOf={colorOf} />
       ) : (
-        <ScrollView testID="cal-scroll" contentContainerStyle={{ paddingBottom: t.spacing.xxxl + dogClearance }}>
+        <ScrollView testID="cal-scroll" contentContainerStyle={{ paddingBottom: t.spacing.xxxl }}>
           {view === 'month' ? <MonthGrid cursor={cursor} events={events} today={today} onSelect={setCursor} /> : null}
           <View style={{ padding: t.spacing.lg, gap: t.spacing.sm }}>
             {view === 'month' ? (
