@@ -1,11 +1,10 @@
 import { deleteBackup, downloadBackup, listBackupsResponse, uploadBackup } from './backups.js';
 import { deleteUserData, runCleanup } from './cleanup.js';
 import type { Env } from './env.js';
-import { ackFile, deleteFile, downloadFile, filesExist, restoreFile, uploadFile } from './files.js';
+import { ackFile, deleteFile, downloadFile, uploadFile } from './files.js';
 import { errorResponse, HttpError, json, preflight, requireService, requireUser, withCors } from './http.js';
 import { downloadRelease } from './releases.js';
 import { isUuid } from './token.js';
-import { usageResponse } from './usage.js';
 
 export { TransferTracker } from './transfer-tracker.js';
 export type { Env } from './env.js';
@@ -25,13 +24,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
 
   if (root === 'files') {
     if (segments.length === 1 && method === 'POST') return uploadFile(request, env, await requireUser(request, env));
-    if (segments.length === 2 && method === 'POST' && id === 'exists') return filesExist(request, env, await requireUser(request, env));
-    if (segments.length === 2 && method === 'POST' && id) return restoreFile(request, env, await requireUser(request, env), id);
     if (segments.length === 2 && method === 'GET' && id) return downloadFile(request, env, await requireUser(request, env), id);
     if (segments.length === 2 && method === 'DELETE' && id) return deleteFile(env, await requireUser(request, env), id);
     if (segments.length === 3 && action === 'ack' && method === 'POST' && id) return ackFile(env, await requireUser(request, env), id);
-  } else if (root === 'usage') {
-    if (segments.length === 1 && method === 'GET') return usageResponse(env, await requireUser(request, env));
   } else if (root === 'releases') {
     // public: the desktop app asks before anyone is signed in
     if (segments.length === 3 && method === 'GET' && id && action) return downloadRelease(request, env, id, action);

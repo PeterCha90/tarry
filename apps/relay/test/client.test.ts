@@ -62,45 +62,6 @@ describe('RelayClient against the Worker', () => {
     expect((await c.downloadFile(info.id)).data).toEqual(plain);
   });
 
-  it('asks about 1500 files in two requests', async () => {
-    const p = principal();
-    const sizes: number[] = [];
-    const c = new RelayClient({
-      baseUrl: BASE,
-      getToken: () => tokenFor(p),
-      fetch: (input, init) => {
-        sizes.push((JSON.parse(String(init?.body)) as { ids: string[] }).ids.length);
-        return workerFetch(input, init);
-      },
-    });
-    const ids = Array.from({ length: 1500 }, () => crypto.randomUUID());
-    expect(await c.missingFiles(ids)).toEqual(ids);
-    expect(sizes).toEqual([1000, 500]);
-  });
-
-  it('restores a file under its id and reads usage', async () => {
-    const me = principal();
-    supabase.devices.set(me.userId, [me.deviceId]);
-    const id = crypto.randomUUID();
-    supabase.storageFiles.push({ userId: me.userId, transferId: id });
-    const c = clientFor(me);
-    expect((await c.restoreFile(id, bytes(300), { fileName: 'a.md', retain: true })).id).toBe(id);
-    expect((await c.downloadFile(id)).data).toEqual(bytes(300));
-    expect(await c.usage()).toEqual({ used_bytes: 300, quota_bytes: 1_073_741_824 });
-    await expect(c.restoreFile(id, bytes(300))).rejects.toMatchObject({ status: 409, code: 'already_exists' });
-  });
-
-  it('reports a full account as quota_exceeded', async () => {
-    const c = new RelayClient({
-      baseUrl: BASE,
-      getToken: () => 'x',
-      uploadTransport: async () => ({ status: 507, text: JSON.stringify({ error: 'quota_exceeded', message: 'full' }) }),
-    });
-    const err = await c.uploadFile(bytes(3)).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(RelayError);
-    expect(err).toMatchObject({ status: 507, code: 'quota_exceeded' });
-  });
-
   it('manages backups', async () => {
     const p = principal();
     const c = clientFor(p);

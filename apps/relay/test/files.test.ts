@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
+import { runCleanup } from '../src/cleanup.js';
 import { trackerFor } from '../src/files.js';
 import type { AckResult, TransferInfo } from '../src/protocol.js';
 import { BASE, bytes, call, FakeSupabase, principal, sleep, tokenFor, uuid, waitFor } from './helpers.js';
@@ -292,7 +293,7 @@ describe('retained transfers (보관소 notes)', () => {
     }
   });
 
-  it('is not deleted when every device acked, nor after 48 h', async () => {
+  it('is not deleted when every device acked, and still expires after 48 h', async () => {
     const me = principal();
     const phone = principal(me.userId);
     supabase.devices.set(me.userId, [me.deviceId, phone.deviceId]);
@@ -303,12 +304,11 @@ describe('retained transfers (보관소 notes)', () => {
     expect(await listKeys(`${me.userId}/`)).toHaveLength(1);
     expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(200);
 
-    // the TTL cleanup leaves it while a 보관소 row refers to it
-    supabase.storageFiles.push({ userId: me.userId, transferId: info.id });
+    // the TTL cleanup still removes it
     const { runCleanup } = await import('../src/cleanup.js');
     await runCleanup(env, Date.now() + 49 * 3600 * 1000);
-    expect(await listKeys(`${me.userId}/`)).toHaveLength(1);
-    expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(200);
+    expect(await listKeys(`${me.userId}/`)).toEqual([]);
+    expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(410);
   });
 
   it('lets webview clients send the retain header (CORS preflight)', async () => {
@@ -350,5 +350,25 @@ describe('retained transfers (보관소 notes)', () => {
     const info = (await (await upload(me, bytes(100))).json()) as TransferInfo;
     expect(info.status).toBe('completed');
     expect(await listKeys(`${me.userId}/`)).toEqual([]);
+  });
+});
+
+describe('48 hours for every file', () => {
+  it('has no quota, usage, exists or same-id re-upload routes', async () => {
+    const p = principal();
+    const token = await tokenFor(p);
+    expect((await call('/usage', { token })).status).toBe(404);
+    expect((await call('/files/exists', { method: 'POST', token })).status).toBe(404);
+    expect((await call(`/files/${uuid()}`, { method: 'PUT', token, body: bytes(10) })).status).toBe(404);
+  });
+
+  it('expires a retained upload after 48 hours', async () => {
+    const p = principal();
+    supabase.devices.set(p.userId, [p.deviceId]);
+    const res = await call('/files', { token: await tokenFor(p), body: bytes(100), headers: { 'x-tarry-file-name': 'a', 'x-tarry-retain': '1' } });
+    const info = (await res.json()) as TransferInfo;
+    expect(Date.parse(info.expires_at) - Date.parse(info.created_at)).toBe(48 * 3600 * 1000);
+    await runCleanup(env, Date.now() + 48 * 3600 * 1000 + 60_000);
+    expect(await listKeys(`${p.userId}/`)).toEqual([]);
   });
 });

@@ -10,17 +10,14 @@ import {
   HEADER_MIME_TYPE,
   HEADER_RETAIN,
   HEADER_TARGET_DEVICES,
-  MAX_EXISTS_IDS,
   type AckResult,
   type BackupInfo,
-  type FilesExistsResult,
   type RelayErrorBody,
   type RelayErrorCode,
   type TransferInfo,
-  type UsageInfo,
 } from './protocol.js';
 
-export type { AckResult, BackupInfo, TransferInfo, UsageInfo } from './protocol.js';
+export type { AckResult, BackupInfo, TransferInfo } from './protocol.js';
 export {
   CryptoFormatError,
   decryptBytes,
@@ -80,7 +77,7 @@ export interface UploadFileOptions {
   mimeType?: string;
   /** Only honoured by a relay running without Supabase (local dev); otherwise resolved server-side. */
   targetDeviceIds?: string[];
-  /** Keep the file on the relay until it is deleted (보관소). */
+  /** Keep the file on the relay until the 48 h TTL even after every device downloaded it (보관소). */
   retain?: boolean;
   onProgress?: ProgressCallback;
   signal?: AbortSignal;
@@ -172,33 +169,6 @@ export class RelayClient {
 
   /** Upload an already encrypted blob (see `encryptBytes`). Resolves with the transfer. */
   async uploadFile(data: UploadBody, opts: UploadFileOptions = {}): Promise<TransferInfo> {
-    return this.sendFile('/files', data, opts);
-  }
-
-  /** Sends a 보관소 file the relay no longer has, under its old id. */
-  async restoreFile(id: string, data: UploadBody, opts: UploadFileOptions = {}): Promise<TransferInfo> {
-    return this.sendFile(`/files/${encodeURIComponent(id)}`, data, opts);
-  }
-
-  /** Which of these files the relay no longer has. */
-  async missingFiles(ids: readonly string[]): Promise<string[]> {
-    const missing: string[] = [];
-    for (let i = 0; i < ids.length; i += MAX_EXISTS_IDS) {
-      const res = await this.request('POST', '/files/exists', {
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ids: ids.slice(i, i + MAX_EXISTS_IDS) }),
-      });
-      missing.push(...((await res.json()) as FilesExistsResult).missing);
-    }
-    return missing;
-  }
-
-  async usage(): Promise<UsageInfo> {
-    const res = await this.request('GET', '/usage');
-    return (await res.json()) as UsageInfo;
-  }
-
-  private async sendFile(path: string, data: UploadBody, opts: UploadFileOptions): Promise<TransferInfo> {
     const headers: Record<string, string> = {
       'content-type': 'application/octet-stream',
       'content-length': String(toBytes(data).length),
@@ -207,7 +177,7 @@ export class RelayClient {
     if (opts.mimeType) headers[HEADER_MIME_TYPE] = opts.mimeType;
     if (opts.targetDeviceIds?.length) headers[HEADER_TARGET_DEVICES] = opts.targetDeviceIds.join(',');
     if (opts.retain) headers[HEADER_RETAIN] = '1';
-    return this.upload<TransferInfo>(path, data, headers, opts);
+    return this.upload<TransferInfo>('/files', data, headers, opts);
   }
 
   /** Downloads the blob. Decrypt it with `decryptBytes` afterwards. */
@@ -283,18 +253,13 @@ export class RelayClient {
     }
   }
 
-  private async request(
-    method: string,
-    path: string,
-    init: { signal?: AbortSignal | undefined; headers?: Record<string, string>; body?: string } = {},
-  ): Promise<Response> {
+  private async request(method: string, path: string, init: { signal: AbortSignal | undefined } = { signal: undefined }): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       let res: Response;
       try {
         res = await this.fetchImpl(this.base + path, {
           method,
-          headers: { ...init.headers, authorization: `Bearer ${await this.token(attempt > 0)}` },
-          ...(init.body === undefined ? {} : { body: init.body }),
+          headers: { authorization: `Bearer ${await this.token(attempt > 0)}` },
           signal: init.signal ?? null,
         });
       } catch (err) {
