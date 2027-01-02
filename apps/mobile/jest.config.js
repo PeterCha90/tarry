@@ -17,6 +17,8 @@ const transformAllowlist = [
   'test-renderer',
   // expo-router's own dependency, ESM only (src/tabs.test.tsx runs the real router)
   'standard-navigation',
+  // the 3D puppy's framing is tested on the real three.js
+  'three',
 ];
 
 module.exports = {

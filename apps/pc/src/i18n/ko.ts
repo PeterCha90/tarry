@@ -471,6 +471,11 @@ export const ko = {
     title: '기간별로 지우기',
     y1: '1년 이전',
   },
+  pet: {
+    feed: '밥 주기',
+    menu: '강아지 메뉴',
+    play: '놀아 주기',
+  },
   profile: {
     image: '프로필 이미지',
   },

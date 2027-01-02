@@ -1,0 +1,45 @@
+{
+  "views": {
+    "quarter": {
+      "width": 202,
+      "height": 224,
+      "ground": 222,
+      "anchor": 105.002,
+      "unitsPerPixel": 2.782
+    },
+    "front": {
+      "width": 95,
+      "height": 224,
+      "ground": 222,
+      "anchor": 49.532,
+      "unitsPerPixel": 2.782
+    }
+  },
+  "rig": [
+    {
+      "growth": 0,
+      "anchor": 46.294,
+      "ground": -2
+    },
+    {
+      "growth": 0.25,
+      "anchor": 36.137,
+      "ground": -2
+    },
+    {
+      "growth": 0.5,
+      "anchor": 25.74,
+      "ground": -2
+    },
+    {
+      "growth": 0.75,
+      "anchor": 15.368,
+      "ground": -3
+    },
+    {
+      "growth": 1,
+      "anchor": 4.652,
+      "ground": -3
+    }
+  ]
+}

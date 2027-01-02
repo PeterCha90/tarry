@@ -194,6 +194,8 @@ tarry/
 
 [MIT](../LICENSE)
 
+`packages/pet/assets`와 `art/pet`의 강아지 그림과 3D 모델은 MIT가 아닙니다. [packages/pet/assets](../packages/pet/assets/NOTICE.md)와 [art/pet](../art/pet/NOTICE.md)의 안내를 보세요.
+
 ---
 
 <p align="center">
