@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { defaultDueDate, defaultDueTime } from '../lib/format';
 import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
+import { i18n } from '../i18n';
 
 describe('chat', () => {
   it('shows existing messages, sends a message and streams the reply with tool-call summaries', async () => {
@@ -73,28 +74,27 @@ describe('chat', () => {
 });
 
 describe('보관소 and 메모장 screens', () => {
-  it('are screens of their own: no composer, no agent, and not in the conversation list', async () => {
+  it('are one screen of its own: no composer, no agent, and not in the conversation list', async () => {
     const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주 계획 세우기');
     const list = screen.getByRole('complementary', { name: '대화 목록' });
     expect(within(list).queryByRole('button', { name: /보관소/ })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: '보관소' }));
-    expect(await screen.findByRole('heading', { name: '보관소' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: i18n.t('nav.storage') }));
+    expect(await screen.findByRole('heading', { name: i18n.t('nav.storage') })).toBeInTheDocument();
     expect(screen.queryByLabelText('메시지 입력')).not.toBeInTheDocument();
     expect(screen.queryByText('무엇을 도와드릴까요?')).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: '메모장' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: '메모장' }));
-    expect(await screen.findByRole('heading', { name: '메모장' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: '메모장' }));
+    expect(await screen.findByRole('list', { name: '메모 목록' })).toBeInTheDocument();
     expect(screen.queryByLabelText('메시지 입력')).not.toBeInTheDocument();
   });
 
   it('show no offline banner even when the Core is offline', async () => {
     const { user } = renderApp({ route: '/chat', mock: { core: 'offline' } });
     expect(await screen.findByText('PC가 오프라인이에요')).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: '보관소' }));
-    await screen.findByRole('heading', { name: '보관소' });
+    await user.click(screen.getByRole('link', { name: i18n.t('nav.storage') }));
+    await screen.findByRole('heading', { name: i18n.t('nav.storage') });
     expect(screen.queryByText('PC가 오프라인이에요')).not.toBeInTheDocument();
   });
 });
@@ -123,8 +123,8 @@ describe('message editing', () => {
     const { user } = renderApp({ route: '/chat' });
     await screen.findByText('이번 주에 해야 할 일 정리해줘');
     expect(screen.queryByRole('button', { name: '메모 삭제' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: '보관소' }));
-    await screen.findByRole('heading', { name: '보관소' });
+    await user.click(screen.getByRole('link', { name: i18n.t('nav.storage') }));
+    await screen.findByRole('heading', { name: i18n.t('nav.storage') });
     expect(screen.queryByRole('button', { name: '메모 삭제' })).not.toBeInTheDocument();
   });
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders, type RenderAppOptions } from '../../test/render';
 import { createBrowserNative } from '../../native/bridge';
 import { AUTOSAVE_MS } from './NotePane';
-import { NotepadScreen } from './NotepadScreen';
+import { NotepadView } from './NotepadView';
 
 // The real editor is tested in @tarry/notepad-editor and needs a layout engine; here it is a plain textarea that
 // reports its text through onChange, which is all the notepad view depends on.
@@ -26,7 +26,7 @@ async function openNotepad(opts: Omit<RenderAppOptions, 'route'> = {}, list = tr
   if (!opts.keepStorage) localStorage.clear();
   const r = renderWithProviders(
     <Routes>
-      <Route path="/" element={<NotepadScreen />} />
+      <Route path="/" element={<NotepadView />} />
       <Route path="/chat/:conversationId" element={<p>채팅 화면</p>} />
     </Routes>,
     opts,

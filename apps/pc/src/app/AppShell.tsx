@@ -15,7 +15,6 @@ const NAV = [
   { to: '/chat', label: 'nav.chat', icon: 'chat', ai: true },
   { to: '/todo', label: 'nav.todo', icon: 'todo' },
   { to: '/calendar', label: 'nav.calendar', icon: 'calendar' },
-  { to: '/notepad', label: 'nav.notepad', icon: 'edit' },
   { to: '/storage', label: 'nav.storage', icon: 'folder' },
   { to: '/bookmark', label: 'nav.bookmark', icon: 'bookmark' },
   { to: '/memory', label: 'nav.memory', icon: 'memory', ai: true },

@@ -9,7 +9,6 @@ import { BookmarkScreen } from '../screens/bookmark/BookmarkScreen';
 import { CalendarScreen } from '../screens/calendar/CalendarScreen';
 import { ChatScreen } from '../screens/chat/ChatScreen';
 import { MemoryScreen } from '../screens/memory/MemoryScreen';
-import { NotepadScreen } from '../screens/notepad/NotepadScreen';
 import { Onboarding } from '../screens/onboarding/Onboarding';
 import { FoundScreen } from '../screens/settings/FoundScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
@@ -25,7 +24,7 @@ function RequireAuth() {
   const location = useLocation();
   if (state.status === 'loading') return <Loading />;
   // Remember where the user was heading so sign-in can send them back there.
-  if (state.status === 'signedOut') return <Navigate to="/auth" replace state={{ from: location.pathname }} />;
+  if (state.status === 'signedOut') return <Navigate to="/auth" replace state={{ from: location.pathname + location.search }} />;
   return <Outlet />;
 }
 
@@ -50,6 +49,15 @@ function PublicOnly() {
   const from = (location.state as { from?: string } | null)?.from;
   if (state.status === 'signedIn') return <Navigate to={from && from !== '/auth' ? from : '/'} replace />;
   return <Outlet />;
+}
+
+/** The notepad is a tab of the storage screen; old links keep their query and state. */
+function NotepadRedirect() {
+  const { search, hash, state } = useLocation();
+  const params = new URLSearchParams(search);
+  params.delete('tab');
+  const rest = params.toString();
+  return <Navigate to={{ pathname: '/storage', search: rest ? `?tab=notepad&${rest}` : '?tab=notepad', hash }} state={state} replace />;
 }
 
 /** A2UI `open.screen` -> router. */
@@ -88,7 +96,7 @@ export function App() {
             </Route>
             <Route path="/todo" element={<TodoScreen />} />
             <Route path="/calendar" element={<CalendarScreen />} />
-            <Route path="/notepad" element={<NotepadScreen />} />
+            <Route path="/notepad" element={<NotepadRedirect />} />
             <Route path="/storage" element={<StorageScreen />} />
             <Route path="/bookmark" element={<BookmarkScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />

@@ -6,6 +6,7 @@ import { createMockClient, type MockOptions } from '../data/mock/client';
 import { THIS_DEVICE_ID } from '../data/mock/seed';
 import type { Store } from '../data/ports';
 import { createStore } from '../data/store';
+import { i18n } from '../i18n';
 import { createBrowserNative } from '../native/bridge';
 import { renderApp } from '../test/render';
 import { setOnboardingInProgress } from './onboardingFlag';
@@ -23,6 +24,7 @@ const menu = () => within(screen.getByLabelText('주 메뉴'));
 const menuNames = () => menu().getAllByRole('link').map((a) => a.textContent);
 const chatRegion = () => screen.findByRole('region', { name: '채팅 · 태리' });
 const heading = (name: string) => screen.findByRole('heading', { name });
+const notepadList = () => screen.findByRole('list', { name: '메모 목록' });
 
 describe('where the app opens', () => {
   it('opens on To-do with no chat or memory when AI is off', async () => {
@@ -30,13 +32,13 @@ describe('where the app opens', () => {
     expect(await heading('Todo')).toBeInTheDocument();
     expect(menu().queryByRole('link', { name: '채팅' })).toBeNull();
     expect(menu().queryByRole('link', { name: '기억' })).toBeNull();
-    expect(menuNames()).toEqual(['Todo', 'Calendar', '메모장', '보관소', 'Bookmark', '설정']);
+    expect(menuNames()).toEqual(['Todo', 'Calendar', i18n.t('nav.storage'), 'Bookmark', '설정']);
   });
 
   it.each(['online', 'offline', 'elsewhere'] as const)('opens on chat when the account has a Core (%s)', async (core) => {
     renderApp({ route: '/', mock: { core } });
     expect(await chatRegion()).toBeInTheDocument();
-    expect(menuNames()).toEqual(['채팅', 'Todo', 'Calendar', '메모장', '보관소', 'Bookmark', '기억', '설정']);
+    expect(menuNames()).toEqual(['채팅', 'Todo', 'Calendar', i18n.t('nav.storage'), 'Bookmark', '기억', '설정']);
   });
 
   it.each(['/chat', '/chat/abc', '/memory'])('sends %s to To-do when AI is off, without starting the runtime', async (route) => {
@@ -86,23 +88,24 @@ describe('where the app opens', () => {
     expect(menu().queryByRole('link', { name: '채팅' })).toBeNull();
   });
 
-  it.each(['none', 'online'] as const)('opens the notepad and storage screens (core: %s)', async (core) => {
+  it.each(['none', 'online'] as const)('opens the storage screen and its notepad tab (core: %s)', async (core) => {
     const { user, unmount } = renderApp({ route: '/notepad', mock: { core } });
-    expect(await heading('메모장')).toBeInTheDocument();
-    await user.click(menu().getByRole('link', { name: '보관소' }));
-    expect(await heading('보관소')).toBeInTheDocument();
+    expect(await notepadList()).toBeInTheDocument();
+    await user.click(menu().getByRole('link', { name: i18n.t('nav.storage') }));
+    expect(screen.queryByRole('list', { name: '메모 목록' })).toBeNull();
     unmount();
     renderApp({ route: '/storage', mock: { core } });
-    expect(await heading('보관소')).toBeInTheDocument();
+    expect(await heading(i18n.t('nav.storage'))).toBeInTheDocument();
   });
 
   it('follows open.screen to the notepad and storage', async () => {
     renderApp({ route: '/todo' });
     await heading('Todo');
     act(() => void window.dispatchEvent(new CustomEvent(OPEN_SCREEN_EVENT, { detail: { screen: 'notepad' } })));
-    expect(await heading('메모장')).toBeInTheDocument();
+    expect(await notepadList()).toBeInTheDocument();
     act(() => void window.dispatchEvent(new CustomEvent(OPEN_SCREEN_EVENT, { detail: { screen: 'storage' } })));
-    expect(await heading('보관소')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('list', { name: '메모 목록' })).toBeNull());
+    expect(await heading(i18n.t('nav.storage'))).toBeInTheDocument();
   });
 });
 
@@ -201,7 +204,7 @@ describe('보관소 is not a conversation any more', () => {
     const client = mock();
     const notes = client.chat.conversations.getSnapshot().find((c) => c.kind === 'notes')!;
     renderApp({ route: `/chat/${notes.id}`, client });
-    expect(await heading('보관소')).toBeInTheDocument();
+    expect(await heading(i18n.t('nav.storage'))).toBeInTheDocument();
     expect(screen.queryByLabelText('메시지 입력')).not.toBeInTheDocument();
   });
 });
