@@ -24,6 +24,21 @@ describe('notepad api (메모장)', () => {
     expect(op(fake.calls[0]!, 'order')).toEqual(['updated_at', { ascending: false }]);
   });
 
+  it('pictureFileIds gives each file any note shows once, lowercase', async () => {
+    const id = 'abcdef01-2345-4678-9abc-def012345678';
+    const fake = fakeSupabase(() => ({
+      data: [
+        { id: 'n1', content: `![a](tarry-file:${id})` },
+        { id: 'n2', content: `![b](tarry-file:${id.toUpperCase()})` },
+      ],
+    }));
+    expect(await createNotepadApi(makeCtx(fake)).pictureFileIds()).toEqual([id]);
+    expect(op(fake.calls[0]!, 'select')).toEqual(['id, content']);
+    expect(op(fake.calls[0]!, 'like')).toEqual(['content', '%tarry-file:%']);
+    expect(op(fake.calls[0]!, 'order')).toEqual(['id']);
+    expect(op(fake.calls[0]!, 'range')).toEqual([0, 999]);
+  });
+
   it('get returns the full note, or null when it is missing', async () => {
     const fake = fakeSupabase((c) => (op(c, 'eq')?.[1] === 'n1' ? { data: ROW } : undefined));
     const api = createNotepadApi(makeCtx(fake));

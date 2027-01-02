@@ -1502,7 +1502,6 @@ export type Database = {
           status: string
         }[]
       }
-      unreferenced_transfers: { Args: { p_ids: string[] }; Returns: string[] }
     }
     Enums: {
       [_ in never]: never

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AgentJobSchema, ConversationSchema, DeviceSchema, MessageSchema, ReminderSchema, TodoSchema, JobKindSchema, DEVICE_LIMIT, isRetainedTransfer } from './entities.js';
+import { AgentJobSchema, ConversationSchema, DeviceSchema, MessageSchema, ReminderSchema, TodoSchema, JobKindSchema, DEVICE_LIMIT } from './entities.js';
 import { JOB_KINDS, JobPayloadSchemas, parseJobPayload } from './jobs.js';
 import * as t from './tokens/index.js';
 
@@ -118,10 +118,8 @@ describe('fix-ups', () => {
   });
 });
 
-describe('kept files and devices', () => {
-  it('a far-future expiry means kept until deleted', () => {
-    expect(isRetainedTransfer({ expires_at: '9999-12-31T00:00:00.000Z' })).toBe(true);
-    expect(isRetainedTransfer({ expires_at: new Date(Date.now() + 48 * 3_600_000).toISOString() })).toBe(false);
+describe('devices', () => {
+  it('an account may have ten', () => {
     expect(DEVICE_LIMIT).toBe(10);
   });
 });

@@ -94,13 +94,31 @@ describe('storage api (저장소)', () => {
   it('completeRestore points the row at the new transfer and clears the request', async () => {
     const fake = fakeSupabase(() => ({ data: { id: 'x' } }));
     const api = createStorageApi(makeCtx(fake));
-    const tid = '11111111-1111-4111-8111-111111111111';
-    await api.completeRestore('x', tid);
+    expect(await api.completeRestore('x', T)).toEqual({ id: 'x' });
     const done = op(fake.calls[0]!, 'update')![0] as { transfer_id: string; restored_at: string; restore_requested_at: null };
-    expect(done.transfer_id).toBe(tid);
-    expect(done.restore_requested_at).toBeNull();
-    expect(Number.isNaN(Date.parse(done.restored_at))).toBe(false);
+    expect(done).toEqual({ transfer_id: T, restored_at: '2026-12-05T12:00:00.000Z', restore_requested_at: null });
     await expect(api.completeRestore('x', 'nope')).rejects.toMatchObject({ code: 'validation' });
+  });
+
+  it('completes only a request that is still open', async () => {
+    const fake = fakeSupabase(() => ({ data: null }));
+    expect(await createStorageApi(makeCtx(fake)).completeRestore('f1', T)).toBeNull();
+    expect(op(fake.calls[0]!, 'not')).toEqual(['restore_requested_at', 'is', null]);
+  });
+
+  it('requestRestore marks the row with the time of the request', async () => {
+    const fake = fakeSupabase(() => ({ data: { id: 'x' } }));
+    await createStorageApi(makeCtx(fake)).requestRestore('x');
+    expect(op(fake.calls[0]!, 'update')).toEqual([{ restore_requested_at: '2026-12-05T12:00:00.000Z' }]);
+    expect(op(fake.calls[0]!, 'eq')).toEqual(['id', 'x']);
+  });
+
+  it('bulk request leaves pending ones alone and goes 100 at a time', async () => {
+    const fake = fakeSupabase(() => ({ data: [] }));
+    await createStorageApi(makeCtx(fake)).requestRestores([...Array(150)].map((_, i) => `f${i}`));
+    expect(fake.calls).toHaveLength(2);
+    expect(op(fake.calls[0]!, 'is')).toEqual(['restore_requested_at', null]);
+    expect((op(fake.calls[1]!, 'in') as [string, string[]])[1]).toHaveLength(50);
   });
 
   it('createFolder passes the parent; too-deep and duplicate errors are localized', async () => {
@@ -135,7 +153,7 @@ describe('storage api (저장소)', () => {
   });
 });
 
-describe('storage delete and usage', () => {
+describe('storage delete', () => {
   const relay = (remove: RelayClient['remove']): RelayClient => ({
     upload: async () => ({ id: 'x' }),
     download: async () => new Uint8Array(),
@@ -193,22 +211,6 @@ describe('storage delete and usage', () => {
     const api = createStorageApi(makeCtx(fakeSupabase(() => ({ error: { message: 'nope' } })), { relay: relay(remove) }));
     await expect(api.deleteFile('f1')).rejects.toBeDefined();
     expect(remove).not.toHaveBeenCalled();
-  });
-
-  it('maps usage failures to TarryError', async () => {
-    const failing = (err: unknown) => createStorageApi(makeCtx(fakeSupabase(), { relay: { ...relay(undefined), usage: async () => Promise.reject(err) } })).usage();
-    await expect(failing(new TypeError('network'))).rejects.toMatchObject({ name: 'TarryError', code: 'unknown', message: 'network' });
-    await expect(failing({ status: 401, message: 'unauthorized' })).rejects.toMatchObject({ code: 'not_authenticated' });
-    const own = new TarryError('relay_unavailable');
-    await expect(failing(own)).rejects.toBe(own);
-  });
-
-  it('usage comes from the relay', async () => {
-    const withUsage = { ...relay(undefined), usage: async () => ({ usedBytes: 5, quotaBytes: 10 }) };
-    await expect(createStorageApi(makeCtx(fakeSupabase(), { relay: withUsage })).usage()).resolves.toEqual({ usedBytes: 5, quotaBytes: 10 });
-    for (const r of [relay(undefined), null]) {
-      await expect(createStorageApi(makeCtx(fakeSupabase(), { relay: r })).usage()).rejects.toMatchObject({ code: 'relay_unavailable' });
-    }
   });
 });
 
