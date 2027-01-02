@@ -1,6 +1,6 @@
 import { emitTo, listen } from '@tauri-apps/api/event';
 
-const WINDOW = 'pet-spike';
+const WINDOW = 'pet';
 const EVENT = 'pet-notify';
 
 /**

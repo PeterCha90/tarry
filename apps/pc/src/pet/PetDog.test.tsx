@@ -1,10 +1,12 @@
 /** The wiring of the play in the component, with a pretend dog, scene, window and pointer. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { RefObject } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Dog3D } from '@tarry/pet/dog3d';
 import type { DogRig } from './Pet3DCanvas';
-import { PetSpike3D } from './PetSpike3D';
+import { PetDog } from './PetDog';
+import type { PetLook } from './petMessages';
+import type { PetArea } from './workArea';
 
 const fake = vi.hoisted(() => ({
   frames: [] as unknown[],
@@ -13,31 +15,38 @@ const fake = vi.hoisted(() => ({
   notify: null as null | (() => void),
   pointer: { x: 0, y: 0 },
   fetches: [] as { finished: boolean }[],
+  treats: [] as { finished: boolean }[],
   failFetch: 0,
   failTreat: false,
   broken: false,
+  calls: [] as string[],
+  said: [] as unknown[][],
+  places: [] as { x: number; y: number }[],
+  hiddenByApp: false,
+  slow: null as null | { current: boolean },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (command: string, frame: unknown) => {
-    if (command === 'pet_spike_frame') fake.frames.push(frame);
+    fake.calls.push(command);
+    if (command === 'pet_frame') fake.frames.push(frame);
+    if (command === 'pet_window_rects') return [];
+    if (command === 'pet_hidden_by_app') return fake.hiddenByApp;
   },
+}));
+vi.mock('@tauri-apps/api/event', () => ({
+  emitTo: async (...args: unknown[]) => void fake.said.push(args),
+  listen: async () => () => {},
 }));
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
     setIgnoreCursorEvents: async (on: boolean) => void fake.ignores.push(on),
     setFocusable: async () => {},
     setFocus: async () => {},
-    setPosition: async () => {},
+    setPosition: async (at: { x: number; y: number }) => void fake.places.push({ x: at.x, y: at.y }),
   }),
 }));
 vi.mock('./pointer', () => ({ watchPointer: () => ({ read: () => fake.pointer, stop: () => {} }) }));
-vi.mock('./otherWindows', () => ({
-  watchWindows: (_perched: unknown, onWindows: (w: [], b: []) => void) => {
-    onWindows([], []);
-    return () => {};
-  },
-}));
 vi.mock('./petNotify', () => ({
   onPetNotify: (bark: () => void) => {
     fake.notify = bark;
@@ -68,7 +77,9 @@ vi.mock('@tarry/pet/dog3d', async () => {
     },
     createTreatToss: () => {
       if (fake.failTreat) throw new Error('no treat');
-      return sequence();
+      const s = sequence();
+      fake.treats.push(s);
+      return s;
     },
     disposeProp: () => {},
     flingThrow: () => ({ x: 4, y: 2, z: 0 }),
@@ -77,7 +88,7 @@ vi.mock('@tarry/pet/dog3d', async () => {
 vi.mock('./Pet3DCanvas', async () => {
   const { Scene, Vector3 } = await import('three');
   const dog = {
-    root: { scale: Object.assign(new Vector3(1, 1, 1), { setScalar: () => {} }), position: new Vector3() },
+    root: { scale: new Vector3(1, 1, 1), position: new Vector3() },
     action: 'idle',
     walkSpeed: 1,
     groundReach: 0.8,
@@ -102,7 +113,8 @@ vi.mock('./Pet3DCanvas', async () => {
     atDepth: (x: number, y: number, z: number) => ({ x: (x - 85) / 90, y: (150 - y) / 90, z }),
   };
   return {
-    Pet3DCanvas: ({ onFrame, rig: ref }: { onFrame: (dog: Dog3D, dt: number) => number; rig: RefObject<DogRig | null> }) => {
+    Pet3DCanvas: ({ onFrame, rig: ref, slow }: { onFrame: (dog: Dog3D, dt: number) => number; rig: RefObject<DogRig | null>; slow: { current: boolean } }) => {
+      fake.slow = slow;
       ref.current = rig as unknown as DogRig;
       fake.onFrame = onFrame as unknown as typeof fake.onFrame;
       (fake as unknown as { dog: unknown }).dog = dog;
@@ -111,7 +123,9 @@ vi.mock('./Pet3DCanvas', async () => {
   };
 });
 
-const area = { x: 0, y: 0, width: 1400, height: 800 };
+const area: PetArea = { x: 0, y: 0, width: 1400, height: 800, perches: true };
+const look: PetLook = { scale: 1, feed: 'feed', wearing: [] };
+const theDog = () => (fake as unknown as { dog: { root: { scale: { x: number } } } }).dog;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Frames of the page, with time in between for the window to change. */
 async function frames(n = 1, ms = 2) {
@@ -125,6 +139,11 @@ async function frames(n = 1, ms = 2) {
 const settle = () => frames(20, 15);
 
 let stage: HTMLElement;
+let rerender: (ui: ReactElement) => void;
+const show = (props: { area?: PetArea; look?: PetLook } = {}) => {
+  const ui = <PetDog area={props.area ?? area} look={props.look ?? look} />;
+  act(() => rerender(ui));
+};
 const send = (type: string, x: number, y: number, more: Record<string, unknown> = {}) =>
   act(() => {
     fireEvent(
@@ -157,11 +176,13 @@ async function flick() {
 }
 
 beforeEach(async () => {
-  Object.assign(fake, { frames: [], ignores: [], fetches: [], failFetch: 0, failTreat: false, broken: false });
+  Object.assign(fake, { frames: [], ignores: [], fetches: [], failFetch: 0, failTreat: false, broken: false, treats: [], calls: [], said: [], places: [], hiddenByApp: false });
   fake.pointer = { x: 5, y: 5 };
   localStorage.clear();
   HTMLElement.prototype.setPointerCapture = () => {};
-  const { container } = render(<PetSpike3D area={area} cycle={false} model="v2" />);
+  const view = render(<PetDog area={area} look={look} />);
+  const { container } = view;
+  rerender = view.rerender;
   stage = container.firstElementChild as HTMLElement;
   await frames(3);
 });
@@ -230,7 +251,7 @@ describe('the menu and the hand', () => {
     await openMenu();
     expect(menu()).not.toBeNull();
     const widths = fake.frames.map((f) => (f as { width: number }).width);
-    expect(widths.slice(-2)).toEqual([170, 308]);
+    expect(widths.slice(-2)).toEqual([170, 344]);
   });
 });
 
@@ -279,5 +300,125 @@ describe('a notification during play', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     await settle();
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** The treat on its way is over at the next frame. */
+const eaten = (treat: { finished: boolean }) => Object.assign(treat, { update: () => (treat.finished = true) });
+
+describe('what Tarry is told', () => {
+  it('with nothing left to give, feed is disabled', async () => {
+    show({ look: { ...look, feed: null } });
+    await openMenu();
+    const item = screen.getByRole('menuitem', { name: '밥 주기' });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(item);
+    await settle();
+    expect(menu()).not.toBeNull();
+    expect(fake.said).toEqual([]);
+    expect(fake.treats).toHaveLength(0);
+  });
+
+  it('reports the meal once, after the toss has started', async () => {
+    await openMenu();
+    fireEvent.click(screen.getByText('밥 주기'));
+    await settle();
+    expect(fake.treats).toHaveLength(1);
+    expect(fake.said).toEqual([]);
+    eaten(fake.treats[0]!);
+    await settle();
+    expect(fake.said).toEqual([['main', 'pet-did', 'feed']]);
+  });
+
+  it('says a treat when a treat was given, whatever the look says by then', async () => {
+    show({ look: { ...look, feed: 'treat' } });
+    await openMenu();
+    fireEvent.click(screen.getByText('밥 주기'));
+    await settle();
+    show({ look: { ...look, feed: null } });
+    eaten(fake.treats[0]!);
+    await settle();
+    expect(fake.said).toEqual([['main', 'pet-did', 'treat']]);
+  });
+
+  it('reports play when the boomerang is fetched', async () => {
+    await play();
+    await flick();
+    expect(fake.said).toEqual([]);
+    eaten(fake.fetches[0]!);
+    await settle();
+    expect(fake.said).toEqual([['main', 'pet-did', 'play']]);
+  });
+
+  it('send home and open home report home and open', async () => {
+    for (const [name, did] of [['강아지 집 열기', 'open'], ['집에 들여보내기', 'home']] as const) {
+      await openMenu();
+      expect(screen.getAllByRole('menuitem')).toHaveLength(4);
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+      await settle();
+      expect(menu()).toBeNull();
+      expect(fake.said.at(-1)).toEqual(['main', 'pet-did', did]);
+    }
+    expect(fake.said).toHaveLength(2);
+  });
+});
+
+describe('its size and its floor', () => {
+  it('a smaller dog is drawn smaller and stands on the same floor', async () => {
+    await frames(3);
+    const grown = fake.places.at(-1)!;
+    expect(theDog().root.scale.x).toBe(1);
+    show({ look: { ...look, scale: 0.6 } });
+    await frames(10);
+    expect(theDog().root.scale.x).toBeCloseTo(0.6);
+    expect(fake.places.at(-1)!.y).toBe(grown.y);
+    expect(grown.y).toBe(800 - 170);
+  });
+
+  it('moves to the new floor when the work area changes', async () => {
+    await frames(3);
+    expect(fake.places.at(-1)!.y).toBe(630);
+    show({ area: { ...area, height: 700 } });
+    await frames(3);
+    expect(fake.places.at(-1)!.y).toBe(530);
+  });
+
+  it('does not ask for windows where it cannot stand on them', async () => {
+    cleanup();
+    fake.calls = [];
+    const view = render(<PetDog area={{ ...area, perches: false }} look={look} />);
+    stage = view.container.firstElementChild as HTMLElement;
+    await frames(20, 30);
+    expect(fake.calls).not.toContain('pet_window_rects');
+    expect(fake.calls).toContain('pet_hidden_by_app');
+    // It walks all the same.
+    expect(fake.places.length).toBeGreaterThan(0);
+  });
+
+  it('is hidden and lets clicks through while an app has the whole screen', async () => {
+    cleanup();
+    fake.hiddenByApp = true;
+    fake.ignores = [];
+    const view = render(<PetDog area={{ ...area, perches: false }} look={look} />);
+    stage = view.container.firstElementChild as HTMLElement;
+    await frames(3);
+    expect(stage.style.visibility).toBe('hidden');
+    expect(fake.ignores.at(-1)).toBe(true);
+    const placed = fake.places.length;
+    await frames(5);
+    expect(fake.places.length).toBe(placed);
+  });
+});
+
+describe('drawing less', () => {
+  it('only while it rests and no pointer is near', async () => {
+    const mind = await import('./mind');
+    vi.spyOn(mind, 'stepMind').mockImplementation((s) => ({ ...s, mood: 'resting' }));
+    fake.pointer = { x: 5000, y: 5000 };
+    await frames(3);
+    expect(fake.slow!.current).toBe(true);
+    fake.pointer = { x: fake.places.at(-1)!.x + 85, y: fake.places.at(-1)!.y + 85 };
+    await frames(3);
+    expect(fake.slow!.current).toBe(false);
   });
 });

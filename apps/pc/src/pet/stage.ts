@@ -14,8 +14,8 @@ export interface Frame {
   height: number;
 }
 
-/** The menu, in px. It stands beside the dog's window. */
-export const MENU = { width: 132, height: 80, gap: 6, up: 36 };
+/** The menu, in px. It stands beside the dog's window, its lower edge `up` over that of the window. */
+export const MENU = { width: 168, height: 156, gap: 6, up: 36 };
 
 /** The stage reaches this far to each side of the dog, at the least and at the most, in px. */
 export const SIDE = { least: 320, most: 620 };
@@ -35,11 +35,19 @@ export function floorRange(perch: Perch | null, area: Frame, dogWidth: number): 
   return perch ? walkRange(perch, dogWidth) : { min: area.x + dogWidth / 2, max: area.x + area.width - dogWidth / 2 };
 }
 
-/** The window with the menu beside the dog: to the right unless the screen ends there. The dog's window is inside it. */
-export function menuFrame(small: Frame, area: Frame): { frame: Frame; side: 'left' | 'right' } {
+/**
+ * The window with the menu beside the dog: to the right unless the screen ends there. The dog's window is inside it,
+ * on the same lower edge. It is higher than that where the menu is, and the menu comes down (`up`) where the screen
+ * ends above.
+ */
+export function menuFrame(small: Frame, area: Frame): { frame: Frame; side: 'left' | 'right'; up: number } {
   const more = MENU.width + MENU.gap;
   const side = small.x + small.width + more <= area.x + area.width ? 'right' : 'left';
-  return { side, frame: { ...small, x: side === 'right' ? small.x : small.x - more, width: small.width + more } };
+  const bottom = small.y + small.height;
+  const up = within(bottom - area.y - MENU.height, 0, MENU.up);
+  const height = Math.max(small.height, up + MENU.height);
+  const x = side === 'right' ? small.x : small.x - more;
+  return { side, up, frame: { x, y: bottom - height, width: small.width + more, height } };
 }
 
 /**

@@ -19,7 +19,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createDog3D, type Dog3D } from '@tarry/pet/dog3d';
-import { DOG_MODELS, type DogModel } from './dogModels';
+import { DOG_URL, dressDogLook } from './dogModels';
 import { dogView, LENS, type DogView } from './dogView';
 import { cameraFor, pixelRatioFor, smallView, type CanvasView } from './stage';
 
@@ -28,6 +28,8 @@ const TOUCH = 9;
 const SOLID = 150;
 /** The shadow of a dog that stands. */
 const SHADE = 0.34;
+/** Between two pictures of a dog that does nothing, in ms: 30 a second. The slack is for a frame that comes early. */
+const SLOW_MS = 1000 / 30 - 4;
 
 function blobShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
   const canvas = document.createElement('canvas');
@@ -72,21 +74,22 @@ export interface DogRig {
 
 /**
  * The 3D dog on a transparent canvas. It asks `onFrame` what the dog does, moves it and draws it, once per frame
- * and only while the window can be seen. `onFrame` has to stay the same function. The canvas hangs from the lower
+ * and only while the window can be seen, at 30 a second while `slow` says so. `onFrame` has to stay the same
+ * function. The canvas hangs from the lower
  * left of the window; `className` places it.
  */
 export function Pet3DCanvas({
   size,
-  model,
   onFrame,
   rig,
+  slow,
   className,
 }: {
   size: number;
-  model: DogModel;
   /** Returns how strong the shadow under the dog is, 0 to 1. */
   onFrame: (dog: Dog3D, dt: number) => number;
   rig: RefObject<DogRig | null>;
+  slow: RefObject<boolean>;
   className: string;
 }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -116,10 +119,10 @@ export function Pet3DCanvas({
         parser.textureLoader = new TextureLoader(parser.options.manager);
         return { name: 'tarry_image_element' };
       })
-      .loadAsync(DOG_MODELS[model].url)
+      .loadAsync(DOG_URL)
       .then((gltf) => {
         if (stopped) return disposeAll(gltf.scene);
-        DOG_MODELS[model].applyLook(gltf.scene);
+        dressDogLook(gltf.scene);
         const dog = createDog3D(gltf.scene);
         const view = dogView(size, dog.size.length);
         const camera = new PerspectiveCamera(LENS, 1, 1, 40);
@@ -187,6 +190,7 @@ export function Pet3DCanvas({
         };
         draw = (now) => {
           frame = requestAnimationFrame(draw!);
+          if (slow.current && now - last < SLOW_MS) return;
           const dt = Number.isNaN(last) ? 0 : (now - last) / 1000;
           last = now;
           shadow.material.opacity = SHADE * onFrame(dog, dt);
@@ -205,7 +209,7 @@ export function Pet3DCanvas({
       disposeAll(scene);
       renderer.dispose();
     };
-  }, [size, model, onFrame, rig]);
+  }, [size, onFrame, rig, slow]);
 
   return <canvas ref={ref} className={className} />;
 }

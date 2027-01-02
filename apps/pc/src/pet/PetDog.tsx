@@ -1,10 +1,11 @@
 /**
- * Development only: the 3D dog in its small window. `life` says where it is and what it does; here it gets its
- * senses (the pointer, other apps' windows, the owner's hand), and the window and the model follow. Holding it, or
- * the right button, opens the menu; `playHost` runs what is chosen there, in a window grown for it.
+ * The dog in its small window. `life` says where it is and what it does; here it gets its senses (the pointer, other
+ * apps' windows, the owner's hand), and the window and the model follow. Holding it, or the right button, opens the
+ * menu; `playHost` runs what is chosen there, in a window grown for it. What was done is told to Tarry.
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { emitTo } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   createBoomerangMesh,
@@ -21,15 +22,14 @@ import { isThere, isWalking } from './behavior3d';
 import { isDrag, readPlace, writePlace, type Point } from './carry';
 import { createClickThrough } from './clickThrough';
 import { createContainment } from './contain';
-import type { DogModel } from './dogModels';
 import { dogView } from './dogView';
-import { growthScale, growthStage } from './growth';
 import { heightOver, heldUp, moveHand, notify, placeOf, played, press, release, seeWindows, show, startLife, stepLife, type Life, type World } from './life';
 import type { Mood } from './mind';
 import { watchWindows } from './otherWindows';
 import { currentPerch, type Rect } from './perch';
 import { Pet3DCanvas, type DogRig } from './Pet3DCanvas';
 import { PetMenu } from './PetMenu';
+import { PET_DID_EVENT, type PetDid, type PetLook } from './petMessages';
 import { onPetNotify } from './petNotify';
 import { createPetWindow } from './petWindow';
 import { createWindowPlacer } from './placeWindow';
@@ -53,9 +53,11 @@ import {
   type Sample,
 } from './stage';
 import { ADULT_WIDTH, MAX_STEP } from './walker';
-import type { WorkArea } from './workArea';
+import { screenSignature } from './watchArea';
+import type { PetArea, WorkArea } from './workArea';
+import { repeatWhileSeen } from './whileSeen';
 
-/** The window is a square this wide (see `pet_spike_open`). */
+/** The window is a square this wide (see `pet_open`). */
 const SIZE = ADULT_WIDTH;
 const PLACE_KEY = 'tarry.pet.place';
 /** So many of its widths over the ground its shadow is gone. */
@@ -72,6 +74,10 @@ const GRAB = 40;
 const WAITS_AT = 0.32;
 /** Tipped this far toward the viewer while it waits and is held, so that it is not seen edge on. */
 const TIPPED = 1.15;
+/** A pointer nearer to the dog than this, in px, is worth drawing every frame for. */
+const NEAR = 300;
+/** Where no window can be stood on, how often it asks whether an app has the whole screen. */
+const HIDDEN_EVERY_MS = 2000;
 
 const CSS = `
 .pet-canvas { display: block; position: fixed; bottom: 0; left: var(--small-left, 0px); }
@@ -106,16 +112,17 @@ function holdAt(boomerang: BoomerangMesh, at: { x: number; y: number; z: number 
   boomerang.object.position.set(at.x, at.y, at.z).sub(middle);
 }
 
-const screenSize = () => `${window.screen.width}x${window.screen.height}+${window.screen.availWidth}x${window.screen.availHeight}`;
+// On the floor the window is at the very bottom.
+const floorOf = (area: WorkArea) => area.y + area.height - SIZE + FEET;
 
-export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: boolean; model: DogModel }) {
+export function PetDog({ area, look }: { area: PetArea; look: PetLook }) {
   const [placer] = useState(createWindowPlacer);
   const [clickThrough] = useState(createClickThrough);
   /** What to do when the window cannot be changed, once there is something to do it with. */
   const windowFailed = useRef<() => void>(() => {});
   const [petWindow] = useState(() =>
     createPetWindow({
-      setFrame: (frame) => invoke('pet_spike_frame', { ...frame }),
+      setFrame: (frame) => invoke('pet_frame', { ...frame }),
       shift(smallLeft, wideLeft) {
         document.documentElement.style.setProperty('--small-left', `${smallLeft}px`);
         document.documentElement.style.setProperty('--wide-left', `${wideLeft}px`);
@@ -128,12 +135,20 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     }),
   );
   const [cursor, setCursor] = useState('default');
-  const [menu, setMenu] = useState<{ left: number } | null>(null);
+  const [menu, setMenu] = useState<{ left: number; up: number } | null>(null);
+  /** An app has the whole screen. */
+  const [hidden, setHidden] = useState(false);
+  /** Nothing moves: fewer pictures will do. */
+  const slow = useRef(false);
   const pointer = useRef<ReturnType<typeof watchPointer> | null>(null);
   const rig = useRef<DogRig | null>(null);
   const [initial] = useState(() => ({
-    // On the floor the window is at the very bottom.
-    world: { area, floorY: area.y + area.height - SIZE + FEET, windows: [] } as World,
+    world: { area, floorY: floorOf(area), windows: [] } as World,
+    perches: area.perches,
+    look,
+    /** What the treat on its way is: a meal or a treat. */
+    given: null as PetLook['feed'],
+    hidden: false,
     /** Not before it is known what windows there are: it may have been put on one. */
     life: null as Life | null,
     width: SIZE,
@@ -162,10 +177,17 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     samples: [] as Sample[],
     /** A notification that came while it played. */
     called: false,
-    screen: screenSize(),
+    screen: screenSignature(),
     waited: false,
   }));
   const state = useRef(initial);
+  useEffect(() => {
+    state.current.look = look;
+  }, [look]);
+
+  const tell = useCallback((did: PetDid) => {
+    void emitTo('main', PET_DID_EVENT, did).catch((e: unknown) => console.error('the pet cannot talk to Tarry', e));
+  }, []);
 
   /** The dog's own window: where it is, or where it would be. */
   const smallFrame = useCallback((): Frame => {
@@ -227,6 +249,10 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     const dropZ = () => rig.current!.dog.groundReach * rig.current!.dog.root.scale.x;
 
     const play = createPlayHost<Object3D, { x: number; y: number; z: number; velocity: { x: number; y: number; z: number } }, Boomerang>({
+      done(what) {
+        const given = what === 'fetch' ? 'play' : state.current.given;
+        if (given) tell(given);
+      },
       add: (object) => rig.current!.scene.add(object),
       remove: (object) => rig.current?.scene.remove(object),
       treat() {
@@ -292,13 +318,13 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
         s.life = { ...s.life, hand: null };
         const small = smallFrame();
         if (room === 'menu') {
-          const { frame, side } = menuFrame(small, s.world.area);
+          const { frame, side, up } = menuFrame(small, s.world.area);
           focus(true);
           void petWindow.grow(small, frame, small.x, () => {}, () => {
             if (state.current.life === null || play.playing !== 'menu') return;
             const left = side === 'right' ? SIZE + MENU.gap : 0;
-            s.menu = { x: frame.x + left - small.x, y: SIZE - MENU.up - MENU.height, width: MENU.width, height: MENU.height };
-            setMenu({ left });
+            s.menu = { x: frame.x + left - small.x, y: SIZE - up - MENU.height, width: MENU.width, height: MENU.height };
+            setMenu({ left, up });
           });
           return;
         }
@@ -356,23 +382,62 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
     pointer.current = watch;
     return () => watch.stop();
   }, [placer]);
-  useEffect(
-    () =>
-      watchWindows(
-        () => state.current.life?.perch != null,
-        (windows, before) => {
-          const s = state.current;
-          s.world = { ...s.world, windows };
-          if (!s.life) {
-            s.life = startLife(readPlace(localStorage.getItem(PLACE_KEY)), s.world, s.width, Math.random);
-            return;
-          }
-          if ((host.playing !== 'none' || s.leaving) && s.life.perch && groundGone(s.life, before, s.world, s.width)) abandon();
-          s.life = seeWindows(s.life, before, s.world, s.width);
-        },
-      ),
-    [host, abandon],
-  );
+  useEffect(() => {
+    const s = state.current;
+    s.perches = area.perches;
+    if (!area.perches) {
+      s.world = { ...s.world, windows: [] };
+      return;
+    }
+    return watchWindows(
+      () => state.current.life?.perch != null,
+      (windows, before) => {
+        s.world = { ...s.world, windows };
+        if (!s.life) {
+          s.life = startLife(readPlace(localStorage.getItem(PLACE_KEY)), s.world, s.width, Math.random);
+          return;
+        }
+        if ((host.playing !== 'none' || s.leaving) && s.life.perch && groundGone(s.life, before, s.world, s.width)) abandon();
+        s.life = seeWindows(s.life, before, s.world, s.width);
+      },
+    );
+  }, [area.perches, host, abandon]);
+
+  /** The Dock, the taskbar or the monitor changed: what it was doing is over, and it goes to the floor as it is now. */
+  useEffect(() => {
+    const s = state.current;
+    const was = s.world.area;
+    const next = { x: area.x, y: area.y, width: area.width, height: area.height };
+    if (was.x === next.x && was.y === next.y && was.width === next.width && was.height === next.height) return;
+    abandon();
+    s.world = { ...s.world, area: next, floorY: floorOf(next) };
+    // The system may have moved the window by itself.
+    placer.forget();
+    if (!s.life) return;
+    const { at, perch } = s.life;
+    const x = Math.min(Math.max(at.x, next.x + s.width / 2), next.x + next.width - s.width / 2);
+    s.life = { ...s.life, at: { x, y: perch || s.life.flight ? at.y : s.world.floorY }, lag: { x: 0, y: 0 } };
+  }, [area.x, area.y, area.width, area.height, abandon, placer]);
+
+  // Where nothing tells it apart from other windows, a full-screen app or a slide show is asked about.
+  useEffect(() => {
+    if (area.perches) return;
+    return repeatWhileSeen(
+      async () => {
+        const now = await invoke<boolean>('pet_hidden_by_app').then(Boolean, () => false);
+        const s = state.current;
+        if (now === s.hidden) return;
+        s.hidden = now;
+        setHidden(now);
+        if (!now) return;
+        clickThrough.set(true);
+        s.press = null;
+        abandon();
+        if (s.life?.hand) s.life = release(s.life, false, s.world, s.width, Math.random);
+      },
+      () => HIDDEN_EVERY_MS,
+    );
+  }, [area.perches, clickThrough, abandon]);
   const bark = useCallback(() => {
     const s = state.current;
     // While it plays, one is kept for afterwards.
@@ -425,21 +490,26 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
       const s = state.current;
       const r = rig.current!;
       const view = r.view;
+      if (s.hidden) {
+        slow.current = true;
+        clickThrough.set(true);
+        return 0;
+      }
       const dt = Math.min(seconds, MAX_STEP);
       s.seconds += dt;
-      const scale = cycle ? growthScale(growthStage(s.seconds)) : 1;
+      const { scale } = s.look;
       dog.root.scale.setScalar(scale);
       s.width = SIZE * scale;
       const unit = view.unit * scale;
       const px = (height: number) => (view.rowOf(0) - view.rowOf(height)) * scale;
-      // Half a second without an answer about the windows: then there are none.
-      if (!s.life && s.seconds > 0.5) s.life = startLife(readPlace(localStorage.getItem(PLACE_KEY)), s.world, s.width, Math.random);
+      // Half a second without an answer about the windows: then there are none. Nor are any waited for where they cannot be stood on.
+      if (!s.life && (!s.perches || s.seconds > 0.5)) s.life = startLife(readPlace(localStorage.getItem(PLACE_KEY)), s.world, s.width, Math.random);
       if (!s.life) {
         dog.update(dt);
         return 1;
       }
-      if (screenSize() !== s.screen) {
-        s.screen = screenSize();
+      if (screenSignature() !== s.screen) {
+        s.screen = screenSignature();
         abandon();
       }
       take({ type: 'tick', seconds: s.seconds });
@@ -527,6 +597,9 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
         shadow = Math.max(0, 1 - heightOver(life, s.world, s.width) / (SHADOW_HEIGHT * s.width));
       }
 
+      const near = at !== null && Math.hypot(at.x - (small.x + SIZE / 2), at.y - (small.y + SIZE / 2)) < NEAR;
+      slow.current = s.life.mind.mood === 'resting' && !near && !still && !carried && !s.life.flight && !s.life.beat;
+
       // Where there is nothing of it, the window is not there for the pointer. If nobody knows where that is, it takes all clicks.
       if (!petWindow.busy) {
         const origin = canvasOrigin();
@@ -544,7 +617,7 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
       }
       return shadow;
     },
-    [cycle, placer, clickThrough, petWindow, host, take, abandon, shrink, smallFrame, canvasOrigin],
+    [placer, clickThrough, petWindow, host, take, abandon, shrink, smallFrame, canvasOrigin],
   );
   const onFrame = useCallback((dog: Dog3D, seconds: number) => contained.frame(() => frame(dog, seconds), 1), [contained, frame]);
 
@@ -633,7 +706,7 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
 
   return (
     <div
-      style={{ position: 'fixed', inset: 0, cursor, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+      style={{ position: 'fixed', inset: 0, cursor, visibility: hidden ? 'hidden' : undefined, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={(e) => up(true, e)}
@@ -653,8 +726,27 @@ export function PetSpike3D({ area, cycle, model }: { area: WorkArea; cycle: bool
       }}
     >
       <style>{CSS}</style>
-      <Pet3DCanvas size={SIZE} model={model} onFrame={onFrame} rig={rig} className="pet-canvas" />
-      {menu && <PetMenu left={menu.left} bottom={MENU.up} onFeed={host.feed} onPlay={host.play} />}
+      <Pet3DCanvas size={SIZE} onFrame={onFrame} rig={rig} slow={slow} className="pet-canvas" />
+      {menu && (
+        <PetMenu
+          left={menu.left}
+          bottom={menu.up}
+          canFeed={look.feed !== null}
+          onFeed={() => {
+            state.current.given = state.current.look.feed;
+            host.feed();
+          }}
+          onPlay={host.play}
+          onOpen={() => {
+            tell('open');
+            host.closeMenu();
+          }}
+          onHome={() => {
+            tell('home');
+            host.closeMenu();
+          }}
+        />
+      )}
     </div>
   );
 }

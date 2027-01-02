@@ -474,7 +474,9 @@ export const en: Messages = {
   },
   pet: {
     feed: 'Feed',
+    home: 'Send home',
     menu: 'Puppy menu',
+    open: "Open the puppy's home",
     play: 'Play',
   },
   profile: {
