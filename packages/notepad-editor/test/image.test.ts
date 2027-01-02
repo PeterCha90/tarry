@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
 import type { PictureWait } from '../src/bridge.js';
-import { createExtensions, IMAGE_RETRY_MS, statusLines } from '../src/extensions.js';
+import { createExtensions, IMAGE_RETRY_MS, statusLines, type ResolveImage } from '../src/extensions.js';
 import { dragCrop } from '../src/crop.js';
 import { getMarkdown, makeEditor } from './helpers.js';
 
@@ -11,7 +11,7 @@ const missed = async (_src: string, onWait?: (state: PictureWait) => void) => {
   return null;
 };
 
-const withResolver = (markdown: string, resolveImage: (src: string) => Promise<string | null>) =>
+const withResolver = (markdown: string, resolveImage: ResolveImage) =>
   new Editor({ element: document.createElement('div'), extensions: createExtensions({ placeholder: 'Write', resolveImage }), content: markdown, contentType: 'markdown' });
 
 describe('pictures', () => {
@@ -85,6 +85,26 @@ describe('pictures', () => {
     expect(img.getAttribute('aria-label')).toBe('cat. NONE');
   });
 
+  it('replaces a missing box with a picture that arrives on a later try', async () => {
+    const { img, asks } = driven();
+    asks[0]!.tell('missed');
+    asks[0]!.answer(null);
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    window.dispatchEvent(new Event('focus'));
+    asks[1]!.answer('blob:late');
+    await vi.waitFor(() => expect(img.dataset.state).toBe('ready'));
+    expect(img.getAttribute('src')).toBe('blob:late');
+    expect(img.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('labels the box with the name alone for a host that has no status texts', async () => {
+    const editor = withResolver('![cat](tarry-file:1)', missed);
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(img.getAttribute('aria-label')).toBe('cat');
+    expect(decodeURIComponent(img.src)).toContain('width="260"');
+  });
+
   it('keeps a picture that failed without a wait to its name', async () => {
     const { img, box, asks } = driven();
     asks[0]!.answer(null);
@@ -134,7 +154,7 @@ describe('pictures', () => {
   });
 
   it('keeps a web picture to its name when it fails, since no device has it', async () => {
-    const resolve = vi.fn(async () => null);
+    const resolve = vi.fn(missed);
     const editor = new Editor({
       element: document.createElement('div'),
       extensions: createExtensions({ placeholder: 'Write', resolveImage: resolve, pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
