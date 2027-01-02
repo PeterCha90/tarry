@@ -11,8 +11,6 @@ export type TarryErrorCode =
   | 'core_device_must_be_pc'
   | 'no_core_device'
   | 'not_core_device'
-  | 'invalid_pairing_code'
-  | 'pairing_code_expired'
   | 'core_device_unavailable'
   | 'invalid_device_type'
   | 'device_not_active'
@@ -36,6 +34,12 @@ export type TarryErrorCode =
   | 'job_failed'
   | 'relay_unavailable'
   | 'file_too_large'
+  | 'device_limit_reached'
+  | 'device_revoked'
+  | 'quota_exceeded'
+  | 'rate_limited'
+  | 'blocked_url'
+  | 'invalid_url'
   | 'unsupported'
   | 'unknown';
 
@@ -45,8 +49,6 @@ const SERVER_CODES: readonly TarryErrorCode[] = [
   'core_device_must_be_pc',
   'no_core_device',
   'not_core_device',
-  'invalid_pairing_code',
-  'pairing_code_expired',
   'core_device_unavailable',
   'invalid_device_type',
   'device_not_active',
@@ -54,6 +56,8 @@ const SERVER_CODES: readonly TarryErrorCode[] = [
   'conversation_not_found',
   'reminder_limit_exceeded',
   'subscription_expired',
+  'device_limit_reached',
+  'device_revoked',
 ];
 
 /** Error type thrown by every @tarry/client API. `code` is stable and safe to branch on. */
@@ -82,6 +86,10 @@ const ALL_CODES: ReadonlySet<string> = new Set<TarryErrorCode>([
   'core_changed',
   'invalid_redirect_uri',
   'device_not_found',
+  'quota_exceeded',
+  'rate_limited',
+  'blocked_url',
+  'invalid_url',
 ]);
 
 /** Converts a `functions.invoke` error (body `{ error, message, ...extra }`) into a TarryError. */
@@ -120,8 +128,6 @@ export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): 
     case 'core_offline':
     case 'core_device_exists':
     case 'no_core_device':
-    case 'invalid_pairing_code':
-    case 'pairing_code_expired':
     case 'device_not_active':
     case 'reminder_limit_exceeded':
     case 'subscription_expired':
@@ -132,6 +138,9 @@ export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): 
     case 'file_too_large':
     case 'note_not_found':
     case 'provider_disabled':
+    case 'device_limit_reached':
+    case 'device_revoked':
+    case 'quota_exceeded':
       return tr(lang, `e_${code}`);
     default:
       return tr(lang, 'e_unknown');
@@ -151,6 +160,8 @@ export function toTarryError(err: unknown): TarryError {
   if (err instanceof TarryError) return err;
   const e = (err ?? {}) as ErrorLike;
   const message = typeof e.message === 'string' ? e.message : String(err);
+  // the relay reports a full drawer as a code, not in the message
+  if (e.code === 'quota_exceeded') return new TarryError('quota_exceeded', message, err);
   const found = SERVER_CODES.find((c) => message.includes(c));
   if (found) return new TarryError(found, message, err);
   if (message.includes('JWT') || e.status === 401) return new TarryError('not_authenticated', message, err);

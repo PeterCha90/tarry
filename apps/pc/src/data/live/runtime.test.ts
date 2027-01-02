@@ -3,7 +3,7 @@ import type { TarryClient as Sdk } from '@tarry/client';
 import { createBrowserNative, type RuntimeEvent } from '../../native/bridge';
 import { createStore } from '../store';
 import { createRuntimeController, engineOptionConfig } from './runtime';
-import { createAllowWritesSetter, createCatalogPort, createEngineOptionSetter, createForceRelease, createGmailPort } from './localControls';
+import { createAllowWritesSetter, createCatalogPort, createEngineOptionSetter, createGmailPort } from './localControls';
 import { DEFAULT_LOCAL_SETTINGS, type LocalSettings } from './platform';
 
 async function readyController(settings: LocalSettings, nativeOver: Record<string, unknown> = {}, fail = false, extra: Record<string, unknown> = {}) {
@@ -233,21 +233,24 @@ describe('allow writes setter', () => {
   });
 });
 
-describe('force release of a lost Core PC', () => {
-  it('checks the emailed code before it asks for the release', async () => {
-    const order: string[] = [];
-    const sdk = {
-      auth: { completeReauth: async ({ code }: { code: string }) => { order.push(`code:${code}`); } },
-      devices: { forceReleaseCore: async () => { order.push('release'); return { deviceId: 'd' }; } },
-    };
-    await createForceRelease(sdk as never)({ password: 'pw', code: '206386' });
-    expect(order).toEqual(['code:206386', 'release']);
+describe('revoked status line', () => {
+  it('reads not_core as AI being off here: stopped, and nobody is signed out', async () => {
+    const onRevoked = vi.fn();
+    const onNotCore = vi.fn();
+    const { rt, emit } = await readyController(DEFAULT_LOCAL_SETTINGS, {}, false, { onRevoked, onNotCore });
+    emit({ kind: 'status', status: { type: 'revoked', reason: 'not_core', deviceId: 'dev' } });
+    emit({ kind: 'exit', code: 0, expected: false });
+    await vi.waitFor(() => expect(rt.getSnapshot().phase).toBe('stopped'));
+    expect(rt.getSnapshot().revokedReason).toBeNull();
+    expect(onRevoked).not.toHaveBeenCalled();
+    expect(onNotCore).toHaveBeenCalledTimes(1);
   });
 
-  it('does not ask for the release when the code is wrong', async () => {
-    const release = vi.fn();
-    const sdk = { auth: { completeReauth: async () => { throw new Error('invalid_otp'); } }, devices: { forceReleaseCore: release } };
-    await expect(createForceRelease(sdk as never)({ password: 'pw', code: '000000' })).rejects.toThrow('invalid_otp');
-    expect(release).not.toHaveBeenCalled();
+  it('keeps the other reasons as revoked', async () => {
+    const onRevoked = vi.fn();
+    const { rt, emit } = await readyController(DEFAULT_LOCAL_SETTINGS, {}, false, { onRevoked });
+    emit({ kind: 'status', status: { type: 'revoked', reason: 'revoked_at', deviceId: 'dev' } });
+    await vi.waitFor(() => expect(rt.getSnapshot().phase).toBe('revoked'));
+    expect(onRevoked).toHaveBeenCalledWith({ reason: 'revoked_at', deviceId: 'dev' });
   });
 });

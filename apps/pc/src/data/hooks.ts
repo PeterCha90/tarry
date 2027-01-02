@@ -30,12 +30,11 @@ export function useCoreStatus() {
   const status = useStore(c.core);
   return {
     ...status,
-    registerThisDevice: c.core.registerThisDevice,
-    linkThisDevice: c.core.linkThisDevice,
     setEngines: c.core.setEngines,
     selectEngine: c.core.selectEngine,
     setMemoryEnabled: c.core.setMemoryEnabled,
-    createPairingCode: c.core.createPairingCode,
+    turnOnAi: c.core.turnOnAi,
+    turnOffAi: c.core.turnOffAi,
   };
 }
 
@@ -44,10 +43,8 @@ export function useDevices() {
   const state = useStore(c.devices);
   return {
     ...state,
-    revoke: c.devices.revoke,
-    forceReleaseCore: c.devices.forceReleaseCore,
-    releaseThisCore: c.devices.releaseThisCore,
-    requestReauthCode: c.auth.requestReauthCode,
+    signOutDevice: c.devices.signOutDevice,
+    retryRegistration: c.devices.retryRegistration,
   };
 }
 
@@ -174,7 +171,7 @@ export function useStorage() {
     moveFile: c.storage.moveFile,
     renameFile: c.storage.renameFile,
     deleteFile: c.storage.deleteFile,
-    requestRestore: c.storage.requestRestore,
+    usage: c.storage.usage,
   };
 }
 

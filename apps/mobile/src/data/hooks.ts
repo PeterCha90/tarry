@@ -82,12 +82,9 @@ export function useDevices() {
   const state = useStore(devices.state);
   return {
     ...state,
-    paired: state.thisDeviceId !== null,
-    pairWithCode: devices.pairWithCode,
+    ensureRegistered: devices.ensureRegistered,
+    signOutDevice: devices.signOutDevice,
     updatePushToken: devices.updatePushToken,
-    revokeDevice: devices.revokeDevice,
-    requestForceReleaseCode: devices.requestForceReleaseCode,
-    forceReleaseCore: devices.forceReleaseCore,
   };
 }
 
@@ -100,7 +97,7 @@ export function useBookmarks() {
 export function useStorage() {
   const { storage } = usePorts();
   const state = useStore(storage.state);
-  return { ...state, createFolder: storage.createFolder, renameFolder: storage.renameFolder, deleteFolder: storage.deleteFolder, upload: storage.upload, addExisting: storage.addExisting, moveFile: storage.moveFile, renameFile: storage.renameFile, deleteFile: storage.deleteFile, requestRestore: storage.requestRestore };
+  return { ...state, createFolder: storage.createFolder, renameFolder: storage.renameFolder, deleteFolder: storage.deleteFolder, upload: storage.upload, addExisting: storage.addExisting, moveFile: storage.moveFile, renameFile: storage.renameFile, deleteFile: storage.deleteFile, usage: storage.usage };
 }
 
 export function useNotepad() {

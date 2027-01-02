@@ -26,7 +26,7 @@ import {
   type Todo,
   type TodoCategory,
 } from '@tarry/shared';
-import { NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
+import { deriveAiEnabled, NOTEPAD_MAX_CHARS, TarryError, type NotepadNote, type NotepadNoteHead, STORAGE_FILE_NAME_MAX, STORAGE_FOLDER_NAME_MAX, STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
 import { solidPng } from './png';
 import { createMockWiki } from './wiki';
 import { cleanMemo, withReorder } from '../../screens/todo/todoLogic';
@@ -69,6 +69,7 @@ import {
 } from './seed';
 
 const MOCK_GMAIL = 'tarry.demo@gmail.com';
+const MOCK_QUOTA_BYTES = 1_073_741_824;
 
 const SAMPLE_AGENT_CATALOG: AgentCatalog = {
   v: 1,
@@ -88,11 +89,10 @@ export interface MockOptions {
   /** Start signed in (default false). */
   signedIn?: boolean;
   /**
-   * `none`: no Core yet (onboarding), `online`/`offline`: this PC is Core,
+   * `none`: no Core, this PC is registered and AI is off; `online`/`offline`: this PC is Core,
    * `elsewhere`: another PC is the Core (this one is an additional PC). Default `none`.
    */
-  /** `elsewhere`: the Core is another PC and this one is linked to it. `unlinked`: the Core is another PC and this one is not registered yet. */
-  core?: 'none' | 'online' | 'offline' | 'elsewhere' | 'unlinked';
+  core?: 'none' | 'online' | 'offline' | 'elsewhere';
   /** Seed demo data (default true). */
   demo?: boolean;
   /** Milliseconds between streamed chunks (default 28; 0 streams instantly). */
@@ -120,8 +120,6 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const latency = opts.latencyMs ?? 0;
   const streamDelay = opts.streamDelayMs ?? 28;
   const OTP = opts.otpCode ?? '123456';
-  /** The one pairing code the mock accepts when this PC is linked as an extra device. */
-  const MOCK_PAIRING_CODE = '123456';
   const demo = opts.demo ?? true;
   const wait = () => (latency > 0 ? sleep(latency) : Promise.resolve());
   const ts = () => iso(now());
@@ -136,18 +134,24 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const validEmail = (e: string) => /^\S+@\S+\.\S+$/.test(e);
 
   // ---- core / devices -----------------------------------------------------------------
-  const unlinked = opts.core === 'unlinked';
-  // an unlinked PC sees the same account as `elsewhere`, minus its own device row
-  const coreMode = unlinked ? 'elsewhere' : (opts.core ?? 'none');
+  const coreMode = opts.core ?? 'none';
+  const seeded = (): Device[] => {
+    const all = seedDevices(now(), coreMode !== 'elsewhere');
+    // no Core anywhere: the account has its devices (without demo data, only this PC)
+    if (coreMode === 'none') return (demo ? all : all.filter((d) => d.id === THIS_DEVICE_ID)).map((d) => ({ ...d, is_core: false }));
+    return demo ? all : [];
+  };
   const deviceStore = createStore<DevicesState>({
-    devices: (coreMode === 'none' || !demo ? [] : seedDevices(now(), coreMode !== 'elsewhere')).filter((d) => !unlinked || d.id !== THIS_DEVICE_ID),
-    thisDeviceId: coreMode === 'none' || unlinked ? null : THIS_DEVICE_ID,
+    devices: seeded(),
+    thisDeviceId: THIS_DEVICE_ID,
+    registration: 'ready',
     loading: false,
   });
   const coreStore = createStore<CoreStatus>({
+    aiEnabled: coreMode !== 'none',
     registered: coreMode !== 'none',
     isThisDeviceCore: coreMode !== 'none' && coreMode !== 'elsewhere',
-    thisDeviceLinked: coreMode !== 'none' && !unlinked,
+    thisDeviceLinked: true,
     coreOnline: coreMode === 'online' || coreMode === 'elsewhere',
     engine: coreMode === 'none' ? null : 'claude-code',
     availableEngines: coreMode === 'none' ? [] : ['claude-code', 'codex'],
@@ -162,6 +166,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     const core = deviceStore.getSnapshot().devices.find((d) => d.is_core && !d.revoked_at);
     coreStore.update((c) => ({
       ...c,
+      aiEnabled: deriveAiEnabled(deviceStore.getSnapshot().devices, null),
       registered: !!core,
       isThisDeviceCore: core?.id === deviceStore.getSnapshot().thisDeviceId,
       thisDeviceLinked: deviceStore.getSnapshot().devices.some((d) => d.id === deviceStore.getSnapshot().thisDeviceId),
@@ -169,6 +174,12 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       coreOnline: core ? c.coreOnline : false,
       lastSeenAt: core?.last_seen_at ?? null,
     }));
+  }
+  function switchAiOff() {
+    const id = deviceStore.getSnapshot().thisDeviceId;
+    deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, is_core: false } : d)) }));
+    syncCoreFromDevices();
+    coreStore.update((c) => ({ ...c, coreOnline: false, engine: null, availableEngines: [], queueLength: 0, memoryStatus: 'off', memoryEnabled: false, agentCatalog: null }));
   }
   function setCoreOnline(online: boolean) {
     coreStore.update((c) => ({ ...c, coreOnline: online && c.registered, lastSeenAt: online ? ts() : c.lastSeenAt }));
@@ -223,6 +234,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const storageStore = createStore<StorageState>({
     folders: demo ? seedStorageFolders(now()) : [],
     files: demo ? seedStorageFiles(now()) : [],
+    notFound: [],
     loading: false,
   });
   const byName = (a: StorageFolder, b: StorageFolder) => a.name.localeCompare(b.name);
@@ -240,6 +252,10 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   };
   const storageApi: TarryClient['storage'] = {
     ...storageStore,
+    async usage() {
+      await wait();
+      return { usedBytes: storageStore.getSnapshot().files.reduce((n, f) => n + f.size, 0), quotaBytes: MOCK_QUOTA_BYTES };
+    },
     async createFolder(name, parentId) {
       await wait();
       const clean = cleanName(name, STORAGE_FOLDER_NAME_MAX, tr('mock.storage.nameLength'));
@@ -316,11 +332,6 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     async deleteFile(id) {
       await wait();
       storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
-    },
-    async requestRestore(id) {
-      await wait();
-      // nothing answers in sample mode: the request just stays on the entry
-      patchFile(id, { restore_requested_at: ts() });
     },
   };
 
@@ -786,10 +797,8 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
         return { cancelled: false };
       },
       async signOut() {
+        if (coreStore.getSnapshot().isThisDeviceCore) switchAiOff();
         authStore.set({ status: 'signedOut' });
-      },
-      async requestReauthCode(_password) {
-        await wait();
       },
       async reauthenticate(password, code) {
         await wait();
@@ -802,27 +811,16 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
     },
     core: {
       ...coreStore,
-      async registerThisDevice({ name }) {
+      async turnOnAi() {
         await wait();
-        const t = ts();
-        const me: Device = {
-          id: THIS_DEVICE_ID, user_id: MOCK_USER_ID, type: 'pc', name, is_core: true, push_token: null, last_seen_at: t,
-          memory_enabled: true, memory_status: 'ready', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
-        };
-        deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [me, ...s.devices.filter((d) => d.id !== THIS_DEVICE_ID)] }));
-        coreStore.update((c) => ({ ...c, registered: true, isThisDeviceCore: true, thisDeviceLinked: true, coreOnline: true, availableEngines: [], engine: null, coreDeviceName: name, lastSeenAt: t, memoryStatus: 'off', memoryEnabled: false }));
-      },
-      async linkThisDevice({ code, name }) {
-        await wait();
-        // the mock accepts one fixed code, like the mock sign-in accepts one password
-        if (code.replace(/\D/g, '') !== MOCK_PAIRING_CODE) throw new Error(tr('mock.badPairingCode'));
-        const t = ts();
-        const me: Device = {
-          id: THIS_DEVICE_ID, user_id: MOCK_USER_ID, type: 'pc', name, is_core: false, push_token: null, last_seen_at: t,
-          memory_enabled: false, memory_status: 'off', public_key: 'PUBKEY-THIS', revoked_at: null, platform: 'macos', created_at: t, updated_at: t,
-        };
-        deviceStore.update((s) => ({ ...s, thisDeviceId: THIS_DEVICE_ID, devices: [...s.devices.filter((d) => d.id !== THIS_DEVICE_ID), me] }));
+        const id = deviceStore.getSnapshot().thisDeviceId;
+        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, is_core: true, last_seen_at: ts() } : d)) }));
         syncCoreFromDevices();
+        coreStore.update((c) => ({ ...c, coreOnline: true, engine: c.engine ?? 'claude-code', availableEngines: c.availableEngines.length ? c.availableEngines : ['claude-code', 'codex'], memoryStatus: 'ready', memoryEnabled: true, agentCatalog: SAMPLE_AGENT_CATALOG }));
+      },
+      async turnOffAi() {
+        await wait();
+        switchAiOff();
       },
       async setEngines({ available, defaultEngine }) {
         coreStore.update((c) => ({ ...c, availableEngines: available, engine: defaultEngine }));
@@ -833,29 +831,18 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async setMemoryEnabled(enabled) {
         coreStore.update((c) => ({ ...c, memoryStatus: enabled ? 'ready' : 'off', memoryEnabled: enabled }));
       },
-      async createPairingCode() {
-        await wait();
-        const code = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
-        return { code, expiresAt: iso(new Date(now().getTime() + 5 * 60_000)), qrPayload: `tarry://pair?code=${code}` };
-      },
     },
     devices: {
       ...deviceStore,
-      async revoke(id) {
+      async signOutDevice(id) {
         await wait();
-        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, revoked_at: ts() } : d)).filter((d) => !d.revoked_at) }));
-      },
-      async forceReleaseCore(proof) {
-        await wait();
-        await client.auth.reauthenticate(proof.password, proof.code);
-        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: ts() } : d)).filter((d) => !d.revoked_at) }));
+        const self = id === deviceStore.getSnapshot().thisDeviceId;
+        deviceStore.update((s) => ({ ...s, thisDeviceId: self ? null : s.thisDeviceId, devices: s.devices.filter((d) => d.id !== id) }));
         syncCoreFromDevices();
+        if (self) authStore.set({ status: 'signedOut' });
       },
-      async releaseThisCore(_opts) {
-        await wait();
-        deviceStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === s.thisDeviceId ? { ...d, is_core: false } : d)) }));
-        syncCoreFromDevices();
-        coreStore.update((c) => ({ ...c, coreOnline: false }));
+      async retryRegistration() {
+        deviceStore.update((s) => ({ ...s, registration: 'ready' }));
       },
     },
     profile: {

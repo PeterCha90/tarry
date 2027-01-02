@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge, Banner, Button, Spinner, StatusDot, Switch, errMessage, useToast } from '../../components/ui';
-import { useCoreStatus, useSettings, useAuth } from '../../data/hooks';
+import { useCoreStatus, useAuth } from '../../data/hooks';
 import { useRuntimeView } from '../../data/live/LiveContext';
 import { useNative } from '../../data/provider';
 import { ENGINE_LABEL } from '../../lib/engines';
@@ -23,12 +23,11 @@ const MEMORY_LABEL = {
   error: 'memoryStatus.error',
 } as const satisfies Record<MemorySnapshot['status'], string>;
 
-/** Runtime sidecar + engine + ai-memory + autostart controls for the Core PC. */
+/** Runtime sidecar + engine + ai-memory controls for the Core PC. */
 export function CoreSection() {
   const { t } = useTranslation();
   const native = useNative();
   const core = useCoreStatus();
-  const settings = useSettings();
   const { state } = useAuth();
   const toast = useToast();
   const [runtime, setRuntime] = useState<RuntimeSnapshot | null>(null);
@@ -57,7 +56,6 @@ export function CoreSection() {
     void native.memoryStatus().then((s) => alive && setMemory(s));
     void native.onRuntimeEvent(() => void native.runtimeStatus().then((s) => alive && setRuntime(s))).then((u) => (alive ? offs.push(u) : u()));
     void native.onMemoryEvent((s) => alive && setMemory(s)).then((u) => (alive ? offs.push(u) : u()));
-    void native.autostartEnabled().then((v) => alive && void settings.setAutoStart(v));
     void detect();
     return () => {
       alive = false;
@@ -140,14 +138,6 @@ export function CoreSection() {
             await core.setMemoryEnabled(snap.status === 'ready' || snap.status === 'starting');
           })}
         />
-      </div>
-
-      <div className="setting-row">
-        <div className="grow">
-          <strong>{t('core.autostart')}</strong>
-          <p className="muted small">{t('core.autostartHint')}</p>
-        </div>
-        <Switch label={t('core.autostartLabel')} checked={settings.autoStartOnLogin} onChange={(v) => void native.setAutostart(v).then(() => settings.setAutoStart(v)).catch((e) => setError(errMessage(e)))} />
       </div>
     </div>
   );

@@ -147,7 +147,7 @@ export class Runtime {
       return false;
     }
 
-    // Migration 07: tell the server which auth session belongs to this device (needed for force release).
+    // Migration 07: tell the server which auth session belongs to this device (signing it out ends that session).
     const bind = await (this.sb as unknown as { rpc(fn: string, a: unknown): Promise<{ error: { message: string } | null }> }).rpc(
       'bind_device_session',
       { p_device_id: this.deviceId },
@@ -161,9 +161,10 @@ export class Runtime {
       marker,
       status,
       log,
-      onRevoked: async () => {
+      onRevoked: async (reason) => {
         await this.stop();
-        this.o.onExit(EXIT.REVOKED);
+        // AI turned off is an ordinary stop, not a revocation
+        this.o.onExit(reason === 'not_core' ? EXIT.OK : EXIT.REVOKED);
       },
       onRow: (row) => void this.onDeviceRow(row),
       // the host answers with a fresh session (reload_config); until then the device stays the Core

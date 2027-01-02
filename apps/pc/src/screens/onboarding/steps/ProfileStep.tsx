@@ -9,10 +9,12 @@ import type { StepProps } from '../Onboarding';
 export function ProfileStep({ next }: StepProps) {
   const { t } = useTranslation();
   const { profile, setAgentName } = useProfile();
-  const [name, setName] = useState(profile?.agent.name ?? defaultAgentName());
+  // null until typed in: a PC joining an account must not write the default over the name it already has
+  const [draft, setName] = useState<string | null>(null);
+  const name = draft ?? profile?.agent.name ?? defaultAgentName();
 
   async function save() {
-    await setAgentName(name);
+    if (draft !== null) await setAgentName(draft);
     next();
   }
 

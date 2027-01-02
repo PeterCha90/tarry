@@ -1,7 +1,8 @@
 import { UuidSchema, type Language, type StorageFile, type StorageFolder } from '@tarry/shared';
-import { TarryError, unwrap, unwrapVoid } from './errors.js';
+import { TarryError, toTarryError, unwrap, unwrapVoid } from './errors.js';
 import { tr } from './messages.js';
-import type { ClientContext } from './types.js';
+import { allRows } from './util.js';
+import type { ClientContext, StorageUsage } from './types.js';
 
 export const STORAGE_FOLDER_NAME_MAX = 60;
 export const STORAGE_FILE_NAME_MAX = 255;
@@ -32,7 +33,7 @@ export interface AddStorageFileInput {
 
 /**
  * 저장소: a per-user file drawer with one level of folders. A row names a relay transfer plus display metadata;
- * the bytes are never stored here (the relay drops them after 48 hours, apps keep local copies).
+ * the bytes are never stored here (the relay keeps them until the entry is deleted).
  * Changes arrive through `client.realtime.addListener({ onDbChange })` as `table: 'storage_folders' | 'storage_files'`.
  */
 export interface StorageApi {
@@ -46,16 +47,22 @@ export interface StorageApi {
   /** All of the user's files, newest first. */
   listFiles(): Promise<StorageFile[]>;
   addFile(input: AddStorageFileInput): Promise<StorageFile>;
+  /**
+   * Whether an entry holds this transfer. Ask this, not `listFiles()`, before deleting a blob: the server caps a
+   * list (`max_rows`). Rejects when it cannot tell.
+   */
+  isFileStored(transferId: string): Promise<boolean>;
   /** null = top level */
   moveFile(id: string, folderId: string | null): Promise<StorageFile>;
   renameFile(id: string, fileName: string): Promise<StorageFile>;
+  /** Removes the entry, then the blob on the relay unless a memo or another entry still uses it. */
   deleteFile(id: string): Promise<void>;
+  /** Bytes the account keeps on the relay and its limit. */
+  usage(): Promise<StorageUsage>;
   /**
-   * Asks for a file the relay no longer has: a PC that kept its copy uploads it again (see `completeRestore`).
-   * The answer arrives as a change of the row (`transfer_id`, `restored_at`), whenever such a PC is next online.
+   * Answers an older phone's request for a file the relay no longer has (`restore_requested_at`): the PC that kept its
+   * copy uploads it again, and this points the entry at the new transfer and clears the request.
    */
-  requestRestore(id: string): Promise<StorageFile>;
-  /** The PC's half of a restore: point the entry at the transfer it just uploaded and clear the request. */
   completeRestore(id: string, transferId: string): Promise<StorageFile>;
 }
 
@@ -81,6 +88,27 @@ function unwrapFolder<T>(res: { data: T | null; error: unknown }, lang: Language
 
 export function createStorageApi(ctx: ClientContext): StorageApi {
   const { supabase } = ctx;
+
+  async function isFileStored(transferId: string): Promise<boolean> {
+    const res = await supabase.from('storage_files').select('id').eq('transfer_id', transferId).limit(1);
+    return (unwrap(res) as unknown[]).length > 0;
+  }
+
+  /** Best effort: the entry is already gone, and the relay's cleanup collects unreferenced blobs. */
+  async function removeBlob(transferId: string): Promise<void> {
+    if (!ctx.relay?.remove) return;
+    try {
+      // an unanswered check must not delete anything (`isFileStored` rejects then)
+      const [memos, stored] = await Promise.all([
+        supabase.from('messages').select('id').contains('attachment_transfer_ids', [transferId]).limit(1),
+        isFileStored(transferId),
+      ]);
+      if (memos.error || memos.data?.length || stored) return;
+      await ctx.relay.remove(transferId);
+    } catch {
+      /* ignored */
+    }
+  }
 
   return {
     async listFolders() {
@@ -116,8 +144,9 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
     },
 
     async listFiles() {
-      const res = await supabase.from('storage_files').select('*').order('created_at', { ascending: false });
-      return unwrap(res) as unknown as StorageFile[];
+      return allRows<StorageFile>((from, to) =>
+        supabase.from('storage_files').select('*').order('created_at', { ascending: false }).order('id').range(from, to),
+      );
     },
 
     async addFile(input) {
@@ -142,6 +171,8 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
       return unwrap(res) as unknown as StorageFile;
     },
 
+    isFileStored,
+
     async moveFile(id, folderId) {
       const res = await supabase.from('storage_files').update({ folder_id: folderId }).eq('id', id).select('*').single();
       return unwrap(res) as unknown as StorageFile;
@@ -158,12 +189,19 @@ export function createStorageApi(ctx: ClientContext): StorageApi {
     },
 
     async deleteFile(id) {
-      unwrapVoid(await supabase.from('storage_files').delete().eq('id', id));
+      const res = await supabase.from('storage_files').delete().eq('id', id).select('transfer_id').maybeSingle();
+      unwrapVoid(res);
+      const transferId = (res.data as { transfer_id?: string } | null)?.transfer_id;
+      if (transferId) await removeBlob(transferId);
     },
 
-    async requestRestore(id) {
-      const res = await supabase.from('storage_files').update({ restore_requested_at: new Date(ctx.now()).toISOString() }).eq('id', id).select('*').single();
-      return unwrap(res) as unknown as StorageFile;
+    async usage() {
+      if (!ctx.relay?.usage) throw new TarryError('relay_unavailable', 'the relay cannot report usage');
+      try {
+        return await ctx.relay.usage();
+      } catch (e) {
+        throw toTarryError(e);
+      }
     },
 
     async completeRestore(id, transferId) {

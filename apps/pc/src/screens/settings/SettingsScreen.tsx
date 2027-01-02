@@ -19,6 +19,8 @@ import { PeriodDeleteDialog } from '../chat/PeriodDeleteDialog';
 import { useAppUpdate } from '../../lib/appUpdate';
 import { SUPPORT_URL } from '../../lib/support';
 import { formatDate, formatTime } from '../../lib/format';
+import { AiSection } from './AiSection';
+import { GeneralSection } from './GeneralSection';
 import { ModelSelect } from './ModelSelect';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
@@ -40,6 +42,7 @@ function Section({ icon, title, desc, children, id }: { icon: IconName; title: s
 }
 
 const NAV = [
+  { id: 's-ai', label: 'settings.nav.ai' },
   { id: 's-profile', label: 'settings.nav.profile' },
   { id: 's-devices', label: 'settings.nav.devices' },
   { id: 's-engine', label: 'settings.nav.engine' },
@@ -47,6 +50,7 @@ const NAV = [
   { id: 's-skills', label: 'settings.nav.skills' },
   { id: 's-gcal', label: 'settings.nav.gcal' },
   { id: 's-gmail', label: 'settings.nav.gmail' },
+  { id: 's-general', label: 'settings.nav.general' },
   { id: 's-notify', label: 'settings.nav.notify' },
   { id: 's-keys', label: 'settings.nav.keys' },
   { id: 's-folders', label: 'settings.nav.folders' },
@@ -55,7 +59,12 @@ const NAV = [
   { id: 's-account', label: 'settings.nav.account' },
 ] as const;
 
-const CORE_ONLY_NAV = new Set<string>(['s-skills']);
+/** Shown only with AI on; the `here` ones only on the PC that runs it. */
+const AI_SECTIONS: Record<string, 'account' | 'here'> = {
+  's-engine': 'here', 's-core': 'here', 's-skills': 'here',
+  // the API keys, the work folders and the Gmail key live on the PC that runs AI
+  's-gmail': 'here', 's-keys': 'here', 's-folders': 'here', 's-history': 'account',
+};
 
 export function SettingsScreen() {
   const { t } = useTranslation();
@@ -63,31 +72,36 @@ export function SettingsScreen() {
   const mock = useMockControls();
   const cal = useCalendar();
   const gmail = useGmail();
+  const aiOn = core.aiEnabled === true;
+  const aiHere = aiOn && core.isThisDeviceCore;
+  const shown = (id: string) => !AI_SECTIONS[id] || (AI_SECTIONS[id] === 'here' ? aiHere : aiOn);
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   // coming back from a page one level down (e.g. "found on this computer"): land on the section it belongs to
   const returnTo = (useLocation().state as { section?: string } | null)?.section;
   useEffect(() => {
     if (returnTo) document.getElementById(returnTo)?.scrollIntoView?.({ block: 'start' });
-  }, [returnTo, core.isThisDeviceCore]);
+  }, [returnTo, aiHere]);
   return (
     <div className="page">
       <PageHeader title={t('nav.settings')} />
       <div className="settings">
         <nav className="settings-nav" aria-label={t('settings.shortcuts')}>
-          {NAV.filter((n) => !CORE_ONLY_NAV.has(n.id) || core.isThisDeviceCore).map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{t(n.label)}</button>)}
+          {NAV.filter((n) => shown(n.id)).map((n) => <button key={n.id} type="button" onClick={() => jump(n.id)}>{t(n.label)}</button>)}
         </nav>
         <div className="settings-main">
+          <Section id="s-ai" icon="sparkle" title={t('settings.ai.title')} desc={t('settings.ai.desc')}><AiSection /></Section>
           <Section id="s-profile" icon="user" title={t('settings.profile.title')} desc={t('settings.profile.desc')}><ProfileSection /></Section>
-          <Section id="s-devices" icon="device" title={t('settings.devices.title')} desc={t('settings.devices.desc')}><DevicesSection /></Section>
-          <Section id="s-engine" icon="sparkle" title={t('settings.engine.title')} desc={t('settings.engine.desc')}><EngineSection /></Section>
-          {core.isThisDeviceCore && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}
-          {core.isThisDeviceCore && <Section id="s-skills" icon="sparkle" title={t('settings.skills.title')} desc={t('settings.skills.desc')}><SkillsSection /></Section>}
+          <Section id="s-devices" icon="device" title={t('settings.devices.title')}><DevicesSection /></Section>
+          {aiHere && <Section id="s-engine" icon="sparkle" title={t('settings.engine.title')} desc={t('settings.engine.desc')}><EngineSection /></Section>}
+          {aiHere && <Section id="s-core" icon="power" title={t('settings.core.title')} desc={t('settings.core.desc')}><CoreSection /></Section>}
+          {aiHere && <Section id="s-skills" icon="sparkle" title={t('settings.skills.title')} desc={t('settings.skills.desc')}><SkillsSection /></Section>}
           <Section id="s-gcal" icon="calendar" title={t('settings.gcal.title')} desc={t('settings.gcal.desc')}><GoogleCalendars gmail={gmail} /></Section>
-          <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection gmail={gmail} /></Section>
+          {aiHere && <Section id="s-gmail" icon="send" title={t('settings.gmail.title')} desc={t('settings.gmail.desc')}><GmailSection gmail={gmail} /></Section>}
+          <Section id="s-general" icon="power" title={t('settings.general.title')}><GeneralSection /></Section>
           <Section id="s-notify" icon="bell" title={t('settings.notify.title')} desc={t('settings.notify.desc')}><ReminderDefaults /></Section>
-          <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>
-          <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>
-          <Section id="s-history" icon="clock" title={t('settings.history.title')} desc={t('settings.history.desc')}><HistorySection /></Section>
+          {aiHere && <Section id="s-keys" icon="key" title={t('settings.keys.title')} desc={t('settings.keys.desc')}><ApiKeys /></Section>}
+          {aiHere && <Section id="s-folders" icon="folder" title={t('settings.folders.title')} desc={t('settings.folders.desc')}><Workspace /></Section>}
+          {aiOn && <Section id="s-history" icon="clock" title={t('settings.history.title')} desc={t('settings.history.desc')}><HistorySection /></Section>}
           <Section id="s-appearance" icon="sun" title={t('settings.appearance.title')}><Appearance /></Section>
           <Section id="s-language" icon="globe" title="언어 / Language"><LanguageSection /></Section>
           <Section id="s-version" icon="download" title={t('settings.version.title')}><VersionSection /></Section>
@@ -114,6 +128,8 @@ export function SettingsScreen() {
 function GoogleCalendars({ gmail }: { gmail: ReturnType<typeof useGmail> }) {
   const { t } = useTranslation();
   const cal = useCalendar();
+  const core = useCoreStatus();
+  const aiHere = core.aiEnabled === true && core.isThisDeviceCore;
   const toast = useToast();
   const [syncing, setSyncing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -122,14 +138,15 @@ function GoogleCalendars({ gmail }: { gmail: ReturnType<typeof useGmail> }) {
     const connect = async () => {
       setConnecting(true);
       try {
-        const mail = await connectGoogleWithMail(cal, gmail);
+        // Gmail is an AI feature of the PC that runs it: anywhere else only the calendar is asked for
+        const mail = aiHere ? await connectGoogleWithMail(cal, gmail) : (await cal.connectGoogle(), 'skipped');
         toast.show(t(mail === 'started' ? 'calendar.connectedMailNext' : mail === 'failed' ? 'calendar.connectedMailFailed' : 'calendar.connected'));
       } catch (e) { toast.show(errMessage(e), 'danger'); }
       finally { setConnecting(false); }
     };
     return (
       <div className="stack">
-        <p className="muted small">{t('settings.gcal.notConnected')}</p>
+        <p className="muted small">{t(aiHere ? 'settings.gcal.notConnected' : 'settings.gcal.notConnectedNoAi')}</p>
         <div className="row"><Button variant="primary" icon="calendar" loading={connecting} onClick={() => void connect()}>{t('settings.gcal.connect')}</Button></div>
       </div>
     );
@@ -459,6 +476,8 @@ function AccountSection() {
   const { state, signOut, deleteAccount } = useAuth();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const core = useCoreStatus();
+  const aiHere = core.aiEnabled === true && core.isThisDeviceCore;
   const email = state.status === 'signedIn' ? state.user.email : '';
   return (
     <div className="stack">
@@ -466,6 +485,7 @@ function AccountSection() {
         <div className="grow"><strong>{email}</strong><p className="muted small">{t('settings.account.signedInAs')}</p></div>
         <Button icon="logout" onClick={() => void signOut()}>{t('shell.signOut')}</Button>
       </div>
+      {aiHere && <p className="muted small">{t('settings.account.signOutTurnsOffAi')}</p>}
       <div className="setting-row danger-zone">
         <div className="grow"><strong>{t('settings.account.delete')}</strong><p className="muted small">{t('settings.account.deleteHint')}</p></div>
         <Button variant="danger" onClick={() => setOpen(true)}>{t('settings.account.delete')}</Button>

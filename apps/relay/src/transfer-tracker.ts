@@ -2,7 +2,7 @@
  * TransferTracker: one SQLite-backed Durable Object per transfer (named `{user_id}:{transfer_id}`).
  *
  * Owns the authoritative state of a transfer: who must receive it (captured at upload time), who has
- * ACKed, and when it expires. `targets` only decides when the blob may go (everyone has it); reading is open
+ * ACKed, and when it expires (retained files never do). `targets` only decides when the blob may go (everyone has it); reading is open
  * to every device of the account, since a device linked after the upload holds the same file key. Deletes the R2 object when every target device has ACKed (FILE-3) or
  * when the transfer expires (FILE-4), and mirrors its state to Supabase `file_transfers` from an alarm
  * so the mirror is retried durably with backoff (best effort, never blocks the request).
@@ -10,6 +10,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './env.js';
 import {
+  RETAINED_EXPIRES_AT,
   TRANSFER_TTL_MS,
   type AckResult,
   type TransferInfo,
@@ -20,6 +21,7 @@ import { createSupabase, SupabaseError, type FileTransferRow } from './supabase.
 /** How long a finished transfer's (name-free) state is kept so late ACKs stay idempotent. */
 export const FINISHED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_MIRROR_ATTEMPTS = 8;
+const RETAINED_EXPIRES_AT_MS = Date.parse(RETAINED_EXPIRES_AT);
 
 export interface RegisterInit {
   transferId: string;
@@ -33,7 +35,7 @@ export interface RegisterInit {
   targetDeviceIds: string[];
   /** When the object landed in R2 (ms); the 48 h TTL counts from here. */
   uploadedAtMs: number;
-  /** Keep the blob until the TTL even when every target acked (보관소 attachments). */
+  /** Keep the blob until it is deleted (보관소 files). */
   retain?: boolean;
 }
 
@@ -56,6 +58,8 @@ interface State {
   attempts: number;
   /** Optional: states written before this field existed read as false. */
   retain?: boolean;
+  /** Set by `revive`, so work that started on the replaced state cannot write over the new one. */
+  revivedAt?: number;
 }
 
 export type RegisterResult = { kind: 'ok'; info: TransferInfo } | { kind: 'conflict' };
@@ -68,7 +72,7 @@ export type AckOutcome =
   | { kind: 'ok'; result: AckResult }
   | { kind: 'not_found' }
   | { kind: 'expired' };
-export type ExpireOutcome = 'expired' | 'already_finished' | 'missing';
+export type ExpireOutcome = 'expired' | 'already_finished' | 'missing' | 'retained';
 
 export function backoffMs(attempts: number): number {
   return Math.min(5_000 * 2 ** attempts, 60 * 60 * 1000);
@@ -91,11 +95,26 @@ export class TransferTracker extends DurableObject<Env> {
     this.ensureSchema();
     const rows = this.ctx.storage.sql.exec<{ json: string }>('SELECT json FROM transfer WHERE id = 1').toArray();
     const row = rows[0];
-    return row ? (JSON.parse(row.json) as State) : null;
+    if (!row) return null;
+    const state = JSON.parse(row.json) as State;
+    // retained transfers saved before they stopped expiring still carry a 48 h expiry
+    if (state.retain && state.status === 'active' && state.expiresAt !== RETAINED_EXPIRES_AT_MS) {
+      state.expiresAt = RETAINED_EXPIRES_AT_MS;
+      state.mirrorDirty = true;
+      state.attempts = 0;
+      this.save(state);
+    }
+    return state;
+  }
+
+  private replaced(state: State): boolean {
+    this.ensureSchema();
+    const row = this.ctx.storage.sql.exec<{ json: string }>('SELECT json FROM transfer WHERE id = 1').toArray()[0];
+    return !!row && ((JSON.parse(row.json) as State).revivedAt ?? 0) > (state.revivedAt ?? 0);
   }
 
   private save(state: State): void {
-    this.ensureSchema();
+    if (this.replaced(state)) return;
     this.ctx.storage.sql.exec(
       'INSERT INTO transfer (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json',
       JSON.stringify(state),
@@ -122,6 +141,26 @@ export class TransferTracker extends DurableObject<Env> {
 
   async register(init: RegisterInit): Promise<RegisterResult> {
     if (this.load()) return { kind: 'conflict' };
+    return this.start(init);
+  }
+
+  /** The file was uploaded again under its old id: whatever was known about the transfer is replaced. */
+  async revive(init: RegisterInit): Promise<RegisterResult> {
+    return this.start(init, Date.now());
+  }
+
+  /** Whether an object stored at `storedAtMs` was never recorded here: not one a deletion has yet to remove. */
+  async isStranded(storedAtMs: number): Promise<boolean> {
+    const s = this.load();
+    return !s || (s.status !== 'active' && (s.finishedAt ?? 0) < storedAtMs);
+  }
+
+  /** Adopts a stranded object. Checked again here, so a transfer recorded meanwhile is left alone. */
+  async repair(init: RegisterInit, storedAtMs: number): Promise<void> {
+    if (await this.isStranded(storedAtMs)) await this.start(init, Date.now());
+  }
+
+  private async start(init: RegisterInit, revivedAt?: number): Promise<RegisterResult> {
     const targets = [...new Set([...init.targetDeviceIds, init.uploaderDeviceId])];
     const state: State = {
       transferId: init.transferId,
@@ -135,12 +174,13 @@ export class TransferTracker extends DurableObject<Env> {
       acked: [init.uploaderDeviceId],
       status: 'active',
       createdAt: init.uploadedAtMs,
-      expiresAt: init.uploadedAtMs + TRANSFER_TTL_MS,
+      expiresAt: init.retain ? RETAINED_EXPIRES_AT_MS : init.uploadedAtMs + TRANSFER_TTL_MS,
       finishedAt: null,
       objectDeleted: false,
       mirrorDirty: true,
       attempts: 0,
       ...(init.retain ? { retain: true } : {}),
+      ...(revivedAt ? { revivedAt } : {}),
     };
     // Nobody else to deliver to: nothing to wait for, drop the object right away.
     if (!state.retain && targets.every((d) => state.acked.includes(d))) this.markFinished(state, 'completed');
@@ -205,10 +245,14 @@ export class TransferTracker extends DurableObject<Env> {
     return 'ok';
   }
 
-  /** Called by the hourly cron for transfers past their TTL. */
+  /** Called by the hourly cron for transfers past their TTL. Retained ones are left alone. */
   async expire(now: number = Date.now()): Promise<ExpireOutcome> {
     const s = this.load();
     if (!s) return 'missing';
+    if (s.retain && s.status === 'active') {
+      await this.reschedule(s);
+      return 'retained';
+    }
     if (s.status !== 'active') {
       await this.deleteObjectIfNeeded(s);
       return 'already_finished';
@@ -251,19 +295,24 @@ export class TransferTracker extends DurableObject<Env> {
     }
   }
 
-  private nextAlarmAt(s: State): number {
+  /** null: nothing left to do until someone calls. */
+  private nextAlarmAt(s: State): number | null {
     const now = Date.now();
     if ((s.status !== 'active' && !s.objectDeleted) || s.mirrorDirty) return now + (s.attempts === 0 ? 0 : backoffMs(s.attempts));
-    if (s.status === 'active') return s.expiresAt;
+    if (s.status === 'active') return s.retain ? null : s.expiresAt;
     return (s.finishedAt ?? now) + FINISHED_RETENTION_MS;
   }
 
   private async reschedule(s: State): Promise<void> {
-    await this.ctx.storage.setAlarm(this.nextAlarmAt(s));
+    const at = this.nextAlarmAt(s);
+    if (at === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(at);
   }
 
   private mirrorRow(s: State): FileTransferRow {
-    const expiresAt = s.status === 'expired' && s.finishedAt !== null ? Math.min(s.expiresAt, s.finishedAt) : s.expiresAt;
+    // a deleted retained file must stop looking available to clients
+    const ended = s.status === 'expired' || (s.retain && s.status !== 'active');
+    const expiresAt = ended && s.finishedAt !== null ? Math.min(s.expiresAt, s.finishedAt) : s.expiresAt;
     return {
       id: s.transferId,
       user_id: s.userId,
@@ -312,6 +361,9 @@ export class TransferTracker extends DurableObject<Env> {
         }
       }
     }
+
+    // revived while mirroring: the new state scheduled its own alarm
+    if (this.replaced(s)) return;
 
     s.attempts = failed ? s.attempts + 1 : 0;
     if (s.status !== 'active' && s.fileName !== null && !s.mirrorDirty) {

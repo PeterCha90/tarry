@@ -155,6 +155,15 @@ describe('content', () => {
     expect(screen.getByText('비고: 끝')).toBeOnTheScreen();
   });
 
+  it('Markdown breaks Korean between words, in every kind of line it draws', async () => {
+    const lineBreaks = (text: string | RegExp) => screen.getByText(text).props.lineBreakStrategyIOS;
+    await renderSurface(root('Markdown', { content: '# 제목\n\n문단\n\n- 항목\n\n1. 순서\n\n> 인용\n\n| 머리 |\n|---|\n| 칸 |' }));
+    for (const text of ['제목', '문단', '항목', '순서', '인용', '머리', '칸']) expect(lineBreaks(text)).toBe('hangul-word');
+    // a table too wide for columns is drawn as cards
+    await renderSurface(root('Markdown', { content: `| 이름 | 값 | 설명 | 비고 |\n|---|---|---|---|\n| 하나 | ${'긴 말 '.repeat(20)} | 둘 | 끝 |` }));
+    expect(lineBreaks('비고: 끝')).toBe('hangul-word');
+  });
+
   it('Markdown never opens non-https links', async () => {
     await renderSurface(root('Markdown', { content: '[나쁜](javascript:alert(1))' }));
     expect(screen.queryByRole('link')).toBeNull();

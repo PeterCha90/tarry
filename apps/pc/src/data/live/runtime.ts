@@ -48,6 +48,8 @@ export interface RuntimeControllerDeps {
   getDeviceId(): string | null;
   /** Called when the runtime reports `revoked`: forget the device id and refresh the device list. */
   onRevoked(info: { reason: string | null; deviceId: string | null }): void;
+  /** The runtime left because this PC is no longer the Core (AI was turned off). */
+  onNotCore?(): void;
   /** The file relay: the runtime uploads there when the agent puts files into 저장소 (save_to_storage). */
   relayUrl?: string;
   /** Optional Ollama model override (dev / e2e). */
@@ -72,6 +74,8 @@ export interface RuntimeController extends Store<RuntimeView> {
   start(): Promise<void>;
   stop(): Promise<void>;
   restart(): Promise<void>;
+  /** This PC no longer runs the AI: stop ai-memory too. The next start brings it back when wanted. */
+  stopMemory(): Promise<void>;
   /** `POST /control`. Rejects when the runtime is not running or refuses. */
   control(cmd: Record<string, unknown>): Promise<Record<string, unknown>>;
   switchEngine(engine: Engine): Promise<void>;
@@ -135,7 +139,7 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
   let memoryBooted = false;
 
   /** Start ai-memory when it is wanted and wait (bounded) until it is ready or has failed.
-   *  Only on the first start of this app session: later the Settings switch owns it, and a
+   *  Only on the first start since this PC runs the AI: later the Settings switch owns it, and a
    *  restart caused by switching memory off must not switch it back on from a stale device row. */
   async function ensureMemory(): Promise<void> {
     if (memoryBooted) return;
@@ -266,6 +270,14 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
         closeSse();
         control = null;
         const reason = String(status.reason ?? '');
+        if (reason === 'not_core') {
+          // a demotion, not a release: nothing is forgotten and AI can be turned on again
+          // told first: subscribers of the phase change must already know not to start it again
+          deps.onNotCore?.();
+          set({ phase: 'stopped', port: null, revokedReason: null, error: null });
+          void native.runtimeStop().catch(() => undefined);
+          break;
+        }
         set({ phase: 'revoked', port: null, revokedReason: reason || null, error: null });
         deps.onRevoked({ reason: reason || null, deviceId: typeof status.deviceId === 'string' ? status.deviceId : null });
         // the process is already exiting; make sure the Rust side is clean
@@ -376,6 +388,13 @@ export function createRuntimeController(deps: RuntimeControllerDeps): RuntimeCon
     async restart() {
       await api.stop();
       await api.start();
+    },
+
+    async stopMemory() {
+      memoryBooted = false;
+      // cleared first: this stop must not make the memory listener restart the runtime
+      runtimeMemoryUrl = null;
+      await native.memoryStop().catch((e) => log(`ai-memory stop failed: ${e instanceof Error ? e.message : String(e)}`));
     },
 
     control: sendControl,

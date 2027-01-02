@@ -185,6 +185,21 @@ export type Database = {
         }
         Relationships: []
       }
+      bookmark_preview_calls: {
+        Row: {
+          calls: string[]
+          user_id: string
+        }
+        Insert: {
+          calls?: string[]
+          user_id: string
+        }
+        Update: {
+          calls?: string[]
+          user_id?: string
+        }
+        Relationships: []
+      }
       bookmarks: {
         Row: {
           category_id: string | null
@@ -231,6 +246,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      calendar_event_tombstones: {
+        Row: {
+          calendar_id: string
+          created_at: string
+          google_event_id: string
+          user_id: string
+        }
+        Insert: {
+          calendar_id?: string
+          created_at?: string
+          google_event_id: string
+          user_id: string
+        }
+        Update: {
+          calendar_id?: string
+          created_at?: string
+          google_event_id?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       calendar_events: {
         Row: {
@@ -450,63 +486,6 @@ export type Database = {
           },
         ]
       }
-      google_calendars: {
-        Row: {
-          access_role: string
-          calendar_id: string
-          channel_expires_at: string | null
-          channel_id: string | null
-          channel_resource_id: string | null
-          color: string | null
-          created_at: string
-          hidden: boolean
-          is_primary: boolean
-          last_synced_at: string | null
-          selected: boolean
-          summary: string
-          sync_error: string | null
-          sync_token: string | null
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          access_role?: string
-          calendar_id: string
-          channel_expires_at?: string | null
-          channel_id?: string | null
-          channel_resource_id?: string | null
-          color?: string | null
-          created_at?: string
-          hidden?: boolean
-          is_primary?: boolean
-          last_synced_at?: string | null
-          selected?: boolean
-          summary?: string
-          sync_error?: string | null
-          sync_token?: string | null
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          access_role?: string
-          calendar_id?: string
-          channel_expires_at?: string | null
-          channel_id?: string | null
-          channel_resource_id?: string | null
-          color?: string | null
-          created_at?: string
-          hidden?: boolean
-          is_primary?: boolean
-          last_synced_at?: string | null
-          selected?: boolean
-          summary?: string
-          sync_error?: string | null
-          sync_token?: string | null
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       google_accounts: {
         Row: {
           calendar_id: string
@@ -548,6 +527,63 @@ export type Database = {
           granted_scopes?: string | null
           last_synced_at?: string | null
           refresh_token?: string
+          sync_error?: string | null
+          sync_token?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      google_calendars: {
+        Row: {
+          access_role: string
+          calendar_id: string
+          channel_expires_at: string | null
+          channel_id: string | null
+          channel_resource_id: string | null
+          color: string | null
+          created_at: string
+          hidden: boolean
+          is_primary: boolean
+          last_synced_at: string | null
+          selected: boolean
+          summary: string
+          sync_error: string | null
+          sync_token: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          access_role: string
+          calendar_id: string
+          channel_expires_at?: string | null
+          channel_id?: string | null
+          channel_resource_id?: string | null
+          color?: string | null
+          created_at?: string
+          hidden?: boolean
+          is_primary?: boolean
+          last_synced_at?: string | null
+          selected?: boolean
+          summary?: string
+          sync_error?: string | null
+          sync_token?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          access_role?: string
+          calendar_id?: string
+          channel_expires_at?: string | null
+          channel_id?: string | null
+          channel_resource_id?: string | null
+          color?: string | null
+          created_at?: string
+          hidden?: boolean
+          is_primary?: boolean
+          last_synced_at?: string | null
+          selected?: boolean
+          summary?: string
           sync_error?: string | null
           sync_token?: string | null
           updated_at?: string
@@ -646,6 +682,13 @@ export type Database = {
             referencedRelation: "devices"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "messages_reply_to_id_fkey"
+            columns: ["reply_to_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
         ]
       }
       notepad_notes: {
@@ -660,7 +703,7 @@ export type Database = {
         Insert: {
           content?: string
           created_at?: string
-          head?: never
+          head?: string | null
           id?: string
           updated_at?: string
           user_id: string
@@ -668,7 +711,7 @@ export type Database = {
         Update: {
           content?: string
           created_at?: string
-          head?: never
+          head?: string | null
           id?: string
           updated_at?: string
           user_id?: string
@@ -1136,22 +1179,22 @@ export type Database = {
         }
         Insert: {
           calendar_id?: string | null
-          can_list_calendars?: boolean | null
+          can_list_calendars?: never
           channel_expires_at?: string | null
           connected_at?: string | null
           google_email?: string | null
-          last_synced_at?: string | null
+          last_synced_at?: never
           sync_error?: string | null
           updated_at?: string | null
           user_id?: string | null
         }
         Update: {
           calendar_id?: string | null
-          can_list_calendars?: boolean | null
+          can_list_calendars?: never
           channel_expires_at?: string | null
           connected_at?: string | null
           google_email?: string | null
-          last_synced_at?: string | null
+          last_synced_at?: never
           sync_error?: string | null
           updated_at?: string | null
           user_id?: string | null
@@ -1170,6 +1213,30 @@ export type Database = {
         Returns: undefined
       }
       bind_device_session: { Args: { p_device_id: string }; Returns: undefined }
+      calendar_events_needing_push: {
+        Args: { p_limit?: number; p_older_than: string }
+        Returns: {
+          all_day: boolean
+          calendar_id: string
+          created_at: string
+          description: string | null
+          end_at: string
+          google_event_id: string | null
+          id: string
+          location: string | null
+          start_at: string
+          synced_at: string | null
+          title: string
+          updated_at: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "calendar_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_due_notifications: {
         Args: { p_early?: string; p_late?: string; p_limit?: number }
         Returns: {
@@ -1193,6 +1260,7 @@ export type Database = {
           p_public_key: string
         }
         Returns: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -1217,6 +1285,7 @@ export type Database = {
         }
       }
       cleanup_agui_event_blobs: { Args: never; Returns: number }
+      consume_bookmark_preview: { Args: { p_user_id: string }; Returns: number }
       create_pairing_code: {
         Args: { p_device_id?: string }
         Returns: {
@@ -1236,15 +1305,26 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      delete_calendar_events_local: {
+        Args: { p_calendar_id: string; p_user_id: string }
+        Returns: number
+      }
       delete_conversation: {
         Args: { p_conversation_id: string }
         Returns: undefined
       }
+      delete_event_local: { Args: { p_event_id: string }; Returns: undefined }
       delete_messages_between: {
         Args: { p_conversation_id?: string; p_from: string; p_to: string }
         Returns: number
       }
+      device_session_signed_out: {
+        Args: { p_session_id: string; p_type: string; p_user_id: string }
+        Returns: boolean
+      }
+      drop_dead_revoked_sessions: { Args: never; Returns: number }
       heartbeat: { Args: { p_device_id: string }; Returns: string }
+      internal_function_bearer: { Args: never; Returns: string }
       invoke_edge_function: {
         Args: { p_body?: Json; p_path: string }
         Returns: number
@@ -1267,6 +1347,39 @@ export type Database = {
           p_public_key: string
         }
         Returns: {
+          agent_catalog: Json | null
+          created_at: string
+          id: string
+          is_core: boolean
+          last_seen_at: string | null
+          memory_enabled: boolean
+          memory_status: string
+          name: string
+          platform: string | null
+          public_key: string | null
+          push_token: string | null
+          revoked_at: string | null
+          session_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "devices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      register_this_device: {
+        Args: {
+          p_device_name: string
+          p_device_type: string
+          p_platform: string
+          p_public_key: string
+        }
+        Returns: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -1298,6 +1411,7 @@ export type Database = {
       revoke_device: {
         Args: { p_device_id: string }
         Returns: {
+          agent_catalog: Json | null
           created_at: string
           id: string
           is_core: boolean
@@ -1325,6 +1439,61 @@ export type Database = {
         Args: { p_session_id: string; p_user_id: string }
         Returns: boolean
       }
+      set_core: {
+        Args: { p_device_id: string; p_on: boolean }
+        Returns: {
+          agent_catalog: Json | null
+          created_at: string
+          id: string
+          is_core: boolean
+          last_seen_at: string | null
+          memory_enabled: boolean
+          memory_status: string
+          name: string
+          platform: string | null
+          public_key: string | null
+          push_token: string | null
+          revoked_at: string | null
+          session_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "devices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      sign_out_device: {
+        Args: { p_device_id: string }
+        Returns: {
+          agent_catalog: Json | null
+          created_at: string
+          id: string
+          is_core: boolean
+          last_seen_at: string | null
+          memory_enabled: boolean
+          memory_status: string
+          name: string
+          platform: string | null
+          public_key: string | null
+          push_token: string | null
+          revoked_at: string | null
+          session_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "devices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      storage_folder_is_mine: { Args: { folder: string }; Returns: boolean }
       subscription_state: {
         Args: { p_user_id: string }
         Returns: {
@@ -1333,6 +1502,7 @@ export type Database = {
           status: string
         }[]
       }
+      unreferenced_transfers: { Args: { p_ids: string[] }; Returns: string[] }
     }
     Enums: {
       [_ in never]: never

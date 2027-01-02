@@ -28,7 +28,7 @@ describe('기억 screen: states', () => {
     const legend = within(screen.getByTestId('wiki-legend'));
     for (const k of ['주제', '메모', '메모장', '파일', '대화']) expect(legend.getByText(k)).toBeTruthy();
     // the privacy banner stays
-    expect(screen.getByText('기억은 Core PC에만 저장되고 서버로 올라가지 않아요')).toBeTruthy();
+    expect(screen.getByText('기억은 AI를 켠 PC에만 저장되고 서버로 올라가지 않아요')).toBeTruthy();
   });
 
   it('shows the offline state when the Core is offline', async () => {

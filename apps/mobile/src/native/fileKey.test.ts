@@ -1,3 +1,4 @@
+import { createStorageApi, type ClientContext } from '@tarry/client';
 import { decryptBytes, encryptBytes, generateKey, keyToBase64Url } from '@tarry/relay/client';
 import { FILE_KEY_FIELD, createAccountFileKey, createRelayFiles } from './fileTransfer';
 import { createReactNativeCryptoProvider } from './rnCrypto';
@@ -144,5 +145,62 @@ describe('account file key', () => {
     await relay.upload({ data: new Uint8Array([1]), fileName: 'b.txt' });
     expect(seen[0]?.['x-tarry-retain']).toBe('1');
     expect(seen[1]?.['x-tarry-retain']).toBeUndefined();
+  });
+});
+
+describe('relay adapter: kept files', () => {
+  const key = new Uint8Array(32).fill(9);
+  function adapter(reply: (method: string, url: string) => Response) {
+    const calls: { method: string; url: string; body?: unknown; headers?: Record<string, string> }[] = [];
+    const fetchStub = (async (url: string, init: RequestInit & { headers?: Record<string, string> } = {}) => {
+      const method = init.method ?? 'GET';
+      calls.push({ method, url: String(url), body: init.body, ...(init.headers ? { headers: init.headers } : {}) });
+      return reply(method, String(url));
+    }) as unknown as typeof fetch;
+    const { relay } = createRelayFiles({ baseUrl: 'http://relay.test', getToken: async () => 'tok', getFileKey: async () => key, fetch: fetchStub });
+    return { relay, calls };
+  }
+  const json = (body: unknown, status = 200) => ({ ok: status < 400, status, text: async () => JSON.stringify(body), json: async () => body, headers: { get: () => null } }) as unknown as Response;
+
+  it('really deletes the server copy, and a file already gone is fine', async () => {
+    const a = adapter(() => json(null, 204));
+    await a.relay.remove!('t1');
+    expect(a.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://relay.test/files/t1' });
+    const gone = adapter(() => json({ error: 'not_found', message: 'gone' }, 404));
+    await expect(gone.relay.remove!('t1')).resolves.toBeUndefined();
+    const broken = adapter(() => json({ error: 'internal', message: 'no' }, 500));
+    await expect(broken.relay.remove!('t1')).rejects.toThrow();
+  });
+
+  it('deleting a file in the drawer removes its server copy', async () => {
+    const a = adapter(() => json(null, 204));
+    // the entry is gone, and neither a memo nor another entry uses the blob any more
+    const query = () => {
+      const result = { data: [], error: null };
+      const chain: Record<string, unknown> = {
+        then: (done: (v: unknown) => void) => done(result),
+        maybeSingle: async () => ({ data: { transfer_id: 't1' }, error: null }),
+      };
+      for (const m of ['delete', 'select', 'eq', 'contains', 'limit']) chain[m] = () => chain;
+      return chain;
+    };
+    const storage = createStorageApi({ supabase: { from: query }, relay: a.relay } as unknown as ClientContext);
+    await storage.deleteFile('f1');
+    expect(a.calls.map((c) => `${c.method} ${c.url}`)).toEqual(['DELETE http://relay.test/files/t1']);
+  });
+
+  it('asks which files are missing and what is used', async () => {
+    const a = adapter((_m, url) => (url.endsWith('/usage') ? json({ used_bytes: 7, quota_bytes: 9 }) : json({ missing: ['b'] })));
+    expect(await a.relay.missing!(['a', 'b'])).toEqual(['b']);
+    expect(await a.relay.usage!()).toEqual({ usedBytes: 7, quotaBytes: 9 });
+  });
+
+  it('encrypts a restored file like an upload', async () => {
+    const a = adapter(() => json({ id: 't1' }));
+    const plain = new Uint8Array([1, 2, 3, 4]);
+    expect(await a.relay.restore!('t1', { data: plain, fileName: 'a.png', retain: true })).toEqual({ id: 't1' });
+    expect(a.calls[0]).toMatchObject({ method: 'POST', url: 'http://relay.test/files/t1' });
+    const sent = new Uint8Array(a.calls[0]!.body as ArrayBuffer);
+    expect(await decryptBytes(key, sent, { provider: createReactNativeCryptoProvider() })).toEqual(plain);
   });
 });

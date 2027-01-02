@@ -11,7 +11,7 @@
  * `useSyncExternalStore`, plus async mutations. Row types are the `@tarry/shared` entities.
  */
 import type { SurfaceStore } from '@tarry/a2ui';
-import type { NotepadNote, NotepadNoteHead } from '@tarry/client';
+import type { NotepadNote, NotepadNoteHead, StorageUsage } from '@tarry/client';
 import type {
   AgentCatalog,
   AgentProfile,
@@ -73,8 +73,6 @@ export interface AuthPort extends Store<AuthState> {
    */
   signInWithProvider(provider: 'google' | 'apple'): Promise<{ cancelled: boolean }>;
   signOut(): Promise<void>;
-  /** Re-auth for force release (PRD 4.2): verifies the password and mails a code. */
-  requestReauthCode(password: string): Promise<void>;
   reauthenticate(password: string, code: string): Promise<void>;
   /** PRD 7.1: removes all data, files and memory backups. */
   deleteAccount(opts?: { deleteLocalMemory: boolean }): Promise<void>;
@@ -85,11 +83,13 @@ export interface AuthPort extends Store<AuthState> {
 export interface CoreStatus {
   /** The device list has not loaded yet (`registered` is not known). */
   loading?: boolean;
+  /** The account has AI on (an active Core). null: not known yet. */
+  aiEnabled: boolean | null;
   /** An active (non-revoked) Core Device exists for this account. */
   registered: boolean;
   /** This PC is the Core Device. */
   isThisDeviceCore: boolean;
-  /** This PC is one of the account's active devices (the Core, or an extra PC linked with a pairing code). */
+  /** This PC is one of the account's active devices (the Core, or an extra PC). */
   thisDeviceLinked: boolean;
   /** Derived from devices.last_seen_at (<= 90 s) or the local runtime. */
   coreOnline: boolean;
@@ -105,46 +105,31 @@ export interface CoreStatus {
   agentCatalog: AgentCatalog | null;
 }
 
-export interface PairingCode {
-  code: string; // 6 digits
-  expiresAt: string; // ISO, now + 5 min
-  /** Payload encoded in the QR: `tarry://pair?code=...`. */
-  qrPayload: string;
-}
-
 export interface CorePort extends Store<CoreStatus> {
-  /** Onboarding step 2: register this PC as the account's Core Device (PRD 4.2, MEM-1 later). */
-  registerThisDevice(input: { name: string }): Promise<void>;
-  /**
-   * A second PC of an account that already has a Core: link it as an extra device with a pairing code made on the
-   * Core PC, the way a phone is linked. Tarry keeps running on the Core only.
-   */
-  linkThisDevice(input: { code: string; name: string }): Promise<void>;
   /** Onboarding step 3: engines detected on this PC and the default pick. */
   setEngines(input: { available: Engine[]; defaultEngine: Engine | null }): Promise<void>;
   selectEngine(engine: Engine): Promise<void>;
   setMemoryEnabled(enabled: boolean): Promise<void>;
-  createPairingCode(): Promise<PairingCode>;
+  /** Makes this PC the Core and starts the sidecar. Rejects when the server refuses. */
+  turnOnAi(): Promise<void>;
+  /** Stops the sidecar and gives up the Core. Keys, chats and memory stay. */
+  turnOffAi(): Promise<void>;
 }
 
+/** Whether this PC has its device row: `limit` = the account is full, `failed` = could not ask. */
+export type DeviceRegistration = 'pending' | 'ready' | 'limit' | 'failed';
+
 export interface DevicesState {
+  registration: DeviceRegistration;
   devices: Device[];
   thisDeviceId: string | null;
   loading: boolean;
 }
 
-export interface ReauthProof {
-  password: string;
-  code: string;
-}
-
 export interface DevicesPort extends Store<DevicesState> {
-  /** Revoke a non-Core device. */
-  revoke(deviceId: string): Promise<void>;
-  /** PRD 4.2 / 8.5: release a Core that cannot be released from itself. Needs re-auth. */
-  forceReleaseCore(proof: ReauthProof): Promise<void>;
-  /** Normal Core transfer: release this device (it was Core). */
-  releaseThisCore(opts?: { deleteMemory: boolean }): Promise<void>;
+  /** Removes a device and ends its login; for this PC it signs out here too. */
+  signOutDevice(id: string): Promise<void>;
+  retryRegistration(): Promise<void>;
 }
 
 // ---- profile ----------------------------------------------------------------------------
@@ -349,6 +334,8 @@ export interface StorageState {
   folders: StorageFolder[];
   /** Every file of every folder, newest first. */
   files: StorageFile[];
+  /** transfer ids that neither the server nor this PC has */
+  notFound: readonly string[];
   loading: boolean;
 }
 
@@ -359,7 +346,7 @@ export interface StoragePort extends Store<StorageState> {
   /** Subfolders go with it; files inside move to the top level. */
   deleteFolder(id: string): Promise<void>;
   /**
-   * Uploads one file to the relay (kept 48 h), keeps a copy on this device and files it under `folderId`
+   * Uploads one file to the relay (kept until deleted), keeps a copy on this device and files it under `folderId`
    * (null = top level). Rejects, leaving no entry behind, when the upload or the filing fails.
    */
   upload(file: File, folderId: string | null, onProgress?: (p: { sent: number; total: number }) => void, signal?: AbortSignal): Promise<StorageFile>;
@@ -370,13 +357,10 @@ export interface StoragePort extends Store<StorageState> {
   addExisting(file: { transferId: string; name: string; mime: string | null; size: number }, folderId: string | null): Promise<StorageFile>;
   moveFile(id: string, folderId: string | null): Promise<void>;
   renameFile(id: string, name: string): Promise<void>;
-  /** Removes the entry only: copies already on devices stay. */
+  /** Removes the entry and the server's copy; copies already on devices stay. */
   deleteFile(id: string): Promise<void>;
-  /**
-   * Asks for a file the relay no longer has. A PC that kept its copy uploads it again and the entry then points
-   * at that upload (the file list changes by itself); nothing happens until such a PC is online.
-   */
-  requestRestore(id: string): Promise<void>;
+  /** Bytes the account keeps on the server and its limit. */
+  usage(): Promise<StorageUsage>;
 }
 
 // ---- 메모장 (notepad) -------------------------------------------------------------------

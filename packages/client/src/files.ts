@@ -1,6 +1,7 @@
 import type { FileTransfer } from '@tarry/shared';
-import { TarryError, toTarryError, unwrap, unwrapMaybe } from './errors.js';
+import { TarryError, toTarryError, unwrapMaybe } from './errors.js';
 import type { BinaryLike, ClientContext, RelayClient, RelayUploadInput, UploadProgressCallback } from './types.js';
+import { allRows } from './util.js';
 
 /** FILE-7 */
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -9,7 +10,7 @@ export interface SendFileInput {
   data: BinaryLike;
   fileName: string;
   mimeType?: string;
-  /** Keep the file downloadable until the relay's 48 h TTL (보관소), instead of deleting it once all devices got it. */
+  /** Keep the file on the relay until it is deleted (보관소), instead of deleting it once all devices got it. */
   retain?: boolean;
   /** Optional upload progress `(sentBytes, totalBytes)`. */
   onProgress?: UploadProgressCallback;
@@ -96,8 +97,9 @@ export function createFilesApi(ctx: ClientContext): FilesApi {
     },
 
     async listTransfers() {
-      const res = await ctx.supabase.from('file_transfers').select('*').order('created_at', { ascending: false });
-      return unwrap(res) as unknown as FileTransfer[];
+      return allRows<FileTransfer>((from, to) =>
+        ctx.supabase.from('file_transfers').select('*').order('created_at', { ascending: false }).order('id').range(from, to),
+      );
     },
   };
 }

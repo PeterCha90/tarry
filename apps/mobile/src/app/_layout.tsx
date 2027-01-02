@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LogBox, Platform, StyleSheet } from 'react-native';
-import { TarryDataProvider, useAuth } from '@/data/hooks';
+import { TarryDataProvider, useAuth, useCoreStatus } from '@/data/hooks';
 import { bootstrapCalendarView } from '@/features/calendar/viewPref';
 import { bootstrapListPrefs } from '@/features/listPrefs';
 import { ThemeProvider, useTheme, bootstrapThemePref } from '@/theme';
@@ -35,11 +35,16 @@ clearStaleLaunchSnapshot();
 // Dev only (screenshots): with EXPO_PUBLIC_DEV_ROUTE set, keep dev warnings off the captured screens
 if (DEV_ROUTE) LogBox.ignoreAllLogs(true);
 
+/** On its own so that core status changes do not re-render the whole navigator. */
+function NotificationRouting({ enabled }: { enabled: boolean }) {
+  useNotificationRouting(enabled, useCoreStatus().aiEnabled);
+  return null;
+}
+
 function RootNavigator() {
   const t = useTheme();
   const { status } = useAuth();
   const signedIn = status === 'signedIn';
-  useNotificationRouting(signedIn);
 
   const [splashDone, setSplashDone] = useState(false);
   const finishSplash = useCallback(() => setSplashDone(true), []);
@@ -76,7 +81,6 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-          <Stack.Screen name="pair" options={{ presentation: 'modal' }} />
           <Stack.Screen name="todo-edit" options={{ presentation: 'modal' }} />
           <Stack.Screen name="event-edit" options={{ presentation: 'modal' }} />
           <Stack.Screen name="memory" />
@@ -84,12 +88,12 @@ function RootNavigator() {
           <Stack.Screen name="support" />
           <Stack.Screen name="profile" />
           <Stack.Screen name="reminder-settings" />
-          <Stack.Screen name="force-release" />
           {/* drawer over the chat: the chat stays rendered underneath (blurred), the screen animates itself */}
           <Stack.Screen name="conversations" options={{ presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }} />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" />
       </Stack>
+      <NotificationRouting enabled={signedIn} />
       {splash}
     </>
   );

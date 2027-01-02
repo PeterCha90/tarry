@@ -48,3 +48,9 @@ describe('browser native stand-in', () => {
     expect(seen).toEqual(['starting', 'ready', 'exit']);
   });
 });
+
+describe('tray Core line', () => {
+  it('is a no-op outside the app', async () => {
+    await expect(createBrowserNative().setTrayCoreVisible(true)).resolves.toBeUndefined();
+  });
+});

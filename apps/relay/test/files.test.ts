@@ -101,7 +101,8 @@ describe('upload / download / ack', () => {
     supabase.devices.set(a.userId, [a.deviceId, b.deviceId]); // revoked ones are filtered by the query
     const info = (await (await upload(a, bytes(10))).json()) as TransferInfo;
     expect(info.target_device_ids).not.toContain(uuid());
-    expect(supabase.requests[0]?.url).toContain('revoked_at=is.null');
+    // not requests[0]: a mirror alarm of an earlier test may land first
+    expect(supabase.requests.find((r) => r.url.includes('/devices'))?.url).toContain('revoked_at=is.null');
   });
 
   it('a device of the same user linked after the upload can read the file; its ACK does not count', async () => {
@@ -291,7 +292,7 @@ describe('retained transfers (보관소 notes)', () => {
     }
   });
 
-  it('is not deleted when every device acked, and still expires after 48 h', async () => {
+  it('is not deleted when every device acked, nor after 48 h', async () => {
     const me = principal();
     const phone = principal(me.userId);
     supabase.devices.set(me.userId, [me.deviceId, phone.deviceId]);
@@ -302,11 +303,12 @@ describe('retained transfers (보관소 notes)', () => {
     expect(await listKeys(`${me.userId}/`)).toHaveLength(1);
     expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(200);
 
-    // the TTL cleanup still removes it
+    // the TTL cleanup leaves it while a 보관소 row refers to it
+    supabase.storageFiles.push({ userId: me.userId, transferId: info.id });
     const { runCleanup } = await import('../src/cleanup.js');
     await runCleanup(env, Date.now() + 49 * 3600 * 1000);
-    expect(await listKeys(`${me.userId}/`)).toEqual([]);
-    expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(410);
+    expect(await listKeys(`${me.userId}/`)).toHaveLength(1);
+    expect((await call(`/files/${info.id}`, { token: await tokenFor(me) })).status).toBe(200);
   });
 
   it('lets webview clients send the retain header (CORS preflight)', async () => {

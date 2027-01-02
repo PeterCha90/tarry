@@ -40,7 +40,7 @@ export interface RelayUploadInput {
   mimeType?: string;
   /** Device that uploads (so the relay can exclude it from the ACK set). */
   uploaderDeviceId?: string;
-  /** Keep the file on the relay until its TTL even after every device downloaded it (보관소 attachments). */
+  /** Keep the file on the relay until it is deleted (보관소), not just until every device downloaded it. */
   retain?: boolean;
   /** Optional upload progress, `sentBytes` of `totalBytes` (of the blob actually sent). Ignored by relays that cannot report it. */
   onProgress?: UploadProgressCallback;
@@ -61,6 +61,18 @@ export interface RelayClient {
   upload(input: RelayUploadInput): Promise<RelayTransfer>;
   download(transferId: string): Promise<Uint8Array>;
   ack(transferId: string, deviceId: string): Promise<void>;
+  /** Deletes the blob now. */
+  remove?(transferId: string): Promise<void>;
+  /** The ids the relay no longer has. */
+  missing?(transferIds: readonly string[]): Promise<string[]>;
+  /** Uploads a missing blob again under the same id. */
+  restore?(transferId: string, input: RelayUploadInput): Promise<RelayTransfer>;
+  usage?(): Promise<StorageUsage>;
+}
+
+export interface StorageUsage {
+  usedBytes: number;
+  quotaBytes: number;
 }
 
 /** Everything a module needs from the client. */

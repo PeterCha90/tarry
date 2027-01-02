@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import type { CalendarEvent } from '@tarry/shared';
 import { useTr } from '@/i18n';
-import { useCalendar } from '@/data/hooks';
+import { useCalendar, useCoreStatus } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Banner, Button, Card, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
@@ -28,6 +28,7 @@ export default function CalendarTab() {
   const tr = useTr();
   const toast = useToast();
   const cal = useCalendar();
+  const ai = useCoreStatus().aiEnabled === true;
   const params = useLocalSearchParams<{ date?: string }>();
   const [view, setView] = useCalendarView();
   const [cursor, setCursor] = useState(() => startOfDay(new Date()));
@@ -124,7 +125,7 @@ export default function CalendarTab() {
                 {formatDateShort(cursor)}
               </AppText>
             ) : null}
-            {dayEvents.length === 0 ? <EmptyState icon="sunny-outline" title={tr('calendar.noEventsTitle')} description={tr('calendar.noEventsDesc')} /> : dayEvents.map((ev) => <EventCard key={ev.id} ev={ev} color={colorOf(ev)} onPress={() => openEvent(ev)} />)}
+            {dayEvents.length === 0 ? <EmptyState icon="sunny-outline" title={tr('calendar.noEventsTitle')} description={tr(ai ? 'calendar.noEventsDesc' : 'calendar.noEventsDescNoAi')} /> : dayEvents.map((ev) => <EventCard key={ev.id} ev={ev} color={colorOf(ev)} onPress={() => openEvent(ev)} />)}
           </View>
         </ScrollView>
       )}

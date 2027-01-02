@@ -1,9 +1,9 @@
-//! Tray icon with a Core status line (read-only menu item), "열기"/"Open" and "종료"/"Quit".
+//! Tray icon with "열기"/"Open", "종료"/"Quit" and, while AI is on, a Core status line (read-only menu item).
 //! The labels follow the app language: the webview calls `set_tray_language` whenever it changes and the
 //! choice is persisted in the app config dir so the tray is right before the window loads.
 
 use std::sync::Mutex;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
@@ -63,10 +63,30 @@ pub fn core_label(state: RuntimeState, lang: TrayLang) -> &'static str {
     }
 }
 
+/// The tray menu's text lines, top to bottom. The Core line is there only while AI is on.
+pub fn tray_labels(visible: bool, state: RuntimeState, lang: TrayLang) -> Vec<&'static str> {
+    let mut labels = vec![lang.open_label(), lang.quit_label()];
+    if visible {
+        labels.insert(0, core_label(state, lang));
+    }
+    labels
+}
+
+fn tooltip(visible: bool, state: RuntimeState, lang: TrayLang) -> String {
+    match tray_labels(visible, state, lang).first() {
+        Some(line) if visible => format!("Tarry · {line}"),
+        _ => "Tarry".to_string(),
+    }
+}
+
 pub struct TrayState {
     pub core_item: Mutex<Option<MenuItem<Wry>>>,
     open_item: Mutex<Option<MenuItem<Wry>>>,
     quit_item: Mutex<Option<MenuItem<Wry>>>,
+    menu: Mutex<Option<Menu<Wry>>>,
+    /// The line under the Core status, kept to insert and remove the two together.
+    core_separator: Mutex<Option<PredefinedMenuItem<Wry>>>,
+    core_visible: Mutex<bool>,
     lang: Mutex<TrayLang>,
     core_state: Mutex<RuntimeState>,
 }
@@ -77,6 +97,9 @@ impl Default for TrayState {
             core_item: Mutex::new(None),
             open_item: Mutex::new(None),
             quit_item: Mutex::new(None),
+            menu: Mutex::new(None),
+            core_separator: Mutex::new(None),
+            core_visible: Mutex::new(false),
             lang: Mutex::new(TrayLang::Ko),
             core_state: Mutex::new(RuntimeState::Stopped),
         }
@@ -111,7 +134,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", lang.open_label(), true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", lang.quit_label(), true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&core, &sep, &open, &quit])?;
+    // hidden until the webview says AI is on
+    let menu = Menu::with_items(app, &[&open, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Tarry")
@@ -134,17 +158,23 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     *state.core_item.lock().unwrap() = Some(core);
     *state.open_item.lock().unwrap() = Some(open);
     *state.quit_item.lock().unwrap() = Some(quit);
+    *state.menu.lock().unwrap() = Some(menu);
+    *state.core_separator.lock().unwrap() = Some(sep);
     Ok(())
 }
 
 fn apply_core_label(app: &AppHandle) {
     let Some(state) = app.try_state::<TrayState>() else { return };
-    let label = core_label(*state.core_state.lock().unwrap(), *state.lang.lock().unwrap());
-    if let Some(item) = state.core_item.lock().unwrap().as_ref() {
-        let _ = item.set_text(label);
+    let visible = *state.core_visible.lock().unwrap();
+    let runtime = *state.core_state.lock().unwrap();
+    let lang = *state.lang.lock().unwrap();
+    // out of the lock first: off the main thread `set_text` waits for it, and it takes this lock too
+    let core = state.core_item.lock().unwrap().clone();
+    if let Some(item) = core {
+        let _ = item.set_text(core_label(runtime, lang));
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_tooltip(Some(format!("Tarry · {label}")));
+        let _ = tray.set_tooltip(Some(tooltip(visible, runtime, lang)));
     }
 }
 
@@ -154,6 +184,31 @@ pub fn set_core_state(app: &AppHandle, runtime: RuntimeState) {
         *state.core_state.lock().unwrap() = runtime;
     }
     apply_core_label(app);
+}
+
+/// Called by the webview when AI goes on or off.
+#[tauri::command]
+pub fn set_tray_core_visible(app: AppHandle, visible: bool) -> tauri::Result<()> {
+    let Some(state) = app.try_state::<TrayState>() else { return Ok(()) };
+    {
+        let mut shown = state.core_visible.lock().unwrap();
+        if *shown != visible {
+            let menu = state.menu.lock().unwrap().clone();
+            let core = state.core_item.lock().unwrap().clone();
+            let sep = state.core_separator.lock().unwrap().clone();
+            if let (Some(menu), Some(core), Some(sep)) = (menu, core, sep) {
+                if visible {
+                    menu.prepend_items(&[&core as &dyn IsMenuItem<Wry>, &sep])?;
+                } else {
+                    menu.remove(&core)?;
+                    menu.remove(&sep)?;
+                }
+            }
+            *shown = visible;
+        }
+    }
+    apply_core_label(&app);
+    Ok(())
 }
 
 /// Called by the webview when the app language changes ("ko" | "en").
@@ -190,6 +245,16 @@ mod tests {
         assert_eq!(core_label(RuntimeState::Starting, TrayLang::En), "Core: Starting");
         assert_eq!(TrayLang::En.quit_label(), "Quit");
         assert_eq!(TrayLang::Ko.open_label(), "Tarry 열기");
+    }
+
+    #[test]
+    fn the_core_line_shows_only_while_ai_is_on() {
+        let off = tray_labels(false, RuntimeState::Ready, TrayLang::Ko);
+        assert!(!off.iter().any(|l| l.starts_with("Core")));
+        assert_eq!(off, vec!["Tarry 열기", "종료"]);
+        assert!(tray_labels(true, RuntimeState::Ready, TrayLang::Ko).contains(&"Core: 온라인"));
+        assert_eq!(tooltip(false, RuntimeState::Ready, TrayLang::En), "Tarry");
+        assert_eq!(tooltip(true, RuntimeState::Ready, TrayLang::En), "Tarry · Core: Online");
     }
 
     #[test]

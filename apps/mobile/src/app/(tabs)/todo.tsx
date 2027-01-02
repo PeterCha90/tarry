@@ -4,7 +4,7 @@ import { FlatList, GestureHandlerRootView, type NativeGesture } from 'react-nati
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Todo } from '@tarry/shared';
 import { useTr } from '@/i18n';
-import { useTodos } from '@/data/hooks';
+import { useCoreStatus, useTodos } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { sans } from '@/theme/fonts';
 import { AppText, Chip, EmptyState, Icon, IconButton, PressableScale, Screen, ScreenHeader } from '@/ui/primitives';
@@ -25,6 +25,7 @@ export default function TodoTab() {
   const toast = useToast();
   const { highlight } = useLocalSearchParams<{ highlight?: string }>();
   const todos = useTodos();
+  const ai = useCoreStatus().aiEnabled === true;
   // category, sort and hide-done are remembered on this device (see listPrefs)
   const [prefs, setPrefs] = useListPrefs();
   const { todoCategory: tab, todoSort: sort, todoHideDone: hideDone } = prefs;
@@ -240,7 +241,7 @@ export default function TodoTab() {
               <EmptyState
                 icon={todos.todos.length === 0 ? 'sparkles-outline' : 'checkmark-done-outline'}
                 title={todos.todos.length === 0 ? tr('todo.emptyTitle') : tr('todo.filteredTitle')}
-                description={todos.todos.length === 0 ? tr('todo.emptyDesc') : tr('todo.filteredDesc')}
+                description={todos.todos.length === 0 ? tr(ai ? 'todo.emptyDesc' : 'todo.emptyDescNoAi') : tr('todo.filteredDesc')}
               />
             </View>
           </View>

@@ -1,4 +1,5 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Alert, StyleSheet } from 'react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import SignIn from '@/app/(auth)/sign-in';
 import Otp from '@/app/(auth)/otp';
@@ -11,15 +12,19 @@ import { DEFAULT_LIST_PREFS, LIST_PREFS_KEY, bootstrapListPrefs, parseListPrefs,
 import { rangeLabel } from '@/features/calendar/calendarLogic';
 import { addDays, startOfDay } from '@/lib/format';
 import SettingsTab from '@/app/(tabs)/settings';
-import ForceRelease from '@/app/force-release';
-import PairScreen from '@/app/pair';
 import TodoEdit from '@/app/todo-edit';
 import EventEdit from '@/app/event-edit';
 import ProfileScreen from '@/app/profile';
 import DevicesScreen from '@/app/devices';
+import MemoryScreen from '@/app/memory';
+import Conversations from '@/app/conversations';
 import { ReminderEditor } from '@/ui/ReminderEditor';
 import { visibleTodos } from '@/features/todo/todoLogic';
 import { getMockRouter, renderScreen, setMockParams } from '@/test/utils';
+import type { DevicesState } from '@/data/ports';
+import { createStore } from '@/data/store';
+import { appStateStore } from '@/state/app';
+import { i18n } from '@/i18n';
 
 const secureStore = (globalThis as unknown as { __secureStore: Map<string, string> }).__secureStore;
 
@@ -774,51 +779,121 @@ describe('google calendars (multi-calendar)', () => {
   });
 });
 
-describe('devices and force release (PRD 4.2 / 8.5)', () => {
-  it('lists devices with Core and this-device badges', async () => {
+describe('devices', () => {
+  it('lists the devices with a this-device badge, without a Core badge or a force release', async () => {
     await renderScreen(<DevicesScreen />);
-    expect(screen.getByText('집 맥북 프로')).toBeTruthy();
-    expect(screen.getByText('Core')).toBeTruthy();
     expect(screen.getByText('이 기기')).toBeTruthy();
+    expect(screen.queryByText('Core')).toBeNull();
+    expect(screen.queryByText('Core PC')).toBeNull();
+    expect(screen.queryByTestId('open-force-release')).toBeNull();
+    expect(screen.queryByTestId('pair-now')).toBeNull();
   });
 
-  it('requires password, then the emailed code, then releases', async () => {
-    const { ports } = await renderScreen(<ForceRelease />);
-    expect(screen.getByTestId('send-release-code').props.accessibilityState.disabled).toBe(true);
-    await fireEvent.changeText(screen.getByTestId('force-password'), 'longenough');
-    await fireEvent.press(screen.getByTestId('send-release-code'));
-    await fireEvent.changeText(await screen.findByTestId('force-code'), '000000');
-    await fireEvent.press(screen.getByTestId('confirm-release'));
-    expect(await screen.findByText('인증 코드가 맞지 않아요')).toBeTruthy();
-    await fireEvent.changeText(screen.getByTestId('force-code'), '123456');
-    await fireEvent.press(screen.getByTestId('confirm-release'));
-    expect(await screen.findByTestId('release-done')).toBeTruthy();
-    expect(ports.devices.state.getSnapshot().devices.some((d) => d.is_core)).toBe(false);
+  it('signs another device out after asking, the Core PC included', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    let signOut!: jest.SpyInstance;
+    const { ports } = await renderScreen(<DevicesScreen />, {}, (p) => (signOut = jest.spyOn(p.devices, 'signOutDevice')));
+    const core = ports.devices.state.getSnapshot().devices.find((d) => d.is_core)!;
+    await fireEvent.press(screen.getByTestId(`sign-out-${core.id}`));
+    expect(signOut).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]![2]!;
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+    expect(signOut).toHaveBeenCalledWith(core.id);
+    expect(await screen.findByText('기기에서 로그아웃했어요')).toBeTruthy();
+    expect(screen.queryByTestId(`device-${core.id}`)).toBeNull();
+    alert.mockRestore();
+  });
+
+  it('can sign out this phone, which ends the session and forgets the open chat', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await renderScreen(<DevicesScreen />);
+    const mine = ports.devices.state.getSnapshot().thisDeviceId!;
+    appStateStore.update((s) => ({ ...s, activeConversationId: 'open', lastChatId: 'open' }));
+    await fireEvent.press(screen.getByTestId(`sign-out-${mine}`));
+    await act(async () => alert.mock.calls[0]![2]!.find((b) => b.style === 'destructive')!.onPress!());
+    expect(ports.auth.state.getSnapshot().status).toBe('signedOut');
+    expect(appStateStore.getSnapshot()).toMatchObject({ activeConversationId: null, lastChatId: null });
+    alert.mockRestore();
+  });
+
+  it('says why a sign-out failed', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const { ports } = await renderScreen(<DevicesScreen />, {}, (p) => (p.devices.signOutDevice = jest.fn(async () => ({ ok: false as const, error: '안 됐어요' }))));
+    await fireEvent.press(screen.getByTestId(`sign-out-${ports.devices.state.getSnapshot().devices[0]!.id}`));
+    await act(async () => alert.mock.calls[0]![2]!.find((b) => b.style === 'destructive')!.onPress!());
+    expect(await screen.findByText('안 됐어요')).toBeTruthy();
+    alert.mockRestore();
+  });
+
+  it('explains the device limit and tries again', async () => {
+    let retry!: jest.SpyInstance;
+    await renderScreen(<DevicesScreen />, {}, (p) => {
+      p.devices.state = createStore<DevicesState>({ ...p.devices.state.getSnapshot(), thisDeviceId: null, registration: 'limit' });
+      retry = jest.spyOn(p.devices, 'ensureRegistered');
+    });
+    expect(screen.getByText('기기를 더 등록할 수 없어요')).toBeTruthy();
+    await fireEvent.press(screen.getByText('다시 시도'));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('shows no limit notice on a registered phone', async () => {
+    await renderScreen(<DevicesScreen />);
+    expect(screen.queryByTestId('device-limit')).toBeNull();
   });
 });
 
-describe('pairing', () => {
-  it('pairs by typing the 6 digit code', async () => {
-    const { ports } = await renderScreen(<PairScreen />, { paired: false });
-    await fireEvent.press(screen.getByTestId('mode-code'));
-    await fireEvent.changeText(await screen.findByTestId('pair-code-input'), '123456');
-    await waitFor(() => expect(ports.devices.state.getSnapshot().thisDeviceId).not.toBeNull());
-    // the key pair is generated by @tarry/client while claiming the code; the push token is registered by
-    // ClientEffects once the phone is paired
-    await waitFor(() => expect(getMockRouter().back).toHaveBeenCalled());
+describe('AI on or off', () => {
+  it('without AI, settings has no engine, memory or skills, and says where to turn it on', async () => {
+    await renderScreen(<SettingsTab />, { ai: false });
+    expect(screen.queryByTestId('open-engine')).toBeNull();
+    expect(screen.queryByTestId('open-memory')).toBeNull();
+    expect(screen.queryByText('스킬 & MCP')).toBeNull();
+    expect(screen.getByText('AI 어시스턴트는 PC 앱에서 켤 수 있어요')).toBeTruthy();
   });
 
-  it('shows an error for a wrong code', async () => {
-    await renderScreen(<PairScreen />, { paired: false });
-    await fireEvent.press(screen.getByTestId('mode-code'));
-    await fireEvent.changeText(await screen.findByTestId('pair-code-input'), '111111');
-    expect((await screen.findAllByText(/코드가 맞지 않거나 만료됐어요/)).length).toBeGreaterThan(0);
+  it('with AI, settings has them and no hint', async () => {
+    await renderScreen(<SettingsTab />);
+    expect(screen.getByTestId('open-engine')).toBeTruthy();
+    expect(screen.getByTestId('open-memory')).toBeTruthy();
+    expect(screen.getByText('스킬 & MCP')).toBeTruthy();
+    expect(screen.queryByText('AI 어시스턴트는 PC 앱에서 켤 수 있어요')).toBeNull();
   });
 
-  it('can be skipped', async () => {
-    await renderScreen(<PairScreen />, { paired: false });
-    await fireEvent.press(screen.getByTestId('pair-skip'));
-    expect(getMockRouter().back).toHaveBeenCalled();
+  it('counts the devices on the devices row', async () => {
+    const { ports } = await renderScreen(<SettingsTab />, { ai: false });
+    const count = ports.devices.state.getSnapshot().devices.length;
+    expect(within(screen.getByTestId('open-devices')).getByText(`기기 ${count}대`)).toBeTruthy();
+  });
+
+  it('shows how much of the server space is used, and no line when that cannot be read', async () => {
+    await renderScreen(<SettingsTab />, {}, (p) => (p.storage.usage = async () => ({ ok: true, value: { usedBytes: 335544320, quotaBytes: 1073741824 } })));
+    expect(await screen.findByText('사용 중 320MB / 1GB')).toBeTruthy();
+    await screen.unmount();
+    await renderScreen(<SettingsTab />, {}, (p) => (p.storage.usage = async () => ({ ok: false, error: 'boom' })));
+    await act(async () => {});
+    expect(screen.queryByText(/사용 중/)).toBeNull();
+  });
+
+  it.each([
+    ['to-do', <TodoTab key="t" />, '위 입력창에 적거나, 채팅으로 태리에게 맡겨 보세요', '위 입력창에 할 일을 적고 "추가"를 눌러 보세요'],
+    ['bookmark', <BookmarkTab key="b" />, '채팅에 링크를 던져 두면 태리가 정리해 줄게요', '"링크 직접 추가"를 눌러 저장해 보세요'],
+    ['calendar', <CalendarTab key="c" />, '오른쪽 위 + 버튼이나 채팅으로 일정을 만들 수 있어요', '오른쪽 위 + 버튼으로 일정을 만들 수 있어요'],
+  ])('the empty %s screen mentions chat only with AI on', async (_name, ui, withAi, withoutAi) => {
+    await renderScreen(ui, { seed: false, googleConnected: true });
+    expect(await screen.findByText(withAi)).toBeTruthy();
+    expect(screen.queryByText(withoutAi)).toBeNull();
+    await screen.unmount();
+    await renderScreen(ui, { seed: false, googleConnected: true, ai: false });
+    expect(await screen.findByText(withoutAi)).toBeTruthy();
+    expect(screen.queryByText(withAi)).toBeNull();
+  });
+
+  it.each([
+    ['memory', <MemoryScreen key="m" />],
+    ['conversations', <Conversations key="c" />],
+  ])('/%s goes to Todo without AI', async (_name, ui) => {
+    await renderScreen(ui, { ai: false });
+    expect(screen.getByTestId('redirect').props.href).toBe('/todo');
   });
 });
 
@@ -856,6 +931,20 @@ describe('settings & profile', () => {
     await fireEvent.changeText(screen.getByTestId('agent-name-input'), '초코');
     await fireEvent.press(screen.getByTestId('save-profile'));
     await waitFor(() => expect(ports.profile.state.getSnapshot().agent.name).toBe('초코'));
+  });
+
+  // English breed names are longer: a fifth of the row splits "Goldendoodle" in two, so there are four to a row
+  it.each([
+    ['ko', '골든두들', '골든두들 프로필', '20%'],
+    ['en', 'Goldendoodle', 'Goldendoodle avatar', '25%'],
+  ])('names the dog presets in the app language (%s)', async (lang, name, picture, column) => {
+    await act(() => i18n.changeLanguage(lang));
+    await renderScreen(<ProfileScreen />);
+    const tile = within(screen.getByTestId('preset-dog-03'));
+    expect(StyleSheet.flatten(tile.getByText(name).props.style)).toMatchObject({ textAlign: 'center' });
+    expect(StyleSheet.flatten(screen.getByTestId('preset-column-dog-03').props.style).width).toBe(column);
+    expect(screen.getByTestId('preset-dog-03').props.accessibilityLabel).toBe(name);
+    expect(tile.getByLabelText(picture, { includeHiddenElements: true })).toBeTruthy();
   });
 
   it('has no upload-your-own-photo control for the agent', async () => {

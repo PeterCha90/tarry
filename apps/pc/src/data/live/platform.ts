@@ -51,15 +51,13 @@ export interface DeviceIdStore extends MutableStore<string | null> {}
  * The `devices.id` of this install is not secret and is kept in localStorage.
  */
 export function createNativeKeyStore(native: NativeApi, storage: KeyValueStorage, deviceId: DeviceIdStore): KeyStore {
-  let cached: DeviceKeyRecord | null | undefined;
+  let cached: DeviceKeyRecord | undefined;
   return {
     async getDeviceKey() {
-      if (cached !== undefined && (cached === null || cached.deviceId === deviceId.getSnapshot())) return cached;
+      if (cached && cached.deviceId === deviceId.getSnapshot()) return cached;
       const secretKey = await native.deviceSecretKey();
-      if (!secretKey) {
-        cached = null;
-        return null;
-      }
+      // not remembered: registration makes the key after this may already have been asked
+      if (!secretKey) return null;
       const publicKey = await native.devicePublicKey();
       cached = { deviceId: deviceId.getSnapshot(), secretKey, publicKey };
       return cached;

@@ -1,7 +1,7 @@
 /**
  * In-memory adapter for every data port, so the whole app runs with no backend.
  * Also used by the jest tests. Mock-only affordances (documented in the UI in dev builds):
- *  - pairing code `123456`, email OTP / force-release code `123456`
+ *  - email OTP code `123456`
  *  - passwords need 8+ characters
  *  - `controls.setCoreOnline(false)` simulates the PC going offline (jobs queue up)
  */
@@ -46,7 +46,8 @@ export interface MockOptions {
   latencyMs?: number;
   coreOnline?: boolean;
   signedIn?: boolean;
-  paired?: boolean;
+  /** false = AI is off: the PC is an ordinary device, not the Core. Default true. */
+  ai?: boolean;
   googleConnected?: boolean;
   /** false = the Google connection lacks the calendar-list permission (only 'primary' syncs). Default true. */
   canListCalendars?: boolean;
@@ -61,6 +62,8 @@ export interface MockOptions {
 export interface MockControls {
   setCoreOnline(online: boolean): void;
   isCoreOnline(): boolean;
+  /** Turns AI on or off, as the PC app would. */
+  setAiEnabled(on: boolean): void;
 }
 
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
@@ -119,12 +122,13 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
   let coreOnline = opts.coreOnline ?? true;
 
   // ---- devices ---------------------------------------------------------------
+  const ai = opts.ai ?? true;
   const coreDevice: Device = {
     id: uid(),
     user_id: userId,
     type: 'pc',
     name: seed ? '집 맥북 프로' : 'Core PC',
-    is_core: true,
+    is_core: ai,
     push_token: null,
     last_seen_at: iso(now()),
     memory_enabled: true,
@@ -157,25 +161,28 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     created_at: iso(now() - 2 * DAY),
   };
 
-  const paired = opts.paired ?? true;
   const devicesStore = createStore<DevicesState>({
     loading: false,
-    devices: seed ? (paired ? [coreDevice, extraPc, mobileSelf] : [coreDevice, extraPc]) : paired ? [coreDevice, mobileSelf] : [coreDevice],
-    thisDeviceId: paired ? mobileSelf.id : null,
+    devices: seed ? [coreDevice, extraPc, mobileSelf] : [coreDevice, mobileSelf],
+    thisDeviceId: mobileSelf.id,
+    registration: 'ready',
   });
 
-  const coreStore = createStore<CoreStatus>({
-    online: coreOnline,
-    hasCore: true,
-    coreName: coreDevice.name,
-    engine: 'claude-code',
-    availableEngines: ['claude-code', 'codex'],
+  /** The status with a Core PC (AI on) or without one (AI off). */
+  const coreStatusFor = (on: boolean): CoreStatus => ({
+    online: on && coreOnline,
+    hasCore: on,
+    aiEnabled: on,
+    coreName: on ? coreDevice.name : null,
+    engine: on ? 'claude-code' : null,
+    availableEngines: on ? ['claude-code', 'codex'] : [],
     queueLength: 0,
-    memoryStatus: 'ready',
-    memoryEnabled: true,
-    agentCatalog: opts.agentCatalog === undefined ? SAMPLE_CATALOG : opts.agentCatalog,
-    lastSeenAt: iso(now()),
+    memoryStatus: on ? 'ready' : 'unavailable',
+    memoryEnabled: on,
+    agentCatalog: !on ? null : opts.agentCatalog === undefined ? SAMPLE_CATALOG : opts.agentCatalog,
+    lastSeenAt: on ? iso(now()) : null,
   });
+  const coreStore = createStore<CoreStatus>(coreStatusFor(ai));
 
   // ---- auth ------------------------------------------------------------------
   const authStore = createStore<AuthState>(
@@ -295,6 +302,7 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
 
   const storageStore = createStore<StorageState>({
     loading: false,
+    notFound: [],
     folders: seed ? [stTravel, stDocs, stReceipts, stYear] : [],
     files: seed
       ? [
@@ -632,48 +640,34 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
 
     devices: {
       state: devicesStore,
-      async pairWithCode(code, device) {
+      async ensureRegistered() {
         await wait();
-        if (code !== MOCK_CODE) return fail(t('errors.pairCodeWrong'));
-        const row: Device = {
-          ...mobileSelf,
-          id: uid(),
-          name: device.name,
-          platform: device.platform,
-          public_key: device.publicKey ?? 'mock-public-key',
-          created_at: iso(now()),
-        };
-        devicesStore.update((s) => ({ ...s, devices: [...s.devices, row], thisDeviceId: row.id }));
-        return ok({ deviceId: row.id });
+        if (authStore.getSnapshot().status !== 'signedIn') return;
+        devicesStore.update((s) =>
+          s.thisDeviceId
+            ? { ...s, registration: 'ready' }
+            : { ...s, devices: [...s.devices, mobileSelf], thisDeviceId: mobileSelf.id, registration: 'ready' },
+        );
+      },
+      async signOutDevice(deviceId) {
+        await wait();
+        const { devices, thisDeviceId } = devicesStore.getSnapshot();
+        const target = devices.find((d) => d.id === deviceId);
+        if (!target) return fail(t('errors.deviceNotFound'));
+        if (target.is_core) setAiEnabled(false);
+        const mine = deviceId === thisDeviceId;
+        devicesStore.update((s) => ({
+          ...s,
+          devices: s.devices.filter((d) => d.id !== deviceId),
+          ...(mine ? { thisDeviceId: null, registration: 'pending' as const } : {}),
+        }));
+        if (mine) authStore.set({ status: 'signedOut', session: null });
+        return okVoid();
       },
       async updatePushToken(token) {
         const id = devicesStore.getSnapshot().thisDeviceId;
         if (!id) return;
         devicesStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, push_token: token } : d)) }));
-      },
-      async revokeDevice(deviceId) {
-        await wait();
-        const target = devicesStore.getSnapshot().devices.find((d) => d.id === deviceId);
-        if (!target) return fail(t('errors.deviceNotFound'));
-        if (target.is_core) return fail(t('errors.coreCantRevoke'));
-        devicesStore.update((s) => ({ ...s, devices: s.devices.filter((d) => d.id !== deviceId) }));
-        return okVoid();
-      },
-      async requestForceReleaseCode(password) {
-        await wait();
-        if (password.length < 8) return fail(t('errors.passwordWrong'));
-        return okVoid();
-      },
-      async forceReleaseCore({ emailCode }) {
-        await wait();
-        if (emailCode !== MOCK_CODE) return fail(t('errors.authCodeWrong'));
-        devicesStore.update((s) => ({
-          ...s,
-          devices: s.devices.map((d) => (d.is_core ? { ...d, is_core: false, revoked_at: iso(now()) } : d)).filter((d) => !d.revoked_at),
-        }));
-        coreOnline = false;
-        coreStore.set({ ...coreStore.getSnapshot(), online: false, hasCore: false, coreName: null, engine: null, availableEngines: [], memoryStatus: 'unavailable', memoryEnabled: false, agentCatalog: null });
-        return okVoid();
       },
     },
 
@@ -807,9 +801,9 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async deleteAttachment(messageId, attachmentId) {
         return dropAttachment(messageId, attachmentId);
       },
-      async hideAttachment(messageId, a) {
+      async hideAttachment(messageId, a, folderId = null) {
         if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
-          const row: StorageFile = { id: uid(), user_id: userId, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
+          const row: StorageFile = { id: uid(), user_id: userId, folder_id: folderId, transfer_id: a.id, file_name: a.name, mime_type: a.mimeType, size: a.size ?? 0, created_at: iso(now()), updated_at: iso(now()) };
           storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
         return dropAttachment(messageId, a.id);
@@ -954,6 +948,10 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
 
     storage: {
       state: storageStore,
+      async usage() {
+        await wait();
+        return ok({ usedBytes: storageStore.getSnapshot().files.reduce((n, f) => n + f.size, 0), quotaBytes: 1024 ** 3 });
+      },
       async createFolder(name, parentId) {
         const n = name.trim();
         const bad = folderNameError(n, parentId, null);
@@ -1012,14 +1010,6 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       async deleteFile(id) {
         storageStore.update((s) => ({ ...s, files: s.files.filter((f) => f.id !== id) }));
         return okVoid();
-      },
-      async requestRestore(id) {
-        // sample data has no Core PC: the request is only recorded, nothing answers it
-        const row = storageStore.getSnapshot().files.find((f) => f.id === id);
-        if (!row) return fail(t('errors.fileNotFound'));
-        const next: StorageFile = { ...row, restore_requested_at: iso(now()) };
-        storageStore.update((s) => ({ ...s, files: s.files.map((f) => (f.id === id ? next : f)) }));
-        return ok(next);
       },
     },
 
@@ -1262,7 +1252,14 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
     },
   };
 
+  /** Makes the sample PC the Core, or an ordinary device again. */
+  function setAiEnabled(on: boolean) {
+    devicesStore.update((s) => ({ ...s, devices: s.devices.map((d) => (d.id === coreDevice.id ? { ...d, is_core: on } : d)) }));
+    coreStore.set(coreStatusFor(on));
+  }
+
   const controls: MockControls = {
+    setAiEnabled,
     isCoreOnline: () => coreOnline,
     setCoreOnline(online) {
       coreOnline = online;
@@ -1270,6 +1267,6 @@ export function createMockPorts(opts: MockOptions = {}): { ports: TarryPorts; co
       if (online) drainQueue();
     },
   };
-  coreStore.update((c) => ({ ...c, online: coreOnline }));
+  coreStore.update((c) => ({ ...c, online: c.hasCore && coreOnline }));
   return { ports, controls };
 }

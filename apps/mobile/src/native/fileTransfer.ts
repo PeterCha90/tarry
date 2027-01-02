@@ -93,12 +93,17 @@ const toBytes = async (data: RelayUploadInput['data']): Promise<Uint8Array> => {
 /** The `@tarry/client` RelayClient port, backed by `@tarry/relay/client` with client-side AES-GCM. */
 export function createRelayFiles(options: RelayFilesOptions): { relay: ClientRelay; raw: RelayClient } {
   const raw = new RelayClient({ baseUrl: options.baseUrl, getToken: options.getToken, ...(options.fetch ? { fetch: options.fetch } : {}) });
+  /** Client-side encryption of everything that goes up. */
+  const seal = async (data: RelayUploadInput['data'], signal: AbortSignal | undefined): Promise<Uint8Array> => {
+    const key = await options.getFileKey();
+    const sealed = await encryptBytes(key, await toBytes(data), { provider });
+    // a cancel during encryption must not start the upload
+    if (signal?.aborted) throw new Error('aborted');
+    return sealed;
+  };
   const relay: ClientRelay = {
     async upload({ data, fileName, mimeType, retain, signal }) {
-      const key = await options.getFileKey();
-      const sealed = await encryptBytes(key, await toBytes(data), { provider });
-      // a cancel during encryption must not start the upload
-      if (signal?.aborted) throw new Error('aborted');
+      const sealed = await seal(data, signal);
       const info = await raw.uploadFile(sealed, { fileName, ...(mimeType ? { mimeType } : {}), ...(retain ? { retain: true } : {}), ...(signal ? { signal } : {}) });
       return { id: info.id };
     },
@@ -108,6 +113,24 @@ export function createRelayFiles(options: RelayFilesOptions): { relay: ClientRel
     },
     async ack(transferId) {
       await raw.ackFile(transferId);
+    },
+    async remove(transferId) {
+      try {
+        await raw.deleteFile(transferId);
+      } catch (e) {
+        const status = (e as { status?: number } | null)?.status;
+        if (status !== 404 && status !== 410) throw e; // already gone is fine
+      }
+    },
+    missing: (transferIds) => raw.missingFiles(transferIds),
+    async restore(transferId, { data, fileName, mimeType, retain, signal }) {
+      const sealed = await seal(data, signal);
+      const info = await raw.restoreFile(transferId, sealed, { fileName, ...(mimeType ? { mimeType } : {}), ...(retain ? { retain: true } : {}), ...(signal ? { signal } : {}) });
+      return { id: info.id };
+    },
+    async usage() {
+      const u = await raw.usage();
+      return { usedBytes: u.used_bytes, quotaBytes: u.quota_bytes };
     },
   };
   return { relay, raw };
@@ -139,8 +162,8 @@ export async function readLocalFile(uri: string): Promise<Uint8Array> {
 
 /**
  * Writes bytes to `Documents/Tarry/<id8>-<name>`, the place every opener looks in. Also used for files this phone
- * uploads itself: the relay never sends a device its own upload back, so without this copy the file could not be
- * opened here once the relay drops it.
+ * uploads itself: the relay never sends a device its own upload back, so this copy saves a download, and is what
+ * goes up again if the server ever loses the file.
  */
 export function writeReceivedFile(transferId: string, name: string, bytes: Uint8Array): File {
   const dir = new Directory(Paths.document, RECEIVED_DIR_NAME);

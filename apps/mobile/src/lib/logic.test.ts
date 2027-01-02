@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Bookmark, CalendarEvent, Todo } from '@tarry/shared';
 import { DOG_ART, dogArtById } from '@/assets/dogArt';
-import { formatAgo, formatDue, formatEventRange, formatTime, formatWhen, hostOf, isUrl } from './format';
+import { formatAgo, formatDue, formatEventRange, formatStorageSize, formatTime, formatWhen, hostOf, isUrl } from './format';
 import { planMessage } from './planMessage';
 import { visibleTodos, dueState } from '@/features/todo/todoLogic';
 import { visibleBookmarks } from '@/features/bookmark/bookmarkLogic';
@@ -26,6 +26,11 @@ describe('format', () => {
   it('formats event ranges', () => {
     expect(formatEventRange(new Date(2026, 11, 5, 10, 0).toISOString(), new Date(2026, 11, 5, 11, 0).toISOString(), false)).toBe('오전 10:00 - 오전 11:00');
     expect(formatEventRange('2026-12-05T00:00:00Z', '2026-12-06T00:00:00Z', true)).toBe('하루 종일');
+  });
+  it('sizes of the file drawer', () => {
+    expect(formatStorageSize(335544320)).toBe('320MB');
+    expect(formatStorageSize(1073741824)).toBe('1GB');
+    expect(formatStorageSize(1610612736)).toBe('1.5GB');
   });
   it('helpers', () => {
     expect(hostOf('https://www.react.dev/blog?x=1')).toBe('react.dev');

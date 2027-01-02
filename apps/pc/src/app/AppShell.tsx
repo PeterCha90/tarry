@@ -7,18 +7,23 @@ import { ResizeHandle } from '../components/ResizeHandle';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, IconButton } from '../components/ui';
 import { UpdateCard } from '../components/UpdateCard';
-import { useAuth, useProfile } from '../data/hooks';
+import { useAuth, useCoreStatus, useProfile } from '../data/hooks';
 import { defaultAgentName } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 
 const NAV = [
-  { to: '/chat', label: 'nav.chat', icon: 'chat' },
+  { to: '/chat', label: 'nav.chat', icon: 'chat', ai: true },
   { to: '/todo', label: 'nav.todo', icon: 'todo' },
-  { to: '/bookmark', label: 'nav.bookmark', icon: 'bookmark' },
   { to: '/calendar', label: 'nav.calendar', icon: 'calendar' },
-  { to: '/memory', label: 'nav.memory', icon: 'memory' },
+  { to: '/notepad', label: 'nav.notepad', icon: 'edit' },
+  { to: '/storage', label: 'nav.storage', icon: 'folder' },
+  { to: '/bookmark', label: 'nav.bookmark', icon: 'bookmark' },
+  { to: '/memory', label: 'nav.memory', icon: 'memory', ai: true },
   { to: '/settings', label: 'nav.settings', icon: 'settings' },
-] as const satisfies readonly { to: string; label: string; icon: IconName }[];
+] as const satisfies readonly { to: string; label: string; icon: IconName; ai?: boolean }[];
+
+/** The face of the app itself, shown while there is no assistant to show. */
+const APP_DOG_ID = 'dog-03';
 
 export const SIDEBAR_COLLAPSED_KEY = 'tarry.pc.sidebarCollapsed';
 export const SIDEBAR_WIDTH_KEY = 'tarry.pc.sidebarWidth';
@@ -28,6 +33,8 @@ const SIDEBAR_LIMITS = { min: 200, max: 320 };
 export function AppShell() {
   const { t } = useTranslation();
   const { profile } = useProfile();
+  const core = useCoreStatus();
+  const ai = core.aiEnabled === true;
   const { state, signOut } = useAuth();
   const { theme, setPref } = useTheme();
   const [collapsed, setCollapsed] = usePersistentFlag(SIDEBAR_COLLAPSED_KEY, false);
@@ -37,10 +44,10 @@ export function AppShell() {
     <div className="shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'} style={{ '--sidebar-w': `${sidebarW}px` } as CSSProperties}>
       <aside className="sidebar" aria-label={t('shell.mainMenu')} id="app-sidebar">
         <div className="brand">
-          <Avatar presetId={profile?.agent.preset_id} size={36} alt="" />
+          <Avatar presetId={ai ? profile?.agent.preset_id : APP_DOG_ID} size={36} alt="" />
           <div className="brand-text">
-            <strong>{profile?.agent.name ?? defaultAgentName()}</strong>
-            <span className="muted small">{t('shell.myAssistant')}</span>
+            <strong>{(ai ? profile?.agent.name : null) ?? defaultAgentName()}</strong>
+            {ai && <span className="muted small">{t('shell.myAssistant')}</span>}
           </div>
           <IconButton
             icon={collapsed ? 'chevron-right' : 'chevron-left'}
@@ -52,7 +59,7 @@ export function AppShell() {
           />
         </div>
         <nav className="nav">
-          {NAV.map((n) => (
+          {NAV.filter((n) => ai || !('ai' in n)).map((n) => (
             <NavLink key={n.to} to={n.to} aria-label={collapsed ? t(n.label) : undefined} title={collapsed ? t(n.label) : undefined} className={({ isActive }) => `nav-item${isActive ? ' nav-active' : ''}`}>
               <Icon name={n.icon} size={19} />
               <span>{t(n.label)}</span>
@@ -66,7 +73,7 @@ export function AppShell() {
             <button type="button" className="icon-btn" aria-label={theme === 'dark' ? t('shell.toLight') : t('shell.toDark')} title={t('shell.themeToggle')} onClick={() => setPref(theme === 'dark' ? 'light' : 'dark')}>
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
             </button>
-            <button type="button" className="icon-btn" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}>
+            <button type="button" className="icon-btn" aria-label={t('shell.signOut')} title={ai && core.isThisDeviceCore ? t('settings.account.signOutTurnsOffAi') : t('shell.signOut')} onClick={() => void signOut()}>
               <Icon name="logout" size={16} />
             </button>
           </div>

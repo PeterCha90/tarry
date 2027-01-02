@@ -12,6 +12,7 @@ export * from './todos.js';
 export * from './bookmarks.js';
 export * from './notepad.js';
 export * from './storage.js';
+export * from './backfill.js';
 export * from './calendar.js';
 export * from './reminders.js';
 export * from './profile.js';

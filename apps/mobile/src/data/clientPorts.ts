@@ -2,10 +2,11 @@
  * `TarryPorts` backed by `@tarry/client` (Supabase + Realtime + AG-UI) and its TanStack Query cache.
  * Screens never see the client: they use the hooks in `./hooks.ts`, which read these ports.
  */
-import type { QueryClient } from '@tanstack/react-query';
+import { hashKey, type QueryClient } from '@tanstack/react-query';
 import {
   TarryError,
   buildChatItems,
+  deriveAiEnabled,
   deriveCoreStatus,
   describeError,
   deriveSubscriptionStatus,
@@ -41,10 +42,14 @@ import * as WebBrowser from 'expo-web-browser';
 import { t } from '@/i18n';
 import { parseUrlParams } from '@/lib/urlParams';
 import { createOAuthReturn } from './oauthReturn';
-import { currentPlatform } from '@/native/pairing';
 import { readLocalFile, writeReceivedFile } from '@/native/fileTransfer';
 import { presetOnlyAgent } from './agentProfile';
 import { createSupportPort } from './supportPort';
+import { createAiMemory } from './aiState';
+import { createDeviceRegistration } from './deviceRegistration';
+import { owePushClear, settlePushClears } from './pushClearOwed';
+import { retryOwedUnregister, unregisterPush } from '@/native/push';
+import { createBackfill, readLocalCopy } from '@/native/backfill';
 import * as iap from '@/native/iap';
 import {
   summarizePlan,
@@ -104,6 +109,8 @@ const GOOGLE_REDIRECT_PATH = 'google-callback';
 
 /** The phone draws at most this many pages: a bigger picture would not fit in one bitmap. */
 const WIKI_PHONE_NODES = 200;
+/** The longest sign-out waits for this phone's push token to be cleared. */
+const PUSH_TOKEN_CLEAR_TIMEOUT_MS = 3000;
 
 function trimWikiGraph<G extends { nodes: { id: string }[]; edges: { from: string; to: string }[] }>(g: G, max: number): G {
   const t = trimGraph(g.nodes, g.edges, max);
@@ -153,7 +160,7 @@ export function attachmentFromTransfer(id: string, transfers: ReadonlyMap<string
 export function createClientPorts({ client, queryClient: qc, initialDeviceId, deleteRelayFile }: ClientPortsDeps): TarryPorts {
   const supabase = client.supabase;
 
-  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay's TTL removes what is left. */
+  /** Deletes a relay blob nobody will use (a cancelled upload). Best effort: the relay's hourly cleanup of unreferenced files takes the rest. */
   const dropRelayFile = async (transferId: string): Promise<void> => {
     if (!deleteRelayFile) return;
     try {
@@ -175,6 +182,10 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     const prev = authStore.getSnapshot();
     if ((prev.session?.userId ?? null) !== (s?.user.id ?? null)) accountResets.forEach((reset) => reset());
     if (!s) {
+      // however the session ended, this phone stops receiving the account's pushes, whatever the server still holds.
+      // Not waited for: signing out never depends on it.
+      if (prev.status === 'signedIn') void unregisterPush();
+      else if (prev.status === 'loading') void retryOwedUnregister();
       if (prev.status !== 'signedOut') authStore.set({ status: 'signedOut', session: null });
       return;
     }
@@ -279,15 +290,130 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
 
   // ---- devices ---------------------------------------------------------------------------------------------------
 
-  const devicesState = derive<DevicesState>([devicesQ, deviceIdStore], ([d, id]) => {
+  const invalidateDevices = () => qc.invalidateQueries({ queryKey: qk.devices });
+
+  const signedInUser = () => authStore.getSnapshot().session?.userId ?? null;
+
+  /** Ends the session on this phone only: the other devices stay signed in. */
+  const signOutHere = async () => {
+    deviceIdStore.set(null);
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } finally {
+      applySession(null);
+    }
+  };
+
+  // files the relay lost are uploaded again from this phone's copies, once the phone is registered
+  const notFoundStore = createStore<readonly string[]>(EMPTY);
+  const backfill = createBackfill({
+    userId: signedInUser,
+    relay: () => {
+      const relay = client.ctx.relay;
+      return relay?.missing && relay.restore ? { missing: relay.missing.bind(relay), restore: relay.restore.bind(relay) } : null;
+    },
+    listFiles: () => client.storage.listFiles(),
+    readLocal: readLocalCopy,
+    onNotFound: (ids) => notFoundStore.set(ids),
+  });
+
+  // another device may upload a missing file again: ask the relay before going on calling it missing
+  let rechecking = false;
+  const recheckNotFound = async (): Promise<void> => {
+    const ids = notFoundStore.getSnapshot();
+    const relay = client.ctx.relay;
+    if (rechecking || ids.length === 0 || !relay?.missing) return;
+    rechecking = true;
+    try {
+      const still = new Set(await relay.missing([...ids]));
+      notFoundStore.update((list) => {
+        const next = list.filter((id) => !ids.includes(id) || still.has(id));
+        return next.length === list.length ? list : next;
+      });
+    } catch {
+      // offline: the entry stays until the next look
+    } finally {
+      rechecking = false;
+    }
+  };
+  // a restore elsewhere reuses the transfer id, so only the transfers list (`transfersQ` below) may change
+  const fileQueries = [hashKey(qk.storageFiles), hashKey([...qk.files, 'list'])];
+  qc.getQueryCache().subscribe((e) => {
+    if (e.type === 'updated' && e.action.type === 'success' && fileQueries.includes(e.query.queryHash)) void recheckNotFound();
+  });
+
+  const storageDerived = derive<StorageState>([storageFoldersQ, storageFilesQ, notFoundStore], ([fo, fi, notFound]) => {
+    const folders = fo as Snap<StorageFolder[]>;
+    const files = fi as Snap<StorageFile[]>;
+    return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]), notFound: notFound as readonly string[] };
+  });
+  const storageState: Store<StorageState> = {
+    getSnapshot: storageDerived.getSnapshot,
+    subscribe(listener) {
+      // opening the drawer is a look at the server too
+      void recheckNotFound();
+      return storageDerived.subscribe(listener);
+    },
+  };
+
+  const registration = createDeviceRegistration({
+    userId: signedInUser,
+    devices: client.devices,
+    onRegistered: async (id) => {
+      deviceIdStore.set(id);
+      const userId = signedInUser();
+      if (userId) {
+        void settlePushClears(userId, id, (old) => client.devices.update(old, { push_token: null }), () => client.ctx.userId());
+      }
+      await invalidateDevices().catch(() => undefined);
+      void backfill.run();
+    },
+    onSignedOut: signOutHere,
+    listedDevices: () => devicesQ.getSnapshot().data,
+    subscribeDevices: (listener) => devicesQ.subscribe(listener),
+  });
+
+  const devicesState = derive<DevicesState>([devicesQ, deviceIdStore, registration.state], ([d, id, r]) => {
     const snap = d as Snap<Device[]>;
     const deviceId = id as string | null | undefined;
     const devices = snap.data ?? (EMPTY as Device[]);
     const mine = deviceId ? devices.find((x) => x.id === deviceId && !x.revoked_at) : undefined;
-    return { loading: snap.loading || deviceId === undefined, devices, thisDeviceId: mine ? mine.id : null };
+    return { loading: snap.loading || deviceId === undefined, devices, thisDeviceId: mine ? mine.id : null, registration: r as DevicesState['registration'] };
   });
 
-  const invalidateDevices = () => qc.invalidateQueries({ queryKey: qk.devices });
+  // ---- is AI on --------------------------------------------------------------------------------------------------
+
+  const aiMemory = createAiMemory();
+  /** What this account's AI state was the last time it was read. */
+  const rememberedAi = createStore<boolean | null>(null);
+  accountResets.push(() => {
+    rememberedAi.set(null);
+    notFoundStore.set(EMPTY);
+    backfill.reset();
+    registration.reset();
+    // a list read for the previous account (or signed out) must not answer for this one
+    void qc.resetQueries({ queryKey: qk.devices });
+  });
+  authStore.subscribe(() => {
+    const userId = signedInUser();
+    if (!userId) return;
+    void aiMemory.read(userId).then((on) => {
+      if (signedInUser() === userId && rememberedAi.getSnapshot() === null) rememberedAi.set(on);
+    });
+  });
+  /** The list only says something about AI when it is the signed-in account's own. */
+  const ownDevices = (list: readonly Device[] | undefined) => {
+    const userId = signedInUser();
+    return userId && list?.every((d) => d.user_id === userId) ? list : undefined;
+  };
+  const rememberAi = () => {
+    const userId = signedInUser();
+    const list = ownDevices(devicesQ.getSnapshot().data);
+    const on = list ? deriveAiEnabled(list, null) : null;
+    if (!userId || on === null || on === rememberedAi.getSnapshot()) return;
+    rememberedAi.set(on);
+    void aiMemory.write(userId, on);
+  };
 
   // ---- core status -------------------------------------------------------------------------------------------------
 
@@ -318,7 +444,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
   })();
   const liveStore = fromExternal(client.live.subscribe, client.live.getSnapshot);
 
-  const coreState = derive<CoreStatus>([devicesQ, liveStore, clock, pendingJobsQ, engineOverride], ([d, live, now, pending, override]) => {
+  const coreStatus = derive<CoreStatus>([devicesQ, liveStore, clock, pendingJobsQ, engineOverride, rememberedAi], ([d, live, now, pending, override, remembered]) => {
     const devices = (d as Snap<Device[]>).data ?? (EMPTY as Device[]);
     const shared = (live as ReturnType<typeof client.live.getSnapshot>).shared;
     const core = deriveCoreStatus(devices, now as number);
@@ -333,6 +459,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       coreName: core.core?.name ?? null,
       engine,
       availableEngines: shared.availableEngines,
+      aiEnabled: deriveAiEnabled(ownDevices((d as Snap<Device[]>).data), remembered as boolean | null),
       queueLength: Math.max(shared.queueLength, queued),
       memoryStatus: core.online ? shared.memoryStatus : parsedMemory.success ? parsedMemory.data : 'unavailable',
       memoryEnabled: core.core?.memory_enabled ?? false,
@@ -340,6 +467,18 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       lastSeenAt: core.lastSeenAt,
     };
   });
+  const coreState: Store<CoreStatus> = {
+    getSnapshot: coreStatus.getSnapshot,
+    subscribe(listener) {
+      const off = coreStatus.subscribe(listener);
+      const offMemory = devicesQ.subscribe(rememberAi);
+      rememberAi();
+      return () => {
+        off();
+        offMemory();
+      };
+    },
+  };
 
   // ---- chat ---------------------------------------------------------------------------------------------------------
 
@@ -644,6 +783,24 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           }
         }),
       async signOut() {
+        // while there is still a session: a signed-out phone must not get this account's reminders
+        const id = deviceIdStore.getSnapshot();
+        const userId = signedInUser();
+        if (id) {
+          let cleared = false;
+          // a stalled connection must not hold up signing out
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            client.devices.update(id, { push_token: null }).then(
+              () => (cleared = true),
+              () => undefined,
+            ),
+            new Promise<void>((resolve) => (timer = setTimeout(resolve, PUSH_TOKEN_CLEAR_TIMEOUT_MS))),
+          ]);
+          clearTimeout(timer);
+          // finished at this account's next sign-in here
+          if (!cleared && userId) await owePushClear(userId, id);
+        }
         try {
           await client.auth.signOut();
         } finally {
@@ -654,30 +811,26 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
 
     devices: {
       state: devicesState,
-      pairWithCode: (code, device) =>
+      ensureRegistered: () => registration.ensure(),
+      signOutDevice: (deviceId) =>
         attempt(async () => {
-          const row = await client.devices.claimPairingCode({ code, name: device.name, deviceType: 'mobile', platform: device.platform ?? currentPlatform() });
-          deviceIdStore.set(row.id);
-          await invalidateDevices();
-          return { deviceId: row.id };
+          const mine = deviceId === deviceIdStore.getSnapshot();
+          // stop watching first, so our own sign-out is not mistaken for someone else's
+          if (mine) registration.reset();
+          try {
+            await client.devices.signOutDevice(deviceId);
+          } catch (e) {
+            if (mine) void registration.ensure(); // still signed in: watch again
+            throw e;
+          }
+          if (mine) await signOutHere();
+          else await invalidateDevices();
         }),
       async updatePushToken(token) {
         const id = deviceIdStore.getSnapshot();
         if (!id) return;
         await client.devices.update(id, { push_token: token });
       },
-      revokeDevice: (deviceId) =>
-        attempt(async () => {
-          await client.devices.revoke(deviceId);
-          await invalidateDevices();
-        }),
-      requestForceReleaseCode: (password) => attempt(() => client.auth.startReauth({ password })),
-      forceReleaseCore: ({ emailCode }) =>
-        attempt(async () => {
-          await client.auth.completeReauth({ code: emailCode });
-          await client.devices.forceReleaseCore(client.auth);
-          await invalidateDevices();
-        }),
     },
 
     core: {
@@ -864,12 +1017,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           return fail(describeError(e));
         }
         // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
-        // stays on the relay for that entry. Best effort: the relay's TTL removes anything left over.
+        // stays on the relay for that entry. Best effort: the relay's hourly cleanup of unreferenced files takes the rest.
         try {
           if (deleteRelayFile && fileIds.length > 0) {
-            const stored = new Set((await client.storage.listFiles()).map((f) => f.transfer_id));
-            for (const fileId of fileIds) {
-              if (stored.has(fileId)) continue;
+            // every answer before any delete: one that cannot be had means nothing is deleted
+            const stored = await Promise.all(fileIds.map((id) => client.storage.isFileStored(id)));
+            for (const [i, fileId] of fileIds.entries()) {
+              if (stored[i]) continue;
               try {
                 await deleteRelayFile(fileId);
               } catch (e) {
@@ -899,7 +1053,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         }),
       deleteAttachment: (messageId, attachmentId) =>
         attempt(async () => {
-          if (deleteRelayFile) {
+          // a file that also has a 저장소 entry is kept for that entry; if the drawer cannot be asked, nothing is deleted
+          if (deleteRelayFile && !(await client.storage.isFileStored(attachmentId))) {
             try {
               await deleteRelayFile(attachmentId);
             } catch (e) {
@@ -912,14 +1067,18 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await qc.invalidateQueries({ queryKey: qk.chat });
           await qc.invalidateQueries({ queryKey: qk.files });
         }),
-      hideAttachment: (messageId, a) =>
+      hideAttachment: (messageId, a, folderId = null) =>
         attempt(async () => {
           // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
-          const stored = (await client.storage.listFiles()).some((f) => f.transfer_id === a.id);
-          if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId: null });
-          await client.chat.removeAttachment(messageId, a.id);
-          await qc.invalidateQueries({ queryKey: qk.storage });
-          await qc.invalidateQueries({ queryKey: qk.chat });
+          const stored = await client.storage.isFileStored(a.id);
+          if (!stored) await client.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mimeType, size: a.size ?? 0, folderId });
+          try {
+            await client.chat.removeAttachment(messageId, a.id);
+          } finally {
+            // also after a failure: the new entry is already there
+            await qc.invalidateQueries({ queryKey: qk.storage });
+            await qc.invalidateQueries({ queryKey: qk.chat });
+          }
         }),
     },
 
@@ -1040,6 +1199,11 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           const b = await client.bookmarks.create({ url });
           await qc.invalidateQueries({ queryKey: qk.bookmarks });
+          // the title and picture arrive later; a failed write may still have filled some columns
+          void client.bookmarks.fillPreview(b).then(
+            (written) => (written ? qc.invalidateQueries({ queryKey: qk.bookmarks }) : undefined),
+            () => qc.invalidateQueries({ queryKey: qk.bookmarks }),
+          );
           return b;
         }),
       setRead: (id, isRead) =>
@@ -1071,11 +1235,8 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
     },
 
     storage: {
-      state: derive<StorageState>([storageFoldersQ, storageFilesQ], ([fo, fi]) => {
-        const folders = fo as Snap<StorageFolder[]>;
-        const files = fi as Snap<StorageFile[]>;
-        return { loading: folders.loading || files.loading, folders: folders.data ?? (EMPTY as StorageFolder[]), files: files.data ?? (EMPTY as StorageFile[]) };
-      }),
+      state: storageState,
+      usage: () => attempt(() => client.storage.usage()),
       createFolder: (name, parentId) =>
         attempt(async () => {
           const f = await client.storage.createFolder(name, parentId);
@@ -1092,12 +1253,16 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           await client.storage.deleteFolder(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
         }),
-      upload: (file, folderId, opts) =>
-        attempt(async () => {
+      upload: async (file, folderId, opts) => {
+        let full = false;
+        const res = await attempt(async () => {
           const signal = opts?.signal;
           const bytes = await readLocalFile(file.uri);
-          // retain: the relay keeps the blob for the full 48 hours even after another device has fetched it
-          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) });
+          // retain: the relay keeps the blob until the file is deleted
+          const { transferId } = await client.files.send({ data: bytes, fileName: file.name, ...(file.mimeType ? { mimeType: file.mimeType } : {}), retain: true, ...(signal ? { signal } : {}) }).catch((e) => {
+            full = e instanceof TarryError && e.code === 'quota_exceeded';
+            throw e;
+          });
           // cancelled while the last bytes landed: nothing is filed and the relay copy goes
           if (signal?.aborted) {
             await dropRelayFile(transferId);
@@ -1107,7 +1272,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           try {
             writeReceivedFile(transferId, file.name, bytes);
           } catch {
-            // the upload itself worked; only opening it here after 48 hours is affected
+            // the upload itself worked; opening it here just downloads it again
           }
           const row = await client.storage.addFile({ transferId, fileName: file.name, mimeType: file.mimeType, size: bytes.length, folderId });
           if (signal?.aborted) {
@@ -1117,13 +1282,17 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
             } catch {
               // best effort
             }
-            await dropRelayFile(transferId);
+            // the entry may still be there: its file must stay then (unsure counts as stored)
+            if (!(await client.storage.isFileStored(transferId).catch(() => true))) await dropRelayFile(transferId);
             await qc.invalidateQueries({ queryKey: qk.storage });
             throw new Error('aborted');
           }
           await qc.invalidateQueries({ queryKey: qk.storage });
           return row;
-        }),
+        });
+        // the drawer has its own words for a full account
+        return full ? fail(t('storage.quotaExceeded')) : res;
+      },
       addExisting: (file, folderId) =>
         attempt(async () => {
           const row = await client.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mimeType, size: file.size, folderId });
@@ -1144,12 +1313,6 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
         attempt(async () => {
           await client.storage.deleteFile(id);
           await qc.invalidateQueries({ queryKey: qk.storage });
-        }),
-      requestRestore: (id) =>
-        attempt(async () => {
-          const row = await client.storage.requestRestore(id);
-          await qc.invalidateQueries({ queryKey: qk.storage });
-          return row;
         }),
     },
 

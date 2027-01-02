@@ -17,7 +17,7 @@ export interface SignUpResult {
 export interface ReauthProof {
   /** Password check passed (ms epoch) and the emailed code was sent. */
   passwordVerifiedAt: number | null;
-  /** Emailed code check passed (ms epoch). Both set and fresh => `devices.forceReleaseCore()` can succeed. */
+  /** Emailed code check passed (ms epoch). Both set and fresh => the server accepts actions that need a re-auth. */
   otpVerifiedAt: number | null;
 }
 
@@ -48,6 +48,7 @@ export interface AuthApi {
    * project has not switched the provider on.
    */
   startOAuth(provider: OAuthProvider, opts: { redirectTo: string }): Promise<OAuthFlow>;
+  /** Ends this device's session only. */
   signOut(): Promise<void>;
   getSession(): Promise<Session | null>;
   onAuthStateChange(cb: (event: AuthChangeEvent, session: Session | null) => void): Unsubscribe;
@@ -143,7 +144,8 @@ export function createAuthApi(ctx: ClientContext): AuthApi {
 
     async signOut() {
       proof = null;
-      const { error } = await supabase.auth.signOut();
+      // 'local': the default also ends the sessions of every other device, the PC that runs AI included
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) throw toTarryError(error);
     },
 

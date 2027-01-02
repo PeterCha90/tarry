@@ -11,7 +11,7 @@ export const REVENUECAT_ANDROID_KEY = process.env.EXPO_PUBLIC_REVENUECAT_ANDROID
 
 /**
  * In-memory mock adapter instead of `@tarry/client` (tests, design work). Dev builds only: the mock accepts a
- * fixed sign-in / pairing code, so a release build must never fall back to it.
+ * fixed sign-in code, so a release build must never fall back to it.
  */
 export const USE_MOCK = __DEV__ && process.env.EXPO_PUBLIC_TARRY_MOCK === '1';
 

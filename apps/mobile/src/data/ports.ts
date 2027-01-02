@@ -39,6 +39,9 @@ import type {
   WikiPage,
   WikiStats,
 } from '@tarry/shared';
+import type { StorageUsage } from '@tarry/client';
+
+export type { StorageUsage };
 
 export type Unsubscribe = () => void;
 
@@ -83,33 +86,27 @@ export interface AuthPort {
   signOut(): Promise<void>;
 }
 
-// ---- devices & pairing -----------------------------------------------------
+// ---- devices ---------------------------------------------------------------
 
-export interface RegisterDeviceInput {
-  name: string;
-  platform: DevicePlatform;
-  /** Ed25519 public key, base64. Optional: the real adapter generates the key pair itself while pairing. */
-  publicKey?: string;
-}
+/** Whether this phone has its device row. `limit` = the account already has the most devices it can. */
+export type DeviceRegistration = 'pending' | 'ready' | 'limit' | 'failed';
 
 export interface DevicesState {
   loading: boolean;
   devices: Device[];
-  /** `devices.id` of this phone once paired, else null. */
+  /** `devices.id` of this phone once registered, else null. */
   thisDeviceId: string | null;
+  registration: DeviceRegistration;
 }
 
 export interface DevicesPort {
   state: Store<DevicesState>;
-  /** Pair this phone with the Core PC using the 6 digit code from its QR / screen (PRD 4.3). */
-  pairWithCode(code: string, device: RegisterDeviceInput): Promise<Result<{ deviceId: string }>>;
+  /** Registers this phone for the signed-in account. Never rejects; the outcome is in `state.registration`. */
+  ensureRegistered(): Promise<void>;
+  /** Removes a device and ends its login; signing out this phone ends the local session too. */
+  signOutDevice(deviceId: string): Promise<Result>;
   /** Saved to `devices.push_token` (APNs/FCM token). */
   updatePushToken(token: string | null): Promise<void>;
-  revokeDevice(deviceId: string): Promise<Result>;
-  /** Force release step 1: checks the password and emails a verification code to the account. */
-  requestForceReleaseCode(password: string): Promise<Result>;
-  /** PRD 4.2 / 8.5: step 2, verifies the emailed code (re-auth) and releases the Core device. */
-  forceReleaseCore(input: { emailCode: string }): Promise<Result>;
 }
 
 // ---- core status -----------------------------------------------------------
@@ -122,6 +119,8 @@ export interface CoreStatus {
   coreName: string | null;
   engine: Engine | null;
   availableEngines: Engine[];
+  /** AI is on while the account has an active Core device; null until that is known. */
+  aiEnabled: boolean | null;
   /** Number of queued jobs waiting for the Core. */
   queueLength: number;
   memoryStatus: MemoryStatus;
@@ -239,10 +238,11 @@ export interface ChatPort {
    */
   deleteAttachment(messageId: string, attachmentId: string): Promise<Result>;
   /**
-   * 보관소: take one file out of its note but keep it in 저장소 (filed at the top level when it has no entry yet).
+   * 보관소: take one file out of its note but keep it in 저장소 (filed in `folderId`, or at the top level,
+   * when it has no entry yet).
    * Nothing is deleted from the relay. A note left with no text and no files disappears.
    */
-  hideAttachment(messageId: string, attachment: ChatAttachment): Promise<Result>;
+  hideAttachment(messageId: string, attachment: ChatAttachment, folderId?: string | null): Promise<Result>;
   /** Messages in every conversation (and 보관소) that contain `keyword`, newest first. A blank keyword finds nothing. */
   search(keyword: string): Promise<Result<SearchHit[]>>;
   /**
@@ -356,6 +356,8 @@ export interface StorageState {
   folders: StorageFolder[];
   /** Every file, newest first. */
   files: StorageFile[];
+  /** Transfer ids that neither the server nor this phone has. */
+  notFound: readonly string[];
 }
 
 export interface StoragePort {
@@ -365,8 +367,10 @@ export interface StoragePort {
   renameFolder(id: string, name: string): Promise<Result>;
   /** Subfolders go too; files inside move to the top level. */
   deleteFolder(id: string): Promise<Result>;
+  /** Bytes the account keeps on the server and its limit. */
+  usage(): Promise<Result<StorageUsage>>;
   /**
-   * Sends the file to the relay (kept 48 hours, like notes) and files it under `folderId` (null = top level).
+   * Sends the file to the relay (kept until deleted, like notes) and files it under `folderId` (null = top level).
    * Aborting `opts.signal` stops it: nothing is filed, the relay copy is deleted (best effort) and the result is a failure.
    */
   upload(file: OutgoingAttachment, folderId: string | null, opts?: { signal?: AbortSignal }): Promise<Result<StorageFile>>;
@@ -378,11 +382,6 @@ export interface StoragePort {
   moveFile(id: string, folderId: string | null): Promise<Result>;
   renameFile(id: string, fileName: string): Promise<Result>;
   deleteFile(id: string): Promise<Result>;
-  /**
-   * Asks the Core PC to upload the file again after the relay dropped it. The PC answers by pointing the row at a new
-   * transfer, which reaches `state` by itself; this only records the request.
-   */
-  requestRestore(id: string): Promise<Result<StorageFile>>;
 }
 
 // ---- notepad (메모장 tab of 보관소) --------------------------------------------------

@@ -1,10 +1,13 @@
+import { TarryError, createStorageApi } from '@tarry/client';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAttachmentCache } from '../../lib/attachmentLocal';
 import { createMockClient } from '../../data/mock/client';
-import type { TarryClient } from '../../data/ports';
+import type { ChatMessage, TarryClient } from '../../data/ports';
 import { createBrowserNative } from '../../native/bridge';
-import { renderApp, type RenderAppOptions } from '../../test/render';
+import { renderWithProviders, type RenderAppOptions } from '../../test/render';
+import { StorageScreen } from './StorageScreen';
+import { StorageView } from './StorageView';
 
 beforeEach(() => {
   resetAttachmentCache();
@@ -16,92 +19,21 @@ const fileNames = () => screen.queryAllByRole('button', { name: /열기$/ }).fil
 const tile = (name: string) => screen.getByRole('button', { name: `${name} 열기` }).closest('li') as HTMLElement;
 const folderTile = (name: string) => screen.getByRole('button', { name: `${name} 폴더 열기` }).closest('li') as HTMLElement;
 
-async function openNotes(opts: RenderAppOptions = {}) {
-  const r = renderApp({ route: '/chat', ...opts });
-  await r.user.click(await screen.findByRole('button', { name: /보관소/ }));
-  await screen.findByRole('region', { name: '보관소' });
-  return r;
-}
-
-async function openStorage(opts: RenderAppOptions = {}) {
-  const r = await openNotes(opts);
-  await r.user.click(screen.getByRole('tab', { name: '저장소' }));
+async function openStorage(opts: Omit<RenderAppOptions, 'route'> = {}) {
+  localStorage.clear();
+  const r = renderWithProviders(<StorageScreen />, opts);
   await screen.findByRole('navigation', { name: '폴더 경로' });
   return r;
 }
 
-async function enter(user: ReturnType<typeof renderApp>['user'], ...names: string[]) {
+/** The page itself is where files are dropped. */
+const page = () => document.querySelector('.page') as HTMLElement;
+
+async function enter(user: ReturnType<typeof renderWithProviders>['user'], ...names: string[]) {
   for (const n of names) await user.click(screen.getByRole('button', { name: `${n} 폴더 열기` }));
 }
 
 const notesId = (c: TarryClient) => c.chat.conversations.getSnapshot().find((x) => x.kind === 'notes')!.id;
-
-describe('보관소 tabs', () => {
-  it('shows 메모장 and 저장소 tabs only in the notes conversation, with 메모장 first', async () => {
-    const { user } = renderApp({ route: '/chat' });
-    await screen.findByText('이번 주 계획 세우기');
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /보관소/ }));
-    await screen.findByRole('region', { name: '보관소' });
-    const tabs = within(screen.getByRole('tablist', { name: '보관소 보기' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['메모장', '저장소']);
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
-    // back to a normal chat: no tabs, the composer is the chat's
-    await user.click(screen.getByText('이번 주 계획 세우기', { selector: '.conv-title' }));
-    await waitFor(() => expect(screen.queryByRole('tablist')).not.toBeInTheDocument());
-  });
-
-  it('the notes pane has no memo composer or message list; the storage tab shows the file drawer', async () => {
-    const { user } = await openNotes();
-    expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: '메모' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: '폴더 경로' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: '저장소' }));
-    expect(await screen.findByRole('navigation', { name: '폴더 경로' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: '메모장' }));
-    expect(screen.queryByRole('navigation', { name: '폴더 경로' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: '메시지 입력' })).not.toBeInTheDocument();
-  });
-
-  it('an old stored memo tab falls back to the notepad', async () => {
-    localStorage.setItem('tarry.pc.notesTab', 'memo');
-    await openNotes({ keepStorage: true });
-    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
-    localStorage.removeItem('tarry.pc.notesTab');
-  });
-
-  it('arrow keys, Home and End switch tabs, and the choice is remembered', async () => {
-    const { user, unmount } = await openNotes();
-    const notepad = screen.getByRole('tab', { name: '메모장' });
-    notepad.focus();
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: '저장소' })).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
-    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
-    // the notepad may take focus for its editor, so put it back on the tab before the next key
-    screen.getByRole('tab', { name: '메모장' }).focus();
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: '메모장' })).toHaveAttribute('aria-selected', 'true');
-    screen.getByRole('tab', { name: '메모장' }).focus();
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(screen.getByRole('tab', { name: '저장소' })).toHaveAttribute('aria-selected', 'true');
-    unmount();
-    // a restart on the same device opens the notes on the storage tab
-    renderApp({ route: '/chat', keepStorage: true });
-    await screen.findByText('이번 주 계획 세우기');
-    await user.click(screen.getByRole('button', { name: /보관소/ }));
-    expect(await screen.findByRole('navigation', { name: '폴더 경로' })).toBeInTheDocument();
-  });
-
-  it('shows no offline banner on the storage tab', async () => {
-    await openStorage({ mock: { core: 'offline' } });
-    expect(screen.queryByText('PC가 오프라인이에요')).not.toBeInTheDocument();
-  });
-});
 
 describe('저장소 content', () => {
   it('lists subfolders first (by name), then files newest first', async () => {
@@ -122,11 +54,21 @@ describe('저장소 content', () => {
     expect(file).toHaveTextContent(/471KB · \d+월 \d+일/);
   });
 
+  it('has one title at the top level, and starts the path with that word inside a folder', async () => {
+    const { user } = await openStorage();
+    const nav = screen.getByRole('navigation', { name: '폴더 경로' });
+    expect(screen.getByRole('heading', { name: '보관소' })).toBeInTheDocument();
+    expect(nav.textContent).toBe('');
+    expect(screen.queryByText('저장소')).toBeNull();
+    await enter(user, '여행');
+    expect(nav).toHaveTextContent('보관소여행');
+  });
+
   it('entering folders shows their content; the breadcrumb goes back up', async () => {
     const { user } = await openStorage();
     await enter(user, '여행');
     const nav = screen.getByRole('navigation', { name: '폴더 경로' });
-    expect(within(nav).getByRole('button', { name: '저장소' })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: '보관소' })).toBeInTheDocument();
     expect(within(nav).getByText('여행')).toHaveAttribute('aria-current', 'page');
     expect(folderNames()).toEqual(['도쿄 2026']);
     expect(fileNames()).toEqual([]);
@@ -135,7 +77,7 @@ describe('저장소 content', () => {
     expect(fileNames()).toEqual(['항공권.pdf', '숙소 사진.png']);
     await user.click(within(nav).getByRole('button', { name: '여행' }));
     expect(folderNames()).toEqual(['도쿄 2026']);
-    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }));
+    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '보관소' }));
     expect(folderNames()).toEqual(['문서', '사진', '여행']);
   });
 
@@ -143,12 +85,12 @@ describe('저장소 content', () => {
     const { user, container } = await openStorage();
     await enter(user, '사진');
     await waitFor(() => expect(container.querySelectorAll('.storage-thumb img')).toHaveLength(3));
-    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }));
+    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '보관소' }));
     // a pdf never gets an img
     expect(tile('계약서 초안.pdf').querySelector('img')).toBeNull();
   });
 
-  it('opening a file the app cannot show saves nothing until Download is pressed in the dialog; an expired file says so and fetches nothing', async () => {
+  it('opening a file the app cannot show saves nothing until Download is pressed in the dialog', async () => {
     const onDownload = vi.fn();
     const onReveal = vi.fn();
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
@@ -165,34 +107,102 @@ describe('저장소 content', () => {
     await waitFor(() => expect(onReveal).toHaveBeenCalled());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    fetchAttachment.mockClear();
-    await enter(user, '여행', '도쿄 2026');
-    await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
-    // this PC is the Core PC and has no copy: nobody can bring the file back
-    expect(await screen.findByText('이 PC에 사본이 없어서 다시 받을 수 없어요')).toBeInTheDocument();
-    expect(fetchAttachment).not.toHaveBeenCalled();
-    expect(tile('항공권.pdf')).toHaveTextContent('만료됨');
   });
 
-  it('on a PC that is not the Core PC, an expired file is asked back from the Core PC, once', async () => {
-    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'elsewhere' });
-    const requestRestore = vi.spyOn(client.storage, 'requestRestore');
+  it('a file uploaded days ago does not expire: opening it fetches it', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
+    const old = client.storage.getSnapshot().files.find((f) => f.file_name === '항공권.pdf')!;
+    expect(Date.now() - Date.parse(old.created_at)).toBeGreaterThan(3 * 86_400_000);
+    const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
     const { user } = await openStorage({ client });
     await enter(user, '여행', '도쿄 2026');
+    expect(tile('항공권.pdf')).not.toHaveTextContent('만료됨');
     await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
-    expect(await screen.findByText(/Core PC에서 파일을 다시 가져오고 있어요/)).toBeInTheDocument();
-    expect(requestRestore).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(client.storage.getSnapshot().files.find((f) => f.file_name === '항공권.pdf')?.restore_requested_at).toBeTruthy());
-    // already asked: a second click only says so again
-    await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
-    expect(requestRestore).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: old.transfer_id })));
   });
 
-  it('the help button explains how files come back after 48 hours', async () => {
+  it('a file that neither the server nor this PC has says it is not found, and can be deleted', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
+    const gone = client.storage.getSnapshot().files.find((f) => f.file_name === '가계부.xlsx')!;
+    const real = client.storage.getSnapshot;
+    const seen = new WeakMap<object, ReturnType<typeof real>>();
+    client.storage.getSnapshot = () => {
+      const s = real();
+      if (!seen.has(s)) seen.set(s, { ...s, notFound: [gone.transfer_id] });
+      return seen.get(s)!;
+    };
+    const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
+    const { user } = await openStorage({ client });
+    expect(tile('가계부.xlsx')).toHaveTextContent('파일을 찾을 수 없어요');
+    expect(tile('계약서 초안.pdf')).not.toHaveTextContent('파일을 찾을 수 없어요');
+    await user.click(screen.getByRole('button', { name: '가계부.xlsx 열기' }));
+    // the toast: the tile's own line also carries the date
+    expect(await screen.findByText('파일을 찾을 수 없어요')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchAttachment).not.toHaveBeenCalledWith(expect.objectContaining({ id: gone.transfer_id }));
+    await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
+    await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '가계부.xlsx 열기' })).not.toBeInTheDocument());
+  });
+
+  /** The mock drawer with `name` reported as gone from the server. */
+  function withNotFound(name: string) {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
+    const gone = client.storage.getSnapshot().files.find((f) => f.file_name === name)!;
+    const real = client.storage.getSnapshot;
+    const seen = new WeakMap<object, ReturnType<typeof real>>();
+    client.storage.getSnapshot = () => {
+      const s = real();
+      if (!seen.has(s)) seen.set(s, { ...s, notFound: [gone.transfer_id] });
+      return seen.get(s)!;
+    };
+    return { client, gone };
+  }
+
+  it('a file held on this PC still opens when the server says it is not found', async () => {
+    const { client, gone } = withNotFound('가계부.xlsx');
+    const native = createBrowserNative();
+    native.readAttachment = async (id) => (id === gone.transfer_id ? { name: gone.file_name, bytes: new Uint8Array(1) } : null);
+    const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
+    const { user } = await openStorage({ client, native });
+    await waitFor(() => expect(tile('가계부.xlsx')).not.toHaveTextContent('파일을 찾을 수 없어요'));
+    await user.click(screen.getByRole('button', { name: '가계부.xlsx 열기' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '다운로드' }));
+    await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: gone.transfer_id })));
+    expect(screen.queryByText('파일을 찾을 수 없어요')).not.toBeInTheDocument();
+  });
+
+  it('does not call a file missing while this PC’s copy is still being read', async () => {
+    const { client } = withNotFound('가계부.xlsx');
+    const native = createBrowserNative();
+    native.readAttachment = () => new Promise(() => undefined);
+    await openStorage({ client, native });
+    expect(tile('가계부.xlsx')).not.toHaveTextContent('파일을 찾을 수 없어요');
+  });
+
+  it('an old memo attachment still expires by its transfer', async () => {
+    const attachment = (id: string, name: string, expiresAt: string) => ({ id, name, size: 1, mime: null, expiresAt });
+    const message = {
+      id: 'm1',
+      created_at: new Date().toISOString(),
+      attachments: [attachment('t-old', 'old.zip', new Date(Date.now() - 1000).toISOString()), attachment('t-kept', 'kept.zip', '9999-01-01T00:00:00.000Z')],
+    } as unknown as ChatMessage;
+    const { user } = renderWithProviders(<StorageView messages={[message]} dropTarget={{ current: null }} onTakeOffMemo={async () => undefined} />);
+    await user.click(await screen.findByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    expect(tile('old.zip')).toHaveTextContent('만료됨');
+    expect(tile('kept.zip')).not.toHaveTextContent('만료됨');
+    await user.click(screen.getByRole('button', { name: 'old.zip 열기' }));
+    expect(await screen.findByText('다운로드 기간이 만료됐어요')).toBeInTheDocument();
+  });
+
+  it('the help button explains that files are kept until deleted, without any PC or time limit', async () => {
     const { user } = await openStorage();
-    await user.click(screen.getByRole('button', { name: '저장소 안내' }));
-    const dialog = await screen.findByRole('dialog', { name: '저장소는 이렇게 동작해요' });
-    expect(within(dialog).getByText(/Core PC에 파일이 남아 있는 한 언제든 다시 받을 수 있어요/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '보관소 안내' }));
+    const dialog = await screen.findByRole('dialog', { name: '보관소는 이렇게 동작해요' });
+    expect(within(dialog).getByText(/지울 때까지/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1GB/)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/48|Core PC|복원|다시 가져/);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
@@ -264,7 +274,7 @@ describe('저장소 folders', () => {
     await user.click(within(folderTile('여행')).getByRole('button', { name: '여행 폴더 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '삭제' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('폴더와 하위 폴더가 삭제되고, 안의 파일은 저장소 맨 위로 옮겨져요.');
+    expect(dialog).toHaveTextContent('폴더와 하위 폴더가 삭제되고, 안의 파일은 보관소 맨 위로 옮겨져요.');
     expect(client.storage.getSnapshot().folders).toHaveLength(5);
     await user.click(within(dialog).getByRole('button', { name: '삭제' }));
     await waitFor(() => expect(client.storage.getSnapshot().folders.map((f) => f.name).sort()).toEqual(['문서', '사진']));
@@ -291,10 +301,10 @@ describe('저장소 files', () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const upload = vi.spyOn(client.storage, 'upload');
     await openStorage({ client });
-    const pane = screen.getByRole('region', { name: '보관소' });
+    const pane = page();
     const files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')];
     fireEvent.dragEnter(pane, { dataTransfer: { types: ['Files'], files } });
-    expect(await screen.findByTestId('drop-overlay')).toHaveTextContent('저장소에 올라가요');
+    expect(await screen.findByTestId('drop-overlay')).toHaveTextContent('보관소에 올라가요');
     fireEvent.drop(pane, { dataTransfer: { types: ['Files'], files } });
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
     expect(upload).toHaveBeenCalledWith(files[0], null, expect.any(Function), expect.any(AbortSignal));
@@ -360,13 +370,25 @@ describe('저장소 files', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it('says the storage is full when an upload is over the limit, and adds nothing', async () => {
+    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
+    vi.spyOn(client.storage, 'upload').mockRejectedValueOnce(new TarryError('quota_exceeded', 'quota_exceeded'));
+    const { user } = await openStorage({ client });
+    const before = client.storage.getSnapshot().files.length;
+    await user.upload(screen.getByTestId('storage-input'), new File(['x'], 'over.txt'));
+    expect(await screen.findByText('저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요')).toBeInTheDocument();
+    expect(client.storage.getSnapshot().files).toHaveLength(before);
+    expect(screen.queryByRole('button', { name: 'over.txt 열기' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
   it('moves a file into a folder from its menu', async () => {
     const { user, client } = await openStorage();
     await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
     const dialog = await screen.findByRole('dialog');
     // the top level is offered (and is where the file is now); nested folders are listed too
-    expect(within(dialog).getByRole('button', { name: /저장소 맨 위/ })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: /보관소 맨 위/ })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: '영수증' })).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: '문서' }));
     const docs = client.storage.getSnapshot().folders.find((f) => f.name === '문서')!;
@@ -379,7 +401,7 @@ describe('저장소 files', () => {
     await enter(user, '문서');
     await user.click(within(tile('회의록.txt')).getByRole('button', { name: '회의록.txt 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /저장소 맨 위/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /보관소 맨 위/ }));
     await waitFor(() => expect(client.storage.getSnapshot().files.find((f) => f.file_name === '회의록.txt')!.folder_id).toBeNull());
   });
 
@@ -400,7 +422,7 @@ describe('저장소 files', () => {
     await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '삭제' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('저장소에서 삭제할까요? 이미 기기에 내려받은 사본은 그대로 남아요.');
+    expect(dialog).toHaveTextContent('보관소에서 삭제할까요? 이미 기기에 내려받은 사본은 그대로 남아요.');
     // cancelling keeps the file
     await user.click(within(dialog).getByRole('button', { name: '취소' }));
     expect(client.storage.getSnapshot().files.some((f) => f.file_name === '가계부.xlsx')).toBe(true);
@@ -452,8 +474,8 @@ describe('저장소 selection mode', () => {
 
     await user.click(screen.getByRole('button', { name: '삭제' }));
     const dialog = await screen.findByRole('dialog', { name: '2개 항목을 삭제할까요?' });
-    expect(dialog).toHaveTextContent('파일은 저장소에서 삭제돼요');
-    expect(dialog).toHaveTextContent('안의 파일은 저장소 맨 위로 옮겨져요');
+    expect(dialog).toHaveTextContent('파일은 보관소에서 삭제돼요');
+    expect(dialog).toHaveTextContent('안의 파일은 보관소 맨 위로 옮겨져요');
     await user.click(within(dialog).getByRole('button', { name: '삭제' }));
     expect(await screen.findByText('2개 삭제됨')).toBeInTheDocument();
     // the mode is over: tiles open again, and only what was picked is gone
@@ -546,7 +568,7 @@ describe('메모에 올린 파일', () => {
     expect(screen.queryByTestId('storage-input')).not.toBeInTheDocument();
     // dropping files does nothing here
     const upload = vi.spyOn(client.storage, 'upload');
-    const pane = screen.getByRole('region', { name: '보관소' });
+    const pane = page();
     fireEvent.drop(pane, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'x.txt')] } });
     expect(upload).not.toHaveBeenCalled();
     // opening still works
@@ -554,7 +576,7 @@ describe('메모에 올린 파일', () => {
     await user.click(screen.getByRole('button', { name: 'new.pdf 열기' }));
     await waitFor(() => expect(onDownload).toHaveBeenCalled());
     // and it is never offered as a place to move a storage file
-    await user.click(within(nav).getByRole('button', { name: '저장소' }));
+    await user.click(within(nav).getByRole('button', { name: '보관소' }));
     await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
     await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
     expect(within(await screen.findByRole('dialog')).queryByRole('button', { name: /메모에 올린 파일/ })).not.toBeInTheDocument();
@@ -601,7 +623,7 @@ describe('메모에 올린 파일 → 폴더로 이동', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument());
   });
 
-  it('moving a memo item files the existing upload and it leaves the built-in folder; deleting the entry brings it back', async () => {
+  it('moving a memo item files the existing upload and takes it off its note', async () => {
     const client = await clientWithMemoFiles();
     const addExisting = vi.spyOn(client.storage, 'addExisting');
     const { user } = await openStorage({ client });
@@ -619,11 +641,84 @@ describe('메모에 올린 파일 → 폴더로 이동', () => {
     expect(entry.folder_id).toBe(docs.id);
     await enter(user, '문서');
     expect(fileNames()).toContain('old.pdf');
-    // deleting the entry puts the attachment back in the built-in folder
+    const onNotes = () => client.chat.messages(notesId(client)).getSnapshot().messages.flatMap((m) => m.attachments.map((x) => x.name));
+    expect(onNotes()).toEqual([]);
+    // deleting the entry really deletes the file: nothing puts it back in the built-in folder
     await client.storage.deleteFile(entry.id);
-    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }));
-    await user.click(await screen.findByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
-    expect(fileNames()).toEqual(['old.pdf']);
+    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '보관소' }));
+    await waitFor(() => expect(folderNames()).toContain('문서'));
+    expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument();
+  });
+
+  /** The real `deleteFile` of `@tarry/client` (and so its rule for the server copy) over the mock account's rows. */
+  function serverDeleteRule(client: TarryClient, remove: (transferId: string) => Promise<void>) {
+    const deleteEntry = client.storage.deleteFile;
+    const from = (table: string) => {
+      const ops: Record<string, unknown[]> = {};
+      const answer = async () => {
+        const entries = client.storage.getSnapshot().files;
+        if (ops.delete) {
+          const gone = entries.find((f) => f.id === ops.eq![1])!;
+          await deleteEntry(gone.id);
+          return { data: { transfer_id: gone.transfer_id }, error: null };
+        }
+        const notes = client.chat.messages(notesId(client)).getSnapshot().messages;
+        const data = table === 'messages'
+          ? notes.filter((m) => m.attachments.some((x) => x.id === (ops.contains![1] as string[])[0]))
+          : entries.filter((f) => f.transfer_id === ops.eq![1]);
+        return { data, error: null };
+      };
+      const query: unknown = new Proxy({}, {
+        get: (_t, name: string) =>
+          name === 'then'
+            ? (done: (v: unknown) => void, fail: (e: unknown) => void) => void answer().then(done, fail)
+            : (...args: unknown[]) => ((ops[name] = args), query),
+      });
+      return query;
+    };
+    const api = createStorageApi({ supabase: { from }, relay: { remove } } as never);
+    client.storage.deleteFile = (id) => api.deleteFile(id);
+  }
+
+  async function moveToDocs(user: ReturnType<typeof renderWithProviders>['user']) {
+    await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
+    await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
+    await user.click(screen.getByRole('menuitem', { name: '폴더로 이동' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '문서' }));
+  }
+
+  it('after a move, deleting the drawer file removes the server copy once', async () => {
+    const client = await clientWithMemoFiles();
+    const remove = vi.fn(async () => undefined);
+    serverDeleteRule(client, remove);
+    const { user } = await openStorage({ client });
+    await moveToDocs(user);
+    await screen.findByText('old.pdf을(를) 옮겼어요');
+    await enter(user, '문서');
+    await user.click(within(tile('old.pdf')).getByRole('button', { name: 'old.pdf 메뉴' }));
+    await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(client.storage.getSnapshot().files.some((f) => f.file_name === 'old.pdf')).toBe(false);
+    await user.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '보관소' }));
+    expect(screen.queryByRole('button', { name: '메모에 올린 파일 폴더 열기' })).not.toBeInTheDocument();
+  });
+
+  it.each(['making the drawer entry', 'taking it off the note'])('keeps the file when a move fails at %s', async (step) => {
+    const client = await clientWithMemoFiles();
+    const onNotes = () => client.chat.messages(notesId(client)).getSnapshot().messages.flatMap((m) => m.attachments.map((x) => x.name));
+    const hide = vi.fn(client.chat.hideAttachment);
+    client.chat.hideAttachment = hide;
+    if (step === 'making the drawer entry') client.storage.addExisting = vi.fn(async () => Promise.reject(new Error('offline')));
+    else hide.mockRejectedValue(new Error('offline'));
+    const { user } = await openStorage({ client });
+    await moveToDocs(user);
+    expect(await screen.findByText('offline')).toBeInTheDocument();
+    // still on its note; in the drawer too once the entry was made
+    expect(onNotes()).toEqual(['old.pdf']);
+    const stored = client.storage.getSnapshot().files.some((f) => f.file_name === 'old.pdf');
+    expect(stored).toBe(step === 'taking it off the note');
+    if (step === 'making the drawer entry') expect(hide).not.toHaveBeenCalled();
   });
 });
 
@@ -658,10 +753,10 @@ describe('저장소 drag and drop', () => {
     fireEvent.drop(current, { dataTransfer: dt() });
     expect(moveFile).not.toHaveBeenCalled();
     // top level in the top-level view: a file already at the top
-    await user.click(within(nav).getByRole('button', { name: '저장소' }));
+    await user.click(within(nav).getByRole('button', { name: '보관소' }));
     fireEvent.dragStart(tile('가계부.xlsx'), { dataTransfer: dt() });
-    const root = within(screen.getByRole('navigation', { name: '폴더 경로' })).getByText('저장소').closest('li') as HTMLElement;
-    fireEvent.drop(root, { dataTransfer: dt() });
+    // the page header already says where this is: no crumb to drop on
+    expect(within(screen.getByRole('navigation', { name: '폴더 경로' })).queryByRole('listitem')).toBeNull();
     expect(moveFile).not.toHaveBeenCalled();
   });
 
@@ -669,7 +764,7 @@ describe('저장소 drag and drop', () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const upload = vi.spyOn(client.storage, 'upload');
     await openStorage({ client });
-    const pane = screen.getByRole('region', { name: '보관소' });
+    const pane = page();
     fireEvent.dragStart(tile('가계부.xlsx'), { dataTransfer: dt() });
     fireEvent.dragEnter(pane, { dataTransfer: dt() });
     fireEvent.dragOver(pane, { dataTransfer: dt() });
@@ -678,7 +773,7 @@ describe('저장소 drag and drop', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('dropping on a breadcrumb part moves the file to that folder, and on 저장소 to the top level', async () => {
+  it('dropping on a breadcrumb part moves the file to that folder, and on 보관소 to the top level', async () => {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
     const moveFile = vi.spyOn(client.storage, 'moveFile');
     const { user } = await openStorage({ client });
@@ -695,11 +790,11 @@ describe('저장소 drag and drop', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '항공권.pdf 열기' })).not.toBeInTheDocument());
     const hotel = client.storage.getSnapshot().files.find((f) => f.file_name === '숙소 사진.png')!;
     fireEvent.dragStart(tile('숙소 사진.png'), { dataTransfer: dt() });
-    fireEvent.drop(within(nav()).getByRole('button', { name: '저장소' }).closest('li') as HTMLElement, { dataTransfer: dt() });
+    fireEvent.drop(within(nav()).getByRole('button', { name: '보관소' }).closest('li') as HTMLElement, { dataTransfer: dt() });
     await waitFor(() => expect(moveFile).toHaveBeenCalledWith(hotel.id, null));
   });
 
-  it('a memo item dropped on a folder (or the 저장소 crumb) files the existing upload; the built-in folder is no drop target', async () => {
+  it('a memo item dropped on a folder (or the 보관소 crumb) files the existing upload; the built-in folder is no drop target', async () => {
     const client = await clientWithMemoFiles();
     const addExisting = vi.spyOn(client.storage, 'addExisting');
     const { user } = await openStorage({ client });
@@ -711,7 +806,7 @@ describe('저장소 drag and drop', () => {
     expect(addExisting).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: '메모에 올린 파일 폴더 열기' }));
     fireEvent.dragStart(tile('old.pdf'), { dataTransfer: dt() });
-    fireEvent.drop(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '저장소' }).closest('li') as HTMLElement, { dataTransfer: dt() });
+    fireEvent.drop(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '보관소' }).closest('li') as HTMLElement, { dataTransfer: dt() });
     await waitFor(() => expect(addExisting).toHaveBeenCalledWith(expect.objectContaining({ name: 'old.pdf' }), null));
     expect(await screen.findByText('old.pdf을(를) 옮겼어요')).toBeInTheDocument();
   });

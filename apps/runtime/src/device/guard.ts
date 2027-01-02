@@ -56,7 +56,7 @@ export interface DeviceGuardDeps {
   marker: RevokedMarker;
   status: StatusEmitter;
   log: Logger;
-  /** Called once when revocation is detected, after state is persisted and the session is signed out. */
+  /** Called once when the device may no longer serve; after a real revocation the marker is written and the session signed out. */
   onRevoked: (reason: RevokedReason) => Promise<void> | void;
   onRow?: (row: DeviceRow) => void;
   /** The client has no valid login any more (a refresh that failed), so the device row cannot be read. */
@@ -66,8 +66,9 @@ export interface DeviceGuardDeps {
 
 /**
  * All of a user's devices share one auth identity, so the runtime enforces force-release itself:
- * on startup and on every heartbeat it reads its own device row; `revoked_at` set or `is_core` false
- * means stop, sign out, tell the host, and never start again with this device id.
+ * on startup and on every heartbeat it reads its own device row. `revoked_at` set or the row gone means
+ * stop, sign out, tell the host, and never start again with this device id. `is_core` false alone means
+ * the owner turned AI off on this PC: stop and tell the host, but keep what is needed to serve again.
  */
 export class DeviceGuard {
   private timer: NodeJS.Timeout | null = null;
@@ -113,15 +114,18 @@ export class DeviceGuard {
     }
   }
 
-  /** Persist + sign out + notify. Idempotent. */
+  /** Notify, and unless the device was only demoted, persist and sign out first. Idempotent. */
   async revoke(reason: RevokedReason): Promise<void> {
     if (this.revoked) return;
     this.revoked = true;
     this.stop();
     this.d.log.warn('device revoked; shutting down', { reason });
-    await this.d.marker.add(this.d.deviceId).catch((e) => this.d.log.error('could not persist revoked marker', errMessage(e)));
-    // 'local' only ends THIS device's session; the user's other devices stay signed in.
-    await this.d.sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    // Turning AI off and on again flips is_core, so a demotion must leave no trace.
+    if (reason !== 'not_core') {
+      await this.d.marker.add(this.d.deviceId).catch((e) => this.d.log.error('could not persist revoked marker', errMessage(e)));
+      // 'local' only ends THIS device's session; the user's other devices stay signed in.
+      await this.d.sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    }
     this.d.status.emit({ type: 'revoked', reason, deviceId: this.d.deviceId });
     await this.d.onRevoked(reason);
   }

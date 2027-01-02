@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, FlatList, SectionList, useWindowDimensions, View } from 'react-native';
-import { router, useIsFocused } from 'expo-router';
+import { Redirect, router, useIsFocused } from 'expo-router';
 import type { WikiNode } from '@tarry/shared';
 import { useTr } from '@/i18n';
-import { useWiki } from '@/data/hooks';
+import { useCoreStatus, useWiki } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { AppText, Badge, Banner, Button, Card, EmptyState, IconButton, Screen, ScreenHeader, TextField } from '@/ui/primitives';
 import { Segmented } from '@/ui/Segmented';
@@ -17,8 +17,13 @@ const POLL_MS = 10_000;
 /** Polls in a row where `pending` did not go down before the screen stops asking. */
 const MAX_STALLED_POLLS = 3;
 
+/** Memory belongs to the AI: without it there is nothing to show. */
+export default function MemoryRoute() {
+  return useCoreStatus().aiEnabled === false ? <Redirect href="/todo" /> : <MemoryScreen />;
+}
+
 /** The wiki's pages as a knowledge graph (or a list), with search and a detail panel. Everything runs as jobs on the Core PC. */
-export default function MemoryScreen() {
+function MemoryScreen() {
   const t = useTheme();
   const tr = useTr();
   const wiki = useWiki();

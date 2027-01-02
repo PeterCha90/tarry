@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, FlatList, Keyboard, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { BlurView } from 'expo-blur';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTr } from '@/i18n';
 import { usePorts } from '@/data/provider';
-import { useConversations } from '@/data/hooks';
+import { useConversations, useCoreStatus } from '@/data/hooks';
 import { setActiveConversation, setFocusMessage, useAppState } from '@/state/app';
 import type { SearchHit } from '@/data/ports';
 import { SearchField, SearchResults } from '@/features/chat/MessageSearch';
@@ -22,11 +22,15 @@ export const DRAWER_WIDTH = 0.9;
 const OPEN_MS = 260;
 const CLOSE_MS = 220;
 
+export default function ConversationsRoute() {
+  return useCoreStatus().aiEnabled === false ? <Redirect href="/todo" /> : <Conversations />;
+}
+
 /**
  * CHAT-8: switch, start and delete conversations (deletion syncs to every device).
  * Shown as a drawer from the right over the chat (transparent modal): tap the blurred strip or swipe right to close.
  */
-export default function Conversations() {
+function Conversations() {
   const t = useTheme();
   const tr = useTr();
   const reduced = useReducedMotion();
@@ -88,18 +92,19 @@ export default function Conversations() {
 
   const toast = useToast();
   const { chat } = usePorts();
-  const { conversations, createConversation } = useConversations();
+  const { conversations: all, createConversation } = useConversations();
+  // 보관소 is not a chat: its files and notes are on the 보관함 tab
+  const conversations = all.filter((c) => c.kind !== 'notes');
   const { activeConversationId } = useAppState();
-  const currentId = activeConversationId ?? conversations.find((c) => c.kind !== 'notes')?.id;
+  const currentId = conversations.find((c) => c.id === activeConversationId)?.id ?? conversations[0]?.id;
 
   // typing in the search field swaps the conversation rows for the messages that match
   const [query, setQuery] = useState('');
   const searching = query.trim().length > 0;
   const titleOf = (id: string): string | null => {
+    // a hit in a conversation that is not listed (보관소 included) would lead nowhere, so it is left out
     const c = conversations.find((x) => x.id === id);
     if (!c) return null;
-    // 보관소 has no message view any more, so a hit there would lead nowhere: its messages are left out of the results
-    if (c.kind === 'notes') return null;
     return c.title || tr('conversations.newConversation');
   };
   const openHit = (hit: SearchHit) => {
@@ -168,36 +173,7 @@ export default function Conversations() {
         keyExtractor={(c) => c.id}
         contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.sm }}
         ListEmptyComponent={<EmptyState icon="chatbubbles-outline" title={tr('conversations.emptyTitle')} description={tr('conversations.emptyDesc')} />}
-        // only 보관소 left: still invite the user to start a chat
-        ListFooterComponent={conversations.length > 0 && conversations.every((c) => c.kind === 'notes') ? <EmptyState icon="chatbubbles-outline" title={tr('conversations.noneYet')} description={tr('conversations.emptyDesc')} /> : undefined}
-        renderItem={({ item }) => item.kind === 'notes' ? (
-          // 보관소: pinned first, notes-to-self, cannot be deleted
-          <Card padded={false}>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={tr('conversations.notesLabel')}
-              testID="notes-conversation"
-              onPress={() => {
-                setActiveConversation(item.id);
-                close();
-              }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: t.spacing.lg }}
-            >
-              {/* decorative: the row's label already says 보관소 */}
-              <View testID="notes-emoji" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                <AppText style={{ fontSize: 22, lineHeight: 28 }}>🗄️</AppText>
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText weight="semibold">{tr('chat.notes')}</AppText>
-                <AppText variant="caption" tone="muted">
-                  {tr('chat.notesPrivate')}
-                </AppText>
-              </View>
-              {/* pin at the right end, like the PC list */}
-              <Icon name="pin" size={20} color={item.id === currentId ? t.colors.primary : t.colors.textMuted} />
-            </PressableScale>
-          </Card>
-        ) : (
+        renderItem={({ item }) => (
           <Card padded={false}>
             <PressableScale
               accessibilityRole="button"

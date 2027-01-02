@@ -1,26 +1,16 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { isOnboardingInProgress, setOnboardingInProgress } from '../../app/onboardingFlag';
+import { setOnboardingInProgress } from '../../app/onboardingFlag';
 import { Icon } from '../../components/Icon';
-import { Avatar, Banner, Card } from '../../components/ui';
-import { useRuntimeView } from '../../data/live/LiveContext';
-import { useAuth, useCoreStatus, useProfile } from '../../data/hooks';
-import { useNative } from '../../data/provider';
-import { EnginesStep } from './steps/EnginesStep';
-import { PairingStep } from './steps/PairingStep';
+import { Avatar, Card } from '../../components/ui';
+import { useProfile } from '../../data/hooks';
 import { ProfileStep } from './steps/ProfileStep';
-import { RecoveryStep } from './steps/RecoveryStep';
-import { RegisterStep } from './steps/RegisterStep';
 import { WelcomeStep } from './steps/WelcomeStep';
 
 export const STEPS = [
   { id: 'welcome', label: 'onboarding.steps.welcome' },
-  { id: 'register', label: 'onboarding.steps.register' },
-  { id: 'engines', label: 'onboarding.steps.engines' },
-  { id: 'recovery', label: 'onboarding.steps.recovery' },
   { id: 'profile', label: 'onboarding.steps.profile' },
-  { id: 'pairing', label: 'onboarding.steps.pairing' },
 ] as const;
 
 export type StepId = (typeof STEPS)[number]['id'];
@@ -31,63 +21,28 @@ export interface StepProps {
   back(): void;
 }
 
-/** PRD 8.1 steps 1-6. Resumes at the first unfinished step after a reload. */
+/** First run of a PC that was just added to the account. AI is turned on later, from Settings. */
 export function Onboarding() {
-  const core = useCoreStatus();
-  // The step to resume at depends on whether this PC is registered. Deciding before the device list has
-  // loaded reopens the wizard at its first step, and registering a second time is refused by the server.
-  if (core.loading) return <div className="route-loading" role="status" aria-busy="true" />;
-  return <OnboardingWizard />;
-}
-
-function OnboardingWizard() {
   const { t } = useTranslation();
-  const core = useCoreStatus();
-  const native = useNative();
-  const { state } = useAuth();
   const { profile } = useProfile();
   const navigate = useNavigate();
-  const runtimeView = useRuntimeView();
-  const [index, setIndex] = useState(() => (core.registered && isOnboardingInProgress() ? 2 : 0));
-  const [finishing, setFinishing] = useState(false);
-
+  const [index, setIndex] = useState(0);
   const step = STEPS[index]!;
-  const next = () => setIndex((i) => Math.min(i + 1, STEPS.length - 1));
-  const back = () => setIndex((i) => Math.max(i - 1, 0));
 
-  async function finish() {
-    setFinishing(true);
-    try {
-      // Start the runtime sidecar for the Core Device (the live client builds its config). Failure is not fatal.
-      await native.runtimeStart({
-        userId: state.status === 'signedIn' ? state.user.id : null,
-        engine: core.engine,
-      });
-    } catch {
-      /* the Core screen in Settings lets the user retry */
-    }
+  function next() {
+    if (index < STEPS.length - 1) return setIndex(index + 1);
     setOnboardingInProgress(false);
-    navigate('/chat', { replace: true });
+    // "/" picks chat or To-do, by whether the account has AI on
+    navigate('/', { replace: true });
   }
-
-  const props: StepProps = { next, back };
+  const props: StepProps = { next, back: () => setIndex((i) => Math.max(i - 1, 0)) };
 
   return (
     <div className="onboard">
-      {runtimeView?.phase === 'revoked' && (
-        <div className="onboard-notice">
-          <Banner tone="warning" icon="alert" title={t('onboarding.revokedTitle')}>
-            {t('onboarding.revokedBody')}
-          </Banner>
-        </div>
-      )}
       <aside className="onboard-rail">
         <div className="onboard-brand">
           <Avatar presetId={profile?.agent.preset_id} size={44} />
-          <div>
-            <strong>{t('onboarding.railTitle')}</strong>
-            <p className="muted small">{t('onboarding.railHint')}</p>
-          </div>
+          <strong>{t('onboarding.railTitle')}</strong>
         </div>
         <ol className="stepper" aria-label={t('onboarding.progress')}>
           {STEPS.map((s, i) => (
@@ -102,11 +57,7 @@ function OnboardingWizard() {
       <section className="onboard-main">
         <Card className="onboard-card">
           {step.id === 'welcome' && <WelcomeStep {...props} />}
-          {step.id === 'register' && <RegisterStep {...props} />}
-          {step.id === 'engines' && <EnginesStep {...props} />}
-          {step.id === 'recovery' && <RecoveryStep {...props} />}
           {step.id === 'profile' && <ProfileStep {...props} />}
-          {step.id === 'pairing' && <PairingStep {...props} finish={finish} finishing={finishing} />}
         </Card>
       </section>
     </div>

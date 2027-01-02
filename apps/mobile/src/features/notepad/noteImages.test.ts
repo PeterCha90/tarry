@@ -39,10 +39,9 @@ function fakeStore(initial: { files: StorageFile[]; loading?: boolean }) {
 function setup(over: Partial<NoteImageDeps> = {}, files: StorageFile[] = [row()]) {
   const store = fakeStore({ files });
   const locate = jest.fn(async (_a: ChatAttachment) => 'file:///local/cat.jpg' as string | null);
-  const requestRestore = jest.fn(async () => ({ ok: true }));
   const toDataUrl = jest.fn(async (uri: string, mime: string) => `data:${mime};uri=${uri}`);
-  const deps: NoteImageDeps = { store, requestRestore, locate, toDataUrl, ...over };
-  return { store, locate, requestRestore, toDataUrl, resolver: createNoteImageResolver(deps) };
+  const deps: NoteImageDeps = { store, locate, toDataUrl, ...over };
+  return { store, locate, toDataUrl, resolver: createNoteImageResolver(deps) };
 }
 
 describe('imageMime', () => {
@@ -103,38 +102,15 @@ describe('resolving a picture reference', () => {
     }
   });
 
-  it('asks once for an expired file, waits, and uses the new transfer', async () => {
-    const { resolver, store, locate, requestRestore } = setup();
-    locate.mockImplementation(async (a: ChatAttachment, opts?: unknown) => {
-      if (a.id === 'old-transfer') {
-        (opts as { onExpired: () => void }).onExpired();
-        return null;
-      }
-      return 'file:///local/restored.jpg';
+  it('tries once for a file the server no longer has and is then missing, with no waiting', async () => {
+    const { resolver, locate } = setup();
+    locate.mockImplementation(async (_a: ChatAttachment, opts?: unknown) => {
+      (opts as { onExpired: () => void }).onExpired();
+      return null;
     });
-    const p = resolver.resolve(ref);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(requestRestore).toHaveBeenCalledTimes(1);
-    expect(requestRestore).toHaveBeenCalledWith(ID);
-    store.set({ files: [row({ transfer_id: 'new-transfer' })] });
-    expect(await p).toBe('data:image/jpeg;uri=file:///local/restored.jpg');
-    expect(locate.mock.calls.map((c) => c[0].id)).toEqual(['old-transfer', 'new-transfer']);
-  });
-
-  it('is null when an expired file is never restored', async () => {
-    jest.useFakeTimers();
-    try {
-      const { resolver, locate } = setup();
-      locate.mockImplementation(async (_a: ChatAttachment, opts?: unknown) => {
-        (opts as { onExpired: () => void }).onExpired();
-        return null;
-      });
-      const p = resolver.resolve(ref);
-      await jest.advanceTimersByTimeAsync(21_000);
-      expect(await p).toBeNull();
-    } finally {
-      jest.useRealTimers();
-    }
+    // fake timers are off: a wait would time the test out
+    expect(await resolver.resolve(ref)).toBeNull();
+    expect(locate).toHaveBeenCalledTimes(1);
   });
 
   it('is null without a way to locate files, and when anything throws', async () => {

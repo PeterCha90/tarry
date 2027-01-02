@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { noteHeadLines } from '@tarry/client';
 import { Button, EmptyState, IconButton, Spinner, errMessage, useToast } from '../../components/ui';
-import { useNotepad } from '../../data/hooks';
+import { useCoreStatus, useNotepad } from '../../data/hooks';
 import { formatDate, formatTime, isSameDay } from '../../lib/format';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
 import { usePersistentString } from '../../lib/usePersistentString';
@@ -46,6 +46,8 @@ export function NotepadView() {
   const { t } = useTranslation();
   const toast = useToast();
   const { notes, loading, create } = useNotepad();
+  // the small chat belongs to AI: not offered until the account is known to have it on
+  const ai = useCoreStatus().aiEnabled === true;
   const [lastOpened, setLastOpened] = usePersistentString<string>(NOTEPAD_NOTE_KEY, '');
   const [listCollapsed, setListCollapsed] = usePersistentFlag(NOTEPAD_LIST_COLLAPSED_KEY, false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -141,7 +143,7 @@ export function NotepadView() {
           hint={t('notepad.emptyBody')}
           action={<Button variant="primary" icon="plus" onClick={() => void newNote()}>{t('notepad.newNote')}</Button>}
         />
-        <NoteChat noteId={null} />
+        {ai && <NoteChat noteId={null} />}
       </div>
     );
   }
@@ -191,7 +193,7 @@ export function NotepadView() {
           />
         )}
       </div>
-      <NoteChat noteId={openId} />
+      {ai && <NoteChat noteId={openId} />}
     </div>
   );
 }

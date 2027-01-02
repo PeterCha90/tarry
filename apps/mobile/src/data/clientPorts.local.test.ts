@@ -136,8 +136,9 @@ suite('client backed ports (local stack)', () => {
     expect((await ports.chat.ensureConversation()).id).toBe(a.id);
 
     // this test client acts as a registered device so that it can sign jobs
-    const device = await client.devices.registerCore({ name: 'Test Mac', platform: 'macos' });
+    const { device } = await client.devices.ensureRegistered({ type: 'pc', name: 'Test Mac', platform: 'macos' });
     expect(key?.deviceId).toBe(device.id);
+    expect((await client.devices.setCore(device.id, true)).is_core).toBe(true);
 
     const store = ports.chat.messages(a.id);
     unsubs.push(store.subscribe(() => undefined));

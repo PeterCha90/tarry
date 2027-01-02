@@ -1,7 +1,6 @@
 import { noteImageFileId, noteImageSrc, noteImageUses, embedNoteImages, noteFileName, type NoteImageCrop } from '@tarry/client';
 import type { StorageFile } from '@tarry/shared';
 import type { ChatAttachment, OutgoingAttachment, StoragePort, Store } from '@/data/ports';
-import { waitForRestore } from '@/features/storage/restoreWait';
 
 /** How long a picture waits for the storage list to load before it calls its file missing. */
 export const STORAGE_LOAD_WAIT_MS = 10_000;
@@ -19,7 +18,6 @@ export function imageMime(row: Pick<StorageFile, 'mime_type' | 'file_name'>): st
 
 export interface NoteImageDeps {
   store: Store<{ files: StorageFile[]; loading: boolean }>;
-  requestRestore: (id: string) => Promise<{ ok: boolean }>;
   /** Null without a relay (sample data): nothing can be fetched, so pictures are unavailable. */
   locate: ((a: ChatAttachment, opts?: { onExpired?: () => void; quiet?: boolean }) => Promise<string | null>) | null;
   toDataUrl: (uri: string, mime: string) => Promise<string>;
@@ -38,8 +36,8 @@ export interface NoteImageResolver {
   enable: () => void;
 }
 
-const toAttachment = (file: StorageFile, transferId: string): ChatAttachment => ({
-  id: transferId,
+const toAttachment = (file: StorageFile): ChatAttachment => ({
+  id: file.transfer_id,
   name: file.file_name,
   mimeType: file.mime_type,
   size: file.size,
@@ -49,9 +47,8 @@ const toAttachment = (file: StorageFile, transferId: string): ChatAttachment => 
 });
 
 /**
- * Turns picture references of a note into `data:` URLs: the storage row, a local copy of its file (downloaded, or
- * asked back from the Core PC when the relay dropped it), then its bytes. Requests for the same reference that
- * arrive while one is running share it.
+ * Turns picture references of a note into `data:` URLs: the storage row, a local copy of its file (downloaded when
+ * there is none), then its bytes. Requests for the same reference that arrive while one is running share it.
  */
 export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver {
   const inflight = new Map<string, Promise<string | null>>();
@@ -91,22 +88,8 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
     if (!fileId || !deps.locate) return null;
     const row = await rowFor(fileId, arriveMs);
     if (!row || disposed) return null;
-    let expired = false;
-    let uri = await deps.locate(toAttachment(row, row.transfer_id), { onExpired: () => void (expired = true), quiet: failed.has(fileId) });
-    if (!uri && expired && !disposed) {
-      const asked = await deps.requestRestore(row.id);
-      if (!asked.ok || disposed) return null;
-      const wait = waitForRestore(deps.store, row.id, row.transfer_id);
-      cancels.add(wait.cancel);
-      let next: string | null;
-      try {
-        next = await wait.result;
-      } finally {
-        cancels.delete(wait.cancel);
-      }
-      if (!next || disposed) return null;
-      uri = await deps.locate(toAttachment(row, next), { onExpired: () => {}, quiet: failed.has(fileId) });
-    }
+    // a file the server no longer has says nothing: the page marks the picture as missing itself
+    const uri = await deps.locate(toAttachment(row), { onExpired: () => {}, quiet: failed.has(fileId) });
     if (!uri) failed.add(fileId);
     if (!uri || disposed) return null;
     return deps.toDataUrl(uri, imageMime(row));

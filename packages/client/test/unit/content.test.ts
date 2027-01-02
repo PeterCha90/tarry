@@ -410,3 +410,67 @@ import type { ClientContext } from '../../src/types.js';
 function createRemindersApiFor(ctx: ClientContext) {
   return createRemindersApi(ctx);
 }
+
+describe('bookmark preview', () => {
+  const bm = (over: Partial<Bookmark> = {}): Bookmark => ({
+    id: 'b1',
+    user_id: 'user-1',
+    category_id: null,
+    url: 'https://a.test/',
+    title: null,
+    description: null,
+    thumbnail: null,
+    is_read: false,
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    ...over,
+  });
+  const page = { url: 'https://a.test/', title: 'T', description: 'D', thumbnail: null, reason: null };
+  const server = (preview: unknown) =>
+    fakeSupabase((c) => {
+      if (c.kind === 'invoke') return { data: preview };
+      return { data: bm(op(c, 'update')![0] as Partial<Bookmark>) };
+    });
+  const patches = (fake: ReturnType<typeof server>) => fake.calls.filter((c) => c.name === 'bookmarks').map((c) => op(c, 'update')![0]);
+
+  it('preview calls the edge function with the url', async () => {
+    const fake = server(page);
+    await expect(createBookmarksApi(makeCtx(fake)).preview('https://a.test/')).resolves.toEqual(page);
+    expect(fake.calls[0]).toMatchObject({ kind: 'invoke', name: 'bookmark-preview' });
+    expect(op(fake.calls[0]!, 'opts')?.[0]).toEqual({ body: { url: 'https://a.test/' } });
+  });
+
+  it('writes only the empty columns, and only while they are still empty', async () => {
+    const fake = server(page);
+    await expect(createBookmarksApi(makeCtx(fake)).fillPreview(bm({ title: 'mine' }))).resolves.not.toBeNull();
+    expect(patches(fake)).toEqual([{ description: 'D' }]);
+    expect(op(fake.calls.at(-1)!, 'is')).toEqual(['description', null]);
+  });
+
+  it('writes nothing when the preview is empty or every column is taken', async () => {
+    const empty = server({ ...page, title: null, description: null, reason: 'timeout' });
+    await expect(createBookmarksApi(makeCtx(empty)).fillPreview(bm())).resolves.toBeNull();
+    expect(patches(empty)).toEqual([]);
+    const full = server(page);
+    await expect(createBookmarksApi(makeCtx(full)).fillPreview(bm({ title: 'a', description: 'b', thumbnail: 'c' }))).resolves.toBeNull();
+    expect(full.calls).toHaveLength(0);
+  });
+
+  it('throws when a write fails, also after an earlier column was written', async () => {
+    let writes = 0;
+    const fake = fakeSupabase((c) => {
+      if (c.kind === 'invoke') return { data: page };
+      return ++writes === 1 ? { data: bm({ title: 'T' }) } : { error: { message: 'permission denied for table bookmarks', code: '42501' } };
+    });
+    await expect(createBookmarksApi(makeCtx(fake)).fillPreview(bm())).rejects.toMatchObject({ name: 'TarryError', message: 'permission denied for table bookmarks' });
+    expect(writes).toBe(2);
+  });
+
+  it('returns null instead of throwing when the function is rate limited', async () => {
+    const body = JSON.stringify({ error: 'rate_limited', message: 'slow down', retry_after_seconds: 7 });
+    const fake = fakeSupabase(() => ({ error: { name: 'FunctionsHttpError', message: 'non-2xx', context: new Response(body, { status: 429 }) } }));
+    const api = createBookmarksApi(makeCtx(fake));
+    await expect(api.fillPreview(bm())).resolves.toBeNull();
+    await expect(api.preview('https://a.test/')).rejects.toMatchObject({ code: 'rate_limited', details: { retry_after_seconds: 7 } });
+  });
+});

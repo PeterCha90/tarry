@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { STORAGE_MAX_DEPTH, storageFolderDepth } from '@tarry/client';
-import type { StorageFile, StorageFolder } from '@tarry/shared';
+import type { StorageFolder } from '@tarry/shared';
 import { Icon } from '../../components/Icon';
 import type { MenuItem } from '../../components/Menu';
 import { OverlayScrollbar } from '../../components/OverlayScrollbar';
 import { Button, ConfirmDialog, EmptyState, IconButton, Modal, errMessage, useToast } from '../../components/ui';
-import { useDevices, useStorage } from '../../data/hooks';
+import { useStorage } from '../../data/hooks';
 import type { ChatMessage } from '../../data/ports';
 import { formatBytes } from '../../lib/format';
 import { INTERNAL_DRAG_TYPE, useFileDrop } from '../../lib/useFileDrop';
@@ -49,16 +49,19 @@ export function StorageView({
   messages,
   dropTarget,
   onDeleteMemoFile,
+  onTakeOffMemo,
 }: {
   messages: ChatMessage[];
   dropTarget: RefObject<HTMLElement | null>;
   /** Deletes one file of a note (the note loses it too). Without it, memo files can only be opened or moved. */
   onDeleteMemoFile?: (messageId: string, file: FileItem['ref']) => Promise<void>;
+  /** Takes a moved memo file off its note: left there, deleting the drawer entry would keep the server copy. */
+  onTakeOffMemo: (messageId: string, file: FileItem['ref']) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
   const store = useStorage();
-  const { folders, files } = store;
+  const { folders, files, notFound } = store;
   const [loc, setLoc] = useState<StorageLocation>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -66,28 +69,6 @@ export function StorageView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const uploadId = useRef(0);
   const closeDialog = useCallback(() => setDialog(null), []);
-  const devices = useDevices();
-  const core = devices.devices.find((dv) => dv.is_core);
-  const coreIsThis = !!core && core.id === devices.thisDeviceId;
-  /**
-   * A click on an entry whose bytes are gone from the relay and from this PC. Another PC may still hold its copy
-   * (the Core PC keeps every file that passed through it), so ask for it; when this is the Core PC, nobody can.
-   */
-  const askRestore = (entry: StorageFile) => {
-    if (coreIsThis) {
-      toast.show(t('storage.restoreNoCopy'), 'danger');
-      return;
-    }
-    if (entry.restore_requested_at) {
-      toast.show(t('storage.restoreAsked'));
-      return;
-    }
-    store.requestRestore(entry.id).then(
-      () => toast.show(t('storage.restoreAsked')),
-      (e: unknown) => toast.show(errMessage(e), 'danger'),
-    );
-  };
-
   // an attachment with a storage entry lives in a folder now, so it leaves the built-in folder
   const memoItems = useMemo(() => memoFileItems(messages, new Set(files.map((f) => f.transfer_id))), [messages, files]);
   // the built-in folder disappears once it is empty (everything moved out): fall back to the top level
@@ -186,7 +167,10 @@ export function StorageView({
         await store.upload(f, target, (p) => setUploads((cur) => cur.map((u) => (u.id === id ? { ...u, sent: p.sent, total: p.total } : u))), abort.signal);
       } catch (e) {
         // a cancelled upload rejects too, but the user asked for that
-        if (!abort.signal.aborted) toast.show(t('storage.uploadFailed', { name: f.name, error: errMessage(e) }), 'danger');
+        if (!abort.signal.aborted) {
+          const full = (e as { code?: unknown } | null)?.code === 'quota_exceeded';
+          toast.show(full ? t('storage.quotaExceeded') : t('storage.uploadFailed', { name: f.name, error: errMessage(e) }), 'danger');
+        }
       } finally {
         setUploads((cur) => cur.filter((u) => u.id !== id));
       }
@@ -210,7 +194,11 @@ export function StorageView({
 
   async function moveItem(item: FileItem, to: string | null) {
     if (item.entry) await store.moveFile(item.entry.id, to);
-    else await store.addExisting({ transferId: item.ref.id, name: item.name, mime: item.mime, size: item.size }, to);
+    else {
+      // the entry first: if the second step fails, the file is in both places, never in neither
+      await store.addExisting({ transferId: item.ref.id, name: item.name, mime: item.mime, size: item.size }, to);
+      if (item.messageId) await onTakeOffMemo(item.messageId, item.ref);
+    }
     toast.show(t('storage.moved', { name: item.name }));
   }
 
@@ -264,7 +252,7 @@ export function StorageView({
   ];
 
   const crumbs: { key: string; label: string; to: StorageLocation }[] = [
-    { key: 'root', label: t('storage.root'), to: null },
+    { key: 'root', label: t('nav.storage'), to: null },
     ...(inMemos ? [{ key: MEMOS, label: t('storage.fromMemos'), to: MEMOS }] : path.map((f) => ({ key: f.id, label: f.name, to: f.id }))),
   ];
 
@@ -273,7 +261,8 @@ export function StorageView({
     <div className="storage">
       <div className="storage-bar">
         <nav className="storage-crumbs" aria-label={t('storage.breadcrumb')}>
-          <ol>
+          {/* at the top the page header already says where this is */}
+          {crumbs.length > 1 && <ol>
             {crumbs.map((c, i) => {
               const last = i === crumbs.length - 1;
               return (
@@ -289,7 +278,7 @@ export function StorageView({
                 </Fragment>
               );
             })}
-          </ol>
+          </ol>}
         </nav>
         {picking ? (
           <div className="storage-actions" role="toolbar" aria-label={t('storage.select')}>
@@ -348,7 +337,7 @@ export function StorageView({
                 <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => goTo(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} pick={pickOf(`d:${f.id}`)} />
               ))}
               {items.map((it) => (
-                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} onExpired={it.entry ? () => askRestore(it.entry!) : undefined} pick={pickOf(it.key)} />
+                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} notFound={notFound.includes(it.ref.id)} pick={pickOf(it.key)} />
               ))}
             </ul>
           )}
@@ -408,7 +397,6 @@ export function StorageView({
           <p>{t('storage.helpLine1')}</p>
           <p>{t('storage.helpLine2')}</p>
           <p>{t('storage.helpLine3')}</p>
-          <p>{t('storage.helpLine4')}</p>
         </div>
       </Modal>
       <ConfirmDialog

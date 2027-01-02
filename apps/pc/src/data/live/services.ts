@@ -2,11 +2,11 @@
  * Background services of the signed-in PC:
  *  - reminder notifications (realtime `notification` broadcast + a 24 h catch-up of what fired while
  *    this PC was offline, de-duplicated by the notification ids shown on this device),
- *  - incoming file transfers (auto-download to ~/Downloads/Tarry, then ACK).
+ *  - incoming file transfers (auto-download to ~/Downloads/Tarry, then ACK; see `incomingFileAction`).
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { TarryClient as Sdk } from '@tarry/client';
-import { userChannel, type FileTransfer, type StorageFile } from '@tarry/shared';
+import { isRetainedTransfer, userChannel, type FileTransfer, type StorageFile } from '@tarry/shared';
 import { t as tr } from '../../i18n';
 import { remainingText } from '../../i18n/sharedText';
 import type { NativeApi } from '../../native/bridge';
@@ -82,6 +82,15 @@ export function missedReminderText(title: string | null, kind: 'due' | 'start', 
   return { title: title?.trim() || (kind === 'due' ? 'Todo' : tr('notify.event')), body };
 }
 
+/**
+ * What to do with an incoming transfer. Kept files stay on the server until someone opens them; only the Core
+ * keeps a quiet copy, because the wiki and the 보관소 search read local files.
+ */
+export function incomingFileAction(t: Pick<FileTransfer, 'expires_at'>, isCoreHere: boolean): 'skip' | 'keep_copy' | 'download' {
+  if (!isRetainedTransfer(t)) return 'download';
+  return isCoreHere ? 'keep_copy' : 'skip';
+}
+
 export interface ServicesDeps {
   sdk: Sdk;
   native: NativeApi;
@@ -89,6 +98,8 @@ export interface ServicesDeps {
   supabaseUrl: string;
   anonKey: string;
   getDeviceId(): string | null;
+  /** This PC is the Core (false while the devices are not known). */
+  isCoreHere?(): boolean;
   relay: EncryptedRelay | null;
   /** Called after this PC uploaded a 저장소 file again, so the file list can be read anew. */
   onRestored?: () => void;
@@ -174,15 +185,18 @@ export function createServices(deps: ServicesDeps): Services {
       if (!t.target_device_ids.includes(deviceId) || t.acked_device_ids.includes(deviceId)) continue;
       if (Date.parse(t.expires_at) <= now()) continue;
       if (inFlight.has(t.id)) continue;
+      const action = incomingFileAction(t, deps.isCoreHere?.() ?? false);
+      if (action === 'skip') continue;
+      const quiet = action === 'keep_copy';
       inFlight.add(t.id);
       try {
-        const file = await relay.fetchFile(t.id, { size: t.size, ...(t.file_name ? { name: t.file_name } : {}) });
+        const file = await relay.fetchFile(t.id, { size: t.size, ...(t.file_name ? { name: t.file_name } : {}), ...(quiet ? { quiet } : {}) });
         const name = t.file_name ?? file.fileName ?? `tarry-${t.id.slice(0, 8)}`;
-        await native.saveDownload(name, file.bytes); // FILE-2: store locally first ...
+        if (!quiet) await native.saveDownload(name, file.bytes); // FILE-2: store locally first ...
         await native.saveAttachment(t.id, name, file.bytes); // ... also where the agent and the chat read it from ...
         await relay.ack(t.id, deviceId); // ... then acknowledge
         settings.patch({ receivedTransferIds: [...settings.getSnapshot().receivedTransferIds, t.id].slice(-MAX_REMEMBERED_IDS) });
-        await native.notify(tr('notify.fileReceived'), `${name} · Downloads/Tarry`).catch(() => undefined);
+        if (!quiet) await native.notify(tr('notify.fileReceived'), `${name} · Downloads/Tarry`).catch(() => undefined);
         saved++;
       } catch {
         /* retried on the next sweep (db change / reconnect / restart) */
@@ -194,8 +208,8 @@ export function createServices(deps: ServicesDeps): Services {
   }
 
   /**
-   * 저장소 files outlive the relay's 48 hours only as copies on devices. When another device asks for one
-   * (`restore_requested_at`), upload the copy this PC kept as a new transfer and point the entry at it. A file
+   * The relay keeps 저장소 files until they are deleted; this answers old phone app versions that still ask for a
+   * restore (`restore_requested_at`). Upload the copy this PC kept as a new transfer and point the entry at it. A file
    * this PC has no copy of is left alone: the request stays for a PC that has one.
    */
   function answerRestoreRequests(): Promise<number> {

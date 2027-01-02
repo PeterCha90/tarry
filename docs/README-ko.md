@@ -10,9 +10,10 @@
 </p>
 
 <h1 align="center">🐶 Tarry</h1>
-<h3 align="center">태리, a one-person assistant that lives on your own PC</h3>
+<h3 align="center">태리, 할 일, 일정, 메모, 파일을 한곳에</h3>
 
-- 폰이나 다른 PC에서 채팅으로 부탁하면, 내 메인 PC에 설치된 AI(Claude Code, Codex, Ollama)가 일하고 그 결과를 할 일, 북마크, 일정, 메모로 저장해서 보여 주는 1인 전용 비서예요.
+- 로그인만 하면 할 일, 일정, 메모, 파일, 북마크를 폰과 PC에서 같이 써요.
+- AI는 원하면 켜는 기능이에요. PC 앱에서 켜면 내 PC에 설치된 AI(Claude Code, Codex)와 채팅할 수 있어요.
 
 <p align="center">
   <a href="https://apps.apple.com/app/id6846407416"><img src="https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/ko-kr?size=250x83" alt="App Store에서 다운로드" height="40" align="middle" /></a>
@@ -30,7 +31,7 @@
 ---
 
 <p align="center">
-  <img src="readme/overview-ko.png" alt="폰의 태리: 강아지를 고르고, Core PC를 연결하고, 채팅으로 부탁하면 Todo, Calendar, Bookmark 탭에 결과가 들어가요" />
+  <img src="readme/overview-ko.png" alt="폰의 태리: 강아지를 고르고, AI를 켠 채팅에서 부탁하면 Todo, Calendar, Bookmark 탭에 결과가 들어가요" />
 </p>
 
 <p align="center">
@@ -45,23 +46,27 @@
 
 ## 기능
 
+**(AI)** 표시가 있는 기능은 AI를 켰을 때만 보여요.
+
 | 기능               | 설명                                                                  |
 | ------------------ | --------------------------------------------------------------------- |
-| `💬 채팅`          | Core PC, 다른 PC, 폰이 대화 기록 하나를 같이 써요                       |
-| `🤖 AI 엔진`       | Core PC에 설치된 Claude Code, Codex, Ollama로 일해요. 엔진마다 모델과 생각 깊이를 골라요 |
+| `💬 채팅`          | **(AI)** Core PC, 다른 PC, 폰이 대화 기록 하나를 같이 써요                       |
+| `🤖 AI 엔진`       | **(AI)** Core PC에 설치된 Claude Code, Codex로 일해요. 엔진마다 모델과 생각 깊이를 골라요 |
 | `✍️ Todo`          | 카테고리 탭, 마감, 알림, 끌어서 순서 바꾸기                             |
-| `🔖 Bookmark`      | 채팅에 링크를 넣으면 제목을 붙여 카테고리에 정리해요                     |
+| `🔖 Bookmark`      | 저장한 링크에 제목과 그림이 붙어요. AI를 켜면 채팅에 넣은 링크를 카테고리에도 정리해요 |
 | `🗓️ Calendar`      | Google 캘린더와 양방향 동기화. 공유 캘린더와 업무 캘린더도 돼요          |
-| `✉️ Gmail`         | 메일을 찾아 읽고 초안을 써요. 보내기는 내가 카드에서 승인할 때만 해요    |
-| `📝 메모`          | 태리가 읽고 고칠 수 있는 메모장. 사진도 넣을 수 있어요                   |
+| `✉️ Gmail`         | **(AI)** 메일을 찾아 읽고 초안을 써요. 보내기는 내가 카드에서 승인할 때만 해요    |
+| `📝 메모`          | 사진을 넣을 수 있는 메모장. AI를 켜면 태리가 읽고 고칠 수 있어요         |
 | `🔔 알림`          | 할 일 마감 전, 일정 시작 전에 푸시 알림                                  |
-| `📁 파일`          | 기기 사이는 릴레이로 보내고, 다 받으면 릴레이에서 지워요                 |
-| `🧠 기억`          | 대화에서 알게 된 것을 Core PC에만 저장하고 지도로 보여 줘요              |
-| `🎨 생성형 UI`     | 태리가 채팅 안에 카드, 폼, 간단한 차트를 그려요 (AG-UI + A2UI)           |
-| `💸 사용량`        | 엔진별 토큰과 예상 비용을 설정에서 봐요                                  |
-| `🐶 프로필`        | 그림 강아지 10마리 중에 고르거나, 내 사진과 이름을 써요                  |
+| `📁 파일`          | 지울 때까지 서버에 보관해요. 계정마다 1GB, 파일 하나는 100MB까지         |
+| `🧠 기억`          | **(AI)** 대화에서 알게 된 것을 Core PC에만 저장하고 지도로 보여 줘요              |
+| `🎨 생성형 UI`     | **(AI)** 태리가 채팅 안에 카드, 폼, 간단한 차트를 그려요 (AG-UI + A2UI)           |
+| `💸 사용량`        | **(AI)** 엔진별 토큰과 예상 비용을 설정에서 봐요                                  |
+| `🐶 프로필`        | 그림 강아지 11마리 중에 고르고, 원하는 이름을 붙여요                    |
 
-**Core PC**는 AI 엔진을 돌리고 기억을 보관하는 PC 한 대예요. 다른 기기는 같은 계정으로 로그인해서 그 PC에 요청을 보내요. Core PC가 꺼져 있으면 AI 요청은 쌓였다가 켜지면 처리되고, 할 일, 북마크, 캘린더는 그대로 쓸 수 있어요.
+AI 없이는 로그인만 하면 돼요. **Core PC**는 AI를 켠 PC 한 대예요. 그 PC가 AI 엔진을 돌리고 기억을 보관해요. 다른 기기는 같은 계정으로 로그인해서 그 PC에 요청을 보내요. Core PC가 꺼져 있으면 AI 요청은 쌓였다가 켜지면 처리되고, 할 일, 북마크, 캘린더, 메모, 파일은 그대로 쓸 수 있어요.
+
+파일은 암호화해 보관해요. 키가 계정 정보와 함께 서버에 있어서 종단 간 암호화는 아니에요.
 
 Gmail은 Google이 앱 검증을 마칠 때까지 테스트 계정만 연결할 수 있어요.
 
@@ -71,23 +76,20 @@ Gmail은 Google이 앱 검증을 마칠 때까지 테스트 계정만 연결할 
 
 PC 앱은 **[tarry.here](https://tarry.here)** 에서 받아요. macOS(Apple 실리콘, Intel)와 Windows용이 있어요. 폰 앱은 **[App Store](https://apps.apple.com/app/id6846407416)** (iPhone)와 **[Google Play](https://play.google.com/store/apps/details?id=app.tarry.mobile)** (Android)에서 받아요.
 
-Core PC에는 엔진이 하나 이상 설치돼 있어야 해요.
+AI를 쓸 때만 더 필요한 게 있어요. Core PC에 엔진이 하나 이상 설치돼 있어야 해요.
 
 | 엔진          | 설치                                                | 키                                   |
 | ------------- | --------------------------------------------------- | ------------------------------------ |
 | `Claude Code` | [code.claude.com](https://code.claude.com)          | `ANTHROPIC_API_KEY` (`sk-ant-...`)   |
 | `Codex`       | [developers.openai.com/codex](https://developers.openai.com/codex) | `OPENAI_API_KEY` (`sk-...`) |
-| `Ollama`      | [ollama.com](https://ollama.com)                    | 필요 없어요. PC에서 돌아요           |
-
-Ollama는 앱에 들어 있지만 셋 중 가장 덜 검증됐어요.
 
 ---
 
 ## 사용법
 
-1. Claude Code나 Codex가 깔린 PC에 태리 PC 앱을 설치하고 이메일로 가입해요.
-2. 그 PC가 **Core PC**가 돼요. 설정의 **엔진 API 키**에 내 키를 넣어요. 키는 이 PC의 키체인에만 저장되고 서버로 가지 않아요.
-3. 폰에서 같은 계정으로 로그인하고 QR이나 코드로 Core PC에 연결해요.
+1. 폰 앱이나 PC 앱을 설치하고 로그인해요. 할 일, 일정, 메모, 파일, 북마크를 바로 쓸 수 있고, 같은 계정의 기기에서 같이 보여요.
+2. AI를 쓰려면 Claude Code나 Codex가 깔린 PC에 PC 앱을 설치하고, 설정의 **AI 어시스턴트**에서 켜요. API 키는 이 PC의 키체인에만 저장되고 서버로 가지 않아요.
+3. 그 PC가 **Core PC**가 되고, PC와 폰에 채팅이 생겨요.
 4. 채팅으로 부탁해요. 결과는 해당 탭에 저장돼서 바로 확인할 수 있어요.
 
 | 이렇게 말하면                            | 여기에 들어가요                             |
@@ -103,13 +105,12 @@ Google은 설정에서 **Google 연결하기**를 누르면 돼요. Google 허�
 
 ## AI 비용
 
-태리는 무료이고 구독이 없어요. 엔진은 **내 API 키**로 돌기 때문에 사용량은 태리가 아니라 Anthropic이나 OpenAI에 내요.
+태리는 무료이고 구독이 없어요. AI는 선택이에요. 켜면 엔진은 **내 API 키**로 돌기 때문에 사용량은 태리가 아니라 Anthropic이나 OpenAI에 내요.
 
 | 엔진          | 쓸 수 있는 요금제 크레딧                                                              |
 | ------------- | ------------------------------------------------------------------------------------- |
 | `Claude Code` | Claude **Max는 매달 $100**, **Ultra는 매달 $200**어치 API 크레딧. Team은 최대 $500을 같이 써요 |
 | `Codex`       | 없어요. ChatGPT Pro의 API 크레딧은 **API 키로 돌리는 Codex에는 적용되지 않아서** 일반 API 요금이 나와요 |
-| `Ollama`      | 무료. 내 PC에서 돌아요                                                                 |
 
 이미 Claude Max나 Ultra를 쓰고 있다면, 매달 나오는 API 크레딧으로 태리의 Claude 사용량을 낼 수 있어요.
 
@@ -157,7 +158,7 @@ tarry/
 ├── apps/
 │   ├── pc/               # 데스크톱 앱 (Tauri + React)
 │   ├── mobile/           # 폰 앱 (Expo + React Native)
-│   ├── runtime/          # Core PC에서 도는 부분: 엔진, 도구, 기억, Gmail
+│   ├── runtime/          # AI를 켠 Core PC에서 도는 부분: 엔진, 도구, 기억, Gmail
 │   ├── relay/            # 파일 릴레이 (Cloudflare Worker)
 │   └── web/              # tarry.here (Next.js)
 ├── packages/

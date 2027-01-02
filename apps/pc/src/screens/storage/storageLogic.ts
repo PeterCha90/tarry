@@ -1,4 +1,4 @@
-import { storageFileExpiresAt, type StorageFile, type StorageFolder } from '@tarry/shared';
+import type { StorageFile, StorageFolder } from '@tarry/shared';
 import type { AttachmentRef, ChatMessage } from '../../data/ports';
 
 /** Where the user is: the top level, a real folder (its id) or the built-in read-only memo folder. */
@@ -66,7 +66,7 @@ export function storageFileItem(f: StorageFile): FileItem {
     size: f.size,
     mime: f.mime_type,
     createdAt: f.created_at,
-    ref: { id: f.transfer_id, name: f.file_name, size: f.size, mime: f.mime_type, expiresAt: new Date(storageFileExpiresAt(f)).toISOString() },
+    ref: { id: f.transfer_id, name: f.file_name, size: f.size, mime: f.mime_type },
     entry: f,
   };
 }

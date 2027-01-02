@@ -23,16 +23,16 @@ describe('searching messages from the conversation list', () => {
 
   it('shows matching messages with the conversation title instead of the rows, and clearing brings the rows back', async () => {
     await renderScreen(<Conversations />);
-    expect(await screen.findByTestId('notes-conversation')).toBeTruthy();
+    const rowDelete = screen.getAllByLabelText('대화 삭제').length;
     await type('태리');
     const rows = await screen.findAllByTestId('search-result');
     expect(rows).toHaveLength(1);
     expect(screen.getByText('새 대화')).toBeTruthy();
-    expect(screen.queryByTestId('notes-conversation')).toBeNull();
+    expect(screen.queryByLabelText('대화 삭제')).toBeNull();
 
     await fireEvent.press(screen.getByTestId('conversation-search-clear'));
     expect(screen.getByTestId('conversation-search').props.value).toBe('');
-    expect(await screen.findByTestId('notes-conversation')).toBeTruthy();
+    expect(await screen.findAllByLabelText('대화 삭제')).toHaveLength(rowDelete);
     expect(screen.queryByTestId('search-result')).toBeNull();
   });
 

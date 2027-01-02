@@ -162,6 +162,9 @@ function InlineText({ nodes, onLink }: { nodes: Inline[]; onLink: (url: string) 
   });
 }
 
+/** iOS otherwise wraps Korean in the middle of a word. */
+const HANGUL = { lineBreakStrategyIOS: 'hangul-word' } as const;
+
 /** Rough width of a text in em: Korean and other wide letters count as one, the rest as a bit over half. */
 const emWidth = (text: string): number => Math.max(0, ...text.split('\n').map((line) => [...line].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 1 : 0.58), 0)));
 
@@ -186,7 +189,7 @@ function MarkdownTable({ block, onLink }: { block: Extract<Block, { t: 'table' }
           <View key={r} style={[s.tableCard, r > 0 ? { borderTopWidth: 1, borderTopColor: s.table.borderColor } : null]}>
             {row.map((cell, i) =>
               cell.length === 0 ? null : (
-                <Text key={i} style={s.tableText}>
+                <Text key={i} {...HANGUL} style={s.tableText}>
                   {names[i] ? <Text style={s.tableHeadText}>{`${names[i]}: `}</Text> : null}
                   <InlineText nodes={cell} onLink={onLink} />
                 </Text>
@@ -203,7 +206,7 @@ function MarkdownTable({ block, onLink }: { block: Extract<Block, { t: 'table' }
     <View key={key} style={head ? s.tableHead : s.tableRow}>
       {cells.map((cell, i) => (
         <View key={i} style={[s.tableCell, { flexGrow: share[i]! }]}>
-          <Text style={[head ? s.tableHeadText : s.tableText, { textAlign: block.align[i] ?? 'left' }]} {...(head ? { accessibilityRole: 'header' as const } : {})}>
+          <Text {...HANGUL} style={[head ? s.tableHeadText : s.tableText, { textAlign: block.align[i] ?? 'left' }]} {...(head ? { accessibilityRole: 'header' as const } : {})}>
             <InlineText nodes={cell} onLink={onLink} />
           </Text>
         </View>
@@ -224,20 +227,20 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
   switch (block.t) {
     case 'heading':
       return (
-        <Text style={[s.h1, s.h2, s.h3, s.h4][block.level - 1]} accessibilityRole="header">
+        <Text {...HANGUL} style={[s.h1, s.h2, s.h3, s.h4][block.level - 1]} accessibilityRole="header">
           <InlineText nodes={block.inlines} onLink={onLink} />
         </Text>
       );
     case 'paragraph':
       return (
-        <Text style={s.body}>
+        <Text {...HANGUL} style={s.body}>
           <InlineText nodes={block.inlines} onLink={onLink} />
         </Text>
       );
     case 'quote':
       return (
         <View style={s.quote}>
-          <Text style={s.quoteText}>
+          <Text {...HANGUL} style={s.quoteText}>
             <InlineText nodes={block.inlines} onLink={onLink} />
           </Text>
         </View>
@@ -262,7 +265,7 @@ function MarkdownBlock({ block, onLink }: { block: Block; onLink: (url: string) 
             <View key={i} style={{ flexDirection: 'row', gap: item.ordered ? spacing.xs : spacing.sm, paddingLeft: item.indent * spacing.lg }}>
               <Text style={item.ordered ? [s.body, { minWidth: 18 }] : s.body}>{item.ordered ? `${item.index}.` : '•'}</Text>
               {/* flexShrink, not flex: 1 (zero basis): a bubble that hugs its content takes its width from this text */}
-              <Text style={[s.body, { flexShrink: 1 }]}>
+              <Text {...HANGUL} style={[s.body, { flexShrink: 1 }]}>
                 <InlineText nodes={item.inlines} onLink={onLink} />
               </Text>
             </View>

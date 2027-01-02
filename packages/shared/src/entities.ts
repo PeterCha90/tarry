@@ -246,18 +246,20 @@ export const StorageFileSchema = z.object({
   size: z.number(),
   /** A device asked for the file again after the relay dropped it; a PC with a copy answers and clears this. */
   restore_requested_at: TimestampSchema.nullable().optional(),
-  /** When a PC last uploaded its copy again: the relay keeps that upload for its 48 hours from here. */
+  /** When a PC last uploaded its copy again to answer such a request. */
   restored_at: TimestampSchema.nullable().optional(),
   ...timestamps,
 });
 export type StorageFile = z.infer<typeof StorageFileSchema>;
 
-/** How long the relay keeps an uploaded file. */
-export const RELAY_FILE_TTL_MS = 48 * 60 * 60 * 1000;
+/** Active devices one account may have; the server enforces it. */
+export const DEVICE_LIMIT = 10;
 
-/** Until when a 저장소 file can be fetched from the relay (ms): 48 hours from its upload, or from its last restore. */
-export function storageFileExpiresAt(f: Pick<StorageFile, 'created_at' | 'restored_at'>): number {
-  return Date.parse(f.restored_at ?? f.created_at) + RELAY_FILE_TTL_MS;
+/** Any expiry past this moment means "kept until deleted". */
+export const RETAINED_AFTER_MS = Date.parse('9000-01-01T00:00:00.000Z');
+
+export function isRetainedTransfer(t: Pick<FileTransfer, 'expires_at'>): boolean {
+  return Date.parse(t.expires_at) > RETAINED_AFTER_MS;
 }
 
 export const CalendarEventSchema = z.object({

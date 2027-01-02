@@ -18,7 +18,6 @@ import { useToast } from '@/ui/Toast';
 import { FilePreview, type PreviewTarget } from './FilePreview';
 import { NameSheet } from './NameSheet';
 import { previewKind } from './previewKind';
-import { waitForRestore } from './restoreWait';
 import { StorageRow } from './StorageRow';
 import { MEMO_FILES_ID, childFolders, filesIn, folderPath, folderTree, itemCount, memoAttachments, transferPrefix, type MemoFile, type Place } from './storageTree';
 import { canDeleteAttachment } from '@/features/chat/MessageActions';
@@ -70,15 +69,15 @@ function useLocalCopies(dep: unknown): ReadonlyMap<string, string> {
 
 /**
  * 저장소: the file drawer of the 보관소. Folders (3 levels) and files in one scrolling list, plus the built-in
- * folder with memo attachments that are not filed yet (open, move or delete; deleting takes the file out of its note). Bytes are never stored in the cloud; a row only names a
- * relay transfer, and the phone keeps its own copy.
+ * folder with memo attachments that are not filed yet (open, move or delete; deleting takes the file out of its note). A row only names a relay transfer (kept until the
+ * file is deleted), and the phone keeps its own copy.
  */
 export function StorageView({ conversationId, active = true }: { conversationId: string; active?: boolean }) {
   const t = useTheme();
   const tr = useTr();
   const toast = useToast();
   const storage = useStorage();
-  const storageStore = usePorts().storage.state;
+  const chatPort = usePorts().chat;
   const { messages, deleteAttachment } = useChat(conversationId);
   const locate = useAttachmentFile();
   const { folders, files } = storage;
@@ -90,17 +89,6 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   // the file being fetched for its preview (transfer id): its row shows a spinner, and a second tap waits
   const [opening, setOpening] = useState<string | null>(null);
 
-  // files whose restore request is out and waiting on the Core PC: the row shows a spinner, and a second tap sends nothing
-  const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set());
-  const restoringRef = useRef(new Set<string>());
-  const waits = useRef(new Set<() => void>());
-  useEffect(() => {
-    const live = waits.current;
-    return () => {
-      for (const cancel of live) cancel();
-      live.clear();
-    };
-  }, []);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -263,63 +251,26 @@ export function StorageView({ conversationId, active = true }: { conversationId:
    * confirms they want it on this phone, and then handed to the share sheet. Without a relay (sample data) nothing
    * can be fetched, so the phone only says to look at it on the PC.
    */
-  const openAttachment = async (a: ChatAttachment, entry?: StorageFile, confirmed = false) => {
+  const openAttachment = async (a: ChatAttachment) => {
     const kind = previewKind(a.name, a.mimeType);
     if (!kind && !locate) {
       toast.show({ message: tr('storage.pcOnly') });
       return;
     }
     if (!locate || opening) return;
-    if (entry && restoringRef.current.has(entry.id)) return;
-    if (!kind && !confirmed && !onThisPhone(a)) {
+    if (!kind && !onThisPhone(a)) {
       if (!(await confirmPhoneDownload(a.name, tr))) return;
       if (!mounted.current) return;
     }
     setOpening(a.id);
-    let expired = false;
     try {
-      // a storage entry whose relay copy is gone is asked back from the Core PC; memo attachments keep the expired toast
-      const uri = await (entry ? locate(a, { onExpired: () => void (expired = true) }) : locate(a));
+      // files are kept until deleted, so one the server does not have is lost, not expired
+      const uri = await locate(a, { onExpired: () => toast.show({ message: tr('storage.notFound'), tone: 'warning' }) });
       if (uri && kind) setPreview({ uri, name: a.name, kind });
       else if (uri) await shareReceivedFile(uri);
     } finally {
       setOpening(null);
     }
-    if (expired && entry) await restoreAndOpen(entry);
-  };
-
-  const setRestoringId = (id: string, on: boolean) => {
-    if (on) restoringRef.current.add(id);
-    else restoringRef.current.delete(id);
-    if (mounted.current) setRestoring(new Set(restoringRef.current));
-  };
-
-  /** Asks the Core PC for the file, waits a little for the row to point at the new transfer, then opens it. */
-  const restoreAndOpen = async (entry: StorageFile) => {
-    if (restoringRef.current.has(entry.id)) return;
-    setRestoringId(entry.id, true);
-    let newTransferId: string | null = null;
-    try {
-      const res = await storage.requestRestore(entry.id);
-      if (!mounted.current) return;
-      if (!res.ok) {
-        toast.show({ message: res.error, tone: 'danger' });
-        return;
-      }
-      toast.show({ message: tr('storage.restoreAsked') });
-      const wait = waitForRestore(storageStore, entry.id, entry.transfer_id);
-      waits.current.add(wait.cancel);
-      try {
-        newTransferId = await wait.result;
-      } finally {
-        waits.current.delete(wait.cancel);
-      }
-      if (!mounted.current) return;
-      if (!newTransferId) toast.show({ message: tr('storage.restoreLater') });
-    } finally {
-      setRestoringId(entry.id, false);
-    }
-    if (newTransferId) await openAttachment(toAttachment({ ...entry, transfer_id: newTransferId }), entry, true);
   };
 
   // iOS shows nothing new while a sheet is still leaving, and something presented under a leaving menu took the
@@ -338,8 +289,8 @@ export function StorageView({ conversationId, active = true }: { conversationId:
       cancel();
     };
   }, [overlay]);
-  const openFromMenu = (a: ChatAttachment, entry?: StorageFile) => {
-    afterMenu.current = () => void openAttachment(a, entry);
+  const openFromMenu = (a: ChatAttachment) => {
+    afterMenu.current = () => void openAttachment(a);
     setOverlay(null);
   };
 
@@ -388,8 +339,11 @@ export function StorageView({ conversationId, active = true }: { conversationId:
   const moveMemoTo = async (item: MemoFile, folderId: string | null) => {
     setOverlay(null);
     const a = item.attachment;
-    // size or type may be unknown for an attachment; the storage row then simply shows less
-    const res = await storage.addExisting({ transferId: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }, folderId);
+    // The file has to leave its memo, or deleting the drawer entry would keep the server copy for the memo. A message
+    // that cannot be changed is only filed. Size or type may be unknown; the storage row then simply shows less.
+    const res = canDeleteAttachment(item.message, a)
+      ? await chatPort.hideAttachment(item.message.id, a, folderId)
+      : await storage.addExisting({ transferId: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }, folderId);
     if (settle(res)) toast.show({ message: tr('storage.movedToast', { name: a.name }), tone: 'success' });
   };
 
@@ -463,9 +417,9 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             icon={attachmentIcon(f.mime_type, f.file_name)}
             thumbUri={thumbOf(f.transfer_id, f.mime_type, f.file_name)}
             title={f.file_name}
-            subtitle={fileMeta(f.size, f.created_at)}
-            busy={opening === f.transfer_id || restoring.has(f.id)}
-            onPress={() => void openAttachment(toAttachment(f), f)}
+            subtitle={storage.notFound.includes(f.transfer_id) ? tr('storage.notFound') : fileMeta(f.size, f.created_at)}
+            busy={opening === f.transfer_id}
+            onPress={() => void openAttachment(toAttachment(f))}
             onLongPress={() => setOverlay({ kind: 'fileMenu', file: f })}
             menuLabel={tr('storage.more', { name: f.file_name })}
             onMenu={() => setOverlay({ kind: 'fileMenu', file: f })}
@@ -591,7 +545,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
 
       <Sheet visible={overlay?.kind === 'help'} onClose={() => setOverlay(null)} title={tr('storage.helpTitle')} testID="storage-help-sheet">
         <View style={{ gap: t.spacing.md, paddingHorizontal: t.spacing.xs, paddingBottom: t.spacing.lg }}>
-          {(['helpLine1', 'helpLine2', 'helpLine3', 'helpLine4'] as const).map((k) => (
+          {(['helpLine1', 'helpLine2'] as const).map((k) => (
             <AppText key={k} variant="body" tone="muted">
               {tr(`storage.${k}`)}
             </AppText>
@@ -605,7 +559,7 @@ export function StorageView({ conversationId, active = true }: { conversationId:
             <ListRow
               icon="open-outline"
               title={tr('common.open')}
-              onPress={() => openFromMenu(toAttachment(overlay.file), overlay.file)}
+              onPress={() => openFromMenu(toAttachment(overlay.file))}
               testID="storage-file-open"
             />
             <Separator />

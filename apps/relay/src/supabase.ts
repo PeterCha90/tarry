@@ -40,10 +40,20 @@ export interface MemoryBackupRow {
   created_at: string;
 }
 
+/** What a re-upload is checked against: the user's 보관소 row and the relay's own record of the transfer. */
+export interface StoredTransfer {
+  stored: boolean;
+  /** Looked up by id alone: `user_id` may be another account, which the caller must refuse. */
+  transfer: { user_id: string; size: number; created_at: string } | null;
+}
+
 export interface Supabase {
   /** Non-revoked device ids of the user. */
   listActiveDeviceIds(userId: string): Promise<string[]>;
   upsertFileTransfer(row: FileTransferRow): Promise<void>;
+  /** Of `ids`, those that neither a 보관소 file nor a memo refers to. */
+  unreferencedTransfers(ids: string[]): Promise<string[]>;
+  findStoredTransfer(userId: string, id: string): Promise<StoredTransfer>;
   upsertMemoryBackup(row: MemoryBackupRow): Promise<void>;
   deleteMemoryBackups(userId: string, ids: string[]): Promise<void>;
 }
@@ -87,7 +97,45 @@ export function createSupabase(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE
       const rows = (await res.json()) as Array<{ id?: unknown }>;
       return rows.map((r) => r.id).filter((id): id is string => typeof id === 'string');
     },
-    upsertFileTransfer: (row) => upsert('file_transfers', row),
+    // Not a merge on `id`: this runs as service role, and a row must never move to another account.
+    async upsertFileTransfer(row) {
+      const headers = { 'content-type': 'application/json' };
+      const inserted = await call('file_transfers?on_conflict=id&select=id', {
+        method: 'POST',
+        headers: { ...headers, prefer: 'resolution=ignore-duplicates,return=representation' },
+        body: JSON.stringify(row),
+      });
+      if (((await inserted.json()) as unknown[]).length > 0) return;
+      const updated = await call(`file_transfers?id=eq.${encodeURIComponent(row.id)}&user_id=eq.${encodeURIComponent(row.user_id)}`, {
+        method: 'PATCH',
+        headers: { ...headers, prefer: 'return=minimal' },
+        body: JSON.stringify(row),
+      });
+      await updated.body?.cancel();
+    },
+    async unreferencedTransfers(ids) {
+      const res = await call('rpc/unreferenced_transfers', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ p_ids: ids }),
+      });
+      const rows: unknown = await res.json();
+      // anything but a list of ids must read as "could not check", never as "nothing refers to them"
+      if (!Array.isArray(rows) || !rows.every((r) => typeof r === 'string')) {
+        throw new SupabaseError('unexpected unreferenced_transfers response', 0);
+      }
+      return rows as string[];
+    },
+    async findStoredTransfer(userId, id) {
+      const user = encodeURIComponent(userId);
+      const transferId = encodeURIComponent(id);
+      const get = async (path: string): Promise<unknown[]> => (await (await call(path, { method: 'GET' })).json()) as unknown[];
+      const [files, transfers] = await Promise.all([
+        get(`storage_files?user_id=eq.${user}&transfer_id=eq.${transferId}&select=id&limit=1`),
+        get(`file_transfers?id=eq.${transferId}&select=user_id,size,created_at`),
+      ]);
+      return { stored: files.length > 0, transfer: (transfers[0] as StoredTransfer['transfer']) ?? null };
+    },
     upsertMemoryBackup: (row) => upsert('memory_backups', row),
     async deleteMemoryBackups(userId, ids) {
       if (ids.length === 0) return;

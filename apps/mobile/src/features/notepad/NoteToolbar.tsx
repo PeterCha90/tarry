@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_SWATCHES, type EditorCommand, type EditorState, type HighlightColor } from '@tarry/notepad-editor/bridge';
 import { MaterialIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useTr } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AppText, Icon, PressableScale, type IconName } from '@/ui/primitives';
@@ -16,10 +17,8 @@ interface Tool {
   glyph?: string;
   strike?: boolean;
   underline?: boolean;
-  /** Drawn from the Material set: Ionicons has no indent. */
-  indent?: 'format-indent-increase' | 'format-indent-decrease';
-  /** From the Material set too. */
-  page?: boolean;
+  /** Drawn from the Material set: Ionicons has no indent, page break or quotation mark. */
+  material?: 'format-indent-increase' | 'format-indent-decrease' | 'insert-page-break' | 'format-quote';
 }
 
 const TOOLS = [
@@ -31,13 +30,34 @@ const TOOLS = [
   { name: 'bulletList', label: 'notepad.toolBullet', icon: 'list' },
   { name: 'taskList', label: 'notepad.toolTask', icon: 'checkbox-outline' },
   { name: 'toggle', label: 'notepad.toolToggle', icon: 'caret-forward' },
-  { name: 'quote', label: 'notepad.toolQuote', glyph: '|' },
-  { name: 'outdent', label: 'notepad.toolOutdent', indent: 'format-indent-decrease' },
-  { name: 'indent', label: 'notepad.toolIndent', indent: 'format-indent-increase' },
-  { name: 'pageBreak', label: 'notepad.pageBreak', page: true },
+  { name: 'quote', label: 'notepad.toolQuote', material: 'format-quote' },
+  { name: 'outdent', label: 'notepad.toolOutdent', material: 'format-indent-decrease' },
+  { name: 'indent', label: 'notepad.toolIndent', material: 'format-indent-increase' },
+  { name: 'pageBreak', label: 'notepad.pageBreak', material: 'insert-page-break' },
   { name: 'undo', label: 'notepad.toolUndo', icon: 'arrow-undo-outline' },
   { name: 'redo', label: 'notepad.toolRedo', icon: 'arrow-redo-outline' },
 ] as const satisfies readonly (Tool & { label: string })[];
+
+/** Width of the fade over an edge of the row. */
+const FADE_WIDTH = 32;
+
+/** Softens an edge of the row while there are tools beyond it, so a button cut there reads as "slide for more". */
+function EdgeFade({ side, color }: { side: 'left' | 'right'; color: string }) {
+  // the same colour at no opacity: fading to `transparent` would pass through grey
+  const colors = [`${color}00`, color] as const;
+  return (
+    <LinearGradient
+      testID={`note-toolbar-fade-${side}`}
+      pointerEvents="none"
+      colors={side === 'right' ? colors : [colors[1], colors[0]]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 0 }}
+      // solid just short of the edge, so nothing shows through as a thin line there
+      locations={side === 'right' ? [0, 0.85] : [0.15, 1]}
+      style={[styles.fade, side === 'right' ? styles.fadeRight : styles.fadeLeft]}
+    />
+  );
+}
 
 /**
  * The editing tools of an open note, floating over the top of its text. Slides sideways where the screen is narrow.
@@ -46,68 +66,79 @@ const TOOLS = [
 export function NoteToolbar({ state, onCommand, onPicture }: { state: EditorState; onCommand: (name: EditorCommand, color?: HighlightColor | null) => void; onPicture: () => void }) {
   const { active, highlight } = state;
   const [palette, setPalette] = useState(false);
+  // how far the row is slid, how wide its window is, and how wide all the tools are
+  const [offset, setOffset] = useState(0);
+  const [shown, setShown] = useState(0);
+  const [content, setContent] = useState(0);
   const t = useTheme();
   const tr = useTr();
   return (
     <View pointerEvents="box-none" style={styles.slot}>
       <View style={[styles.bar, { backgroundColor: t.colors.surface, borderColor: t.colors.border }]}>
-        <ScrollView
-          horizontal
-          testID="note-toolbar"
-          accessibilityRole="toolbar"
-          accessibilityLabel={tr('notepad.toolbar')}
-          showsHorizontalScrollIndicator={false}
-          // a tool acts on the line being written: the keyboard stays
-          keyboardShouldPersistTaps="always"
-          contentContainerStyle={styles.row}
-        >
-          <PressableScale testID="note-tool-picture" accessibilityRole="button" accessibilityLabel={tr('notepad.toolPicture')} haptics onPress={onPicture} scaleTo={0.9} style={styles.tool}>
-            <Icon name="image-outline" size={20} color={t.colors.primary} />
-          </PressableScale>
-          <View style={[styles.line, { backgroundColor: t.colors.border }]} />
-          {TOOLS.map((entry) => {
-            const tool: Tool = entry;
-            const on = active.includes(tool.name);
-            // only a list item that can move
-            const off = (tool.name === 'indent' && !state.canIndent) || (tool.name === 'outdent' && !state.canOutdent);
-            const color = on ? t.colors.primary : t.colors.text;
-            return (
-              <PressableScale
-                key={tool.name}
-                testID={`note-tool-${tool.name}`}
-                accessibilityRole="button"
-                accessibilityLabel={tr(entry.label)}
-                accessibilityState={off ? { disabled: true } : { selected: on }}
-                disabled={off}
-                haptics
-                onPress={() => {
-                  setPalette(tool.name === 'highlight' && !palette);
-                  if (tool.name !== 'highlight') onCommand(tool.name);
-                }}
-                scaleTo={0.9}
-                style={[styles.tool, on || (tool.name === 'highlight' && palette) ? { backgroundColor: t.colors.primarySubtle } : null, off ? styles.off : null]}
-              >
-                {tool.page ? (
-                  <MaterialIcons name="insert-page-break" size={20} color={color} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />
-                ) : tool.name === 'highlight' ? (
-                  <View style={[styles.marker, { backgroundColor: HIGHLIGHT_SWATCHES[highlight ?? HIGHLIGHT_COLORS[0]] }]}>
-                    <AppText weight="bold" style={styles.markerGlyph}>
+        {/* clipped to the bar's shape (the bar itself cannot be: that would cut off its shadow) */}
+        <View style={styles.window}>
+          <ScrollView
+            horizontal
+            testID="note-toolbar"
+            accessibilityRole="toolbar"
+            accessibilityLabel={tr('notepad.toolbar')}
+            showsHorizontalScrollIndicator={false}
+            // a tool acts on the line being written: the keyboard stays
+            keyboardShouldPersistTaps="always"
+            contentContainerStyle={styles.row}
+            onLayout={(e) => setShown(e.nativeEvent.layout.width)}
+            onContentSizeChange={(width) => setContent(width)}
+            onScroll={(e) => setOffset(e.nativeEvent.contentOffset.x)}
+            scrollEventThrottle={32}
+          >
+            <PressableScale testID="note-tool-picture" accessibilityRole="button" accessibilityLabel={tr('notepad.toolPicture')} haptics onPress={onPicture} scaleTo={0.9} style={styles.tool}>
+              <Icon name="image-outline" size={20} color={t.colors.primary} />
+            </PressableScale>
+            <View style={[styles.line, { backgroundColor: t.colors.border }]} />
+            {TOOLS.map((entry) => {
+              const tool: Tool = entry;
+              const on = active.includes(tool.name);
+              // only a list item that can move
+              const off = (tool.name === 'indent' && !state.canIndent) || (tool.name === 'outdent' && !state.canOutdent);
+              const color = on ? t.colors.primary : t.colors.text;
+              return (
+                <PressableScale
+                  key={tool.name}
+                  testID={`note-tool-${tool.name}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr(entry.label)}
+                  accessibilityState={off ? { disabled: true } : { selected: on }}
+                  disabled={off}
+                  haptics
+                  onPress={() => {
+                    setPalette(tool.name === 'highlight' && !palette);
+                    if (tool.name !== 'highlight') onCommand(tool.name);
+                  }}
+                  scaleTo={0.9}
+                  style={[styles.tool, on || (tool.name === 'highlight' && palette) ? { backgroundColor: t.colors.primarySubtle } : null, off ? styles.off : null]}
+                >
+                  {tool.material ? (
+                    <MaterialIcons name={tool.material} size={tool.material === 'insert-page-break' ? 20 : 21} color={color} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />
+                  ) : tool.name === 'highlight' ? (
+                    <View style={[styles.marker, { backgroundColor: HIGHLIGHT_SWATCHES[highlight ?? HIGHLIGHT_COLORS[0]] }]}>
+                      <AppText weight="bold" style={styles.markerGlyph}>
+                        {tool.glyph}
+                      </AppText>
+                    </View>
+                  ) : tool.icon ? (
+                    <Icon name={tool.icon} size={tool.name === 'toggle' ? 17 : 20} color={color} />
+                  ) : (
+                    <AppText weight="bold" style={[styles.glyph, { color }, tool.strike ? styles.strike : null, tool.underline ? styles.underline : null]}>
                       {tool.glyph}
                     </AppText>
-                  </View>
-                ) : tool.indent ? (
-                  <MaterialIcons name={tool.indent} size={21} color={color} accessible={false} accessibilityElementsHidden importantForAccessibility="no" />
-                ) : tool.icon ? (
-                  <Icon name={tool.icon} size={tool.name === 'toggle' ? 17 : 20} color={color} />
-                ) : (
-                  <AppText weight="bold" style={[styles.glyph, { color }, tool.strike ? styles.strike : null, tool.underline ? styles.underline : null]}>
-                    {tool.glyph}
-                  </AppText>
-                )}
-              </PressableScale>
-            );
-          })}
-        </ScrollView>
+                  )}
+                </PressableScale>
+              );
+            })}
+          </ScrollView>
+          {offset > 1 ? <EdgeFade side="left" color={t.colors.surface} /> : null}
+          {content - shown - offset > 1 ? <EdgeFade side="right" color={t.colors.surface} /> : null}
+        </View>
       </View>
       {palette ? (
         <View testID="note-palette" style={[styles.bar, styles.palette, { backgroundColor: t.colors.surface, borderColor: t.colors.border }]}>
@@ -164,6 +195,10 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   row: { alignItems: 'center', paddingHorizontal: 6, gap: 2 },
+  fade: { position: 'absolute', top: 0, bottom: 0, width: FADE_WIDTH },
+  fadeLeft: { left: 0 },
+  fadeRight: { right: 0 },
+  window: { borderRadius: NOTE_TOOLBAR_HEIGHT / 2, overflow: 'hidden' },
   tool: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   line: { width: StyleSheet.hairlineWidth, height: 20, marginHorizontal: 3 },
   off: { opacity: 0.35 },

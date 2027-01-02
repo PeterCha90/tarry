@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ActivityIndicator, BackHandler, FlatList, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, FadeOut, Keyframe, useReducedMotion } from 'react-native-reanimated';
 import { KeyboardController } from 'react-native-keyboard-controller';
+import { router } from 'expo-router';
 import { useChat, useConversations, useCoreStatus, useProfile } from '@/data/hooks';
 import { Composer } from '@/features/chat/Composer';
 import { MessageBubble, type AgentIdentity } from '@/features/chat/MessageBubble';
@@ -23,7 +24,7 @@ const rise = new Keyframe({
 /**
  * The agent within reach while writing: a round button at the bottom right of the 메모장 that opens a small chat over
  * the note. It continues the latest chat (the same one the chat tab shows), and every message says which note is open,
- * so "add this to the note" needs no explaining. The caller holds `open`: the screen's sideways swipe depends on it.
+ * so "add this to the note" needs no explaining. The caller holds `open`.
  */
 export function NoteChat({ noteId, open, onOpenChange }: { noteId: string | null; open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTheme();
@@ -81,6 +82,14 @@ function Panel({ conversationId, noteId, name, presetId, onNew, onClose }: { con
   const reduced = useReducedMotion();
   const { width } = useWindowDimensions();
 
+  // the note stays on this tab, the big chat is on another one
+  const expand = () => {
+    if (!conversationId) return;
+    setActiveConversation(conversationId);
+    onClose();
+    router.navigate('/');
+  };
+
   // Android back closes the chat first, then the note
   const close = useRef(onClose);
   close.current = onClose;
@@ -106,7 +115,7 @@ function Panel({ conversationId, noteId, name, presetId, onNew, onClose }: { con
             {name}
           </AppText>
           <IconButton name="add" label={tr('conversations.newConversation')} onPress={onNew} testID="note-chat-new" />
-          <IconButton name="expand-outline" size={19} label={tr('notepad.chatExpand')} disabled={!conversationId} onPress={() => conversationId && setActiveConversation(conversationId)} testID="note-chat-expand" />
+          <IconButton name="expand-outline" size={19} label={tr('notepad.chatExpand')} disabled={!conversationId} onPress={expand} testID="note-chat-expand" />
           <IconButton name="close" label={tr('notepad.chatClose')} onPress={onClose} testID="note-chat-close" />
         </View>
         {conversationId ? (

@@ -6,48 +6,6 @@ import type { ModelsPort, ModelsState } from '../data/ports';
 import { defaultChoice, isListed, modelChoices } from './settings/ModelSelect';
 
 describe('settings', () => {
-  it('lists devices and revokes a non-Core device', async () => {
-    const { user, client } = renderApp({ route: '/settings' });
-    const section = await screen.findByLabelText('연동된 기기', { selector: 'section, div' });
-    expect(within(section).getByText('iPhone 16')).toBeInTheDocument();
-    expect(within(section).getByText('Core')).toBeInTheDocument();
-    await user.click(within(section).getAllByRole('button', { name: '연동 해제' })[0]!);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '해제' }));
-    await waitFor(() => expect(client.devices.getSnapshot().devices.some((d) => d.name === 'iPhone 16')).toBe(false));
-  });
-
-  it('force release dialog: submit is disabled until a code is requested and filled in', async () => {
-    const { user, client } = renderApp({ route: '/settings', mock: { password: 'password1', core: 'elsewhere' } });
-    const win = client.devices.getSnapshot().devices.find((d) => d.name === '사무실 Windows PC')!;
-    await screen.findByLabelText('연동된 기기', { selector: 'section, div' });
-    const banner = await screen.findByText('Core PC를 쓸 수 없나요?');
-    expect(banner).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '강제 해제' }));
-    const dialog = await screen.findByRole('dialog');
-    const submit = within(dialog).getByRole('button', { name: '강제 해제' });
-    expect(submit).toBeDisabled();
-    await user.type(within(dialog).getByLabelText('비밀번호'), 'password1');
-    expect(submit).toBeDisabled(); // no code requested yet
-    await user.click(within(dialog).getByRole('button', { name: '코드 받기' }));
-    await user.type(within(dialog).getByLabelText('이메일 인증 코드'), '123456');
-    expect(submit).toBeEnabled();
-    await user.click(submit);
-    await waitFor(() => expect(client.devices.getSnapshot().devices.some((d) => d.id === win.id)).toBe(false));
-  });
-
-  it('force release with a wrong code shows an error and keeps the Core', async () => {
-    const { user, client } = renderApp({ route: '/settings', mock: { password: 'password1', core: 'elsewhere' } });
-    const win = client.devices.getSnapshot().devices.find((d) => d.name === '사무실 Windows PC')!;
-    await user.click(await screen.findByRole('button', { name: '강제 해제' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText('비밀번호'), 'password1');
-    await user.click(within(dialog).getByRole('button', { name: '코드 받기' }));
-    await user.type(within(dialog).getByLabelText('이메일 인증 코드'), '000000');
-    await user.click(within(dialog).getByRole('button', { name: '강제 해제' }));
-    expect(await within(dialog).findByText(/맞지 않아요/)).toBeInTheDocument();
-    expect(client.devices.getSnapshot().devices.some((d) => d.id === win.id)).toBe(true);
-  });
-
   it('delete account asks for a confirmation phrase', async () => {
     const { user, client } = renderApp({ route: '/settings' });
     await user.click((await screen.findAllByRole('button', { name: '계정 삭제' }))[0]!);
@@ -99,10 +57,10 @@ describe('settings', () => {
     expect(document.body.textContent).not.toContain('sk-ant-secret');
   });
 
-  it('Core PC section controls the runtime and ai-memory', async () => {
+  it('the AI PC section controls the runtime and ai-memory', async () => {
     const native = createBrowserNative();
     const { user } = renderApp({ route: '/settings', native });
-    const section = await screen.findByLabelText('Core PC', { selector: 'section, div' });
+    const section = await screen.findByLabelText('AI를 켠 PC', { selector: 'section, div' });
     await user.click(await within(section).findByRole('button', { name: '시작' }));
     expect(await within(section).findByText('실행 중')).toBeInTheDocument();
     await user.click(within(section).getByRole('button', { name: '멈추기' }));

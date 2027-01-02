@@ -198,37 +198,6 @@ describe('mock adapter: chat and Core offline queue (PRD 4.4)', () => {
   });
 });
 
-describe('mock adapter: devices', () => {
-  it('pairs with the 6 digit code and registers the device key', async () => {
-    const { ports } = make({ paired: false });
-    expect(ports.devices.state.getSnapshot().thisDeviceId).toBeNull();
-    expect((await ports.devices.pairWithCode('111111', { name: 'iPhone', platform: 'ios', publicKey: 'pk' })).ok).toBe(false);
-    const res = await ports.devices.pairWithCode('123456', { name: 'iPhone', platform: 'ios', publicKey: 'pk' });
-    expect(res.ok).toBe(true);
-    const s = ports.devices.state.getSnapshot();
-    expect(s.thisDeviceId).not.toBeNull();
-    expect(s.devices.find((d) => d.id === s.thisDeviceId)?.public_key).toBe('pk');
-  });
-
-  it('force release needs the password and the email code, then the Core is gone', async () => {
-    const { ports } = make();
-    expect((await ports.devices.requestForceReleaseCode('short')).ok).toBe(false);
-    expect((await ports.devices.requestForceReleaseCode('longenough')).ok).toBe(true);
-    expect((await ports.devices.forceReleaseCore({ emailCode: '000000' })).ok).toBe(false);
-    expect((await ports.devices.forceReleaseCore({ emailCode: '123456' })).ok).toBe(true);
-    expect(ports.devices.state.getSnapshot().devices.some((d) => d.is_core)).toBe(false);
-    const core = ports.core.state.getSnapshot();
-    expect(core.hasCore).toBe(false);
-    expect(core.online).toBe(false);
-  });
-
-  it('does not allow revoking the Core PC through the normal path', async () => {
-    const { ports } = make();
-    const core = ports.devices.state.getSnapshot().devices.find((d) => d.is_core)!;
-    expect((await ports.devices.revokeDevice(core.id)).ok).toBe(false);
-  });
-});
-
 describe('mock adapter: memory', () => {
   it('reports offline when the Core is offline', async () => {
     const { ports } = make({ coreOnline: false });
@@ -298,17 +267,6 @@ describe('mock adapter: storage (저장소)', () => {
     expect((await ports.storage.renameFolder(docs.id, '여행')).ok).toBe(false);
     expect((await ports.storage.renameFolder(docs.id, '서류')).ok).toBe(true);
     expect(snap(ports).folders.find((f) => f.id === docs.id)?.name).toBe('서류');
-  });
-
-  it('records a restore request on the row and rejects an unknown file', async () => {
-    const { ports } = make();
-    const file = snap(ports).files[0]!;
-    const res = await ports.storage.requestRestore(file.id);
-    if (!res.ok) throw new Error('expected ok');
-    expect(res.value.restore_requested_at).toEqual(expect.any(String));
-    expect(res.value.transfer_id).toBe(file.transfer_id);
-    expect(snap(ports).files.find((f) => f.id === file.id)?.restore_requested_at).toBe(res.value.restore_requested_at);
-    expect((await ports.storage.requestRestore('nope')).ok).toBe(false);
   });
 
   it('uploads into a folder, moves, renames and deletes files', async () => {
@@ -427,5 +385,42 @@ describe('mock adapter: notepad (메모장)', () => {
     const other = snap(ports).notes[0]!.id;
     expect(await ports.notepad.update(other, 'x'.repeat(200_001))).toMatchObject({ ok: false, reason: 'tooLong' });
     expect((await ports.notepad.get(other)).ok).toBe(true);
+  });
+});
+
+describe('AI as an option', () => {
+  it('is on by default', () => {
+    const { ports } = createMockPorts({ latencyMs: 0 });
+    expect(ports.core.state.getSnapshot()).toMatchObject({ aiEnabled: true, hasCore: true });
+  });
+
+  it('can be off, with this phone registered all the same', () => {
+    const { ports, controls } = createMockPorts({ latencyMs: 0, ai: false });
+    expect(ports.core.state.getSnapshot()).toMatchObject({ aiEnabled: false, hasCore: false, online: false });
+    const devices = ports.devices.state.getSnapshot();
+    expect(devices.thisDeviceId).not.toBeNull();
+    expect(devices.registration).toBe('ready');
+    expect(devices.devices.some((d) => d.is_core)).toBe(false);
+    controls.setAiEnabled(true);
+    expect(ports.core.state.getSnapshot()).toMatchObject({ aiEnabled: true, hasCore: true });
+    expect(ports.devices.state.getSnapshot().devices.filter((d) => d.is_core)).toHaveLength(1);
+    controls.setAiEnabled(false);
+    expect(ports.core.state.getSnapshot().aiEnabled).toBe(false);
+  });
+
+  it('signs a device out, and turns AI off with the Core PC', async () => {
+    const { ports } = createMockPorts({ latencyMs: 0, signedIn: true });
+    const core = ports.devices.state.getSnapshot().devices.find((d) => d.is_core)!;
+    expect((await ports.devices.signOutDevice(core.id)).ok).toBe(true);
+    expect(ports.core.state.getSnapshot().aiEnabled).toBe(false);
+    expect((await ports.devices.signOutDevice(ports.devices.state.getSnapshot().thisDeviceId!)).ok).toBe(true);
+    expect(ports.auth.state.getSnapshot().status).toBe('signedOut');
+  });
+
+  it('reports storage use and no missing files', async () => {
+    const { ports } = createMockPorts({ latencyMs: 0 });
+    const files = ports.storage.state.getSnapshot().files;
+    expect(ports.storage.state.getSnapshot().notFound).toEqual([]);
+    expect(await ports.storage.usage()).toEqual({ ok: true, value: { usedBytes: files.reduce((n, f) => n + f.size, 0), quotaBytes: 1_073_741_824 } });
   });
 });

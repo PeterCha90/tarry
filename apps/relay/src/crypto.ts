@@ -73,6 +73,11 @@ function chunkParams(header: Uint8Array, counter: number, final: boolean) {
   return { name: 'AES-GCM' as const, iv: nonce as BufferSource, additionalData: aad as BufferSource, tagLength: TAG_BYTES * 8 };
 }
 
+/** Length of `encryptBytes` output for a file of `plainBytes`: rows filed from a memo record this, local copies are plain. */
+export function sealedSize(plainBytes: number, chunkSize: number = DEFAULT_CHUNK_BYTES): number {
+  return HEADER_BYTES + plainBytes + Math.max(1, Math.ceil(plainBytes / chunkSize)) * TAG_BYTES;
+}
+
 export async function encryptBytes(key: Uint8Array, plaintext: Uint8Array, opts: EncryptOptions = {}): Promise<Uint8Array> {
   const provider = opts.provider ?? defaultCryptoProvider();
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_BYTES;
@@ -85,7 +90,7 @@ export async function encryptBytes(key: Uint8Array, plaintext: Uint8Array, opts:
   provider.getRandomValues(header.subarray(8, 16));
 
   const chunks = Math.max(1, Math.ceil(plaintext.length / chunkSize));
-  const out = new Uint8Array(HEADER_BYTES + plaintext.length + chunks * TAG_BYTES);
+  const out = new Uint8Array(sealedSize(plaintext.length, chunkSize));
   out.set(header, 0);
   let offset = HEADER_BYTES;
   for (let i = 0; i < chunks; i++) {

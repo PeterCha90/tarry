@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import { FloatingAgent } from '../../components/FloatingAgent';
 import { Banner, IconButton, errMessage, useToast } from '../../components/ui';
 import { useChat, useConversations, useCoreStatus, useProfile } from '../../data/hooks';
@@ -9,7 +9,6 @@ import { defaultAgentName } from '../../i18n';
 import { describeActivity } from '../../lib/agentActivity';
 import { useSteadyActivity } from '../../lib/useSteadyActivity';
 import { usePersistentFlag } from '../../lib/usePersistentFlag';
-import { usePersistentString } from '../../lib/usePersistentString';
 import { useColumnWidth } from '../../lib/useColumnWidth';
 import { ResizeHandle } from '../../components/ResizeHandle';
 import { Composer } from './Composer';
@@ -17,9 +16,6 @@ import type { SearchHit } from '../../data/ports';
 import { ConversationList } from './ConversationList';
 import { MessageList } from './MessageList';
 import { clearSearchTarget, setSearchTarget, useSearchTarget } from './searchTarget';
-import { NOTES_TABS, NOTES_TAB_KEY, NotesTabs, type NotesTab, notesPanelId, notesTabId } from './NotesTabs';
-import { NotepadView } from '../notepad/NotepadView';
-import { StorageView } from '../storage/StorageView';
 
 export const CONVS_COLLAPSED_KEY = 'tarry.pc.convsCollapsed';
 export const CONVS_WIDTH_KEY = 'tarry.pc.convsWidth';
@@ -38,7 +34,8 @@ export function ChatScreen() {
 
   // Resolve which conversation is open. The list store is still empty right after login, so ask
   // the server (ensureConversation) instead of creating a new conversation every time.
-  const known = conversationId && conversations.some((c) => c.id === conversationId);
+  const current = conversationId ? conversations.find((c) => c.id === conversationId) : undefined;
+  const known = conversationId && current;
   useEffect(() => {
     if (known || resolving.current) return;
     resolving.current = true;
@@ -63,6 +60,9 @@ export function ChatScreen() {
     setSearchTarget(hit.conversationId, hit.messageId);
     if (hit.conversationId !== conversationId) navigate(`/chat/${hit.conversationId}`);
   };
+
+  // old links and notifications can still name the 보관소 conversation: its screen is /storage now
+  if (current?.kind === 'notes') return <Navigate to="/storage" replace />;
 
   return (
     <div className="chat" data-convs={listCollapsed ? 'closed' : 'open'} style={{ '--convs-w': `${convsW}px` } as CSSProperties}>
@@ -101,13 +101,10 @@ function ChatPane({ conversationId }: { conversationId: string }) {
   const { profile } = useProfile();
   const chat = useChat(conversationId);
   const client = useTarryClient();
-  const { conversations } = useConversations();
-  // 보관소 (notes-to-self): no agent, no engine, no offline queue
-  const isNotes = conversations.find((c) => c.id === conversationId)?.kind === 'notes';
   const agentName = profile?.agent.name ?? defaultAgentName();
-  const offline = !core.coreOnline && !isNotes;
-  // what the avatar is doing (prop, gaze, status pill); the notes pad has no agent, so nothing
-  const doing = useMemo(() => (isNotes ? null : describeActivity(chat.messages)), [isNotes, chat.messages, i18n.language]);
+  const offline = !core.coreOnline;
+  // what the avatar is doing (prop, gaze, status pill)
+  const doing = useMemo(() => describeActivity(chat.messages), [chat.messages, i18n.language]);
   const activity = useSteadyActivity(doing);
   const toast = useToast();
   // A failed send must be visible: the composer clears itself right away.
@@ -120,14 +117,20 @@ function ChatPane({ conversationId }: { conversationId: string }) {
       },
     );
   const paneRef = useRef<HTMLElement>(null);
-  // remembered per device; only the notes conversation has tabs. An old stored 'memo' is not allowed any more, so it falls back to the notepad.
-  const [notesTab, setNotesTab] = usePersistentString<NotesTab>(NOTES_TAB_KEY, 'notepad', NOTES_TABS);
-  const showStorage = isNotes && notesTab === 'storage';
-  const showNotepad = isNotes && notesTab === 'notepad';
   const searchTarget = useSearchTarget(conversationId);
 
-  const chatBody = (
-    <>
+  return (
+    <section ref={paneRef} className="chat-pane" data-resize-room aria-label={t('chat.paneLabel', { name: agentName })}>
+      {offline && (
+        <div className="chat-banner">
+          <Banner tone="warning" icon="wifi-off" title={t('chat.offlineTitle')}>
+            {chat.queued > 0 || core.queueLength > 0
+              ? t('chat.offlineQueued', { count: Math.max(chat.queued, core.queueLength) })
+              : t('chat.offlineBody')}
+          </Banner>
+        </div>
+      )}
+
       <div className="chat-stage">
         {chat.messages.length === 0 ? (
           <div className="chat-empty">
@@ -157,39 +160,6 @@ function ChatPane({ conversationId }: { conversationId: string }) {
         onDiscard={(a) => void client.chat.discardAttachment(a)}
         onSend={(text, files, onUploadProgress, uploaded) => send({ text, engine: core.engine, attachments: files, onUploadProgress, ...(uploaded?.length ? { uploaded } : {}) })}
       />
-    </>
-  );
-
-  return (
-    <section ref={paneRef} className="chat-pane" data-notes={isNotes || undefined} data-resize-room aria-label={isNotes ? t('chat.notes') : t('chat.paneLabel', { name: agentName })}>
-      {offline && (
-        <div className="chat-banner">
-          <Banner tone="warning" icon="wifi-off" title={t('chat.offlineTitle')}>
-            {chat.queued > 0 || core.queueLength > 0
-              ? t('chat.offlineQueued', { count: Math.max(chat.queued, core.queueLength) })
-              : t('chat.offlineBody')}
-          </Banner>
-        </div>
-      )}
-
-      {isNotes ? (
-        <>
-          <NotesTabs value={notesTab} onChange={setNotesTab} />
-          {showStorage && (
-            // The storage tab still lists files from old memos, so the notes messages stay loaded for it.
-            <div className="notes-panel" role="tabpanel" id={notesPanelId('storage')} aria-labelledby={notesTabId('storage')}>
-              <StorageView messages={chat.messages} dropTarget={paneRef} onDeleteMemoFile={(id, a) => client.chat.deleteAttachment(id, a)} />
-            </div>
-          )}
-          {showNotepad && (
-            <div className="notes-panel" role="tabpanel" id={notesPanelId('notepad')} aria-labelledby={notesTabId('notepad')}>
-              <NotepadView />
-            </div>
-          )}
-        </>
-      ) : (
-        chatBody
-      )}
     </section>
   );
 }

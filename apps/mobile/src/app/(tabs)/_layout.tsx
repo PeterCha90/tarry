@@ -1,34 +1,39 @@
-import { useEffect } from 'react';
-import { Tabs, router } from 'expo-router';
+import { Tabs } from 'expo-router';
 import { useTr } from '@/i18n';
-import { useConversations, useDevices } from '@/data/hooks';
+import { useCoreStatus } from '@/data/hooks';
 import { useTheme } from '@/theme';
 import { haptic } from '@/native/haptics';
-import { showChatFromTab, useAppState } from '@/state/app';
 import { TabIcon, type TabIconName } from '@/ui/TabIcon';
 
-const TABS: { name: string; title: 'tabs.chat' | 'tabs.todo' | 'tabs.bookmark' | 'tabs.calendar' | 'tabs.settings'; icon: TabIconName }[] = [
+interface Tab {
+  name: string;
+  title: 'tabs.chat' | 'tabs.todo' | 'tabs.bookmark' | 'tabs.calendar' | 'tabs.archive' | 'tabs.settings';
+  icon: TabIconName;
+}
+
+const TABS: Tab[] = [
   { name: 'index', title: 'tabs.chat', icon: 'chat' },
   { name: 'todo', title: 'tabs.todo', icon: 'todo' },
   { name: 'bookmark', title: 'tabs.bookmark', icon: 'bookmark' },
   { name: 'calendar', title: 'tabs.calendar', icon: 'calendar' },
+  { name: 'archive', title: 'tabs.archive', icon: 'archive' },
   { name: 'settings', title: 'tabs.settings', icon: 'settings' },
 ];
 
-export const unstable_settings = { anchor: 'index' };
+/**
+ * AI off: the route is hidden, which the router also takes as "leave it" (`/` goes to Todo). Not known yet: only the
+ * button goes, so a cold start on `/` waits on the chat route instead of being moved off it.
+ */
+function chatTabOptions(ai: boolean | null) {
+  if (ai === false) return { href: null };
+  if (ai === null) return { tabBarButton: () => null, tabBarItemStyle: { display: 'none' as const } };
+  return {};
+}
 
 export default function TabsLayout() {
   const t = useTheme();
   const tr = useTr();
-  const { paired, loading } = useDevices();
-  const { pairingSkipped } = useAppState();
-  const { conversations, ensureConversation } = useConversations();
-  const needsPairing = !loading && !paired && !pairingSkipped;
-
-  // First run after sign-in: guide the user to pair with the Core PC.
-  useEffect(() => {
-    if (needsPairing) router.push('/pair');
-  }, [needsPairing]);
+  const ai = useCoreStatus().aiEnabled;
 
   return (
     <Tabs
@@ -47,13 +52,12 @@ export default function TabsLayout() {
         <Tabs.Screen
           key={tab.name}
           name={tab.name}
-          // the chat icon always opens a chat, even from 보관소 with a note open
-          listeners={tab.name === 'index' ? { tabPress: () => showChatFromTab(conversations, ensureConversation) } : undefined}
           options={{
             title: tr(tab.title),
             tabBarAccessibilityLabel: tr(tab.title),
             tabBarButtonTestID: `tab-${tab.name}`,
             tabBarIcon: ({ color }) => <TabIcon name={tab.icon} color={color as string} />,
+            ...(tab.name === 'index' ? chatTabOptions(ai) : {}),
           }}
         />
       ))}

@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { StorageFolder } from '@tarry/shared';
+import { TarryError } from '../../src/errors.js';
+import type { RelayClient } from '../../src/types.js';
+import { createFilesApi } from '../../src/files.js';
 import { STORAGE_MAX_DEPTH, createStorageApi, storageFolderDepth } from '../../src/storage.js';
-import { fakeSupabase, makeCtx, op } from '../helpers/fake-supabase.js';
+import { fakeSupabase, makeCtx, op, type Handler } from '../helpers/fake-supabase.js';
 
 const T = '11111111-1111-4111-8111-111111111111';
 
@@ -85,19 +88,15 @@ describe('storage api (저장소)', () => {
     expect(op(fake.calls[2]!, 'update')).toEqual([{ file_name: 'n.txt' }]);
     await expect(api.renameFile('x', ' ')).rejects.toMatchObject({ code: 'validation' });
     await api.deleteFile('x');
-    expect(fake.calls.at(-1)!.ops.map((o) => o.m)).toEqual(['delete', 'eq']);
+    expect(fake.calls.at(-1)!.ops.map((o) => o.m)).toEqual(['delete', 'eq', 'select', 'maybeSingle']);
   });
 
-  it('requestRestore marks the row; completeRestore points it at the new transfer and clears the request', async () => {
+  it('completeRestore points the row at the new transfer and clears the request', async () => {
     const fake = fakeSupabase(() => ({ data: { id: 'x' } }));
     const api = createStorageApi(makeCtx(fake));
-    await api.requestRestore('x');
-    const asked = op(fake.calls[0]!, 'update')![0] as { restore_requested_at: string };
-    expect(Object.keys(asked)).toEqual(['restore_requested_at']);
-    expect(Number.isNaN(Date.parse(asked.restore_requested_at))).toBe(false);
     const tid = '11111111-1111-4111-8111-111111111111';
     await api.completeRestore('x', tid);
-    const done = op(fake.calls[1]!, 'update')![0] as { transfer_id: string; restored_at: string; restore_requested_at: null };
+    const done = op(fake.calls[0]!, 'update')![0] as { transfer_id: string; restored_at: string; restore_requested_at: null };
     expect(done.transfer_id).toBe(tid);
     expect(done.restore_requested_at).toBeNull();
     expect(Number.isNaN(Date.parse(done.restored_at))).toBe(false);
@@ -135,3 +134,152 @@ describe('storage api (저장소)', () => {
     expect(storageFolderDepth(all, 'c')).toBe(3);
   });
 });
+
+describe('storage delete and usage', () => {
+  const relay = (remove: RelayClient['remove']): RelayClient => ({
+    upload: async () => ({ id: 'x' }),
+    download: async () => new Uint8Array(),
+    ack: async () => undefined,
+    ...(remove ? { remove } : {}),
+  });
+  /** `refs` = tables that still point at the transfer */
+  const handler =
+    (refs: string[] = []): Handler =>
+    (c) => {
+      if (op(c, 'delete')) return { data: { transfer_id: T } };
+      return { data: refs.includes(c.name) ? [{ id: 'r' }] : [] };
+    };
+
+  it('removes the blob after the row', async () => {
+    const order: string[] = [];
+    const fake = fakeSupabase((c) => {
+      order.push(op(c, 'delete') ? 'row' : c.name);
+      return handler()(c);
+    });
+    const remove = vi.fn(async (id: string) => void order.push(`remove:${id}`));
+    await createStorageApi(makeCtx(fake, { relay: relay(remove) })).deleteFile('f1');
+    expect(order[0]).toBe('row');
+    expect(order.at(-1)).toBe(`remove:${T}`);
+  });
+
+  it('keeps the blob while a message or another entry still uses it', async () => {
+    for (const table of ['messages', 'storage_files']) {
+      const remove = vi.fn(async () => undefined);
+      const fake = fakeSupabase(handler([table]));
+      await createStorageApi(makeCtx(fake, { relay: relay(remove) })).deleteFile('f1');
+      expect(remove).not.toHaveBeenCalled();
+    }
+    const fake = fakeSupabase(handler());
+    await createStorageApi(makeCtx(fake, { relay: relay(async () => undefined) })).deleteFile('f1');
+    const msg = fake.calls.find((c) => c.name === 'messages')!;
+    expect(op(msg, 'contains')).toEqual(['attachment_transfer_ids', [T]]);
+  });
+
+  it('keeps the blob when the reference check fails', async () => {
+    const remove = vi.fn(async () => undefined);
+    const fake = fakeSupabase((c) => (op(c, 'delete') ? { data: { transfer_id: T } } : { error: { message: 'offline' } }));
+    await expect(createStorageApi(makeCtx(fake, { relay: relay(remove) })).deleteFile('f1')).resolves.toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('succeeds when the relay cannot remove; does not remove when the row delete fails', async () => {
+    for (const err of [{ status: 404 }, { status: 410 }, new TypeError('network')]) {
+      const remove = vi.fn(async () => Promise.reject(err));
+      const api = createStorageApi(makeCtx(fakeSupabase(handler()), { relay: relay(remove) }));
+      await expect(api.deleteFile('f1')).resolves.toBeUndefined();
+      expect(remove).toHaveBeenCalledTimes(1);
+    }
+    const remove = vi.fn(async () => undefined);
+    const api = createStorageApi(makeCtx(fakeSupabase(() => ({ error: { message: 'nope' } })), { relay: relay(remove) }));
+    await expect(api.deleteFile('f1')).rejects.toBeDefined();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('maps usage failures to TarryError', async () => {
+    const failing = (err: unknown) => createStorageApi(makeCtx(fakeSupabase(), { relay: { ...relay(undefined), usage: async () => Promise.reject(err) } })).usage();
+    await expect(failing(new TypeError('network'))).rejects.toMatchObject({ name: 'TarryError', code: 'unknown', message: 'network' });
+    await expect(failing({ status: 401, message: 'unauthorized' })).rejects.toMatchObject({ code: 'not_authenticated' });
+    const own = new TarryError('relay_unavailable');
+    await expect(failing(own)).rejects.toBe(own);
+  });
+
+  it('usage comes from the relay', async () => {
+    const withUsage = { ...relay(undefined), usage: async () => ({ usedBytes: 5, quotaBytes: 10 }) };
+    await expect(createStorageApi(makeCtx(fakeSupabase(), { relay: withUsage })).usage()).resolves.toEqual({ usedBytes: 5, quotaBytes: 10 });
+    for (const r of [relay(undefined), null]) {
+      await expect(createStorageApi(makeCtx(fakeSupabase(), { relay: r })).usage()).rejects.toMatchObject({ code: 'relay_unavailable' });
+    }
+  });
+});
+
+describe('isFileStored', () => {
+  /** A server that caps an unfiltered list at 1000 rows (`max_rows`) and answers a filtered question exactly. */
+  const server: Handler = (c) => {
+    const rows = Array.from({ length: 1500 }, (_, i) => ({ id: `f${i}`, transfer_id: i === 1200 ? T : `other-${i}` }));
+    const wanted = op(c, 'eq');
+    return { data: wanted ? rows.filter((r) => r.transfer_id === wanted[1]) : rows.slice(0, 1000) };
+  };
+
+  it('finds an entry that an unfiltered list would not reach', async () => {
+    const fake = fakeSupabase(server);
+    const api = createStorageApi(makeCtx(fake));
+    await expect(api.isFileStored(T)).resolves.toBe(true);
+    expect(fake.calls[0]!.name).toBe('storage_files');
+    expect(op(fake.calls[0]!, 'eq')).toEqual(['transfer_id', T]);
+    await expect(api.isFileStored('22222222-2222-4222-8222-222222222222')).resolves.toBe(false);
+  });
+
+  it('rejects when the server does not answer, so that no caller takes it for "not stored"', async () => {
+    const api = createStorageApi(makeCtx(fakeSupabase(() => ({ error: { message: 'offline' } }))));
+    await expect(api.isFileStored(T)).rejects.toBeDefined();
+  });
+});
+
+describe('lists longer than one server page', () => {
+  /** Serves `total` rows the way PostgREST does: at most 1000 per request, from the asked offset. */
+  const paged = (total: number, failFrom = Infinity) =>
+    fakeSupabase((c) => {
+      const [from, to] = (op(c, 'range') as [number, number] | undefined) ?? [0, 999];
+      if (from >= failFrom) return { error: { message: 'timeout' } };
+      return { data: Array.from({ length: Math.max(0, Math.min(total, to + 1, from + 1000) - from) }, (_, i) => ({ id: `r${from + i}` })) };
+    });
+
+  it.each([
+    ['listFiles', (f: ReturnType<typeof paged>) => createStorageApi(makeCtx(f)).listFiles()],
+    ['listTransfers', (f: ReturnType<typeof paged>) => createFilesApi(makeCtx(f)).listTransfers()],
+  ] as const)('%s reads every page, in one stable order', async (_name, list) => {
+    const fake = paged(2500);
+    const rows = await list(fake);
+    expect(rows).toHaveLength(2500);
+    expect(rows.at(-1)).toEqual({ id: 'r2499' });
+    expect(fake.calls.map((c) => op(c, 'range'))).toEqual([
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+    ]);
+    // newest first, the id deciding between rows of one moment
+    for (const c of fake.calls) {
+      expect(c.ops.filter((o) => o.m === 'order').map((o) => o.a)).toEqual([
+        ['created_at', { ascending: false }],
+        ['id'],
+      ]);
+    }
+  });
+
+  it.each([
+    ['listFiles', (f: ReturnType<typeof paged>) => createStorageApi(makeCtx(f)).listFiles()],
+    ['listTransfers', (f: ReturnType<typeof paged>) => createFilesApi(makeCtx(f)).listTransfers()],
+  ] as const)('%s rejects when a later page fails, rather than hand out part of the list', async (_name, list) => {
+    await expect(list(paged(2500, 1000))).rejects.toBeInstanceOf(TarryError);
+  });
+
+  it('a row that moved to the next page while reading is listed once', async () => {
+    const fake = fakeSupabase((c) => {
+      const from = (op(c, 'range') as [number, number])[0];
+      // something newer arrived between the two requests, so the last row of page one comes again
+      return { data: from === 0 ? Array.from({ length: 1000 }, (_, i) => ({ id: `r${i}` })) : [{ id: 'r999' }, { id: 'r1000' }] };
+    });
+    await expect(createStorageApi(makeCtx(fake)).listFiles()).resolves.toHaveLength(1001);
+  });
+});
+

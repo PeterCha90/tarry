@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import Conversations from '@/app/conversations';
 import { getMockRouter, renderScreen } from '@/test/utils';
 import { appStateStore } from '@/state/app';
@@ -8,15 +8,13 @@ beforeEach(() => {
 });
 
 describe('conversation drawer', () => {
-  it('puts a 🗄️ before the 보관소 title, hidden from screen readers, with the label unchanged', async () => {
-    await renderScreen(<Conversations />);
-    const row = await screen.findByTestId('notes-conversation');
-    expect(row.props.accessibilityLabel).toBe('보관소, 나만 보는 공간');
-    const emoji = within(row).getByTestId('notes-emoji', { includeHiddenElements: true });
-    expect(within(emoji).getByText('🗄️', { includeHiddenElements: true })).toBeTruthy();
-    expect(emoji.props.accessibilityElementsHidden).toBe(true);
-    expect(emoji.props.importantForAccessibility).toBe('no-hide-descendants');
-    expect(within(row).getByText('보관소')).toBeTruthy();
+  it('lists chats only: 보관소 is on its own tab', async () => {
+    const { ports } = await renderScreen(<Conversations />);
+    const all = ports.chat.conversations.getSnapshot();
+    expect(all.some((c) => c.kind === 'notes')).toBe(true);
+    expect(screen.queryByTestId('notes-conversation')).toBeNull();
+    expect(screen.queryByText('보관소')).toBeNull();
+    expect(screen.getAllByLabelText('대화 삭제')).toHaveLength(all.filter((c) => c.kind !== 'notes').length);
   });
 
   it('takes 90% of the width and closes from the blurred strip', async () => {
@@ -31,10 +29,11 @@ describe('conversation drawer', () => {
   });
 
   it('switches conversation and slides away once', async () => {
-    await renderScreen(<Conversations />);
-    await fireEvent.press(await screen.findByTestId('notes-conversation'));
+    const { ports } = await renderScreen(<Conversations />);
+    const chat = ports.chat.conversations.getSnapshot().find((c) => c.kind !== 'notes')!;
+    await fireEvent.press(screen.getByText(chat.title ?? '새 대화'));
     await fireEvent.press(screen.getByTestId('close-conversations'));
-    expect(appStateStore.getSnapshot().activeConversationId).toBeTruthy();
+    expect(appStateStore.getSnapshot().activeConversationId).toBe(chat.id);
     await waitFor(() => expect(getMockRouter().back).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 300));
     // the second close while sliding away is ignored
