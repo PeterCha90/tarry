@@ -793,18 +793,11 @@ describe('live client, files of the note-to-self chat', () => {
     pages: [[note('m3', ['t3'], '2027-02-01T00:00:00Z')], [note('m1', ['t1', 't2'], '2026-12-01T00:00:00Z')]],
   });
 
-  it('a period delete takes the files of old notes out of the personal folder', async () => {
+  it('a period delete removes the messages only: storage keeps the files of old notes', async () => {
     const s = await account(old());
-    expect(await s.client.chat.deleteBefore(new Date('2027-01-01T00:00:00Z'))).toBe(2);
-    expect(s.storage.deleteFile.mock.calls).toEqual([['f1']]);
-    expect(s.noteChat.deleteMessagesBetween.mock.invocationCallOrder[0]!).toBeLessThan(s.storage.deleteFile.mock.invocationCallOrder[0]!);
-  });
-
-  it('a period delete goes ahead when the notes cannot be read, leaving the files', async () => {
-    const s = await account(old());
-    s.noteChat.listMessages.mockRejectedValue(new Error('offline'));
     expect(await s.client.chat.deleteBefore(new Date('2027-01-01T00:00:00Z'))).toBe(2);
     expect(s.storage.deleteFile).not.toHaveBeenCalled();
+    expect(s.rows().map((f) => f.id)).toEqual(['f1', 'f2', 'f3']);
   });
 
   it('tells the screen which folder is the personal one, creating it only when asked', async () => {

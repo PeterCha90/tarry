@@ -788,18 +788,15 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate(qk.chat);
     },
     async deleteBefore(before) {
-      // old note-to-self messages go too, and their files with them; collected while they are still there
-      const notes = await noteMessages().catch(() => []);
-      const ids = notes.filter((m) => Date.parse(m.created_at) <= before.getTime()).flatMap((m) => m.attachment_transfer_ids ?? []);
+      // messages only: the dialog promises that storage keeps its files
       const n = await sdk.chat.deleteMessagesBetween({ from: new Date(0), to: before });
-      await noteFilesDeleted(ids);
       await invalidate(qk.chat);
       return n;
     },
     async send(conversationId, input) {
       const isNotes = qc.getQueryData<Conversation[]>(qk.conversations)?.find((c) => c.id === conversationId)?.kind === 'notes';
       const user = userIdNow();
-      // 보관소 files stay on the relay until deleted; every upload also stays on this PC, for the agent
+      // the relay keeps a file 48 hours, so the copy every upload leaves on this PC is the original
       const uploaded = await attachmentIds(input.attachments, input.onUploadProgress, isNotes, true);
       const transferIds = [...(input.uploaded ?? []).map((a) => a.id), ...uploaded];
       if (isNotes) {
@@ -940,8 +937,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       }
       // before the relay cleanup below, which keeps what still has a row
       if (!agentChat) await noteFilesDeleted(fileIds);
-      // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a 저장소 entry
-      // stays on the relay for that entry. Cleanup is best effort: the note is already deleted and the relay's
+      // The row is gone for good, so only now are the relay copies cleaned up. A file that also has a storage entry
+      // is left for the rest of its 48 hours, for devices that do not have it yet. Cleanup is best effort: the note is already deleted and the relay's
       // hourly cleanup of unreferenced files removes anything left over.
       try {
         if (relay && fileIds.length > 0) {
