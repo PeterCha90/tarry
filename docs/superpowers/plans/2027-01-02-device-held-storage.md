@@ -567,3 +567,44 @@ can ask for it again, and the help line "48시간이 지난 파일을 열면 사
 
 A released PC (0.1.21) that deletes a stored file does not remove it from the note (rule 8). A new PC holding a copy
 may then file it again at its next launch. It goes away once every PC has updated.
+
+---
+
+## Amendment B: the PC storage screen has two tabs, 개인 메모 first and 메모장 to its right
+
+Owner decision, 2027-01-02 (answer to a direct question, after amendment A). It changes spec section 6 and the plan's
+Task 9. Where this file and a task brief disagree, this file wins.
+
+### Rules
+
+1. **Side menu.** The `메모장` item is removed. `저장소` (`Storage`) stays where it is. (The item now labelled
+   `보관소` is renamed to `저장소`, as the plan already says.)
+2. **Tabs.** Under the page header of the storage screen there are two tabs, in this order:
+   `개인 메모` (`Personal notes`) and `메모장` (`Notepad`). They reuse the strings `storage.personalFolder` and
+   `nav.notepad`; no new wording.
+3. **개인 메모 tab (shown first, every time the screen is opened from the menu).** The three columns of spec
+   section 6: note-to-self chat (320px), folder tree (220px), files. The tree is "전체", then the 개인 메모 folder,
+   then the other folders in their usual order. The tab opens with the 개인 메모 folder selected. If that folder
+   does not exist yet it is created when the tab first opens (find-or-create of amendment A rule 3); if creating it
+   fails the tab opens on "전체" and says nothing.
+4. **메모장 tab.** The notepad screen as it is today, without its own page header.
+5. **Address.** The tab is in the address: `/storage` is the 개인 메모 tab, `/storage?tab=notepad` the 메모장 tab.
+   `/notepad` (and anything that links to it: search hits, deep links, the remembered last screen) redirects to
+   `/storage?tab=notepad`, keeping any other query or state it carried.
+6. **Switching tabs** behaves like leaving and entering the old screens: the notepad saves what it saves today when
+   it is left; the chat draft is kept by its draft key.
+7. Tabs are a proper tab list for keyboard and screen readers (roles `tablist`/`tab`/`tabpanel`, arrow keys move
+   between tabs), in the app's existing tab or segmented style if it has one.
+8. The phone is unchanged: its tab shows the notepad only.
+
+### Who does what (Wave 3, in parallel)
+
+- **Task 9a (shell):** `app/AppShell.tsx` (menu), `app/App.tsx` (routes, redirect), `screens/storage/StorageScreen.tsx`
+  (header, tabs, which panel), `screens/notepad/NotepadScreen.tsx` (usable without its header). It renders
+  `<StorageBoard />` from `screens/storage/StorageBoard.tsx`, which Task 9b creates; 9a's tests mock that module.
+  9a adds no i18n keys.
+- **Task 9b (the 개인 메모 tab):** creates `screens/storage/StorageBoard.tsx` (the three columns, exported as
+  `StorageBoard`, no props), `SelfChat.tsx`, `FolderTree.tsx`; changes `StorageView.tsx`, `storageLogic.ts` and the
+  PC i18n files. It does everything the plan's Task 9 says except what 9a owns, with amendment A rule 10 and rule 3
+  above (tree order, opening on the 개인 메모 folder, find-or-create).
+
