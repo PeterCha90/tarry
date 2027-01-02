@@ -1,7 +1,7 @@
 import { ALL_FLAGS, SHIPPED_FLAGS, type PetRecord } from '@tarry/shared';
 import { describe, expect, it } from 'vitest';
 import { createTarryClient } from '../../src/client.js';
-import { describeError } from '../../src/errors.js';
+import { TarryError, describeError } from '../../src/errors.js';
 import { createPetApi } from '../../src/pet.js';
 import { createClientPetKeeper, createPetKeeper, type PetVault } from '../../src/petKeeper.js';
 import { invalidationKeysFor, qk } from '../../src/react/keys.js';
@@ -68,6 +68,14 @@ describe('pet api', () => {
     const err = await api.care('dog-03', 'feed', '2000-01-01').catch((e: unknown) => e);
     expect(err).toMatchObject({ name: 'TarryError', code: 'invalid_day' });
     expect(describeError(err, 'en')).toContain('date');
+  });
+
+  it('the other pet failures have words of their own, in both languages', () => {
+    for (const code of ['pet_wrong_user', 'pet_sync_off'] as const) {
+      for (const lang of ['ko', 'en'] as const) {
+        expect(describeError(new TarryError(code), lang)).not.toBe(describeError(new TarryError('unknown'), lang));
+      }
+    }
   });
 
   it('invalidates the pet cache group', () => {

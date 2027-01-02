@@ -144,6 +144,8 @@ export function describeError(err: unknown, lang: Language = DEFAULT_LANGUAGE): 
     case 'device_limit_reached':
     case 'device_revoked':
     case 'pet_offline':
+    case 'pet_wrong_user':
+    case 'pet_sync_off':
     case 'invalid_day':
       return tr(lang, `e_${code}`);
     default:

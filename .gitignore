@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# a phone export holds the puppy model, which is not MIT-licensed
+dist-android
 build/
 coverage/
 *.tsbuildinfo

@@ -1,5 +1,5 @@
 begin;
-select plan(42);
+select plan(47);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'pet-a@example.com'),
@@ -12,7 +12,7 @@ insert into auth.users (id, email) values
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
 set local role authenticated;
 
-select is((select (public.pet_care('dog-03','feed', :today)).fullness), 100::real, 'the meal fills it');
+select is((select (public.pet_care('dog-03','feed', :today)).fullness), 100::double precision, 'the meal fills it');
 select is((select care_days from public.pets), 0, 'a meal alone is no care day');
 select is((select (public.pet_care('dog-03','play', :today)).care_days), 1, 'meal and play are one');
 select is((select (public.pet_care('dog-03','play', :today)).care_days), 1, 'and only one');
@@ -128,6 +128,45 @@ update public.pets set state_at = clock_timestamp() - interval '12 hours', fulln
 set local role authenticated;
 select is((select round((public.pet_care('dog-03','treat', :today)).fullness::numeric, 2)), 60::numeric,
   'half is gone after 12 hours, then the treat adds 10');
+reset role;
+
+-- the same numbers as a JavaScript device, and a day check that is read again on every call
+select is(
+  (select string_agg(data_type::text, ', ') from information_schema.columns
+    where table_schema = 'public' and table_name = 'pets' and column_name in ('fullness', 'mood')),
+  'double precision, double precision', 'fullness and mood are doubles');
+select is((select provolatile::text from pg_proc where oid = 'public.pet_day_ok(date)'::regprocedure), 'v',
+  'the day check reads the clock, so it is volatile');
+
+-- import: nothing is older than the account, less one day for time zones
+reset role;
+insert into auth.users (id, email, created_at) values
+  ('00000000-0000-0000-0000-0000000000c3', 'pet-c@example.com', clock_timestamp()),
+  ('00000000-0000-0000-0000-0000000000d4', 'pet-d@example.com', '2026-12-01'),
+  ('00000000-0000-0000-0000-0000000000e5', 'pet-e@example.com', '2027-06-01 12:00+00');
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}', true);
+set local role authenticated;
+select ok((select (public.pet_import('dog-03', '2027-01-01', 180, :today, null, null)).care_days) <= 2,
+  'an account made today cannot bring a grown dog');
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000d4","role":"authenticated"}', true);
+set local role authenticated;
+select results_eq(
+  $$select born_on, care_days from public.pet_import('dog-03', '2027-01-01', 180,
+      (clock_timestamp() at time zone 'UTC')::date, null, null)$$,
+  $$select date '2027-01-01', least(180, (clock_timestamp() at time zone 'UTC')::date - date '2027-01-01' + 1)$$,
+  'an older account keeps its days');
+reset role;
+
+-- a made-up sign-up day ahead of the clock, so that the bound shows on whatever day this runs
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000e5","role":"authenticated"}', true);
+set local role authenticated;
+select results_eq(
+  $$select born_on, care_days from public.pet_import('dog-03', '2027-01-01', 180,
+      (clock_timestamp() at time zone 'UTC')::date, null, null)$$,
+  $$values (date '2027-05-31', 0)$$, 'the born day is not before the day the account was made, less one');
 reset role;
 
 select is((select count(*)::int from pg_publication_tables

@@ -1,3 +1,7 @@
+-- DO NOT PUSH THIS TO PRODUCTION YET. It waits for the release gate in docs/superpowers/plans/2027-01-02-puppy-switch.md
+-- ("Release gate"): it makes the server store a record of the puppy, which the privacy policy does not cover before the
+-- change is posted and takes effect (no earlier than 2027-01-09). A plain `supabase db push` would deploy this file.
+
 -- The puppy's record, one row per account and dog. Apps only read it: every change goes through the two functions
 -- below, which own the care rules (the same numbers as packages/shared/src/pet.ts).
 
@@ -10,8 +14,8 @@ create table public.pets (
   fed_on        date,
   played_on     date,
   -- as they were at state_at; both run down with time
-  fullness      real not null default 60 check (fullness between 0 and 100),
-  mood          real not null default 50 check (mood between 0 and 100),
+  fullness      double precision not null default 60 check (fullness between 0 and 100),
+  mood          double precision not null default 50 check (mood between 0 and 100),
   state_at      timestamptz not null default now(),
   treats        integer not null default 3 check (treats between 0 and 3),
   treats_on     date,
@@ -31,7 +35,7 @@ create policy pets_select on public.pets for select to authenticated using (user
 create or replace function public.pet_day_ok(p_local_day date)
 returns boolean
 language sql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
@@ -123,7 +127,8 @@ revoke all on function public.pet_care(text, text, date) from public, anon, auth
 grant execute on function public.pet_care(text, text, date) to authenticated;
 
 -- A record that only a device had. Phone and PC records are not added together (they may have counted the same
--- day): the greater one is kept, so calling this again changes nothing. A day that no clock on earth has reached is
+-- day): the greater one is kept, so calling this again changes nothing (for a record dated ahead, only within the same
+-- day: the bound below moves with the clock). A day that no clock on earth has reached is
 -- never refused, or a device whose clock was once ahead could not share its dog again: it is cut instead.
 create or replace function public.pet_import(
   p_preset_id text, p_born_on date, p_care_days integer, p_last_care_day date, p_fed_on date, p_played_on date)
@@ -158,8 +163,10 @@ begin
     p_played_on := null;
   end if;
 
-  -- nothing was raised before 2027-01-01, and no more days can have been cared for than have passed
-  v_born_on := greatest(p_born_on, date '2027-01-01');
+  -- nothing was raised before 2027-01-01 or before the account existed (one day of slack for time zones), and no more
+  -- days can have been cared for than have passed
+  v_born_on := greatest(p_born_on, date '2027-01-01',
+    (select (u.created_at at time zone 'UTC')::date - 1 from auth.users u where u.id = v_user));
   if p_last_care_day is not null then
     v_care_days := greatest(0, least(coalesce(p_care_days, 0), p_last_care_day - v_born_on + 1));
   end if;
