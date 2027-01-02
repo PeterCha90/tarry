@@ -93,7 +93,7 @@ function Conversations() {
   const toast = useToast();
   const { chat } = usePorts();
   const { conversations: all, createConversation } = useConversations();
-  // 보관소 is not a chat: its files and notes are on the 보관함 tab
+  // 보관소 is not a chat: its files and notes are on the 메모장 tab
   const conversations = all.filter((c) => c.kind !== 'notes');
   const { activeConversationId } = useAppState();
   const currentId = conversations.find((c) => c.id === activeConversationId)?.id ?? conversations[0]?.id;

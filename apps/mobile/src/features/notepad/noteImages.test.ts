@@ -164,6 +164,26 @@ describe('a picture that is not on this phone', () => {
     expect(locate.mock.calls[1]![0].id).toBe('new-transfer');
   });
 
+  it('does not ask again while a request is open, and still takes the new upload', async () => {
+    const { resolver, store, locate, requestRestore } = setup({}, [row({ restore_requested_at: '2026-01-02T00:00:00Z' })]);
+    locate.mockImplementationOnce(gone);
+    const shown = resolver.resolve(ref, 20_000);
+    await settled();
+    store.set({ files: [row({ transfer_id: 'new-transfer' })] });
+    expect(await shown).toBe('data:image/jpeg;uri=file:///local/cat.jpg');
+    expect(requestRestore).not.toHaveBeenCalled();
+  });
+
+  it('does not ask when the file was uploaded again while it was looked for', async () => {
+    const { resolver, store, locate, requestRestore } = setup();
+    locate.mockImplementationOnce(async (a: ChatAttachment, opts?: unknown) => {
+      store.set({ files: [row({ transfer_id: 'new-transfer' })] });
+      return gone(a, opts);
+    });
+    expect(await resolver.resolve(ref, 20_000)).toBe('data:image/jpeg;uri=file:///local/cat.jpg');
+    expect(requestRestore).not.toHaveBeenCalled();
+  });
+
   it('gives up after 20 s', async () => {
     jest.useFakeTimers();
     try {

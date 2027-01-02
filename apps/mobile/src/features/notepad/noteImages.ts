@@ -54,7 +54,8 @@ const toAttachment = (file: StorageFile): ChatAttachment => ({
 
 /**
  * Turns picture references of a note into `data:` URLs: the storage row, a local copy of its file (downloaded when
- * there is none, asked from another device when the server no longer has it), then its bytes. Requests for the same reference that arrive while one is running share it.
+ * there is none, asked from another device when the server no longer has it), then its bytes. Requests for the same
+ * reference that arrive while one is running share it.
  */
 export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver {
   const inflight = new Map<string, Promise<string | null>>();
@@ -91,7 +92,9 @@ export function createNoteImageResolver(deps: NoteImageDeps): NoteImageResolver 
 
   /** Asks for the file and fetches the new upload; null when no device answered in time. */
   const restore = async (row: StorageFile, quiet: boolean): Promise<string | null> => {
-    await deps.requestRestore(row.id);
+    // each request rewrites the row and wakes the other devices: one open request is enough
+    const now = deps.store.getSnapshot().files.find((f) => f.id === row.id) ?? row;
+    if (now.transfer_id === row.transfer_id && !now.restore_requested_at) await deps.requestRestore(row.id);
     if (disposed || !deps.locate) return null;
     const wait = waitForRestore(deps.store, row.id, row.transfer_id, deps.restoreMs ?? RESTORE_WAIT_MS);
     cancels.add(wait.cancel);
