@@ -22,6 +22,7 @@ import { formatDate, formatTime } from '../../lib/format';
 import { AiSection } from './AiSection';
 import { GeneralSection } from './GeneralSection';
 import { PetSection } from './PetSection';
+import { NoticesSection } from './NoticesSection';
 import { ModelSelect } from './ModelSelect';
 import { CoreSection } from './CoreSection';
 import { DevicesSection } from './DevicesSection';
@@ -120,6 +121,7 @@ export function SettingsScreen() {
               </label>
             </Section>
           )}
+          <Section id="s-notices" icon="book-open" title={t('settings.notices.title')}><NoticesSection /></Section>
           <Section id="s-support" icon="heart" title={t('settings.support.title')} desc={t('settings.support.desc')}><SupportSection /></Section>
           <Section id="s-account" icon="shield" title={t('settings.account.title')}><AccountSection /></Section>
         </div>

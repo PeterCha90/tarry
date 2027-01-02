@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeMenu } from './Menu';
+import { freeViewport, placeMenu } from './Menu';
 
 const viewport = { width: 1000, height: 700 };
 const menu = { width: 168, height: 80 };
@@ -24,5 +24,17 @@ describe('placeMenu', () => {
 
   it('keeps a menu taller than the space on either side inside the window', () => {
     expect(placeMenu({ top: 40, bottom: 68, right: 600 }, { width: 168, height: 660 }, viewport).top).toBe(700 - 660 - 8);
+  });
+});
+
+describe('freeViewport', () => {
+  it('ends where the dog’s floor begins, so a menu near it opens upwards', () => {
+    expect(freeViewport().height).toBe(window.innerHeight);
+    document.documentElement.style.setProperty('--pet-floor', '160px');
+    const viewport = freeViewport();
+    expect(viewport.height).toBe(window.innerHeight - 160);
+    const button = { top: viewport.height - 60, bottom: viewport.height - 32, right: 600 };
+    expect(placeMenu(button, menu, viewport).top).toBe(button.top - 4 - 80);
+    document.documentElement.style.removeProperty('--pet-floor');
   });
 });
