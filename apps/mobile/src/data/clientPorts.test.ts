@@ -15,7 +15,7 @@ jest.mock('@/native/fileTransfer', () => ({
   ...jest.requireActual('@/native/fileTransfer'),
   listReceivedFiles: jest.fn(() => [...mockReceived]),
   readLocalFile: jest.fn(async () => new Uint8Array([1, 2, 3])),
-  writeReceivedFile: jest.fn((id: string, name: string, bytes: Uint8Array) => {
+  writeReceivedFile: jest.fn(async (id: string, name: string, bytes: Uint8Array) => {
     mockReceived.push({ name, uri: `file:///doc/Tarry/${id.slice(0, 8)}-${name}`, size: bytes.length });
   }),
 }));
@@ -488,11 +488,54 @@ describe('files this phone sends back to other devices', () => {
     jest.mocked(readLocalFile).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]));
     s.authChange(null);
-    s.spies.listFiles.mockResolvedValue([]);
     s.authChange({ user: { id: 'u2', email: 'c@d.co' } });
     finish(new Uint8Array([1, 2, 3]));
     await flush();
     expect(s.spies.upload).not.toHaveBeenCalled();
+  });
+
+  it('takes back an upload nobody needs any more', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    const s = await registered((s) => {
+      s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]);
+      s.spies.completeRestore.mockResolvedValue(null as never);
+    });
+    expect(s.spies.remove).toHaveBeenCalledWith('cccccccc-3');
+  });
+
+  it('aborts an upload under way when the account signs out', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    let finish: (v: { id: string }) => void = () => undefined;
+    const s = await registered((s) => {
+      s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]);
+      s.spies.upload.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    });
+    const { signal } = s.spies.upload.mock.calls[0]![0] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    s.authChange(null);
+    expect(signal.aborted).toBe(true);
+    finish({ id: 'cccccccc-3' });
+    await flush();
+    expect(s.spies.completeRestore).not.toHaveBeenCalled();
+  });
+
+  it('does not complete a request while its copy cannot be written, and tries again later', async () => {
+    mockReceived.splice(0, mockReceived.length, received(T1, 3));
+    jest.mocked(writeReceivedFile).mockRejectedValueOnce(new Error('disk full'));
+    const s = await registered((s) => s.spies.listFiles.mockResolvedValue([file(T1, { restore_requested_at: asked })]));
+    expect(s.spies.completeRestore).not.toHaveBeenCalled();
+    expect(s.spies.remove).toHaveBeenCalledWith('cccccccc-3');
+    await s.ports.storage.syncRestores({ retry: true });
+    expect(s.spies.completeRestore).toHaveBeenCalledWith(T1, 'cccccccc-3');
+  });
+
+  it('remembers no copy of an upload that could not be written', async () => {
+    mockReceived.splice(0, mockReceived.length);
+    jest.mocked(writeReceivedFile).mockRejectedValueOnce(new Error('disk full'));
+    const s = setup();
+    expect(await s.ports.storage.upload({ name: 'a.png', uri: 'file:///a.png', mimeType: 'image/png', size: 3, kind: 'image' }, null)).toMatchObject({ ok: true });
+    mockReceived.push(received('cccccccc-3', 3));
+    expect(await s.ports.storage.heldCopyUri(file(T2, { id: 'cccccccc-3' }) as never)).toBeNull();
   });
 
   it('asks for missing note pictures once per launch, after registration', async () => {

@@ -334,11 +334,13 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
       (await client.files.send({ data: bytes, fileName: file.file_name, ...(file.mime_type ? { mimeType: file.mime_type } : {}), retain: true, signal })).transferId,
     keepCopy: async (transferId, file, bytes) => {
       try {
-        writeReceivedFile(transferId, file.file_name, bytes);
-        held.set(file.id, transferId);
-      } catch {
-        // the upload itself worked
+        await writeReceivedFile(transferId, file.file_name, bytes);
+      } catch (e) {
+        // the request stays open and is tried again, so this upload would only pile up
+        await client.ctx.relay?.remove?.(transferId).catch(() => undefined);
+        throw e;
       }
+      held.set(file.id, transferId);
     },
     complete: (id, transferId) => client.storage.completeRestore(id, transferId),
     remove: async (transferId) => client.ctx.relay?.remove?.(transferId),
@@ -1321,7 +1323,7 @@ export function createClientPorts({ client, queryClient: qc, initialDeviceId, de
           // the relay never sends a device its own upload back: keep a copy where openers and thumbnails look
           let saved = false;
           try {
-            writeReceivedFile(transferId, file.name, bytes);
+            await writeReceivedFile(transferId, file.name, bytes);
             saved = true;
           } catch {
             // the upload itself worked; opening it here just downloads it again
