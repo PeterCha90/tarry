@@ -15,6 +15,10 @@
       "types": "./dist/dog3d/index.d.ts",
       "default": "./dist/dog3d/index.js"
     },
+    "./notices": {
+      "types": "./dist/notices.d.ts",
+      "default": "./dist/notices.js"
+    },
     "./assets/*": "./assets/*",
     "./package.json": "./package.json"
   },
