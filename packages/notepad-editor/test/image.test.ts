@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
-import { createExtensions, IMAGE_RETRY_MS } from '../src/extensions.js';
+import { createExtensions, IMAGE_RETRY_MS, statusLines } from '../src/extensions.js';
 import { dragCrop } from '../src/crop.js';
 import { getMarkdown, makeEditor } from './helpers.js';
 
@@ -57,6 +57,74 @@ describe('pictures', () => {
     expect(decodeURIComponent(img.src)).toContain('cat');
     expect(decodeURIComponent(img.src)).toContain('NONE');
     expect(decodeURIComponent(img.src)).not.toContain('WAIT');
+  });
+
+  it('shows each whole status text in the phone box, in as many lines as it needs', async () => {
+    const texts = ['다른 기기에서 가져오는 중이에요', 'Getting this from another device', '이 사진이 있는 기기에서 태리를 열면 가져와요', 'Open Tarry on the device that has this picture'];
+    for (const text of texts) {
+      const lines = statusLines(text);
+      expect(lines.join(' ')).toBe(text);
+      const editor = new Editor({
+        element: document.createElement('div'),
+        extensions: createExtensions({ placeholder: 'Write', resolveImage: async () => null, pictureStatus: () => ({ missing: text }) }),
+        content: '![cat](tarry-file:1)',
+        contentType: 'markdown',
+      });
+      const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+      await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+      const svg = decodeURIComponent(img.src);
+      expect(svg).toContain('width="300"');
+      for (const line of lines) expect(svg).toContain(line);
+    }
+  });
+
+  it('keeps a web picture to its name when it fails, since no device has it', async () => {
+    const resolve = vi.fn(async () => null);
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: resolve, pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
+      content: '![remote](https://example.com/x.png)',
+      contentType: 'markdown',
+    });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    expect(decodeURIComponent(img.src)).not.toContain('WAIT');
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    expect(decodeURIComponent(img.src)).toContain('remote');
+    expect(decodeURIComponent(img.src)).not.toContain('NONE');
+    expect(img.getAttribute('aria-label')).toBe('remote');
+  });
+
+  it('reads the status with the name, and the name alone when there is no status', async () => {
+    const element = document.createElement('div');
+    const settle: Array<(url: string | null) => void> = [];
+    const withStatus = new Editor({
+      element,
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: () => new Promise<string | null>((r) => { settle.push(r); }), pictureStatus: () => ({ loading: 'WAIT', missing: 'NONE' }) }),
+      content: '![cat](tarry-file:1)',
+      contentType: 'markdown',
+    });
+    const img = withStatus.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    expect(img.getAttribute('aria-label')).toBe('cat. WAIT');
+    settle[0]!(null);
+    await vi.waitFor(() => expect(img.getAttribute('aria-label')).toBe('cat. NONE'));
+
+    const plain = makeEditor('![cat](tarry-file:1)');
+    expect(plain.view.dom.querySelector<HTMLImageElement>('img.np-image')!.getAttribute('aria-label')).toBe('cat');
+  });
+
+  it('keeps the status when the picture is renamed while it waits', async () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: createExtensions({ placeholder: 'Write', resolveImage: async () => null, pictureStatus: () => ({ missing: 'NONE' }) }),
+      content: '![cat](tarry-file:1)',
+      contentType: 'markdown',
+    });
+    const img = editor.view.dom.querySelector<HTMLImageElement>('img.np-image')!;
+    await vi.waitFor(() => expect(img.dataset.state).toBe('missing'));
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(1, undefined, { src: 'tarry-file:1', alt: 'dog', width: null }));
+    expect(decodeURIComponent(img.src)).toContain('dog');
+    expect(decodeURIComponent(img.src)).toContain('NONE');
+    expect(img.getAttribute('aria-label')).toBe('dog. NONE');
   });
 
   it('asks again for a picture that was not there yet, and stops once the note is closed', async () => {

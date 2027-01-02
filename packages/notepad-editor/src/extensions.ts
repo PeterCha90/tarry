@@ -239,27 +239,54 @@ const DIRECT_IMAGE = /^(data:image\/|blob:)/i;
 
 const escapeXml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Room for a status line in the 300px box: 16px margin each side, with a little to spare. */
+const STATUS_WIDTH = 250;
+
+/**
+ * Splits a status text into lines that fit the box. The widths are estimates at 13px (a Hangul or CJK character
+ * is about a full em, Latin about 6px), so the lines stay short of the real edge in every system font.
+ */
+export const statusLines = (text: string): string[] => {
+  const width = (s: string): number => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e7f ? 13 : 6.2), 0);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && width(next) > STATUS_WIDTH) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+};
+
 /**
  * What a picture without bytes shows: a dashed box with its name, drawn as an image of its own. An `<img>` without
  * a source lets the webview draw its own frame around the alt text, which looks different in every engine.
- * With a status line (what the picture waits for) the box is taller and the name moves up above it.
+ * With a status (what the picture waits for) the box is wider and grows a line under the name for each line of it.
  */
 const placeholderImage = (name: string, status?: string): string => {
   const chars = [...name];
   const label = escapeXml(chars.length > 26 ? `${chars.slice(0, 25).join('')}…` : name);
-  const w = status ? 300 : 260;
-  const h = status ? 72 : 56;
+  const lines = status?.trim() ? statusLines(status.trim()) : [];
+  const w = lines.length ? 300 : 260;
+  const h = lines.length ? 54 + 18 * lines.length : 56;
+  const text = lines.map((line, i) => `<text x="16" y="${52 + 18 * i}" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#888">${escapeXml(line)}</text>`).join('');
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
     `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="8" fill="none" stroke="#999" stroke-dasharray="4 4"/>` +
-    `<g transform="translate(0 ${status ? 8 : 0})">` +
     '<path d="M16 18h22a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H16a2 2 0 0 1-2-2V20a2 2 0 0 1 2-2zm-2 16 7-7 5 5 4-4 10 9" fill="none" stroke="#999" stroke-width="1.5" stroke-linejoin="round"/>' +
-    '</g>' +
-    `<text x="52" y="${status ? 32 : 33}" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#888">${label}</text>` +
-    (status ? `<text x="52" y="52" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#888">${escapeXml(status)}</text>` : '') +
+    `<text x="52" y="33" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#888">${label}</text>` +
+    text +
     '</svg>';
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 };
+
+/** Pictures stored in Tarry: only these can be on another device, so only these say what they wait for. */
+const STORED_IMAGE = /^tarry-file:/i;
 
 const escapeAlt = (s: string): string => s.replace(/([\\[\]])/g, '\\$1').replace(/\s+/g, ' ');
 const markdownTarget = (src: string): string => (/[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, '')}>` : src);
@@ -469,12 +496,24 @@ export const NotepadImage = Node.create<{
       let shownWidth: number | null = null;
       let shown: string | null = null;
       const statusOf = (state: string | undefined): string | undefined => {
+        if (!shown || !STORED_IMAGE.test(shown)) return undefined;
         const s = this.options.pictureStatus();
         return state === 'loading' ? s.loading : state === 'missing' ? s.missing : undefined;
       };
+      // the box, with its status read out too: an <img> is spoken by its alt text, so the label carries the status
+      const showBox = () => {
+        const status = statusOf(img.dataset.state);
+        img.src = placeholderImage(img.alt, status);
+        img.setAttribute('aria-label', status ? `${img.alt}. ${status}` : img.alt);
+      };
       const set = (state: 'loading' | 'ready' | 'missing', url?: string) => {
         img.dataset.state = state;
-        img.src = url ?? placeholderImage(img.alt, statusOf(state));
+        if (url) {
+          img.src = url;
+          img.removeAttribute('aria-label');
+        } else {
+          showBox();
+        }
       };
       let retry: ReturnType<typeof setTimeout> | undefined;
       const ask = (src: string, tries: number) => {
@@ -505,7 +544,7 @@ export const NotepadImage = Node.create<{
         else img.removeAttribute('title');
         if (src === shown) {
           // the box carries the name
-          if (renamed && img.dataset.state !== 'ready') img.src = placeholderImage(alt, statusOf(img.dataset.state));
+          if (renamed && img.dataset.state !== 'ready') showBox();
           return;
         }
         shown = src;
