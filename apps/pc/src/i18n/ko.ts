@@ -212,7 +212,7 @@ export const ko = {
     messages: '대화 내용',
     newConversation: '새 대화',
     noConversations: '아직 대화가 없어요',
-    notes: '보관소',
+    notes: '저장소',
     offlineBody: '지금 보낸 AI 요청은 대기열에 쌓이고, PC가 켜지면 순서대로 처리돼요. 할 일, 북마크, 일정은 그대로 쓸 수 있어요.',
     offlineQueued_one: '대기 중인 요청 {{count}}건은 PC가 켜지면 순서대로 처리돼요.',
     offlineQueued_other: '대기 중인 요청 {{count}}건은 PC가 켜지면 순서대로 처리돼요.',
@@ -323,7 +323,7 @@ export const ko = {
   },
   live: {
     googleIncomplete: 'Google 연결이 끝나지 않았어요. 다시 시도해 주세요',
-    notesNoDelete: '보관소는 지울 수 없어요',
+    notesNoDelete: '저장소는 지울 수 없어요',
     oauthIncomplete: '브라우저에서 로그인이 끝나지 않았어요. 다시 시도해 주세요',
     pcNotRegistered: '이 PC가 아직 등록되지 않았어요',
   },
@@ -358,7 +358,7 @@ export const ko = {
       tooLong: '메모가 너무 길어요',
     },
     storage: {
-      alreadyStored: '이미 보관소에 있는 파일이에요',
+      alreadyStored: '이미 저장소에 있는 파일이에요',
       fileNameLength: '파일 이름은 1자 이상 255자 이하여야 해요',
       nameLength: '폴더 이름은 1자 이상 60자 이하여야 해요',
       nameTaken: '같은 이름의 폴더가 이미 있어요',

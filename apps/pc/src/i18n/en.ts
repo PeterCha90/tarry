@@ -213,7 +213,7 @@ export const en: Messages = {
     messages: 'Conversation',
     newConversation: 'New chat',
     noConversations: 'No conversations yet',
-    notes: 'Archive',
+    notes: 'Storage',
     offlineBody: 'AI requests you send now will queue up and be processed in order when your PC is back on. You can still use to-dos, bookmarks and events as usual.',
     offlineQueued_one: '{{count}} queued request will be processed in order when your PC is back on.',
     offlineQueued_other: '{{count}} queued requests will be processed in order when your PC is back on.',
@@ -324,7 +324,7 @@ export const en: Messages = {
   },
   live: {
     googleIncomplete: 'The Google connection was not completed. Please try again.',
-    notesNoDelete: 'The Archive cannot be deleted',
+    notesNoDelete: 'Storage cannot be deleted',
     oauthIncomplete: 'Sign-in was not finished in the browser. Please try again',
     pcNotRegistered: 'This PC is not registered yet',
   },
@@ -359,7 +359,7 @@ export const en: Messages = {
       tooLong: 'The note is too long',
     },
     storage: {
-      alreadyStored: 'That file is already in the Archive',
+      alreadyStored: 'That file is already in Storage',
       fileNameLength: 'A file name must be 1 to 255 characters',
       nameLength: 'A folder name must be 1 to 60 characters',
       nameTaken: 'A folder with that name already exists',
