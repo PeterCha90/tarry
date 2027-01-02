@@ -108,6 +108,7 @@ pub fn run() {
             commands::attachment_save,
             commands::attachment_name,
             commands::attachment_read,
+            commands::attachment_keep,
             commands::open_external,
             commands::restart_app,
             commands::set_app_icon_preset,
