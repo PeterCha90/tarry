@@ -60,27 +60,50 @@ describe('where the pointer is', () => {
     watch.stop();
   });
 
-  it('fails when it cannot be asked many times in a row, not for fewer', async () => {
+  /** A cursor that answers only while `works`, and the passing of `n` questions. */
+  const cursor = () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    let asked = 0;
-    let works: (n: number) => boolean = (n) => n === LOST_AFTER;
+    const state = { works: false, asked: 0 };
     fake.position = async () => {
-      if (!works(++asked)) throw new Error('no cursor');
-      return { x: 0, y: 0 };
+      state.asked++;
+      if (!state.works) throw new Error('no cursor');
+      return { x: 200, y: 100 };
     };
+    const ask = async (n: number) => {
+      const until = state.asked + n;
+      while (state.asked < until) await vi.advanceTimersToNextTimerAsync();
+    };
+    return { state, ask };
+  };
+
+  it('fails, once, when it could never be asked', async () => {
+    const { ask } = cursor();
     const failed = vi.fn();
     const watch = watchPointer(failed);
-    const until = async (n: number) => {
-      while (asked < n) await vi.advanceTimersToNextTimerAsync();
-    };
-    // One short of it, then an answer, then one short of it again.
-    await until(2 * LOST_AFTER - 1);
+    await ask(LOST_AFTER - 1);
     expect(failed).not.toHaveBeenCalled();
-    await until(2 * LOST_AFTER);
+    await ask(1);
     expect(failed).toHaveBeenCalledTimes(1);
-    works = () => false;
-    await until(3 * LOST_AFTER);
+    await ask(LOST_AFTER);
     expect(failed).toHaveBeenCalledTimes(1);
+    watch.stop();
+  });
+
+  it('never fails once it has answered, and goes on asking until it answers again', async () => {
+    const { state, ask } = cursor();
+    state.works = true;
+    const failed = vi.fn();
+    const watch = watchPointer(failed);
+    await ask(1);
+    // A locked screen, a permission prompt, sleep.
+    state.works = false;
+    await ask(LOST_AFTER * 2);
+    expect(watch.read()).toBeNull();
+    expect(failed).not.toHaveBeenCalled();
+    state.works = true;
+    await ask(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(watch.read()).toEqual({ x: 100, y: 50 });
     watch.stop();
   });
 });
