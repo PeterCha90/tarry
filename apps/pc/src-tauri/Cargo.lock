@@ -4173,6 +4173,8 @@ name = "tarry-pc"
 version = "0.1.22"
 dependencies = [
  "base64 0.22.1",
+ "core-foundation 0.10.1",
+ "core-graphics",
  "data-encoding",
  "ed25519-dalek",
  "getrandom 0.3.4",
