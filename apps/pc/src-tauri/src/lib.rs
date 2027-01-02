@@ -6,11 +6,10 @@ mod engines;
 mod error;
 mod keychain;
 mod note_pdf;
+mod pet;
 mod recovery;
 mod sidecar;
 mod tray;
-#[cfg(debug_assertions)]
-mod window_rects;
 
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
@@ -71,18 +70,16 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
-            // Development: TARRY_PET_SPIKE=1 opens the puppy window at startup.
-            #[cfg(debug_assertions)]
-            if std::env::var("TARRY_PET_SPIKE").is_ok_and(|v| v == "1") {
-                commands::open_pet_spike(app.handle())?;
-            }
             Ok(())
         })
         // The app keeps running in the tray when the window is closed (reminders, and the Core when AI is on).
+        // The dog's window is the exception: it closes for good.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let _ = window.hide();
-                api.prevent_close();
+                if pet::hides_on_close(window.label()) {
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -123,12 +120,12 @@ pub fn run() {
             commands::reset_app_icon,
             tray::set_tray_language,
             tray::set_tray_core_visible,
-            #[cfg(debug_assertions)]
-            commands::pet_spike_open,
-            #[cfg(debug_assertions)]
-            commands::pet_spike_frame,
-            #[cfg(debug_assertions)]
-            window_rects::pet_window_rects,
+            pet::pet_open,
+            pet::pet_close,
+            pet::pet_area,
+            pet::pet_frame,
+            pet::pet_hidden_by_app,
+            pet::rects::pet_window_rects,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tarry")
@@ -139,10 +136,14 @@ pub fn run() {
                 app.state::<ai_memory::MemoryManager>().shutdown();
             }
             // Closing the window only hides it, and macOS sends this (not a second launch) when the Dock or
-            // Launchpad icon of a running app is clicked: without it the window could never come back.
+            // Launchpad icon of a running app is clicked: without it the window could never come back. It does not
+            // go by `has_visible_windows`, which the dog's window alone makes true.
             #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => {
-                tray::show_main_window(app);
+            tauri::RunEvent::Reopen { .. } => {
+                let main_visible = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
+                if pet::should_show_main(main_visible) {
+                    tray::show_main_window(app);
+                }
             }
             _ => {}
         });

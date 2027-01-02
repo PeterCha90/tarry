@@ -1,4 +1,4 @@
-//! Where other apps' windows are, so the puppy can stand on them (development only, like the puppy window).
+//! Where the windows on screen are, so the puppy can stand on other apps' and keep off Tarry's own.
 //! Privacy rule: position and size only. Never window titles, owner names or contents, which is also why no
 //! Screen Recording permission is needed.
 
@@ -13,6 +13,8 @@ pub struct WindowRect {
     y: f64,
     width: f64,
     height: f64,
+    /// Tarry's own window: something to keep off, not to stand on
+    own: bool,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -23,14 +25,14 @@ struct Record {
     alpha: f64,
 }
 
-/// The other apps' ordinary windows, in the order given.
+/// The ordinary windows, in the order given, ours marked. The dog's window is not one: it is always on top.
 #[cfg(any(target_os = "macos", test))]
 fn ordinary(records: impl IntoIterator<Item = Record>, own_pid: i32) -> Vec<WindowRect> {
     records
         .into_iter()
         // layer 0 is where normal windows are; menus, the Dock and floating panels are above it
-        .filter(|r| r.owner_pid != own_pid && r.layer == 0 && r.alpha > 0.0)
-        .map(|r| r.rect)
+        .filter(|r| r.layer == 0 && r.alpha > 0.0)
+        .map(|r| WindowRect { own: r.owner_pid == own_pid, ..r.rect })
         .filter(|r| r.width >= 80.0 && r.height >= 40.0)
         .collect()
 }
@@ -94,6 +96,7 @@ mod macos {
                 y: bounds.origin.y,
                 width: bounds.size.width,
                 height: bounds.size.height,
+                own: false,
             },
             owner_pid: value(owner)?.to_i32()?,
             layer: value(layer)?.to_i32()?,
@@ -109,14 +112,13 @@ mod tests {
     const OWN: i32 = 7;
 
     fn record(id: u32, owner_pid: i32, layer: i32, alpha: f64, width: f64, height: f64) -> Record {
-        Record { rect: WindowRect { id, x: -10.0, y: 30.0, width, height }, owner_pid, layer, alpha }
+        Record { rect: WindowRect { id, x: -10.0, y: 30.0, width, height, own: false }, owner_pid, layer, alpha }
     }
 
     #[test]
-    fn keeps_other_apps_normal_windows_front_to_back() {
+    fn keeps_normal_windows_front_to_back() {
         let records = [
             record(9, 1, 0, 1.0, 800.0, 600.0),
-            record(2, OWN, 0, 1.0, 800.0, 600.0),
             record(3, 1, 25, 1.0, 800.0, 600.0),
             record(4, 1, 0, 0.0, 800.0, 600.0),
             record(5, 1, 0, 1.0, 79.0, 600.0),
@@ -127,7 +129,19 @@ mod tests {
         assert_eq!(ids, [9, 1]);
     }
 
-    // Reads the real screen, so only by hand: `cargo test window_rects -- --ignored --nocapture`.
+    #[test]
+    fn our_main_window_is_listed_as_ours_and_the_dog_is_not() {
+        let records = [
+            record(9, 1, 0, 1.0, 800.0, 600.0),
+            record(2, OWN, 0, 1.0, 800.0, 600.0),
+            // the dog is always on top, so it is not on layer 0
+            record(3, OWN, 3, 1.0, 170.0, 170.0),
+        ];
+        let listed: Vec<(u32, bool)> = ordinary(records, OWN).iter().map(|r| (r.id, r.own)).collect();
+        assert_eq!(listed, [(9, false), (2, true)]);
+    }
+
+    // Reads the real screen, so only by hand: `cargo test rects -- --ignored --nocapture`.
     // Prints counts and timing only, nothing about what is on the screen.
     #[test]
     #[ignore]
