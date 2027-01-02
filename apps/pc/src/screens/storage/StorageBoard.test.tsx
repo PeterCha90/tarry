@@ -1,5 +1,5 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockClient } from '../../data/mock/client';
 import { i18n } from '../../i18n';
 import { renderWithProviders, type RenderAppOptions } from '../../test/render';
@@ -183,6 +183,65 @@ describe('StorageBoard', () => {
     await user.click(node('전체'));
     await user.click(node('개인 메모'));
     expect(await screen.findByPlaceholderText('나에게 메모 남기기')).toHaveValue('쓰다 만 메모');
+  });
+
+  it('a send in progress survives a visit to another folder, and nothing is sent twice', async () => {
+    const client = newClient();
+    const real = client.chat.uploadAttachment;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const upload = vi.fn(async (...args: Parameters<typeof real>) => {
+      await gate;
+      return real(...args);
+    });
+    client.chat.uploadAttachment = upload;
+    const send = vi.spyOn(client.chat, 'send');
+    const { user } = render({ client });
+    await ready();
+    const box = await screen.findByPlaceholderText('나에게 메모 남기기');
+    await user.upload(screen.getByTestId('attach-input'), new File(['1'], 'big.pdf', { type: 'application/pdf' }));
+    await user.type(box, '큰 파일{Enter}');
+    await user.click(node('문서'));
+    await user.click(node('개인 메모'));
+    expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
+    await user.type(screen.getByPlaceholderText('나에게 메모 남기기'), '{Enter}');
+    await act(async () => void release());
+    await waitFor(() => expect(screen.getByPlaceholderText('나에게 메모 남기기')).toHaveValue(''));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a visit to 전체, a file dropped on the chat goes to the message box only', async () => {
+    const client = newClient();
+    const upload = vi.spyOn(client.storage, 'upload');
+    const { user } = render({ client });
+    await ready();
+    await screen.findByPlaceholderText('나에게 메모 남기기');
+    await user.click(node('전체'));
+    await user.click(node('개인 메모'));
+    const drop = { dataTransfer: { types: ['Files'], files: [new File(['x'], 'drop.txt')] } };
+    fireEvent.dragEnter(chat()!, drop);
+    expect(screen.getAllByTestId('drop-overlay')).toHaveLength(1);
+    expect(chat()).toContainElement(screen.getByTestId('drop-overlay'));
+    fireEvent.drop(chat()!, drop);
+    expect(await within(chat()!).findByRole('button', { name: /drop\.txt/ })).toBeInTheDocument();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('falls back to 전체 when the 개인 메모 folder being listed is deleted elsewhere', async () => {
+    const client = newClient();
+    const personal = await personalFile(client, '남은 파일.txt');
+    const { user } = render({ client });
+    await ready();
+    await user.click(showFiles());
+    await act(() => client.storage.deleteFolder(personal.id));
+    expect(node('전체')).toHaveAttribute('aria-current', 'true');
+    // its files moved to the top level
+    expect(fileNames()).toEqual(expect.arrayContaining(['남은 파일.txt', '가계부.xlsx']));
+    expect(showChat()).not.toBeInTheDocument();
+    await user.click(node('개인 메모'));
+    expect(chat()).toBeInTheDocument();
+    expect(showFiles()).toBeDisabled();
   });
 
   it('has the two button texts in both languages', () => {

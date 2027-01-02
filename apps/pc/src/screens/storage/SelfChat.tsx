@@ -9,12 +9,12 @@ import { Composer } from '../chat/Composer';
 import { MessageList } from '../chat/MessageList';
 
 /** The chat with myself: notes and files, no agent. */
-export function SelfChat({ onShowFiles }: { /** Unset until the personal folder exists. */ onShowFiles?: () => void }) {
+export function SelfChat({ onShowFiles, hidden = false }: { /** Unset until the personal folder exists. */ onShowFiles?: () => void; hidden?: boolean }) {
   const { t } = useTranslation();
   const { notes } = useConversations();
   const ref = useRef<HTMLElement>(null);
   return (
-    <section ref={ref} className="self-chat" aria-label={t('storage.selfChat')}>
+    <section ref={ref} className="self-chat" aria-label={t('storage.selfChat')} hidden={hidden}>
       <header className="self-chat-head">
         <h2 className="truncate">{t('storage.selfChat')}</h2>
         <IconButton icon="folder" size={16} label={t('storage.selfFiles')} data-focus="show-files" disabled={!onShowFiles} onClick={onShowFiles} />

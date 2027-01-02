@@ -1013,6 +1013,13 @@ button.crumb:hover { background: var(--c-surface-sunken); color: var(--c-text); 
 .storage-board { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(160px, 220px); grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--c-border); }
 /* .storage is a flex box, which would otherwise show it while hidden (and give it a grid cell) */
 .storage-board > [hidden] { display: none; }
+/* Both panes share the left cell. The hidden chat keeps its layout (visibility, not display), so its message list
+   stays where it was scrolled to; visibility also takes it out of focus, pointer and screen reader reach. */
+.storage-board > .self-chat, .storage-board > .storage { grid-area: 1 / 1; }
+.storage-board > .tree-column { grid-area: 1 / 2; }
+.storage-board > .self-chat[hidden] { display: flex; visibility: hidden; }
+/* some descendants set their own visibility (the jump button) */
+.storage-board > .self-chat[hidden] * { visibility: hidden !important; }
 .self-chat, .tree-column { min-width: 0; min-height: 0; }
 .tree-column { border-left: 1px solid var(--c-border); }
 .self-chat { position: relative; display: flex; flex-direction: column; }

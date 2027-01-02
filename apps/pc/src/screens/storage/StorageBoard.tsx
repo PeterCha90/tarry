@@ -38,19 +38,18 @@ export function StorageBoard() {
 
   return (
     <div ref={boardRef} className="storage-board">
-      {pane.chat && (
-        <SelfChat
-          onShowFiles={
-            personalFolderId === null
-              ? undefined
-              : () => {
-                  focusNext.current = 'show-chat';
-                  showFiles(personalFolderId);
-                }
-          }
-        />
-      )}
-      {/* hidden rather than removed, so uploads keep their progress and cancel buttons */}
+      {/* both panes are hidden rather than removed, so a send or an upload in progress keeps its state */}
+      <SelfChat
+        hidden={!pane.chat}
+        onShowFiles={
+          personalFolderId === null
+            ? undefined
+            : () => {
+                focusNext.current = 'show-chat';
+                showFiles(personalFolderId);
+              }
+        }
+      />
       {pane.folder !== undefined && (
         <StorageView
           location={here}
