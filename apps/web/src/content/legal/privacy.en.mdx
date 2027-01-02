@@ -12,8 +12,8 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 
 | Topic | Summary |
 | --- | --- |
-| What we collect | Account details (email), what you put into the Service (chats, to-dos, events, notes, bookmarks, archive files), device details |
-| Why | To run the Service (sync between your phone and PC, notifications) and manage your account |
+| What we collect | Account details (email), what you put into the Service (chats, to-dos, events, notes, bookmarks, archive files), virtual puppy record, attendance and gem records, device details |
+| Why | To run the Service (sync between your phone and PC, notifications, the virtual puppy, attendance rewards and the shop), manage your account and process tips |
 | Ads and selling | We do not show ads, track you across apps, or sell personal information |
 | AI work | Optional. Only if you turn it on, it runs on your own PC, with your own AI account |
 | Retention | Deleted right away when you delete your account. Files on our servers (other than encrypted memory backups) are deleted automatically after 48 hours, and the originals of archive files and notepad pictures stay on your devices |
@@ -28,6 +28,8 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 5. **Notifications**: reminders and task updates
 6. **Support and notices**: answering your messages, telling you about changes and outages
 7. **Help with public-agency documents (optional, PC app)**: when you ask Tarry to get a document, filling in the 정부24 (Government24) simple-authentication form on your PC (see 3-2)
+8. **Virtual puppy, attendance rewards and shop**: showing the same record of caring for your puppy on your devices, giving gems for the days you open the app, and buying items with gems to dress your puppy and its room
+9. **Tips (optional)**: processing the in-app purchase when you leave a tip
 
 ## 2. What we collect
 
@@ -38,6 +40,8 @@ Peter's Place ("we", "us") runs Tarry: the mobile app, the PC app and the websit
 | Required | Device name, device type and operating system, last seen time, a public key used to authenticate the device | Signing in, registering a device |
 | Optional | Push notification token | If you allow notifications |
 | Your content | Chats and Tarry's replies, to-dos, events, reminders, notes, bookmarks, archive files (encrypted) with their names, sizes and types | When you enter them or ask Tarry |
+| Created as you use it | Puppy record: the day you first met your puppy, the number of days you cared for it, the last day of a meal and of play, its state values (fullness, mood) with their time, and the number of treats | If you care for a puppy |
+| Created as you use it | The dates you opened the app (once a day), a record of gems earned and spent (amount, reason, which week or item, time), the items you own, and what your puppy wears and what is placed in its room | When you open the app or use the shop |
 | Optional | Google email address, calendar list, events, Google access token (stored encrypted) | If you connect Google Calendar |
 | Optional | Mail content in Tarry's replies (summaries or quotes), and the recipients, subject and start of the body shown on a send approval card | If you connect Gmail in the PC app and ask Tarry about mail. Stored as chat history |
 | Optional | Name, date of birth, mobile phone number, carrier, and the security-code text if one appears | If you ask Tarry for a public-agency document in the PC app and fill in the input card. Encrypted while it passes through our servers, though the key is also kept there (see 3-2) |
@@ -48,7 +52,7 @@ We do not collect your Gmail access token or your mailbox on our servers (see se
 
 If you write sensitive information (such as health or religion) into a chat or note, it is stored like any other content. We never ask for it, so please leave it out unless you need it there.
 
-**Tips** are processed as in-app purchases by the app store. Payment details stay with the app store and are not sent to us, and we do not keep a record of your tips.
+**Tips** are processed as in-app purchases by the app store. Payment details stay with the app store and are not sent to us, and we do not keep a record of your tips. We use RevenueCat to process the purchase (section 7).
 
 ## 3. What stays on your PC
 
@@ -83,6 +87,8 @@ If you ask Tarry to get a public-agency document such as a resident registration
 | Data | Kept until |
 | --- | --- |
 | Account, profile and your content | You delete your account. Items you delete in the app are deleted right away. File data on our servers follows the "Files on our servers" row below |
+| Puppy record | You delete your account |
+| Attendance dates, gem records, items you own, what is worn and placed | You delete your account |
 | Values typed in for a public-agency document (name, date of birth, mobile phone number, carrier, security code) | At most 10 minutes in your PC app's memory, wiped when the task ends. The ciphertext passing through our servers is erased as soon as your PC handles it |
 | Files on our servers (archive files, notepad pictures, phone and PC transfers, files attached in a chat) | 48 hours after upload, removed by an hourly cleanup. The same applies to a file uploaded again because another device needed it |
 | Times you asked for bookmark previews | At most the last 30 per account. Times older than 60 seconds are removed at your next preview request, and what remains is removed when you delete your account |
@@ -117,10 +123,11 @@ We use the providers below to run the Service. Your information may be transferr
 | Google LLC (USA) | Google sign-in, Google Calendar (optional), Android notifications | Google account details, events, push token and notification text |
 | Apple Inc. (USA) | Sign in with Apple, iPhone notifications | Apple account identifier, push token and notification text |
 | 650 Industries, Inc. (Expo, USA) | Delivering notifications | Push token and notification text |
+| RevenueCat, Inc. (USA) | Processing in-app purchases for tips (optional). Only if you open the tip screen in the phone app | An anonymous identifier made by RevenueCat, the tip product and the purchase transaction details. We do not send your Tarry account email or identifiers |
 
-Their privacy policies, with contact details: [Supabase](https://supabase.com/privacy), [Cloudflare](https://www.cloudflare.com/privacypolicy/), [Google](https://policies.google.com/privacy), [Apple](https://www.apple.com/legal/privacy/), [Expo](https://expo.dev/privacy).
+Their privacy policies, with contact details: [Supabase](https://supabase.com/privacy), [Cloudflare](https://www.cloudflare.com/privacypolicy/), [Google](https://policies.google.com/privacy), [Apple](https://www.apple.com/legal/privacy/), [Expo](https://expo.dev/privacy), [RevenueCat](https://www.revenuecat.com/privacy).
 
-These transfers are needed to provide the Service. To stop them, stop using the Service and delete your account. Google Calendar and notifications are optional: turning them off stops those transfers. Gmail works between your Core PC and Google under your own account, so it is not a transfer from us to Google.
+These transfers are needed to provide the Service. To stop them, stop using the Service and delete your account. Google Calendar and notifications are optional: turning them off stops those transfers. Tips are optional too: if you do not open the tip screen, nothing is transferred to RevenueCat. Gmail works between your Core PC and Google under your own account, so it is not a transfer from us to Google.
 
 ## 8. Google user data
 
@@ -187,6 +194,9 @@ In South Korea you can also contact the Personal Information Dispute Mediation C
 We post changes on this page at least 7 days before they take effect, and at least 30 days before for changes that matter to your rights, with a notice in the app where needed.
 
 - January 9, 2027: AI became a feature you turn on. Bookmark previews are fetched by our server. Device pairing became device registration. We state plainly that the encryption key for files and for document-request inputs is on the server. We describe that the originals of files stay on your devices, and that a device that has a file uploads it again when another device asks (posted January 2, 2027)
+- January 9, 2027: the virtual puppy's record is kept on our servers so it matches across your devices, until you delete your account (posted January 2, 2027)
+- January 9, 2027: added attendance rewards and a shop. We keep the dates you opened the app, gem records, the items you own and how you dressed your puppy and room, until you delete your account (posted January 2, 2027)
+- January 9, 2027: added RevenueCat, used to process tips, to the table in section 7. We were already using it and had left it out (posted January 2, 2027)
 - December 22, 2026: listed who receives Google user data in section 8-1. How we handle data did not change
 - December 21, 2026: added Gmail (optional) and help with public-agency documents (optional) (posted December 14, 2026)
 - December 13, 2026: first version
