@@ -117,11 +117,12 @@ describe('solidPng', () => {
   });
 });
 
-describe('mock storage usage', () => {
-  it('counts the stored files against 1GB, with nothing lost', async () => {
+describe('mock storage rows', () => {
+  it('remember the transfer they were created with, with nothing being fetched', async () => {
     const c = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'online' });
-    const used = c.storage.getSnapshot().files.reduce((n, f) => n + f.size, 0);
-    expect(await c.storage.usage()).toEqual({ usedBytes: used, quotaBytes: 1_073_741_824 });
-    expect(c.storage.getSnapshot().notFound).toEqual([]);
+    const row = await c.storage.upload(new File(['x'], 'a.txt'), null);
+    expect(row.origin_transfer_id).toBe(row.transfer_id);
+    for (const f of c.storage.getSnapshot().files) expect(f.origin_transfer_id).toBe(f.transfer_id);
+    expect(c.storage.getSnapshot().fetching).toEqual([]);
   });
 });

@@ -107,6 +107,10 @@ export interface NativeApi {
   saveAttachment(transferId: string, fileName: string, bytes: Uint8Array): Promise<string>;
   /** The copy `saveAttachment` kept, or null when this PC has none. */
   readAttachment(transferId: string): Promise<{ name: string; bytes: Uint8Array } | null>;
+  /** The file name of that copy without reading its bytes, or null. */
+  attachmentName(transferId: string): Promise<string | null>;
+  /** Marks a copy as one to keep: the Core's cleanup of old attachments leaves its folder alone. */
+  keepAttachment(transferId: string): Promise<void>;
   /** Open an https link in the system browser. */
   openExternal(url: string): Promise<void>;
   autostartEnabled(): Promise<boolean>;
@@ -220,6 +224,10 @@ export async function createTauriNative(): Promise<NativeApi> {
     revealDownload: (path) => invoke('reveal_download', { path }),
     saveAttachment: (transferId, fileName, bytes) =>
       invoke<string>('attachment_save', bytes, { headers: { 'x-transfer-id': transferId, 'x-file-name': encodeURIComponent(fileName) } }),
+    attachmentName: (transferId) => invoke<string | null>('attachment_name', { transferId }),
+    keepAttachment: async (transferId) => {
+      await invoke('attachment_keep', { transferId });
+    },
     readAttachment: async (transferId) => {
       const name = await invoke<string | null>('attachment_name', { transferId });
       if (name === null) return null;
@@ -466,6 +474,8 @@ export function createBrowserNative(opts: BrowserNativeOptions = {}): NativeApi 
       return `~/.tarry/attachments/${transferId}/${fileName}`;
     },
     readAttachment: async (transferId) => attachments.get(transferId) ?? null,
+    attachmentName: async (transferId) => attachments.get(transferId)?.name ?? null,
+    keepAttachment: async () => undefined,
     openExternal: async (url) => {
       opts.onOpenExternal?.(url);
     },

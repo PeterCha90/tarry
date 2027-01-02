@@ -848,8 +848,9 @@ export const ko = {
     uploadingImage: '사진 올리는 중',
   },
   storage: {
-    notFound: '파일을 찾을 수 없어요',
-    quotaExceeded: '저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요',
+    fetching: '다른 기기에서 가져오는 중',
+    restoreLater: '파일이 있는 기기에서 태리를 열면 가져와요',
+    personalFolder: '개인 메모',
     receiving: '파일 받는 중 · {{name}}',
     receivingUnnamed: '파일 받는 중',
     receivingMany: '파일 {{count}}개 받는 중',
@@ -919,7 +920,6 @@ export const ko = {
     upload: '파일 올리기',
     uploadFailed: '{{name}}을(를) 올리지 못했어요: {{error}}',
     uploads: '올리는 중인 파일',
-    usage: '사용 중 {{used}} / {{quota}}',
   },
   surface: {
     placeholder: 'A2UI 화면 자리',

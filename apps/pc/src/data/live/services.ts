@@ -2,16 +2,19 @@
  * Background services of the signed-in PC:
  *  - reminder notifications (realtime `notification` broadcast + a 24 h catch-up of what fired while
  *    this PC was offline, de-duplicated by the notification ids shown on this device),
- *  - incoming file transfers (auto-download to ~/Downloads/Tarry, then ACK; see `incomingFileAction`).
+ *  - incoming file transfers (auto-download to ~/Downloads/Tarry, then ACK; a file sent again is only kept),
+ *  - files the devices keep for each other: answering requests for copies this PC holds, asking for note pictures.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { TarryClient as Sdk } from '@tarry/client';
-import { isRetainedTransfer, userChannel, type FileTransfer, type StorageFile } from '@tarry/shared';
+import { createRestoreResponder, isRestoreTransfer, pickBulkRestore, storageFileOf, type TarryClient as Sdk } from '@tarry/client';
+import { sealedSize } from '@tarry/relay/client';
+import { userChannel, type FileTransfer, type StorageFile } from '@tarry/shared';
 import { t as tr } from '../../i18n';
 import { remainingText } from '../../i18n/sharedText';
 import type { NativeApi } from '../../native/bridge';
 import type { EncryptedRelay } from './relay';
-import type { SettingsStore } from './platform';
+import { createCopies, type Copies } from './copies';
+import { safeStorage, type SettingsStore } from './platform';
 
 export const NOTIFICATION_EVENT = 'notification';
 export const CATCH_UP_WINDOW_MS = 24 * 3_600_000;
@@ -82,15 +85,6 @@ export function missedReminderText(title: string | null, kind: 'due' | 'start', 
   return { title: title?.trim() || (kind === 'due' ? 'Todo' : tr('notify.event')), body };
 }
 
-/**
- * What to do with an incoming transfer. Kept files stay on the server until someone opens them; only the Core
- * keeps a quiet copy, because the wiki and the 보관소 search read local files.
- */
-export function incomingFileAction(t: Pick<FileTransfer, 'expires_at'>, isCoreHere: boolean): 'skip' | 'keep_copy' | 'download' {
-  if (!isRetainedTransfer(t)) return 'download';
-  return isCoreHere ? 'keep_copy' : 'skip';
-}
-
 export interface ServicesDeps {
   sdk: Sdk;
   native: NativeApi;
@@ -98,9 +92,9 @@ export interface ServicesDeps {
   supabaseUrl: string;
   anonKey: string;
   getDeviceId(): string | null;
-  /** This PC is the Core (false while the devices are not known). */
-  isCoreHere?(): boolean;
   relay: EncryptedRelay | null;
+  /** Shared with the live client, so that both know which copies this PC holds. */
+  copies?: Copies;
   /** Called after this PC uploaded a 저장소 file again, so the file list can be read anew. */
   onRestored?: () => void;
   /** Tests inject a fake client for the notification channel. */
@@ -116,6 +110,8 @@ export interface Services {
   sweepIncomingFiles(): Promise<number>;
   /** Uploads again every 저장소 file another device asked for that this PC still has a copy of. Resolves to how many. */
   answerRestoreRequests(): Promise<number>;
+  /** Asks the other devices for the note pictures this PC lacks, once per user and app run. Resolves to how many. */
+  requestMissingPictures(): Promise<number>;
 }
 
 export function createServices(deps: ServicesDeps): Services {
@@ -126,9 +122,33 @@ export function createServices(deps: ServicesDeps): Services {
   let offHub: (() => void) | null = null;
   let running = false;
   const inFlight = new Set<string>();
-  // one pass over the restore requests at a time; a call that arrives meanwhile asks for one more pass
-  let restorePass: Promise<number> | null = null;
-  let restoreAgain = false;
+  const copies = deps.copies ?? createCopies(native, safeStorage());
+  let userId: string | null = null;
+  /** Users whose missing note pictures were asked for in this app run. */
+  const askedFor = new Set<string>();
+
+  const responder = createRestoreResponder({
+    // every read of the list also marks the files this PC holds, whether or not AI is on
+    async listFiles() {
+      const files = await sdk.storage.listFiles();
+      await copies.catchUp(files);
+      return files;
+    },
+    readCopy: async (file) => (await copies.read(file))?.bytes ?? null,
+    async upload(file, bytes, signal) {
+      const sent = await sdk.files.send({ data: bytes, fileName: file.file_name, ...(file.mime_type ? { mimeType: file.mime_type } : {}), retain: true, signal });
+      return sent.transferId;
+    },
+    async keepCopy(transferId, file, bytes) {
+      const before = await copies.heldId(file);
+      if (before) await copies.keep(before);
+      // the copy under the old id is still there: a failed save must not hold back the answer
+      await copies.save(transferId, file.file_name, bytes, file.id).catch(() => undefined);
+    },
+    complete: (id, transferId) => sdk.storage.completeRestore(id, transferId),
+    remove: async (transferId) => deps.relay?.deleteFile(transferId),
+    sealedSize,
+  });
 
   async function show(title: string, body: string, id: string): Promise<boolean> {
     if (!shown.claim(id)) return false;
@@ -181,19 +201,21 @@ export function createServices(deps: ServicesDeps): Services {
       return 0;
     }
     let saved = 0;
+    let files: StorageFile[] | null = null;
     for (const t of transfers) {
       if (!t.target_device_ids.includes(deviceId) || t.acked_device_ids.includes(deviceId)) continue;
       if (Date.parse(t.expires_at) <= now()) continue;
       if (inFlight.has(t.id)) continue;
-      const action = incomingFileAction(t, deps.isCoreHere?.() ?? false);
-      if (action === 'skip') continue;
-      const quiet = action === 'keep_copy';
       inFlight.add(t.id);
+      files ??= await sdk.storage.listFiles().catch(() => [] as StorageFile[]);
+      // a file another device asked for is not a new one: no Downloads, no notification
+      const quiet = isRestoreTransfer(t, files);
+      const row = storageFileOf(t.id, files);
       try {
         const file = await relay.fetchFile(t.id, { size: t.size, ...(t.file_name ? { name: t.file_name } : {}), ...(quiet ? { quiet } : {}) });
         const name = t.file_name ?? file.fileName ?? `tarry-${t.id.slice(0, 8)}`;
         if (!quiet) await native.saveDownload(name, file.bytes); // FILE-2: store locally first ...
-        await native.saveAttachment(t.id, name, file.bytes); // ... also where the agent and the chat read it from ...
+        await copies.save(t.id, name, file.bytes, row?.id); // ... also where the agent and the chat read it from ...
         await relay.ack(t.id, deviceId); // ... then acknowledge
         settings.patch({ receivedTransferIds: [...settings.getSnapshot().receivedTransferIds, t.id].slice(-MAX_REMEMBERED_IDS) });
         if (!quiet) await native.notify(tr('notify.fileReceived'), `${name} · Downloads/Tarry`).catch(() => undefined);
@@ -207,51 +229,27 @@ export function createServices(deps: ServicesDeps): Services {
     return saved;
   }
 
-  /**
-   * The relay keeps 저장소 files until they are deleted; this answers old phone app versions that still ask for a
-   * restore (`restore_requested_at`). Upload the copy this PC kept as a new transfer and point the entry at it. A file
-   * this PC has no copy of is left alone: the request stays for a PC that has one.
-   */
-  function answerRestoreRequests(): Promise<number> {
-    if (restorePass) {
-      restoreAgain = true;
-      return restorePass;
-    }
-    restorePass = restoreOnce().finally(() => {
-      restorePass = null;
-      if (restoreAgain) {
-        restoreAgain = false;
-        void answerRestoreRequests();
-      }
-    });
-    return restorePass;
+  async function answerRestoreRequests(): Promise<number> {
+    if (!deps.relay) return 0;
+    // a list that cannot be read now is read again on the next change, reconnect or start
+    const sent = await responder.run().catch(() => 0);
+    if (sent > 0) deps.onRestored?.();
+    return sent;
   }
 
-  async function restoreOnce(): Promise<number> {
-    if (!deps.relay) return 0;
-    let files: StorageFile[];
+  async function requestMissingPictures(): Promise<number> {
+    const who = userId ?? '';
+    if (!deps.relay || askedFor.has(who)) return 0;
+    askedFor.add(who);
     try {
-      files = await sdk.storage.listFiles();
+      const [noteFileIds, files, transfers] = await Promise.all([sdk.notepad.pictureFileIds(), sdk.storage.listFiles(), sdk.files.listTransfers()]);
+      const ids = await pickBulkRestore({ noteFileIds, files, transfers, isHeld: async (f) => (await copies.heldId(f)) !== null, now: now() });
+      if (ids.length > 0) await sdk.storage.requestRestores(ids);
+      return ids.length;
     } catch {
+      askedFor.delete(who);
       return 0;
     }
-    let done = 0;
-    for (const f of files) {
-      if (!f.restore_requested_at) continue;
-      try {
-        const copy = await native.readAttachment(f.transfer_id).catch(() => null);
-        if (!copy) continue;
-        const { transferId } = await sdk.files.send({ data: copy.bytes, fileName: f.file_name, ...(f.mime_type ? { mimeType: f.mime_type } : {}), retain: true });
-        // the copy is looked up by transfer id: keep it under the new one as well, for the next time
-        await native.saveAttachment(transferId, f.file_name, copy.bytes);
-        await sdk.storage.completeRestore(f.id, transferId);
-        done++;
-      } catch {
-        /* tried again on the next change, reconnect or start */
-      }
-    }
-    if (done > 0) deps.onRestored?.();
-    return done;
   }
 
   function openNotifyChannel(userId: string) {
@@ -276,11 +274,13 @@ export function createServices(deps: ServicesDeps): Services {
     catchUpNotifications,
     sweepIncomingFiles,
     answerRestoreRequests,
+    requestMissingPictures,
 
-    async start(userId) {
+    async start(id) {
       if (running) return;
       running = true;
-      openNotifyChannel(userId);
+      userId = id;
+      openNotifyChannel(id);
       let timer: ReturnType<typeof setTimeout> | null = null;
       const sweepSoon = () => {
         if (timer) return;
@@ -297,16 +297,21 @@ export function createServices(deps: ServicesDeps): Services {
         onSubscribed: () => {
           void catchUpNotifications();
           sweepSoon();
+          responder.retry();
           void answerRestoreRequests();
+          void requestMissingPictures();
         },
       });
       void catchUpNotifications();
       void sweepIncomingFiles();
       void answerRestoreRequests();
+      void requestMissingPictures();
     },
 
     async stop() {
       running = false;
+      userId = null;
+      responder.reset();
       offHub?.();
       offHub = null;
       if (notifyClient) {

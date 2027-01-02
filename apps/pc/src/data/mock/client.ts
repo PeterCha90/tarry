@@ -69,7 +69,6 @@ import {
 } from './seed';
 
 const MOCK_GMAIL = 'tarry.demo@gmail.com';
-const MOCK_QUOTA_BYTES = 1_073_741_824;
 
 const SAMPLE_AGENT_CATALOG: AgentCatalog = {
   v: 1,
@@ -234,7 +233,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   const storageStore = createStore<StorageState>({
     folders: demo ? seedStorageFolders(now()) : [],
     files: demo ? seedStorageFiles(now()) : [],
-    notFound: [],
+    fetching: [],
     loading: false,
   });
   const byName = (a: StorageFolder, b: StorageFolder) => a.name.localeCompare(b.name);
@@ -252,10 +251,6 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
   };
   const storageApi: TarryClient['storage'] = {
     ...storageStore,
-    async usage() {
-      await wait();
-      return { usedBytes: storageStore.getSnapshot().files.reduce((n, f) => n + f.size, 0), quotaBytes: MOCK_QUOTA_BYTES };
-    },
     async createFolder(name, parentId) {
       await wait();
       const clean = cleanName(name, STORAGE_FOLDER_NAME_MAX, tr('mock.storage.nameLength'));
@@ -299,8 +294,9 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       if (signal?.aborted) throw new Error('upload cancelled');
       onProgress?.({ sent: file.size, total: file.size });
       const t = ts();
+      const transferId = uid();
       const row: StorageFile = {
-        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: uid(),
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: transferId, origin_transfer_id: transferId,
         file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
         mime_type: file.type || null, size: file.size, created_at: t, updated_at: t,
       };
@@ -314,7 +310,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       if (storageStore.getSnapshot().files.some((f) => f.transfer_id === file.transferId)) throw new Error(tr('mock.storage.alreadyStored'));
       const t = ts();
       const row: StorageFile = {
-        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: file.transferId,
+        id: uid(), user_id: MOCK_USER_ID, folder_id: folderId, transfer_id: file.transferId, origin_transfer_id: file.transferId,
         file_name: cleanName(file.name, STORAGE_FILE_NAME_MAX, tr('mock.storage.fileNameLength')),
         mime_type: file.mime, size: file.size, created_at: t, updated_at: t,
       };
@@ -954,7 +950,7 @@ export function createMockClient(opts: MockOptions = {}): TarryClient {
       async hideAttachment(messageId, a) {
         if (!storageStore.getSnapshot().files.some((f) => f.transfer_id === a.id)) {
           const t = ts();
-          const row: StorageFile = { id: uid(), user_id: MOCK_USER_ID, folder_id: null, transfer_id: a.id, file_name: a.name, mime_type: a.mime, size: a.size, created_at: t, updated_at: t };
+          const row: StorageFile = { id: uid(), user_id: MOCK_USER_ID, folder_id: null, transfer_id: a.id, origin_transfer_id: a.id, file_name: a.name, mime_type: a.mime, size: a.size, created_at: t, updated_at: t };
           storageStore.update((s) => ({ ...s, files: [row, ...s.files] }));
         }
         for (const [, st] of chatStores) {

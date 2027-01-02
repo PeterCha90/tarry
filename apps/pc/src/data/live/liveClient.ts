@@ -4,18 +4,19 @@
  * Server state lives in the TanStack query cache shared with `@tarry/client/react`
  * (`TarryProvider`, A2UI data provider), so a realtime change refreshes both.
  */
-import { QueryClient, hashKey } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import {
   createTarryClient as createSdk,
   deriveAiEnabled,
   deriveCoreStatus,
+  RESTORE_WAIT_MS,
+  storageFileOf,
   type TarryClient as Sdk,
 } from '@tarry/client';
 import { createTarryQueryClient, qk, runBelongsTo } from '@tarry/client/react';
 import {
   INITIAL_SHARED_STATE,
   isOfferedEngine,
-  isRetainedTransfer,
   type AgentProfile,
   type Conversation,
   type Device,
@@ -75,7 +76,7 @@ import { createModelsStore } from './models';
 import { createRuntimeController, type RuntimeController, type RuntimeView } from './runtime';
 import { createServices, type Services } from './services';
 import { createAiMemory, createAiSwitch } from './aiState';
-import { createBackfill } from './backfill';
+import { createCopies } from './copies';
 import { createDeviceRegistration } from './deviceRegistration';
 import { clockStore, createStore, derived, queryStore as queryStoreBase } from './stores';
 import { installWindowFocus } from '../appFocus';
@@ -89,6 +90,9 @@ export interface LiveEnv {
   googleDesktopClientId?: string;
   googleDesktopClientSecret?: string;
 }
+
+/** How often the row of a file asked for from another device is read while the user waits for it. */
+const RESTORE_POLL_MS = 2_000;
 
 export function readLiveEnv(env: Record<string, string | undefined>): LiveEnv | null {
   const supabaseUrl = env.VITE_SUPABASE_URL;
@@ -254,6 +258,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   const qc = opts.queryClient ?? createTarryQueryClient();
   installWindowFocus();
   const nativeRaw = opts.native;
+  const copies = createCopies(nativeRaw, storage);
 
   // relay + SDK are created together: the relay needs the SDK's supabase for tokens
   let sdkRef: Sdk | null = null;
@@ -462,15 +467,89 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     const page = await (since ? sdk.chat.listMessages(conversationId, { since }) : sdk.chat.listMessages(conversationId, { limit: 100 }));
     const ids = page.messages.filter((m) => m.role === 'agent' && m.surface_ids.length > 0).map((m) => m.id);
     const surfaces = ids.length > 0 ? await sdk.chat.listSurfaces(ids) : [];
-    // 보관소 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them
+    // 보관소 notes keep their files in messages.attachment_transfer_ids: resolve names/sizes while the relay still has them,
+    // and from the storage row after that
     const transfers = new Map<string, AttachmentRef>();
     if (page.messages.some((m) => m.attachment_transfer_ids?.length)) {
       for (const t of await sdk.files.listTransfers().catch(() => [])) {
         transfers.set(t.id, { id: t.id, name: t.file_name ?? tr('chat.attachment'), size: t.size, mime: t.mime_type, expiresAt: t.expires_at });
       }
+      // a file with a row can be had again, so it never shows as expired
+      const rows = await storageRows();
+      for (const id of page.messages.flatMap((m) => m.attachment_transfer_ids ?? [])) {
+        const row = storageFileOf(id, rows);
+        if (row) transfers.set(id, { id, name: row.file_name, size: row.size, mime: row.mime_type });
+      }
     }
     return { messages: page.messages, surfaces, transfers };
   };
+
+  // ---- files this PC keeps -------------------------------------------------------------
+  /** The storage rows, from the cache while it is fresh; what is cached (if anything) when they cannot be read. */
+  const storageRows = (): Promise<StorageFile[]> =>
+    qc
+      .fetchQuery({ queryKey: qk.storageFiles, queryFn: () => sdk.storage.listFiles(), retry: false, networkMode: 'always' })
+      .catch(() => qc.getQueryData<StorageFile[]>(qk.storageFiles) ?? []);
+
+  /** The relay's bytes, kept on this PC (`row`: to keep for good). A failed save does not fail the fetch. */
+  async function fetchAndKeep(transferId: string, a: AttachmentRef, row: StorageFile | undefined) {
+    if (!relay) throw new Error(tr('chat.downloadFailed'));
+    const named = a.name !== tr('chat.attachment');
+    const f = await relay.fetchFile(transferId, named ? { name: a.name } : {}); // no ack: the uploader is already acked, other devices ack in their own sweep
+    const name = named ? a.name : (row?.file_name ?? f.fileName ?? a.name);
+    await copies.save(transferId, name, f.bytes, row?.id).catch(() => undefined);
+    return { bytes: f.bytes, name };
+  }
+
+  /** Asks the other devices for a file the relay no longer has (`gone`) and waits a while for one to send it. */
+  async function awaitRestore(id: string, gone: string): Promise<StorageFile> {
+    const read = async () => (await sdk.storage.listFiles().catch(() => [] as StorageFile[])).find((f) => f.id === id);
+    let row = await read();
+    if (row && row.transfer_id !== gone) return row;
+    // asking again would only move the request's time
+    if (!row?.restore_requested_at) {
+      await sdk.storage.requestRestore(id);
+      void invalidate(qk.storage);
+    }
+    for (let waited = 0; waited < RESTORE_WAIT_MS; waited += RESTORE_POLL_MS) {
+      await new Promise((r) => setTimeout(r, RESTORE_POLL_MS));
+      row = await read();
+      if (row && row.transfer_id !== gone) {
+        void invalidate(qk.storage);
+        return row;
+      }
+    }
+    throw new Error(tr('storage.restoreLater'));
+  }
+
+  /** What to tell the user about a failed download. */
+  const downloadError = (e: unknown): unknown => {
+    const status = (e as { status?: number } | null)?.status;
+    // 410 is either "expired" (past the relay's 48 h) or "gone" (every device took it and it was deleted)
+    if (status === 410 && (e as { code?: string } | null)?.code === 'expired') return new Error(tr('chat.downloadExpired'));
+    if (status === 404 || status === 410) return new Error(tr('chat.fileGone'));
+    // any other answer of the relay carries its own English text: say it in the user's words instead
+    if (typeof status === 'number') return new Error(tr('chat.downloadFailed'));
+    return e;
+  };
+
+  /**
+   * Files an attachment under `folderId` unless it has a row already. A file sent again has moved to another transfer
+   * id, so the row is looked up by both of its ids. `row` is undefined when another device filed it just now and the
+   * list does not show it.
+   */
+  async function fileOnce(file: { transferId: string; name: string; mime: string | null; size: number }, folderId: string | null) {
+    const find = async () => storageFileOf(file.transferId, await sdk.storage.listFiles());
+    const have = await find();
+    if (have) return { row: have, added: false };
+    try {
+      return { row: await sdk.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mime, size: file.size, folderId }), added: true };
+    } catch (e) {
+      // unique violation: already filed
+      if ((e as { cause?: { code?: unknown } } | null)?.cause?.code !== '23505') throw e;
+      return { row: await find().catch(() => undefined), added: false };
+    }
+  }
 
   function messagesStore(conversationId: string): Store<ChatState> {
     const hit = chatStores.get(conversationId);
@@ -603,27 +682,37 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     async discardAttachment(a) {
       await relay?.deleteFile(a.id).catch(() => undefined);
     },
-    async fetchAttachment(a) {
-      // the copy kept on this PC first: the relay deletes chat files once every device has them
-      const local = typeof nativeRaw.readAttachment === 'function' ? await nativeRaw.readAttachment(a.id).catch(() => null) : null;
-      if (local) return local;
-      if (!relay) throw new Error(tr('chat.downloadFailed'));
+    async fetchAttachment(a, options) {
+      // the copy kept on this PC first: the relay deletes files once every device has them, or after 48 hours
+      const local = await nativeRaw.readAttachment(a.id).catch(() => null);
+      if (local) {
+        const known = storageFileOf(a.id, qc.getQueryData<StorageFile[]>(qk.storageFiles) ?? []);
+        if (known) await copies.hold(known.id, a.id);
+        return local;
+      }
+      const row = storageFileOf(a.id, await storageRows());
+      const current = row?.transfer_id ?? a.id;
+      if (row) {
+        const heldId = await copies.heldId(row);
+        const held = heldId ? await nativeRaw.readAttachment(heldId).catch(() => null) : null;
+        if (heldId && held) {
+          await copies.keep(heldId);
+          // sent again since: keep it under the row's id too
+          if (heldId !== current) await copies.save(current, held.name, held.bytes, row.id).catch(() => undefined);
+          return held;
+        }
+      }
       try {
-        const f = await relay.fetchFile(a.id, a.name !== tr('chat.attachment') ? { name: a.name } : {}); // no ack: the uploader is already acked, other devices ack in their own sweep
-        return { bytes: f.bytes, name: a.name !== tr('chat.attachment') ? a.name : (f.fileName ?? a.name) };
+        return await fetchAndKeep(current, a, row);
       } catch (e) {
         const status = (e as { status?: number } | null)?.status;
-        // a kept file has no expiry to blame: it is simply not there any more
-        const kept =
-          (!!a.expiresAt && isRetainedTransfer({ expires_at: a.expiresAt })) ||
-          !!qc.getQueryData<StorageFile[]>(qk.storageFiles)?.some((f) => f.transfer_id === a.id);
-        if (kept && (status === 404 || status === 410)) throw new Error(tr('storage.notFound'));
-        // 410 is either "expired" (past the relay's 48 h) or "gone" (every device took it and it was deleted)
-        if (status === 410 && (e as { code?: string } | null)?.code === 'expired') throw new Error(tr('chat.downloadExpired'));
-        if (status === 404 || status === 410) throw new Error(tr('chat.fileGone'));
-        // any other answer of the relay carries its own English text: say it in the user's words instead
-        if (typeof status === 'number') throw new Error(tr('chat.downloadFailed'));
-        throw e;
+        if (!options?.restore || !row || (status !== 404 && status !== 410)) throw downloadError(e);
+        const back = await awaitRestore(row.id, current);
+        try {
+          return await fetchAndKeep(back.transfer_id, a, back);
+        } catch (again) {
+          throw downloadError(again);
+        }
       }
     },
     async deleteAttachment(messageId, a) {
@@ -642,8 +731,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     },
     async hideAttachment(messageId, a) {
       // the storage entry first: if taking the file out of the note fails, it is still in both places, never in neither
-      const stored = await sdk.storage.isFileStored(a.id);
-      if (!stored) await sdk.storage.addFile({ transferId: a.id, fileName: a.name, mimeType: a.mime, size: a.size, folderId: null });
+      await fileOnce({ transferId: a.id, name: a.name, mime: a.mime, size: a.size }, null);
       await sdk.chat.removeAttachment(messageId, a.id);
       await invalidate(qk.storage);
       await invalidate([...qk.chat, 'pc']);
@@ -861,24 +949,12 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   // ---- 저장소 (storage) ---------------------------------------------------------------
   const storageFoldersQ = queryStore(qk.storageFolders, () => sdk.storage.listFolders());
   const storageFilesQ = queryStore(qk.storageFiles, () => sdk.storage.listFiles());
-  const backfill = createBackfill({
-    listFiles: () => sdk.storage.listFiles(),
-    relay,
-    readAttachment: (id) => nativeRaw.readAttachment(id),
+  const storageState = derived([storageFoldersQ, storageFilesQ], (f, l): StorageState => {
+    const files = l.data ?? [];
+    return { folders: f.data ?? [], files, fetching: files.filter((x) => x.restore_requested_at).map((x) => x.id), loading: f.loading || l.loading };
   });
-  // another device may upload a missing file again: ask each time the drawer list is read or the drawer is opened
-  const storageFilesHash = hashKey(qk.storageFiles);
-  qc.getQueryCache().subscribe((e) => {
-    if (e.type === 'updated' && e.action.type === 'success' && e.query.queryHash === storageFilesHash) void backfill.recheck();
-  });
-  const storageState = derived([storageFoldersQ, storageFilesQ, backfill.notFound], (f, l, notFound): StorageState => ({ folders: f.data ?? [], files: l.data ?? [], notFound, loading: f.loading || l.loading }));
   const storageApi: TarryClient['storage'] = {
-    getSnapshot: storageState.getSnapshot,
-    subscribe(listener) {
-      void backfill.recheck();
-      return storageState.subscribe(listener);
-    },
-    usage: () => sdk.storage.usage(),
+    ...storageState,
     async createFolder(name, parentId) {
       const f = await sdk.storage.createFolder(name, parentId);
       await invalidate(qk.storage);
@@ -893,13 +969,14 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       await invalidate(qk.storage);
     },
     async upload(file, folderId, onProgress, signal) {
-      // kept on the relay until deleted and on this PC for good, like a 보관소 file
+      // on the relay for the other devices and on this PC for good
       const [transferId] = await attachmentIds([file], onProgress ? ({ sent, total }) => onProgress({ sent, total }) : undefined, true, true, signal);
       if (!transferId) throw new Error(tr('common.genericError'));
       try {
         // cancelled while the copy on this PC was being written: file nothing (the catch takes the blob back)
         if (signal?.aborted) throw new Error('upload cancelled');
         const row = await sdk.storage.addFile({ transferId, fileName: file.name, mimeType: file.type || null, size: file.size, folderId });
+        await copies.hold(row.id, transferId);
         await invalidate(qk.storage);
         return row;
       } catch (e) {
@@ -911,7 +988,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       }
     },
     async addExisting(file, folderId) {
-      const row = await sdk.storage.addFile({ transferId: file.transferId, fileName: file.name, mimeType: file.mime, size: file.size, folderId });
+      const filed = await fileOnce(file, folderId);
+      if (!filed.row) throw new Error(tr('common.genericError'));
+      // filed before: the user asked for it to be in this folder
+      const row = !filed.added && filed.row.folder_id !== folderId ? await sdk.storage.moveFile(filed.row.id, folderId) : filed.row;
       await invalidate(qk.storage);
       return row;
     },
@@ -1159,7 +1239,6 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
       if (coreStore.getSnapshot().isThisDeviceCore) await turnOffAiBeforeSignOut();
       await runtime.stop().catch(() => undefined);
       services.stop().catch(() => undefined);
-      backfill.reset();
       await sdk.auth.signOut();
     },
     async reauthenticate(_password, code) {
@@ -1198,7 +1277,6 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   async function leaveThisPc(): Promise<void> {
     await runtime.stop().catch(() => undefined);
     await services.stop().catch(() => undefined);
-    backfill.reset();
     await sdk.supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
   }
 
@@ -1266,7 +1344,7 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     supabaseUrl: env.supabaseUrl,
     anonKey: env.anonKey,
     getDeviceId: () => deviceId.getSnapshot(),
-    isCoreHere: () => coreStore.getSnapshot().isThisDeviceCore,
+    copies,
     relay,
     onRestored: () => void invalidate(qk.storage),
   });
@@ -1307,7 +1385,6 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         // the stop made on the way out is not a wish about the next sign-in
         userStoppedRuntime = false;
         void services.stop();
-        backfill.reset();
       }
       if (a.status === 'signedIn') {
         void registration.register();
@@ -1316,7 +1393,6 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
           aiMemory.write(a.user.id, q.data.some((x) => x.is_core && !x.revoked_at));
           void registration.verify(q.data);
         }
-        if (d.registration === 'ready') void backfill.run(a.user.id);
       }
       const c = coreStore.getSnapshot();
       const tray = c.aiEnabled === true;
@@ -1324,13 +1400,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
         trayShown = tray;
         void nativeRaw.setTrayCoreVisible(tray).catch(() => undefined);
       }
-      // files skipped before this PC was the Core are fetched as soon as it is
-      const becameCore = c.isThisDeviceCore && !wasCore;
       const leftCore = !c.isThisDeviceCore && wasCore;
       // before the calls below: they can change a store this reacts to
       wasCore = c.isThisDeviceCore;
       if (!c.isThisDeviceCore) demoted = false;
-      if (becameCore) void services.sweepIncomingFiles();
       // only once the server says so: a refused "turn off" keeps ai-memory running
       if (leftCore) void runtime.stopMemory();
       const rt = runtime.getSnapshot();

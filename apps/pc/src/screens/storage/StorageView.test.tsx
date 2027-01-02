@@ -1,4 +1,4 @@
-import { TarryError, createStorageApi } from '@tarry/client';
+import { createStorageApi } from '@tarry/client';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAttachmentCache } from '../../lib/attachmentLocal';
@@ -118,67 +118,40 @@ describe('저장소 content', () => {
     await enter(user, '여행', '도쿄 2026');
     expect(tile('항공권.pdf')).not.toHaveTextContent('만료됨');
     await user.click(screen.getByRole('button', { name: '항공권.pdf 열기' }));
-    await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: old.transfer_id })));
+    await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: old.transfer_id }), { restore: true }));
   });
 
-  it('a file that neither the server nor this PC has says it is not found, and can be deleted', async () => {
-    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
-    const gone = client.storage.getSnapshot().files.find((f) => f.file_name === '가계부.xlsx')!;
-    const real = client.storage.getSnapshot;
-    const seen = new WeakMap<object, ReturnType<typeof real>>();
-    client.storage.getSnapshot = () => {
-      const s = real();
-      if (!seen.has(s)) seen.set(s, { ...s, notFound: [gone.transfer_id] });
-      return seen.get(s)!;
-    };
-    const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
-    const { user } = await openStorage({ client });
-    expect(tile('가계부.xlsx')).toHaveTextContent('파일을 찾을 수 없어요');
-    expect(tile('계약서 초안.pdf')).not.toHaveTextContent('파일을 찾을 수 없어요');
-    await user.click(screen.getByRole('button', { name: '가계부.xlsx 열기' }));
-    // the toast: the tile's own line also carries the date
-    expect(await screen.findByText('파일을 찾을 수 없어요')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(fetchAttachment).not.toHaveBeenCalledWith(expect.objectContaining({ id: gone.transfer_id }));
-    await user.click(within(tile('가계부.xlsx')).getByRole('button', { name: '가계부.xlsx 메뉴' }));
-    await user.click(screen.getByRole('menuitem', { name: '삭제' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: '가계부.xlsx 열기' })).not.toBeInTheDocument());
-  });
-
-  /** The mock drawer with `name` reported as gone from the server. */
-  function withNotFound(name: string) {
+  /** The mock drawer with `name` asked for from the other devices. */
+  function withFetching(name: string) {
     const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
     const gone = client.storage.getSnapshot().files.find((f) => f.file_name === name)!;
     const real = client.storage.getSnapshot;
     const seen = new WeakMap<object, ReturnType<typeof real>>();
     client.storage.getSnapshot = () => {
       const s = real();
-      if (!seen.has(s)) seen.set(s, { ...s, notFound: [gone.transfer_id] });
+      if (!seen.has(s)) seen.set(s, { ...s, fetching: [gone.id] });
       return seen.get(s)!;
     };
     return { client, gone };
   }
 
-  it('a file held on this PC still opens when the server says it is not found', async () => {
-    const { client, gone } = withNotFound('가계부.xlsx');
-    const native = createBrowserNative();
-    native.readAttachment = async (id) => (id === gone.transfer_id ? { name: gone.file_name, bytes: new Uint8Array(1) } : null);
+  it('a file another device was asked for says so, and opening it asks', async () => {
+    const { client, gone } = withFetching('가계부.xlsx');
     const fetchAttachment = vi.spyOn(client.chat, 'fetchAttachment');
-    const { user } = await openStorage({ client, native });
-    await waitFor(() => expect(tile('가계부.xlsx')).not.toHaveTextContent('파일을 찾을 수 없어요'));
+    const { user } = await openStorage({ client });
+    await waitFor(() => expect(tile('가계부.xlsx')).toHaveTextContent('다른 기기에서 가져오는 중'));
+    expect(tile('계약서 초안.pdf')).not.toHaveTextContent('다른 기기에서 가져오는 중');
     await user.click(screen.getByRole('button', { name: '가계부.xlsx 열기' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '다운로드' }));
-    await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: gone.transfer_id })));
-    expect(screen.queryByText('파일을 찾을 수 없어요')).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: gone.transfer_id }), { restore: true }));
   });
 
-  it('does not call a file missing while this PC’s copy is still being read', async () => {
-    const { client } = withNotFound('가계부.xlsx');
+  it('does not say so for a file this PC holds', async () => {
+    const { client, gone } = withFetching('가계부.xlsx');
     const native = createBrowserNative();
-    native.readAttachment = () => new Promise(() => undefined);
+    native.readAttachment = async (id) => (id === gone.transfer_id ? { name: gone.file_name, bytes: new Uint8Array(1) } : null);
     await openStorage({ client, native });
-    expect(tile('가계부.xlsx')).not.toHaveTextContent('파일을 찾을 수 없어요');
+    await waitFor(() => expect(tile('가계부.xlsx')).not.toHaveTextContent('다른 기기에서 가져오는 중'));
   });
 
   it('an old memo attachment still expires by its transfer', async () => {
@@ -368,18 +341,6 @@ describe('저장소 files', () => {
     await user.upload(screen.getByTestId('storage-input'), big);
     expect(await screen.findByText(/huge\.bin은\(는\) 100MB를 넘어서/)).toBeInTheDocument();
     expect(upload).not.toHaveBeenCalled();
-  });
-
-  it('says the storage is full when an upload is over the limit, and adds nothing', async () => {
-    const client = createMockClient({ streamDelayMs: 0, signedIn: true, core: 'none' });
-    vi.spyOn(client.storage, 'upload').mockRejectedValueOnce(new TarryError('quota_exceeded', 'quota_exceeded'));
-    const { user } = await openStorage({ client });
-    const before = client.storage.getSnapshot().files.length;
-    await user.upload(screen.getByTestId('storage-input'), new File(['x'], 'over.txt'));
-    expect(await screen.findByText('저장 공간이 가득 찼어요. 파일을 지운 뒤 다시 올려 주세요')).toBeInTheDocument();
-    expect(client.storage.getSnapshot().files).toHaveLength(before);
-    expect(screen.queryByRole('button', { name: 'over.txt 열기' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
   it('moves a file into a folder from its menu', async () => {

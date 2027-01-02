@@ -337,40 +337,134 @@ describe('live client without a Core', () => {
   });
 });
 
-describe('live client, files the server does not have', () => {
-  /** A relay that answers only "which of these are missing" with whatever `gone` holds. */
-  async function withLostFile() {
-    const gone = new Set(['lost']);
-    const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      if (!String(url).endsWith('/files/exists')) return new Response('{}', { status: 200 });
-      const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
-      return new Response(JSON.stringify({ missing: ids.filter((id) => gone.has(id)) }), { status: 200 });
+describe('live client, fetching files', () => {
+  const stored = (transfer_id: string, over: Record<string, unknown> = {}) => ({ id: 'f1', transfer_id, origin_transfer_id: null, file_name: 'a.bin', mime_type: null, size: 3, restore_requested_at: null, ...over });
+  const ref = { id: 'T1', name: 'a.bin', size: 3, mime: null };
+  const LATER = '파일이 있는 기기에서 태리를 열면 가져와요';
+
+  /** A relay that has only the transfers of `held`; one storage row, pointing at `row()`. */
+  async function withFiles(held: string[] = [], row: Record<string, unknown> | null = stored('T1')) {
+    const onRelay = new Set(held);
+    const fetchImpl = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => {
+      const id = /\/files\/([^/?]+)/.exec(String(url))?.[1] ?? '';
+      return onRelay.has(id) ? new Response(new Uint8Array([1, 2, 3]), { status: 200 }) : new Response(JSON.stringify({ error: 'expired' }), { status: 410 });
     });
     const s = setup({ relayUrl: 'http://relay.test', fetch: fetchImpl as typeof fetch });
-    s.sdk.storage.listFiles.mockResolvedValue([{ transfer_id: 'lost', size: 1, file_name: 'a.bin' }] as never);
-    Object.assign(s.sdk.storage, { listFolders: async () => [] });
+    let current = row;
+    s.sdk.storage.listFiles.mockImplementation((async () => (current ? [current] : [])) as never);
+    const requestRestore = vi.fn(async (_id: string) => undefined);
+    Object.assign(s.sdk.storage, { requestRestore, listFolders: async () => [] });
+    const save = vi.spyOn(s.native, 'saveAttachment');
+    const keep = vi.spyOn(s.native, 'keepAttachment');
     await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
-    await vi.waitFor(() => expect(s.client.storage.getSnapshot().notFound).toEqual(['lost']));
-    return { ...s, gone };
+    const moveTo = async (next: Record<string, unknown>) => {
+      current = next;
+      await s.qc.invalidateQueries();
+    };
+    return { ...s, onRelay, requestRestore, save, keep, moveTo, set: (next: Record<string, unknown>) => (current = next) };
   }
 
-  it('drops the mark when the drawer is opened after another device uploaded the file again', async () => {
-    const s = await withLostFile();
-    s.gone.clear();
+  it('keeps a fetched copy', async () => {
+    const s = await withFiles(['T1'], null);
+    const got = await s.client.chat.fetchAttachment(ref);
+    expect(Array.from(got.bytes)).toEqual([1, 2, 3]);
+    expect(s.save).toHaveBeenCalledWith('T1', 'a.bin', got.bytes);
+    // a plain chat attachment is not a file to keep for good
+    expect(s.keep).not.toHaveBeenCalled();
+  });
+
+  it('still answers when the copy cannot be saved', async () => {
+    const s = await withFiles(['T1'], null);
+    s.save.mockRejectedValueOnce(new Error('disk full'));
+    await expect(s.client.chat.fetchAttachment(ref)).resolves.toMatchObject({ name: 'a.bin' });
+  });
+
+  it('marks the fetched copy of a stored file', async () => {
+    const s = await withFiles(['T1']);
+    await s.client.chat.fetchAttachment(ref);
+    expect(s.keep).toHaveBeenCalledWith('T1');
+  });
+
+  it('asks for a storage file only on an explicit open', async () => {
+    const s = await withFiles();
+    await expect(s.client.chat.fetchAttachment(ref)).rejects.toThrow();
+    expect(s.requestRestore).not.toHaveBeenCalled();
+
+    s.onRelay.add('T2');
+    vi.useFakeTimers();
+    try {
+      const got = s.client.chat.fetchAttachment(ref, { restore: true });
+      await vi.advanceTimersByTimeAsync(3000);
+      s.set(stored('T2'));
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(Array.from((await got).bytes)).toEqual([1, 2, 3]);
+      expect(s.requestRestore).toHaveBeenCalledTimes(1);
+      expect(s.requestRestore).toHaveBeenCalledWith('f1');
+      expect(s.save).toHaveBeenCalledWith('T2', 'a.bin', expect.anything());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says it will arrive later when no device answers in 20 seconds', async () => {
+    const s = await withFiles();
+    vi.useFakeTimers();
+    try {
+      let message = '';
+      void s.client.chat.fetchAttachment(ref, { restore: true }).catch((e: Error) => (message = e.message));
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(message).toBe('');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(message).toBe(LATER);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads a copy kept under an older id', async () => {
+    const s = await withFiles(['T1']);
+    await s.client.chat.fetchAttachment(ref);
+    await s.moveTo(stored('T9'));
+    s.save.mockClear();
+    const got = await s.client.chat.fetchAttachment({ ...ref, id: 'T9' });
+    expect(Array.from(got.bytes)).toEqual([1, 2, 3]);
+    expect(s.save).toHaveBeenCalledWith('T9', 'a.bin', got.bytes);
+    expect(s.keep).toHaveBeenCalledWith('T9');
+  });
+
+  it('opens a chat file through its row after the transfer moved on', async () => {
+    const s = await withFiles(['T5'], stored('T5', { origin_transfer_id: 'T1' }));
+    const got = await s.client.chat.fetchAttachment(ref, { restore: true });
+    expect(Array.from(got.bytes)).toEqual([1, 2, 3]);
+    expect(s.save).toHaveBeenCalledWith('T5', 'a.bin', got.bytes);
+  });
+
+  it('lists the files with a pending request', async () => {
+    const s = await withFiles([], stored('T1', { restore_requested_at: '2027-01-02T00:00:00Z' }));
     const off = s.client.storage.subscribe(() => undefined);
-    await vi.waitFor(() => expect(s.client.storage.getSnapshot().notFound).toEqual([]));
+    await vi.waitFor(() => expect(s.client.storage.getSnapshot().fetching).toEqual(['f1']));
     off();
   });
 
-  it('drops the mark when the drawer list is read again', async () => {
-    const s = await withLostFile();
-    const off = s.client.storage.subscribe(() => undefined);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(s.client.storage.getSnapshot().notFound).toEqual(['lost']);
-    s.gone.clear();
-    await s.qc.invalidateQueries();
-    await vi.waitFor(() => expect(s.client.storage.getSnapshot().notFound).toEqual([]));
+  it('names a chat file by its row once its transfer is gone', async () => {
+    const s = await withFiles([], stored('T5', { origin_transfer_id: 'T1' }));
+    Object.assign(s.sdk.chat, {
+      listMessages: async () => ({ messages: [{ id: 'm1', role: 'user', content: '', status: 'complete', surface_ids: [], attachment_transfer_ids: ['T1'], created_at: '2027-01-01T00:00:00Z' }] }),
+      listSurfaces: async () => [],
+    });
+    Object.assign(s.sdk, { jobs: { listRecent: async () => [] } });
+    const store = s.client.chat.messages('c1');
+    const off = store.subscribe(() => undefined);
+    await vi.waitFor(() => expect(store.getSnapshot().messages[0]?.attachments).toEqual([{ id: 'T1', name: 'a.bin', size: 3, mime: null }]));
     off();
+  });
+
+  it('marks a file uploaded into storage', async () => {
+    const s = await withFiles([], null);
+    Object.assign(s.sdk.files, { send: async () => ({ transferId: 't9' }) });
+    s.sdk.storage.addFile.mockResolvedValue({ id: 'f9', transfer_id: 't9' } as never);
+    await s.client.storage.upload(new File(['x'], 'a.txt'), null);
+    expect(s.keep).toHaveBeenCalledWith('t9');
   });
 });
 
@@ -402,5 +496,49 @@ describe('live client, an upload whose entry could not be confirmed', () => {
 
   it('keeps the relay copy when the server cannot be asked', async () => {
     expect(await uploadWith(() => Promise.reject(new Error('offline')))).toEqual([]);
+  });
+});
+
+describe('live client, filing an attachment that already has a row', () => {
+  const moved = { id: 'f1', transfer_id: 't2', origin_transfer_id: 't1', folder_id: null };
+  const file = { id: 't1', name: 'a.pdf', size: 1, mime: null };
+
+  async function withRows(rows: () => unknown[]) {
+    const s = setup();
+    s.sdk.storage.listFiles.mockImplementation((async () => rows()) as never);
+    const moveFile = vi.fn(async (_id: string, folder: string | null) => ({ ...moved, folder_id: folder }));
+    Object.assign(s.sdk.storage, { moveFile });
+    await vi.waitFor(() => expect(s.client.devices.getSnapshot().registration).toBe('ready'));
+    return { ...s, moveFile };
+  }
+  const violation = () => new TarryError('unknown', 'duplicate key value violates unique constraint', { code: '23505' });
+
+  it('takes a re-sent file out of its note without filing it again', async () => {
+    const s = await withRows(() => [moved]);
+    await s.client.chat.hideAttachment('m1', file);
+    expect(s.sdk.storage.addFile).not.toHaveBeenCalled();
+    expect(s.sdk.chat.removeAttachment).toHaveBeenCalledWith('m1', 't1');
+  });
+
+  it('counts a row another device filed in between as filed', async () => {
+    const s = await withRows(() => []);
+    s.sdk.storage.addFile.mockRejectedValueOnce(violation());
+    await s.client.chat.hideAttachment('m1', file);
+    expect(s.sdk.chat.removeAttachment).toHaveBeenCalledWith('m1', 't1');
+  });
+
+  it('keeps the attachment when filing fails for another reason', async () => {
+    const s = await withRows(() => []);
+    s.sdk.storage.addFile.mockRejectedValueOnce(new Error('offline'));
+    await expect(s.client.chat.hideAttachment('m1', file)).rejects.toThrow('offline');
+    expect(s.sdk.chat.removeAttachment).not.toHaveBeenCalled();
+  });
+
+  it('moves the row of a re-sent file instead of adding a second one', async () => {
+    const s = await withRows(() => [moved]);
+    const row = await s.client.storage.addExisting({ transferId: 't1', name: 'a.pdf', mime: null, size: 1 }, 'docs');
+    expect(s.sdk.storage.addFile).not.toHaveBeenCalled();
+    expect(s.moveFile).toHaveBeenCalledWith('f1', 'docs');
+    expect(row.folder_id).toBe('docs');
   });
 });

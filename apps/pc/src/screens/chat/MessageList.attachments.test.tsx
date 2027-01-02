@@ -53,7 +53,7 @@ describe('message attachments', () => {
     await user.click(screen.getByRole('button', { name: 'a.pdf 열기' }));
     const dialog = await screen.findByRole('dialog', { name: 'a.pdf' });
     expect(await within(dialog).findByTestId('pdf-pages')).toBeInTheDocument();
-    expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }));
+    expect(fetchAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), { restore: true });
     expect(onDownload).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: '다운로드' }));
     await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1));

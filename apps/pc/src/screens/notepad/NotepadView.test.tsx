@@ -1,4 +1,3 @@
-import { TarryError } from '@tarry/client';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -399,11 +398,11 @@ describe('small chat without AI', () => {
 });
 
 describe('메모장 사진 upload', () => {
-  it('says the storage is full when a picture is over the limit', async () => {
+  it('says which picture could not be added', async () => {
     await openNotepad();
     await editor();
-    act(() => tools.imageError(new TarryError('quota_exceeded', 'quota_exceeded'), new File(['x'], 'a.png')));
-    expect(await screen.findByText(/저장 공간이 가득 찼어요/)).toBeInTheDocument();
+    act(() => tools.imageError(new Error('offline'), new File(['x'], 'a.png')));
+    expect(await screen.findByText(/a\.png/)).toBeInTheDocument();
   });
 });
 

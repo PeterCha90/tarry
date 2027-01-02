@@ -75,7 +75,7 @@ export function FolderTile({ folder, count, onOpen, menu, drop, over, pick }: { 
  * Clicking shows a picture, PDF, Markdown or text file in place first; anything else is saved to Downloads and
  * revealed, like a chat attachment. A click opens the viewer; saving is the viewer's button or the menu's 다운로드.
  */
-export function FileTile({ item, menu, drag, dragging, notFound = false, pick }: { item: FileItem; menu?: (open: () => void, download: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean; /** Neither the server nor this PC has the bytes. */ notFound?: boolean; pick?: TilePick | undefined }) {
+export function FileTile({ item, menu, drag, dragging, fetching = false, pick }: { item: FileItem; menu?: (open: () => void, download: () => void) => MenuItem[]; drag?: DragHandlers; dragging?: boolean; /** Another device was asked to send the bytes. */ fetching?: boolean; pick?: TilePick | undefined }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { busy, download } = useAttachmentDownload();
@@ -85,30 +85,29 @@ export function FileTile({ item, menu, drag, dragging, notFound = false, pick }:
   const expMs = ref.expiresAt ? Date.parse(ref.expiresAt) : NaN;
   const relayExpired = Number.isFinite(expMs) && expMs <= Date.now();
   const image = isThumbImage(item.name, item.mime);
-  const { entry, loading } = useLocalEntry(ref, relayExpired || notFound, true);
+  const { entry, loading } = useLocalEntry(ref, relayExpired, true);
   // a copy this PC kept still opens, whatever happened to the server's
   const expired = relayExpired && !entry?.local;
   // not before this PC's copy has been looked for
-  const missing = notFound && !loading && !entry?.local;
-  const gone = expired || missing;
+  const waiting = fetching && !loading && !entry?.local;
   const save = () => {
     if (busy) return;
-    if (gone) {
-      toast.show(missing ? t('storage.notFound') : t('chat.downloadExpired'), 'danger');
+    if (expired) {
+      toast.show(t('chat.downloadExpired'), 'danger');
       return;
     }
     void download(ref);
   };
   // nothing to look at once the bytes are gone: the click says so, like a download would
-  const open = () => (gone ? save() : setPreviewing(true));
+  const open = () => (expired ? save() : setPreviewing(true));
   const face = (
     <>
       <span className="storage-thumb" aria-hidden="true">
-        {entry?.url && !gone ? <img src={entry.url} alt="" draggable={false} /> : <Icon name={image ? 'image' : 'file'} size={30} />}
+        {entry?.url && !expired ? <img src={entry.url} alt="" draggable={false} /> : <Icon name={image ? 'image' : 'file'} size={30} />}
       </span>
       <span className="storage-name" title={item.name}>{item.name}</span>
       <span className="storage-meta muted">
-        {missing ? t('storage.notFound') : expired ? t('chat.fileExpired') : formatBytes(item.size)} · {formatDate(new Date(item.createdAt), false)}
+        {waiting ? t('storage.fetching') : expired ? t('chat.fileExpired') : formatBytes(item.size)} · {formatDate(new Date(item.createdAt), false)}
       </span>
     </>
   );
@@ -116,7 +115,7 @@ export function FileTile({ item, menu, drag, dragging, notFound = false, pick }:
     const can = pick.selected !== undefined;
     return (
       <li className={`storage-tile is-picking${pick.selected ? ' is-picked' : ''}`}>
-        <button type="button" className={`storage-main${gone ? ' is-expired' : ''}`} aria-label={t('storage.selectItem', { name: item.name })} aria-pressed={can ? pick.selected : undefined} disabled={!can} onClick={pick.onToggle}>
+        <button type="button" className={`storage-main${expired ? ' is-expired' : ''}`} aria-label={t('storage.selectItem', { name: item.name })} aria-pressed={can ? pick.selected : undefined} disabled={!can} onClick={pick.onToggle}>
           {face}
         </button>
         {can && <PickMark selected={!!pick.selected} />}
@@ -125,7 +124,7 @@ export function FileTile({ item, menu, drag, dragging, notFound = false, pick }:
   }
   return (
     <li className={`storage-tile${dragging ? ' is-dragging' : ''}`} draggable={drag ? true : undefined} {...drag}>
-      <button type="button" className={`storage-main${gone ? ' is-expired' : ''}`} aria-label={t('storage.openFile', { name: item.name })} aria-busy={busy || undefined} onClick={open}>
+      <button type="button" className={`storage-main${expired ? ' is-expired' : ''}`} aria-label={t('storage.openFile', { name: item.name })} aria-busy={busy || undefined} onClick={open}>
         {face}
       </button>
       {menu && <MenuButton className="storage-more" label={t('storage.fileMenu', { name: item.name })} items={menu(open, save)} />}

@@ -131,8 +131,8 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Pictures of 기록 notes on this PC. A picture is a 저장소 file: kept on the server until deleted, with a copy
- * on the device that added it.
+ * Pictures of 기록 notes on this PC. A picture is a 저장소 file: its copies are on the devices that added or
+ * opened it.
  */
 export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): NoteImages {
   /** Object URLs by reference. Only hits are kept: a miss may be a picture that arrives later. */
@@ -148,16 +148,20 @@ export function createNoteImages(client: TarryClient, opts: NoteImagesOptions): 
     return rowOf(id) ?? (waitMs > 0 ? waitFor(client.storage, () => rowOf(id), waitMs) : undefined);
   }
 
-  const fetchRow = (row: StorageFile) => client.chat.fetchAttachment({ id: row.transfer_id, name: row.file_name, size: row.size, mime: row.mime_type });
+  const fetchRow = (row: StorageFile, restore: boolean) =>
+    client.chat.fetchAttachment({ id: row.transfer_id, name: row.file_name, size: row.size, mime: row.mime_type }, restore ? { restore } : undefined);
 
-  /** `waitMs`: how long to wait for a picture that is not in the list (yet). */
+  /**
+   * `waitMs`: how long to wait for a picture that is not in the list (yet). Only a picture being shown is waited for,
+   * and asked from the other devices: an export must not file requests.
+   */
   async function bytesOf(src: string, waitMs = 0): Promise<NoteImageBytes | null> {
     const id = noteImageFileId(src);
     if (!id) return null;
     const row = await findRow(id, waitMs);
     if (!row) return null;
     try {
-      const f = await fetchRow(row);
+      const f = await fetchRow(row, waitMs > 0);
       return { bytes: f.bytes, name: row.file_name, mime: imageMime(row.file_name, row.mime_type) };
     } catch {
       return null;

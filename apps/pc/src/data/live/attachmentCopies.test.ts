@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatItem } from '@tarry/client';
 import { createBrowserNative } from '../../native/bridge';
-import { createServices, incomingFileAction } from './services';
+import { createServices } from './services';
 import { toChatMessages, uploadAttachments } from './liveClient';
 
 const T1 = '11111111-1111-4111-8111-111111111111';
@@ -37,7 +37,7 @@ describe('incoming sweep', () => {
     const transfer = { id: T1, file_name: 'p.pdf', target_device_ids: ['dev'], acked_device_ids: [], expires_at: new Date(Date.now() + 3600_000).toISOString() };
     const settings = { patch: vi.fn(), getSnapshot: () => ({ receivedTransferIds: [] }) };
     const services = createServices({
-      sdk: { files: { listTransfers: async () => [transfer] } },
+      sdk: { files: { listTransfers: async () => [transfer] }, storage: { listFiles: async () => [] } },
       native,
       settings,
       getDeviceId: () => 'dev',
@@ -63,46 +63,76 @@ describe('incoming sweep', () => {
   });
 });
 
-describe('incomingFileAction', () => {
-  const kept = { expires_at: '9999-12-31T00:00:00.000Z' };
-  const relayed = { expires_at: new Date(Date.now() + 3600_000).toISOString() };
-
-  it('leaves kept files on the server unless this PC is the Core', () => {
-    expect(incomingFileAction(kept, false)).toBe('skip');
-    expect(incomingFileAction(kept, true)).toBe('keep_copy');
-    expect(incomingFileAction(relayed, false)).toBe('download');
-    expect(incomingFileAction(relayed, true)).toBe('download');
-  });
-
-  const sweep = async (isCoreHere: boolean) => {
-    const native = { ...createBrowserNative(), saveDownload: vi.fn(async () => '/d'), saveAttachment: vi.fn(async () => '/a'), notify: vi.fn(async () => undefined) };
+describe('incoming sweep and restores', () => {
+  const sweep = async (files: unknown[], over: Record<string, unknown> = {}) => {
+    const native = { ...createBrowserNative(), saveDownload: vi.fn(async () => '/d'), saveAttachment: vi.fn(async () => '/a'), notify: vi.fn(async () => undefined), keepAttachment: vi.fn(async () => undefined) };
     const relay = { fetchFile: vi.fn(async () => ({ bytes: new Uint8Array([9]), fileName: 'p.pdf' })), ack: vi.fn(async () => undefined) };
+    const transfer = { id: T1, file_name: 'p.pdf', size: 1, created_at: '2026-12-31T00:00:00Z', target_device_ids: ['dev'], acked_device_ids: [], expires_at: new Date(Date.now() + 3600_000).toISOString(), ...over };
     const services = createServices({
-      sdk: { files: { listTransfers: async () => [{ id: T1, file_name: 'p.pdf', size: 1, target_device_ids: ['dev'], acked_device_ids: [], ...kept }] } },
+      sdk: { files: { listTransfers: async () => [transfer] }, storage: { listFiles: async () => files } },
       native,
       settings: { patch: vi.fn(), getSnapshot: () => ({ receivedTransferIds: [] }) },
       getDeviceId: () => 'dev',
-      isCoreHere: () => isCoreHere,
       relay,
     } as never);
-    await services.sweepIncomingFiles();
+    expect(await services.sweepIncomingFiles()).toBe(1);
     return { native, relay };
   };
+  const stored = (over: Record<string, unknown> = {}) => ({ id: 'f1', transfer_id: T1, origin_transfer_id: T1, file_name: 'p.pdf', size: 1, ...over });
 
-  it('keeps a quiet copy on the Core: no download, no notification', async () => {
-    const { native, relay } = await sweep(true);
+  it('saves a restore upload without Downloads or a notification', async () => {
+    const { native, relay } = await sweep([stored({ restored_at: '2027-01-02T00:00:00Z' })]);
     expect(relay.fetchFile).toHaveBeenCalledWith(T1, expect.objectContaining({ quiet: true }));
     expect(native.saveAttachment).toHaveBeenCalledWith(T1, 'p.pdf', new Uint8Array([9]));
     expect(relay.ack).toHaveBeenCalledWith(T1, 'dev');
     expect(native.saveDownload).not.toHaveBeenCalled();
     expect(native.notify).not.toHaveBeenCalled();
+    expect(native.keepAttachment).toHaveBeenCalledWith(T1);
   });
 
-  it('fetches nothing for a kept file elsewhere', async () => {
-    const { relay, native } = await sweep(false);
-    expect(relay.fetchFile).not.toHaveBeenCalled();
-    expect(relay.ack).not.toHaveBeenCalled();
-    expect(native.saveAttachment).not.toHaveBeenCalled();
+  it('downloads and announces any other file, and marks nothing', async () => {
+    const { native } = await sweep([]);
+    expect(native.saveDownload).toHaveBeenCalledTimes(1);
+    expect(native.notify).toHaveBeenCalledTimes(1);
+    expect(native.keepAttachment).not.toHaveBeenCalled();
+  });
+
+  it('marks the copy of a received transfer a storage row was created with', async () => {
+    const { native } = await sweep([stored({ transfer_id: 'later', origin_transfer_id: T1 })]);
+    expect(native.keepAttachment).toHaveBeenCalledWith(T1);
+  });
+});
+
+describe('asking for missing note pictures', () => {
+  const setup = () => {
+    const ids = Array.from({ length: 201 }, (_, i) => `p${i}`);
+    const requestRestores = vi.fn(async (_ids: readonly string[]) => undefined);
+    const services = createServices({
+      sdk: {
+        notepad: { pictureFileIds: async () => ids },
+        storage: { listFiles: async () => ids.map((id) => ({ id, transfer_id: `t-${id}`, origin_transfer_id: null, file_name: 'a.png', size: 1 })), requestRestores },
+        files: { listTransfers: async () => [] },
+      },
+      native: createBrowserNative(),
+      settings: { patch: vi.fn(), getSnapshot: () => ({ receivedTransferIds: [] }) },
+      getDeviceId: () => 'dev',
+      relay: {},
+    } as never);
+    return { services, requestRestores };
+  };
+
+  it('asks for missing note pictures once, 200 at most', async () => {
+    const { services, requestRestores } = setup();
+    expect(await services.requestMissingPictures()).toBe(200);
+    expect(await services.requestMissingPictures()).toBe(0);
+    expect(requestRestores).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again when it could not ask', async () => {
+    const { services, requestRestores } = setup();
+    requestRestores.mockRejectedValueOnce(new Error('offline'));
+    expect(await services.requestMissingPictures()).toBe(0);
+    expect(await services.requestMissingPictures()).toBe(200);
   });
 });
 
@@ -118,9 +148,9 @@ describe('toChatMessages', () => {
 
 describe('answering restore requests (저장소)', () => {
   const T2 = '22222222-2222-4222-8222-222222222222';
-  const row = (over: Record<string, unknown> = {}) => ({ id: 'f1', transfer_id: T1, file_name: 'plan.pdf', mime_type: 'application/pdf', size: 3, created_at: '2026-12-01T00:00:00Z', restore_requested_at: '2026-12-10T00:00:00Z', ...over });
+  const row = (over: Record<string, unknown> = {}) => ({ id: 'f1', origin_transfer_id: null, transfer_id: T1, file_name: 'plan.pdf', mime_type: 'application/pdf', size: 3, created_at: '2026-12-01T00:00:00Z', restore_requested_at: '2026-12-10T00:00:00Z', ...over });
   const setup = (files: unknown[]) => {
-    const native = createBrowserNative();
+    const native = { ...createBrowserNative(), keepAttachment: vi.fn(async () => undefined) };
     const send = vi.fn(async () => ({ transferId: T2 }));
     const completeRestore = vi.fn(async () => ({}));
     const onRestored = vi.fn();
@@ -139,7 +169,10 @@ describe('answering restore requests (저장소)', () => {
     const { services, native, send, completeRestore, onRestored } = setup([row()]);
     await native.saveAttachment(T1, 'plan.pdf', new Uint8Array([1, 2, 3]));
     expect(await services.answerRestoreRequests()).toBe(1);
-    expect(send).toHaveBeenCalledWith({ data: new Uint8Array([1, 2, 3]), fileName: 'plan.pdf', mimeType: 'application/pdf', retain: true });
+    expect(send).toHaveBeenCalledWith({ data: new Uint8Array([1, 2, 3]), fileName: 'plan.pdf', mimeType: 'application/pdf', retain: true, signal: expect.any(AbortSignal) });
+    // both the copy it was read from and the new one are kept for good
+    expect(native.keepAttachment).toHaveBeenCalledWith(T1);
+    expect(native.keepAttachment).toHaveBeenCalledWith(T2);
     expect(Array.from((await native.readAttachment(T2))?.bytes ?? [])).toEqual([1, 2, 3]);
     expect(completeRestore).toHaveBeenCalledWith('f1', T2);
     expect(onRestored).toHaveBeenCalledTimes(1);
@@ -160,5 +193,15 @@ describe('answering restore requests (저장소)', () => {
     send.mockRejectedValueOnce(new Error('offline'));
     expect(await services.answerRestoreRequests()).toBe(0);
     expect(completeRestore).not.toHaveBeenCalled();
+  });
+
+  it('marks every stored file this PC holds, and no other, when the list is read', async () => {
+    const { services, native } = setup([row({ restore_requested_at: null }), row({ id: 'f2', transfer_id: T2, restore_requested_at: null })]);
+    await native.saveAttachment(T1, 'plan.pdf', new Uint8Array([1, 2, 3]));
+    await services.answerRestoreRequests();
+    expect(native.keepAttachment).toHaveBeenCalledTimes(1);
+    expect(native.keepAttachment).toHaveBeenCalledWith(T1);
+    await services.answerRestoreRequests();
+    expect(native.keepAttachment).toHaveBeenCalledTimes(1);
   });
 });

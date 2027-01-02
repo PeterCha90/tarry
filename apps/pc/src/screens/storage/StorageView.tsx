@@ -61,7 +61,7 @@ export function StorageView({
   const { t } = useTranslation();
   const toast = useToast();
   const store = useStorage();
-  const { folders, files, notFound } = store;
+  const { folders, files, fetching } = store;
   const [loc, setLoc] = useState<StorageLocation>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -168,8 +168,7 @@ export function StorageView({
       } catch (e) {
         // a cancelled upload rejects too, but the user asked for that
         if (!abort.signal.aborted) {
-          const full = (e as { code?: unknown } | null)?.code === 'quota_exceeded';
-          toast.show(full ? t('storage.quotaExceeded') : t('storage.uploadFailed', { name: f.name, error: errMessage(e) }), 'danger');
+          toast.show(t('storage.uploadFailed', { name: f.name, error: errMessage(e) }), 'danger');
         }
       } finally {
         setUploads((cur) => cur.filter((u) => u.id !== id));
@@ -337,7 +336,7 @@ export function StorageView({
                 <FolderTile key={f.id} folder={f} count={itemCount(folders, files, f.id)} onOpen={() => goTo(f.id)} menu={folderMenu(f)} drop={dropHandlers(f.id, f.id)} over={overKey === f.id} pick={pickOf(`d:${f.id}`)} />
               ))}
               {items.map((it) => (
-                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} notFound={notFound.includes(it.ref.id)} pick={pickOf(it.key)} />
+                <FileTile key={it.key} item={it} menu={fileMenu(it)} drag={dragHandlers(it)} dragging={drag?.key === it.key} fetching={!!it.entry && fetching.includes(it.entry.id)} pick={pickOf(it.key)} />
               ))}
             </ul>
           )}

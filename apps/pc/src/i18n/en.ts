@@ -849,8 +849,9 @@ export const en: Messages = {
     uploadingImage: 'Uploading picture',
   },
   storage: {
-    notFound: 'File not found',
-    quotaExceeded: 'Your storage is full. Delete some files, then upload again',
+    fetching: 'Getting from another device',
+    restoreLater: 'Open Tarry on the device that has this file',
+    personalFolder: 'Personal notes',
     receiving: 'Receiving · {{name}}',
     receivingUnnamed: 'Receiving a file',
     receivingMany: 'Receiving {{count}} files',
@@ -920,7 +921,6 @@ export const en: Messages = {
     upload: 'Upload files',
     uploadFailed: 'Could not upload {{name}}: {{error}}',
     uploads: 'Files uploading',
-    usage: '{{used}} of {{quota}} used',
   },
   surface: {
     placeholder: 'A2UI surface placeholder',
