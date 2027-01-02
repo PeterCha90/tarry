@@ -1,5 +1,5 @@
 import { createStorageApi } from '@tarry/client';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAttachmentCache } from '../../lib/attachmentLocal';
 import { createMockClient } from '../../data/mock/client';
@@ -157,9 +157,13 @@ describe('저장소 content', () => {
   it('does not say so for a file this PC holds', async () => {
     const { client, gone } = withFetching('가계부.xlsx');
     const native = createBrowserNative();
-    native.readAttachment = async (id) => (id === gone.transfer_id ? { name: gone.file_name, bytes: new Uint8Array(1) } : null);
+    const read = vi.fn(async (id: string) => (id === gone.transfer_id ? { name: gone.file_name, bytes: new Uint8Array(1) } : null));
+    native.readAttachment = read;
     await openStorage({ client, native });
-    await waitFor(() => expect(tile('가계부.xlsx')).not.toHaveTextContent('다른 기기에서 가져오는 중'));
+    await waitFor(() => expect(read).toHaveBeenCalledWith(gone.transfer_id));
+    // the label is also hidden while the lookup runs: let it settle first
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(tile('가계부.xlsx')).not.toHaveTextContent('다른 기기에서 가져오는 중');
   });
 
   it('an old memo attachment still expires by its transfer', async () => {

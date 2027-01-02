@@ -513,8 +513,19 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
     return { bytes: f.bytes, name };
   }
 
+  /** One request-and-wait per row: a second one would move the request's time. */
+  const restoring = new Map<string, Promise<StorageFile>>();
+  function awaitRestore(id: string, gone: string): Promise<StorageFile> {
+    let waiting = restoring.get(id);
+    if (!waiting) {
+      waiting = requestAndWait(id, gone).finally(() => restoring.delete(id));
+      restoring.set(id, waiting);
+    }
+    return waiting;
+  }
+
   /** Asks the other devices for a file the relay no longer has (`gone`) and waits a while for one to send it. */
-  async function awaitRestore(id: string, gone: string): Promise<StorageFile> {
+  async function requestAndWait(id: string, gone: string): Promise<StorageFile> {
     const read = async () => (await sdk.storage.listFiles().catch(() => [] as StorageFile[])).find((f) => f.id === id);
     let row = await read();
     if (row && row.transfer_id !== gone) return row;
@@ -1083,10 +1094,10 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   // ---- 저장소 (storage) ---------------------------------------------------------------
   const storageFoldersQ = queryStore(qk.storageFolders, () => sdk.storage.listFolders());
   const storageFilesQ = queryStore(qk.storageFiles, () => sdk.storage.listFiles());
-  const storageState = derived([storageFoldersQ, storageFilesQ, authStore], (f, l): StorageState => {
+  const storageState = derived([storageFoldersQ, storageFilesQ, authStore, copies.version], (f, l): StorageState => {
     const files = l.data ?? [];
     const personalFolderId = personalFolderOf(f.data ?? [], folderNames.all, savedFolder.get())?.id ?? null;
-    return { folders: f.data ?? [], files, personalFolderId, fetching: files.filter((x) => x.restore_requested_at).map((x) => x.id), loading: f.loading || l.loading };
+    return { folders: f.data ?? [], files, personalFolderId, fetching: files.filter((x) => x.restore_requested_at && !copies.knows(x.id)).map((x) => x.id), loading: f.loading || l.loading };
   });
   const storageApi: TarryClient['storage'] = {
     ...storageState,

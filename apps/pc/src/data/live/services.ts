@@ -129,11 +129,17 @@ export function createServices(deps: ServicesDeps): Services {
   /** Users whose missing note pictures were asked for in this app run. */
   const askedFor = new Set<string>();
 
+  /** Set by a change of the files: the next read of the list marks what this PC holds, whether or not AI is on. */
+  let catchUpDue = false;
+
   const responder = createRestoreResponder({
-    // every read of the list also marks the files this PC holds, whether or not AI is on
+    // also read again before every upload, which is no reason to catch up
     async listFiles() {
       const files = await sdk.storage.listFiles();
-      await copies.catchUp(files);
+      if (catchUpDue) {
+        catchUpDue = false;
+        await copies.catchUp(files);
+      }
       return files;
     },
     readCopy: async (file) => (await copies.read(file))?.bytes ?? null,
@@ -208,8 +214,15 @@ export function createServices(deps: ServicesDeps): Services {
       if (!t.target_device_ids.includes(deviceId) || t.acked_device_ids.includes(deviceId)) continue;
       if (Date.parse(t.expires_at) <= now()) continue;
       if (inFlight.has(t.id)) continue;
+      try {
+        files ??= await sdk.storage.listFiles();
+      } catch {
+        // which file was sent again is not known: receive and acknowledge nothing until it is
+        break;
+      }
+      // taken while the list was read
+      if (inFlight.has(t.id)) continue;
       inFlight.add(t.id);
-      files ??= await sdk.storage.listFiles().catch(() => [] as StorageFile[]);
       // a file another device asked for is not a new one: no Downloads, no notification
       const quiet = isRestoreTransfer(t, files);
       const row = storageFileOf(t.id, files);
@@ -228,11 +241,14 @@ export function createServices(deps: ServicesDeps): Services {
         inFlight.delete(t.id);
       }
     }
+    // a row may have moved to a transfer while it was being saved
+    if (saved > 0) await sdk.storage.listFiles().then(copies.catchUp).catch(() => undefined);
     return saved;
   }
 
   async function answerRestoreRequests(): Promise<number> {
     if (!deps.relay) return 0;
+    catchUpDue = true;
     // a list that cannot be read now is read again on the next change, reconnect or start
     const sent = await responder.run().catch(() => 0);
     if (sent > 0) deps.onRestored?.();
@@ -272,6 +288,18 @@ export function createServices(deps: ServicesDeps): Services {
     ch.subscribe();
   }
 
+  async function stop(): Promise<void> {
+    running = false;
+    userId = null;
+    responder.reset();
+    offHub?.();
+    offHub = null;
+    // taken first: a start may open the next one while this one closes
+    const closing = notifyClient;
+    notifyClient = null;
+    await closing?.removeAllChannels().catch(() => undefined);
+  }
+
   return {
     catchUpNotifications,
     sweepIncomingFiles,
@@ -279,6 +307,8 @@ export function createServices(deps: ServicesDeps): Services {
     requestMissingPictures,
 
     async start(id) {
+      // another user without a sign-out in between
+      if (running && id !== userId) await stop();
       if (running) return;
       running = true;
       userId = id;
@@ -312,17 +342,7 @@ export function createServices(deps: ServicesDeps): Services {
       deps.onConnected?.();
     },
 
-    async stop() {
-      running = false;
-      userId = null;
-      responder.reset();
-      offHub?.();
-      offHub = null;
-      if (notifyClient) {
-        await notifyClient.removeAllChannels().catch(() => undefined);
-        notifyClient = null;
-      }
-    },
+    stop,
   };
 }
 

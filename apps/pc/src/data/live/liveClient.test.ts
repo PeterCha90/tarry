@@ -406,6 +406,35 @@ describe('live client, fetching files', () => {
     }
   });
 
+  it('asks once when the same file is opened twice at once', async () => {
+    const s = await withFiles();
+    s.onRelay.add('T2');
+    vi.useFakeTimers();
+    try {
+      const both = Promise.all([s.client.chat.fetchAttachment(ref, { restore: true }), s.client.chat.fetchAttachment(ref, { restore: true })]);
+      await vi.advanceTimersByTimeAsync(3000);
+      s.set(stored('T2'));
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await both).map((f) => Array.from(f.bytes))).toEqual([
+        [1, 2, 3],
+        [1, 2, 3],
+      ]);
+      expect(s.requestRestore).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not call a file this PC holds under an older id one to fetch', async () => {
+    const s = await withFiles([], stored('T2', { origin_transfer_id: 'T1', restore_requested_at: '2027-01-02T00:00:00Z' }));
+    await s.native.saveAttachment('T1', 'a.bin', new Uint8Array([1, 2, 3]));
+    const off = s.client.storage.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.storage.getSnapshot().files).toHaveLength(1));
+    await s.client.chat.fetchAttachment({ ...ref, id: 'T2' });
+    expect(s.client.storage.getSnapshot().fetching).toEqual([]);
+    off();
+  });
+
   it('says it will arrive later when no device answers in 20 seconds', async () => {
     const s = await withFiles();
     vi.useFakeTimers();

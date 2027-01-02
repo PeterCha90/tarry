@@ -338,7 +338,7 @@ export interface StorageState {
   folders: StorageFolder[];
   /** Every file of every folder, newest first. */
   files: StorageFile[];
-  /** ids of storage files with a pending request to the other devices */
+  /** ids of storage files with a pending request to the other devices that this device has no copy of */
   fetching: readonly string[];
   /** The folder of the note-to-self chat's files; null when there is none (yet). */
   personalFolderId: string | null;

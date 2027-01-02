@@ -189,9 +189,10 @@ describe('answering restore requests (저장소)', () => {
 
   it('does not point the entry anywhere when the upload fails', async () => {
     const { services, native, send, completeRestore } = setup([row()]);
-    await native.saveAttachment(T1, 'plan.pdf', new Uint8Array([1]));
+    await native.saveAttachment(T1, 'plan.pdf', new Uint8Array([1, 2, 3]));
     send.mockRejectedValueOnce(new Error('offline'));
     expect(await services.answerRestoreRequests()).toBe(0);
+    expect(send).toHaveBeenCalled();
     expect(completeRestore).not.toHaveBeenCalled();
   });
 
