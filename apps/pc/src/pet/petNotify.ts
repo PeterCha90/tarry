@@ -1,15 +1,11 @@
-import { emitTo, listen } from '@tauri-apps/api/event';
+import { listen } from '@tauri-apps/api/event';
 
-const WINDOW = 'pet';
 const EVENT = 'pet-notify';
 
 /**
- * Makes the dog sit and bark a few times. For any window of the app, and nothing calls it yet: it is meant for the
- * moment a notification is shown.
+ * In the window of the dog: `pet-notify` makes it sit and bark a few times. Nothing sends it yet: it is meant for the
+ * moment a notification is shown. Returns how to stop listening.
  */
-export const notifyPet = (): Promise<void> => emitTo(WINDOW, EVENT);
-
-/** In the window of the dog. Returns how to stop listening. */
 export function onPetNotify(bark: () => void): () => void {
   const stop = listen(EVENT, bark);
   stop.catch((e: unknown) => console.error('the pet cannot hear notifications', e));

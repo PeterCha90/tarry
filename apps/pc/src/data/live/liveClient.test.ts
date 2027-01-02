@@ -85,11 +85,15 @@ function setup(opts: { relayUrl?: string; fetch?: typeof fetch; flags?: ReleaseF
   // the screens would be subscribed
   client.core.subscribe(() => undefined);
   client.devices.subscribe(() => undefined);
+  const switchTo = (id: string) => {
+    session = { user: { id, email: `${id}@b.co` }, access_token: 'a', refresh_token: 'r' };
+    listeners.forEach((l) => l('SIGNED_IN', session));
+  };
   const signInAgain = () => {
     session = { user: { id: 'u1', email: 'a@b.co' }, access_token: 'a', refresh_token: 'r' };
     listeners.forEach((l) => l('SIGNED_IN', session));
   };
-  return { client, sdk, rpc, from, map, native, signInAgain, emit: (e: RuntimeEvent) => runtimeEvent(e), runtime: handle.runtime, signOut, setTrayCoreVisible, setDevices: (d: Device[]) => (devices = d), qc: handle.queryClient };
+  return { client, sdk, rpc, from, map, native, signInAgain, switchTo, emit: (e: RuntimeEvent) => runtimeEvent(e), runtime: handle.runtime, signOut, setTrayCoreVisible, setDevices: (d: Device[]) => (devices = d), qc: handle.queryClient };
 }
 
 describe('live client without a Core', () => {
@@ -861,6 +865,17 @@ describe('the puppy on the live client', () => {
     expect(s.client.pet.getSnapshot().record).toBeNull();
     await s.client.pet.care('play');
     expect(JSON.parse(s.map.get('tarry.pet.record.u1')!).record.playedOn).toBeNull();
+  });
+
+  it('a switch to another account without a sign-out shows that account\u2019s puppy', async () => {
+    const s = setup();
+    s.client.pet.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s.client.pet.getSnapshot().record).not.toBeNull());
+    await s.client.pet.care('play');
+    s.switchTo('u2');
+    await vi.waitFor(() => expect(s.client.pet.getSnapshot().record).not.toBeNull());
+    expect(s.client.pet.getSnapshot().record?.playedOn).toBeNull();
+    expect(s.map.has('tarry.pet.record.u2')).toBe(true);
   });
 
   it('with petSync on an invalidation reads the server again', async () => {

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { petVaultKey, TarryError } from '@tarry/client';
 import { AppProviders } from '../app/AppProviders';
 import { createMockClient } from '../data/mock/client';
-import type { PetState } from '../data/ports';
+import type { AuthState, PetState } from '../data/ports';
 import { createStore } from '../data/store';
 import { MOCK_USER_ID } from '../data/mock/seed';
 import { createBrowserNative, type NativeApi } from '../native/bridge';
@@ -357,6 +357,47 @@ describe('what went wrong stays in Settings', () => {
 });
 
 describe('another account without a sign-out', () => {
+  /** A live account switch: the same app, another user id. */
+  function twoAccounts() {
+    const dog = dogNative();
+    localStorage.clear();
+    localStorage.setItem(PET_SWITCH_KEY, '1');
+    const client = createMockClient({ signedIn: true });
+    const first = client.auth.getSnapshot();
+    if (first.status !== 'signedIn') throw new Error('not signed in');
+    const auth = createStore<AuthState>(first);
+    const other = () => act(() => auth.set({ status: 'signedIn', user: { ...first.user, id: 'someone-else' } }));
+    const line = () => screen.queryByTestId('pet-trouble');
+    const app = () => start(dog.native, { client: { ...client, auth: { ...client.auth, ...auth } }, keepStorage: true });
+    return { dog, client, other, line, app };
+  }
+
+  it('the other account\u2019s care failure is not left for this one', async () => {
+    const { dog, client, other, line, app } = twoAccounts();
+    vi.spyOn(client.pet, 'care').mockRejectedValue(new TarryError('pet_offline'));
+    app();
+    await waitFor(() => expect(dog.native.petLook).toHaveBeenCalled());
+    await dog.did('play');
+    await waitFor(() => expect(line()).toBeInTheDocument());
+    await other();
+    await waitFor(() => expect(line()).not.toBeInTheDocument());
+  });
+
+  it('a care that fails after the account changed says nothing', async () => {
+    const { dog, client, other, line, app } = twoAccounts();
+    let refuse!: (e: unknown) => void;
+    const care = vi.spyOn(client.pet, 'care').mockReturnValue(new Promise<void>((_, reject) => (refuse = reject)));
+    app();
+    await waitFor(() => expect(dog.native.petLook).toHaveBeenCalled());
+    await dog.did('play');
+    await waitFor(() => expect(care).toHaveBeenCalled());
+    await other();
+    await act(async () => refuse(new TarryError('pet_offline')));
+    await settled();
+    expect(line()).not.toBeInTheDocument();
+    expect(screen.queryByText('연결되면 돌볼 수 있어요')).not.toBeInTheDocument();
+  });
+
   it('the dog gets the first look until the new record is there', async () => {
     const dog = dogNative();
     localStorage.clear();

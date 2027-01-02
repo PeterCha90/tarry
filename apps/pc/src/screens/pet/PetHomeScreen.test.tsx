@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type RefObject } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { petVaultKey } from '@tarry/client';
+import { createMockClient } from '../../data/mock/client';
 import { MOCK_USER_ID } from '../../data/mock/seed';
 import { PET_SWITCH_KEY } from '../../pet/petSwitch';
 import { renderApp } from '../../test/render';
@@ -104,6 +105,21 @@ describe('the puppy’s home', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '놀아 주기' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: '밥 주기' }));
     await waitFor(() => expect(check('feed')).toHaveTextContent('했어요'));
+  });
+
+  it('with no picture, one care at a time: a double click spends one treat', async () => {
+    room.fails = true;
+    const client = createMockClient({ signedIn: true });
+    let done!: () => void;
+    const care = vi.spyOn(client.pet, 'care').mockImplementation(() => new Promise<void>((r) => (done = r)));
+    const { user } = renderApp({ route: '/pet', client });
+    const treat = await screen.findByRole('button', { name: '간식 주기' });
+    await waitFor(() => expect(treat).toBeEnabled());
+    await user.dblClick(treat);
+    await user.click(screen.getByRole('button', { name: '놀아 주기' }));
+    expect(care).toHaveBeenCalledExactlyOnceWith('treat');
+    await act(async () => done());
+    expect(treat).toBeEnabled();
   });
 
   it('says so when the record cannot be read', async () => {

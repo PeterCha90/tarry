@@ -112,13 +112,22 @@ export function Pet3DCanvas({
 
     const element = ref.current!;
     let waiting: ReturnType<typeof setTimeout> | undefined;
+    let gone = false;
+    // Only while the page is seen: after a sleep the context may come back no sooner than the page does.
+    const wait = () => {
+      clearTimeout(waiting);
+      if (gone && !document.hidden) waiting = setTimeout(() => onFail(new Error('the WebGL context is lost')), CONTEXT_WAIT_MS);
+    };
     const lost = (event: Event) => {
       // Without this the context is never restored.
       event.preventDefault();
-      clearTimeout(waiting);
-      waiting = setTimeout(() => onFail(new Error('the WebGL context is lost')), CONTEXT_WAIT_MS);
+      gone = true;
+      wait();
     };
-    const restored = () => clearTimeout(waiting);
+    const restored = () => {
+      gone = false;
+      clearTimeout(waiting);
+    };
     element.addEventListener('webglcontextlost', lost);
     element.addEventListener('webglcontextrestored', restored);
 
@@ -128,6 +137,7 @@ export function Pet3DCanvas({
       if (draw && !document.hidden) frame = requestAnimationFrame(draw);
     };
     document.addEventListener('visibilitychange', run);
+    document.addEventListener('visibilitychange', wait);
 
     new GLTFLoader()
       .register((parser) => {
@@ -232,6 +242,7 @@ export function Pet3DCanvas({
       clearTimeout(waiting);
       cancelAnimationFrame(frame);
       document.removeEventListener('visibilitychange', run);
+      document.removeEventListener('visibilitychange', wait);
       disposeAll(scene);
       renderer.dispose();
     };

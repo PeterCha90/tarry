@@ -32,9 +32,11 @@ static DESTROYING: AtomicBool = AtomicBool::new(false);
 /// One change to the window at a time. Never taken on the main thread: building a window waits for that thread.
 static CHANGING: Mutex<()> = Mutex::new(());
 
-/// Tauri holds the app's own commands to no capability while the app has no ACL manifest (`build.rs`), so this is
-/// where the dog's window is held to its own, and the window that prints a note to none at all. Plugin commands do
-/// not come here: the files in `capabilities` rule them.
+/// Tauri holds the app's own commands to no capability while the app has no ACL manifest (`build.rs`), so this says
+/// which of them each window may invoke: the window that prints a note none, the dog's window `DOG_COMMANDS`, every
+/// other window all of them. That is all it does, and it does not keep the session from the dog's page: `pet.html`
+/// has the same origin as the main window and can read its localStorage, and `capabilities/pet.json` lets it send an
+/// event of any name to the main window. Plugin commands do not come here: the files in `capabilities` rule them.
 pub fn may_invoke(label: &str, command: &str) -> bool {
     if label.starts_with(note_pdf::LABEL_PREFIX) {
         return false;

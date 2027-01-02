@@ -114,6 +114,33 @@ describe('the canvas', () => {
     expect(rig.current!.touches(dog.x, dog.y)).toBe(false);
   });
 
+  it('does not count the wait while the page is hidden', async () => {
+    await model();
+    let hidden = true;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    const failed = vi.fn();
+    const { canvas } = await show(() => 1, failed);
+    const seen = (value: boolean) => {
+      hidden = !value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    vi.useFakeTimers();
+    lose(canvas);
+    vi.advanceTimersByTime(CONTEXT_WAIT_MS * 10);
+    expect(failed).not.toHaveBeenCalled();
+    seen(true);
+    vi.advanceTimersByTime(CONTEXT_WAIT_MS - 1);
+    // hidden again before the wait is over: it starts anew when seen
+    seen(false);
+    vi.advanceTimersByTime(CONTEXT_WAIT_MS * 10);
+    seen(true);
+    vi.advanceTimersByTime(CONTEXT_WAIT_MS - 1);
+    expect(failed).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(failed).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
   it('fails when a lost context does not come back', async () => {
     await model();
     const failed = vi.fn();

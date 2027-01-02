@@ -9,7 +9,7 @@ import { describeError, TarryError } from '@tarry/client';
 import { feedChoice, petView, type PetRecord } from '@tarry/shared';
 import { useToast } from '../components/ui';
 import { usePet, useStore } from '../data/hooks';
-import type { Store } from '../data/ports';
+import type { AuthState, Store } from '../data/ports';
 import { useNative, useTarryClient } from '../data/provider';
 import { createStore } from '../data/store';
 import { currentLanguage } from '../i18n';
@@ -102,6 +102,8 @@ function dogWindow(native: NativeApi) {
 
 export const petTrouble = (native: NativeApi): Store<PetTrouble> => dogWindow(native).trouble;
 
+const userIdOf = (auth: AuthState): string | null => (auth.status === 'signedIn' ? auth.user.id : null);
+
 const lookOf = (record: PetRecord): PetLook => {
   const view = petView(record, new Date());
   return { scale: view.scale, feed: feedChoice(view), wearing: [] };
@@ -129,6 +131,7 @@ function DogOut() {
 
   /** One report after another, each judged by what the one before it left. */
   const count = (action: 'feed' | 'treat' | 'play') => {
+    const by = userIdOf(client.auth.getSnapshot());
     counting.current = counting.current
       .then(async () => {
         const { record } = client.pet.getSnapshot();
@@ -139,6 +142,8 @@ function DogOut() {
         dogWindow(native).trouble.set(null);
       })
       .catch((e: unknown) => {
+        // signed out, or another account, since the care began: not this user's to hear
+        if (userIdOf(client.auth.getSnapshot()) !== by) return;
         dogWindow(native).trouble.set({ care: e });
         toast.show(careFailureText(e, t), 'danger');
       });
@@ -203,6 +208,8 @@ function DogOut() {
 export function PetDesktop() {
   const native = useNative();
   const on = useStore(petSwitch);
+  const client = useTarryClient();
+  const userId = userIdOf(useStore(client.auth));
 
   useEffect(() => {
     // only the app has a desktop to show the dog on
@@ -224,7 +231,7 @@ export function PetDesktop() {
       const { trouble } = dogWindow(native);
       if (trouble.getSnapshot() !== 'failed') trouble.set(null);
     },
-    [native],
+    [native, userId],
   );
 
   return on ? <DogOut /> : null;

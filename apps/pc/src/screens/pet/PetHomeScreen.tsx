@@ -26,9 +26,9 @@ export default function PetHomeScreen() {
   /** What the treat on its way is: the meal or a treat. */
   const given = useRef<'feed' | 'treat'>('treat');
 
-  const count = useRef<(action: PetAction) => void>(() => {});
+  const count = useRef<(action: PetAction) => Promise<void>>(async () => {});
   count.current = (action) => {
-    void care(action).catch((e: unknown) => {
+    return care(action).catch((e: unknown) => {
       const offline = e instanceof TarryError && e.code === 'pet_offline';
       toast.show(offline ? t('pet.offline') : describeError(e, currentLanguage()), 'danger');
     });
@@ -43,18 +43,22 @@ export default function PetHomeScreen() {
   }, []);
   const onEvent = useCallback((event: 'fed' | 'fetched') => {
     setBusy(false);
-    count.current(event === 'fed' ? given.current : 'play');
+    void count.current(event === 'fed' ? given.current : 'play');
   }, []);
 
-  // without a picture of the dog there is nothing to wait for: the care is counted at once
+  // without a picture of the dog there is nothing to wait for: the care is counted at once, one at a time
+  const countAlone = (action: PetAction) => {
+    setBusy(true);
+    void count.current(action).finally(() => setBusy(false));
+  };
   const give = (what: 'feed' | 'treat') => {
-    if (failed) return count.current(what);
+    if (failed) return countAlone(what);
     if (!play.current?.toss()) return;
     given.current = what;
     setBusy(true);
   };
   const throwIt = () => {
-    if (failed) return count.current('play');
+    if (failed) return countAlone('play');
     if (play.current?.throwBoomerang()) setBusy(true);
   };
 

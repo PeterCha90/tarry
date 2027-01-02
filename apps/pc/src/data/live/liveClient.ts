@@ -402,7 +402,8 @@ export function createLiveClient(opts: CreateLiveClientOptions): LiveHandle {
   // the keeper answers without a connection too
   qc.setQueryDefaults(qk.pet, { networkMode: 'always' });
   const petQ = queryStore(petKey, async (): Promise<HeldPet | null> => {
-    const userId = petUser();
+    // the session's user, not the auth store's: at a switch of account the queries are read again before the store says so
+    const userId = sessionUser;
     return userId ? { userId, ...(await petKeeper.load(userId)) } : null;
   });
   const NO_PET: PetState = { record: null, online: true };
